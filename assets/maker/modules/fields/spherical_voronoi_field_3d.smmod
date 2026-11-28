@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.spherical_voronoi_field_3d",
+  "name": "Spherical Voronoi Field 3D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Angular nearest-site partition of a sphere using bounded Fibonacci sites.",
+  "uses": "Cellular tessellation and decorative geometry.",
+  "notes": "Bounded stateless evaluation; validity indicates supported domain, not a numerical error bound.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3((maker_uv-vec2(0.5))*2.0,1.0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "sites",
+      "name": "Sites",
+      "type": "float",
+      "default": 32,
+      "min": 4,
+      "max": 128
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": -6.283,
+      "max": 6.283
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "nearest_angle",
+      "name": "Nearest Angle",
+      "type": "float"
+    },
+    {
+      "id": "second_angle",
+      "name": "Second Angle",
+      "type": "float"
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    },
+    {
+      "id": "site_index",
+      "name": "Site Index",
+      "type": "float"
+    },
+    {
+      "id": "site_direction",
+      "name": "Site Direction",
+      "type": "vec3"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerX_spherical_voronoi_field_3d{float nearest_angle;float second_angle;float boundary;float mask;float site_index;vec3 site_direction;float valid;};\nMakerX_spherical_voronoi_field_3d maker_x_spherical_voronoi_field_3d(vec3 position,float sites,float phase,float width){\nfloat r=length(position);if(r<1e-7)return MakerX_spherical_voronoi_field_3d(0.,0.,0.,0.,0.,vec3(0),0.);vec3 p=position/r;int n=int(floor(sites+.5));float a=-2.,b=-2.,idx=0.;vec3 win=vec3(0);for(int i=0;i<128;i++){if(i>=n)break;float y=1.-2.*(float(i)+.5)/float(n),t=float(i)*2.39996323+phase,s=sqrt(max(0.,1.-y*y));vec3 v=vec3(s*cos(t),y,s*sin(t));float d=dot(p,v);if(d>a){b=a;a=d;idx=float(i);win=v;}else b=max(b,d);}float d1=acos(clamp(a,-1.,1.)),d2=acos(clamp(b,-1.,1.)),gap=max(d2-d1,0.);return MakerX_spherical_voronoi_field_3d(d1,d2,gap,1.-smoothstep(0.,width,gap),idx,win,1.);\n}",
+  "glsl_outputs": {
+    "nearest_angle": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).nearest_angle",
+    "second_angle": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).second_angle",
+    "boundary": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).boundary",
+    "mask": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).mask",
+    "site_index": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).site_index",
+    "site_direction": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).site_direction",
+    "valid": "maker_x_spherical_voronoi_field_3d({position},{sites},{phase},{width}).valid"
+  }
+}

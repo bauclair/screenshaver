@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.diamond_crystal_lattice_field_3d",
+  "name": "Diamond Crystal Lattice Field 3D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Diamond cubic point lattice: two FCC sublattices offset by one quarter of the cubic cell.",
+  "uses": "Procedural geometry, masks and coloration.",
+  "notes": "Bounded stateless evaluation; finite neighborhoods and procedural approximations.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3((maker_uv-vec2(0.5))*4.0,0.0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "default": 3,
+      "min": 0.2,
+      "max": 20
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.01,
+      "max": 0.3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    },
+    {
+      "id": "site",
+      "name": "Site",
+      "type": "vec3"
+    },
+    {
+      "id": "sublattice",
+      "name": "Sublattice",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerZ_diamond_crystal_lattice_field_3d{float distance;float mask;vec3 site;float sublattice;};\nMakerZ_diamond_crystal_lattice_field_3d maker_z_diamond_crystal_lattice_field_3d(vec3 position,float density,float width){\nvec3 p=position*density;float best=1e20,sub=0.;vec3 site=vec3(0);for(int i=0;i<8;i++){int j=i%4;vec3 b=j==0?vec3(0):j==1?vec3(0,.5,.5):j==2?vec3(.5,0,.5):vec3(.5,.5,0);b+=vec3(i>=4?.25:0.);vec3 q=floor(p-b+.5)+b;float d=length(p-q);if(d<best){best=d;site=q/density;sub=float(i/4);}}return MakerZ_diamond_crystal_lattice_field_3d(best/density,1.-smoothstep(width,width*1.5,best),site,sub);\n}",
+  "glsl_outputs": {
+    "distance": "maker_z_diamond_crystal_lattice_field_3d({position},{density},{width}).distance",
+    "mask": "maker_z_diamond_crystal_lattice_field_3d({position},{density},{width}).mask",
+    "site": "maker_z_diamond_crystal_lattice_field_3d({position},{density},{width}).site",
+    "sublattice": "maker_z_diamond_crystal_lattice_field_3d({position},{density},{width}).sublattice"
+  }
+}

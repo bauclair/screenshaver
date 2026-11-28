@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.capillary_gravity_wave_field_2d",
+  "name": "Capillary\u2013Gravity Wave Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Linear deep-water dispersion with gravity and surface tension; bounded directional wave sum.",
+  "uses": "Stateless wave and stochastic morphology.",
+  "notes": "Bounded analytical or numerical approximation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv-vec2(0.5)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "wavelength",
+      "name": "Wavelength",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.005,
+      "max": 2
+    },
+    {
+      "id": "gravity",
+      "name": "Gravity",
+      "type": "float",
+      "default": 9.81,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "tension_density",
+      "name": "Tension Density",
+      "type": "float",
+      "default": 7.2e-05,
+      "min": 0,
+      "max": 0.001
+    },
+    {
+      "id": "direction",
+      "name": "Direction",
+      "type": "float",
+      "default": 0,
+      "min": -6.28,
+      "max": 6.28
+    },
+    {
+      "id": "spread",
+      "name": "Spread",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 3.14
+    },
+    {
+      "id": "speed",
+      "name": "Speed",
+      "type": "float",
+      "default": 1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "count",
+      "name": "Count",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 12
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float"
+    },
+    {
+      "id": "gradient",
+      "name": "Gradient",
+      "type": "vec2"
+    },
+    {
+      "id": "energy",
+      "name": "Energy",
+      "type": "float"
+    }
+  ],
+  "helpers": "\nstruct MakerV_capillary_gravity_wave_field_2d {float height;vec2 gradient;float energy;};\nMakerV_capillary_gravity_wave_field_2d maker_v_capillary_gravity_wave_field_2d(vec2 position,float wavelength,float gravity,float tension_density,float direction,float spread,float speed,float count){\nfloat h=0.,e=0.;vec2 g=vec2(0);float n=max(1.,floor(count+.5));for(int i=0;i<12;i++){if(float(i)>=n)break;float f=float(i)/max(n-1.,1.);float k=6.2831853/wavelength*(.65+.7*f);float a=direction+spread*(2.*f-1.);vec2 d=vec2(cos(a),sin(a));float w=sqrt(max(0.,gravity*k+tension_density*k*k*k));float q=k*dot(position,d)-w*u_time*speed+float(i)*2.399963;h+=sin(q);g+=k*d*cos(q);e+=sin(q)*sin(q);}return MakerV_capillary_gravity_wave_field_2d(h/n,g/n,e/n);\n}",
+  "glsl_outputs": {
+    "height": "maker_v_capillary_gravity_wave_field_2d({position},{wavelength},{gravity},{tension_density},{direction},{spread},{speed},{count}).height",
+    "gradient": "maker_v_capillary_gravity_wave_field_2d({position},{wavelength},{gravity},{tension_density},{direction},{spread},{speed},{count}).gradient",
+    "energy": "maker_v_capillary_gravity_wave_field_2d({position},{wavelength},{gravity},{tension_density},{direction},{spread},{speed},{count}).energy"
+  }
+}

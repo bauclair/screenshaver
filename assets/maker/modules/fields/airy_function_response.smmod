@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.airy_function_response",
+  "name": "Airy Function Response",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Airy Ai and derivative from bounded power series on [-4,4]; outside domain invalid.",
+  "uses": "Stateless wave and stochastic morphology.",
+  "notes": "Bounded analytical or numerical approximation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "(maker_uv.x-0.5)*8.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "offset",
+      "name": "Offset",
+      "type": "float",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "ai",
+      "name": "Ai",
+      "type": "float"
+    },
+    {
+      "id": "derivative",
+      "name": "Derivative",
+      "type": "float"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    }
+  ],
+  "helpers": "\nstruct MakerV_airy_function_response {float ai;float derivative;float intensity;float valid;};\nMakerV_airy_function_response maker_v_airy_function_response(float value,float scale,float offset){\nfloat x=value*scale+offset;if(abs(x)>4.)return MakerV_airy_function_response(0.,0.,0.,0.);float a=.3550280539,b=-.2588194038,c=0.;float y=a,dy=b,p=1.;for(int i=1;i<=36;i++){float coeff;if(i==1)coeff=b;else if(i==2)coeff=c;else{coeff=a/(float(i)*float(i-1));a=b;b=c;c=coeff;}if(i>1)dy+=float(i)*coeff*p;p*=x;y+=coeff*p;}return MakerV_airy_function_response(y,dy,y*y,1.);\n}",
+  "glsl_outputs": {
+    "ai": "maker_v_airy_function_response({value},{scale},{offset}).ai",
+    "derivative": "maker_v_airy_function_response({value},{scale},{offset}).derivative",
+    "intensity": "maker_v_airy_function_response({value},{scale},{offset}).intensity",
+    "valid": "maker_v_airy_function_response({value},{scale},{offset}).valid"
+  }
+}

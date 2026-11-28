@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.modular_fundamental_domain_field_2d",
+  "name": "Modular Fundamental Domain Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Bounded PSL(2,Z) reduction in upper half plane.",
+  "uses": "Modular and number theoretic patterns.",
+  "notes": "Bounded stateless evaluation; validity indicates supported domain, not a numerical error bound.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.001,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "coordinate",
+      "name": "Coordinate",
+      "type": "vec2"
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary",
+      "type": "float"
+    },
+    {
+      "id": "inversions",
+      "name": "Inversions",
+      "type": "float"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerW_modular_fundamental_domain_field_2d{vec2 coordinate;float boundary;float inversions;float valid;};\nMakerW_modular_fundamental_domain_field_2d maker_w_modular_fundamental_domain_field_2d(vec2 position,float height){\nvec2 z=vec2(position.x,abs(position.y)+height);float count=0.;float valid=0.;for(int i=0;i<24;i++){z.x-=floor(z.x+.5);if(dot(z,z)>=1.){valid=1.;break;}z=vec2(-z.x,z.y)/max(dot(z,z),1e-12);count+=1.;}return MakerW_modular_fundamental_domain_field_2d(z,min(.5-abs(z.x),length(z)-1.),count,valid);\n}",
+  "glsl_outputs": {
+    "coordinate": "maker_w_modular_fundamental_domain_field_2d({position},{height}).coordinate",
+    "boundary": "maker_w_modular_fundamental_domain_field_2d({position},{height}).boundary",
+    "inversions": "maker_w_modular_fundamental_domain_field_2d({position},{height}).inversions",
+    "valid": "maker_w_modular_fundamental_domain_field_2d({position},{height}).valid"
+  }
+}

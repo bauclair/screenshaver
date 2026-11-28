@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.weighted_power_diagram_field_2d",
+  "name": "Weighted Power Diagram Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Finite neighborhood power diagram with deterministic weighted sites; boundary residual in scaled coordinates.",
+  "uses": "Cellular tessellation and decorative geometry.",
+  "notes": "Bounded stateless evaluation; validity indicates supported domain, not a numerical error bound.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "default": 8,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "jitter",
+      "name": "Jitter",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "weight_strength",
+      "name": "Weight Strength",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.04,
+      "min": 0.001,
+      "max": 0.3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "power",
+      "name": "Power",
+      "type": "float"
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    },
+    {
+      "id": "cell_random",
+      "name": "Cell Random",
+      "type": "float"
+    },
+    {
+      "id": "site",
+      "name": "Site",
+      "type": "vec2"
+    }
+  ],
+  "helpers": "struct MakerX_weighted_power_diagram_field_2d{float power;float boundary;float mask;float cell_random;vec2 site;};\nMakerX_weighted_power_diagram_field_2d maker_x_weighted_power_diagram_field_2d(vec2 position,float density,float jitter,float weight_strength,float seed,float width){\nvec2 p=position*density,c=floor(p),f=fract(p);float best=1e9,second=1e9,rnd=0.;vec2 site=vec2(0);for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){vec2 o=vec2(float(x),float(y)),k=c+o;vec3 h=fract(sin(vec3(dot(k,vec2(127.1,311.7)),dot(k,vec2(269.5,183.3)),dot(k,vec2(419.2,371.9)))+seed)*43758.5453);vec2 s=o+.5+(h.xy-.5)*jitter;float d=dot(f-s,f-s)-weight_strength*h.z;if(d<best){second=best;best=d;rnd=h.z;site=s+c;}else second=min(second,d);}float gap=max(second-best,0.);return MakerX_weighted_power_diagram_field_2d(best,gap,1.-smoothstep(0.,width,gap),rnd,site/density);\n}",
+  "glsl_outputs": {
+    "power": "maker_x_weighted_power_diagram_field_2d({position},{density},{jitter},{weight_strength},{seed},{width}).power",
+    "boundary": "maker_x_weighted_power_diagram_field_2d({position},{density},{jitter},{weight_strength},{seed},{width}).boundary",
+    "mask": "maker_x_weighted_power_diagram_field_2d({position},{density},{jitter},{weight_strength},{seed},{width}).mask",
+    "cell_random": "maker_x_weighted_power_diagram_field_2d({position},{density},{jitter},{weight_strength},{seed},{width}).cell_random",
+    "site": "maker_x_weighted_power_diagram_field_2d({position},{density},{jitter},{weight_strength},{seed},{width}).site"
+  }
+}
