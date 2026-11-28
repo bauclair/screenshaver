@@ -9,6 +9,17 @@ impl Library {
  fn load()->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("fields/polarization_stokes_transformation.smmod", include_str!("../assets/maker/modules/fields/polarization_stokes_transformation.smmod")),
+        ("fields/rayleigh_spectral_scattering_response.smmod", include_str!("../assets/maker/modules/fields/rayleigh_spectral_scattering_response.smmod")),
+        ("fields/analytical_rainbow_angular_response.smmod", include_str!("../assets/maker/modules/fields/analytical_rainbow_angular_response.smmod")),
+        ("fields/fresnel_zone_plate_field_2d.smmod", include_str!("../assets/maker/modules/fields/fresnel_zone_plate_field_2d.smmod")),
+        ("fields/conoscopic_interference_field_2d.smmod", include_str!("../assets/maker/modules/fields/conoscopic_interference_field_2d.smmod")),
+        ("fields/projective_cross_ratio_transformation_2d.smmod", include_str!("../assets/maker/modules/fields/projective_cross_ratio_transformation_2d.smmod")),
+        ("fields/villarceau_circle_field_3d.smmod", include_str!("../assets/maker/modules/fields/villarceau_circle_field_3d.smmod")),
+        ("fields/generalized_hyperspherical_projection_4d.smmod", include_str!("../assets/maker/modules/fields/generalized_hyperspherical_projection_4d.smmod")),
+        ("fields/mathieu_function_response.smmod", include_str!("../assets/maker/modules/fields/mathieu_function_response.smmod")),
+        ("fields/talbot_diffraction_field_2d.smmod", include_str!("../assets/maker/modules/fields/talbot_diffraction_field_2d.smmod")),
+        ("fields/akhmediev_breather_field.smmod", include_str!("../assets/maker/modules/fields/akhmediev_breather_field.smmod")),
         ("fields/hexagonal_dendritic_snowflake_field_2d.smmod", include_str!("../assets/maker/modules/fields/hexagonal_dendritic_snowflake_field_2d.smmod")),
         ("fields/quasicrystalline_interference_field_3d.smmod", include_str!("../assets/maker/modules/fields/quasicrystalline_interference_field_3d.smmod")),
         ("fields/reciprocal_lattice_interference_field_2d.smmod", include_str!("../assets/maker/modules/fields/reciprocal_lattice_interference_field_2d.smmod")),

@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.mathieu_function_response",
+  "name": "Mathieu Function Response",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Bounded initial-value solution of the Mathieu differential equation.",
+  "uses": "Procedural mathematical fields and coloration.",
+  "notes": "RK4 integration from zero, even or odd initial conditions. Not a characteristic-value solver; periodicity only at appropriate characteristic values. Invalid outside supported domain or when magnitude exceeds bound.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "coordinate",
+      "name": "Coordinate",
+      "type": "float",
+      "default": "(maker_uv.x-0.5)*8.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "characteristic",
+      "name": "Characteristic",
+      "type": "float",
+      "default": 4,
+      "min": -4,
+      "max": 16
+    },
+    {
+      "id": "modulation",
+      "name": "Modulation",
+      "type": "float",
+      "default": 1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "odd_mode",
+      "name": "Odd Mode",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    },
+    {
+      "id": "derivative",
+      "name": "Derivative",
+      "type": "float"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAA_mathieu_function_response{float value;float derivative;float intensity;float valid;};\nMakerAA_mathieu_function_response maker_aa_mathieu_function_response(float coordinate,float characteristic,float modulation,float odd_mode){\nif(abs(coordinate)>8.)return MakerAA_mathieu_function_response(0.,0.,0.,0.);vec2 y=odd_mode<.5?vec2(1,0):vec2(0,1);float h=coordinate/128.;for(int i=0;i<128;i++){float x=float(i)*h;float a=characteristic-2.*modulation*cos(2.*x),b=characteristic-2.*modulation*cos(2.*(x+.5*h)),c=characteristic-2.*modulation*cos(2.*(x+h));vec2 k1=vec2(y.y,-a*y.x),v=y+.5*h*k1,k2=vec2(v.y,-b*v.x);v=y+.5*h*k2;vec2 k3=vec2(v.y,-b*v.x);v=y+h*k3;vec2 k4=vec2(v.y,-c*v.x);y+=h*(k1+2.*k2+2.*k3+k4)/6.;if(any(isnan(y))||any(isinf(y))||length(y)>10000.)return MakerAA_mathieu_function_response(0.,0.,0.,0.);}return MakerAA_mathieu_function_response(y.x,y.y,y.x*y.x,1.);\n}",
+  "glsl_outputs": {
+    "value": "maker_aa_mathieu_function_response({coordinate},{characteristic},{modulation},{odd_mode}).value",
+    "derivative": "maker_aa_mathieu_function_response({coordinate},{characteristic},{modulation},{odd_mode}).derivative",
+    "intensity": "maker_aa_mathieu_function_response({coordinate},{characteristic},{modulation},{odd_mode}).intensity",
+    "valid": "maker_aa_mathieu_function_response({coordinate},{characteristic},{modulation},{odd_mode}).valid"
+  }
+}

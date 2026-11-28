@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.talbot_diffraction_field_2d",
+  "name": "Talbot Diffraction Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Paraxial periodic grating propagation by finite Fourier series.",
+  "uses": "Procedural mathematical fields and coloration.",
+  "notes": "One transverse coordinate and one normalized propagation coordinate. Finite Fourier truncation; not full electromagnetic simulation.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "periods",
+      "name": "Periods",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 20
+    },
+    {
+      "id": "duty_cycle",
+      "name": "Duty Cycle",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.05,
+      "max": 0.95
+    },
+    {
+      "id": "distance_scale",
+      "name": "Distance Scale",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "speed",
+      "name": "Speed",
+      "type": "float",
+      "default": 0.1,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "order",
+      "name": "Order",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 24
+    }
+  ],
+  "outputs": [
+    {
+      "id": "complex_value",
+      "name": "Complex Value",
+      "type": "vec2"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    },
+    {
+      "id": "amplitude",
+      "name": "Amplitude",
+      "type": "float"
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAA_talbot_diffraction_field_2d{vec2 complex_value;float intensity;float amplitude;float phase;};\nMakerAA_talbot_diffraction_field_2d maker_aa_talbot_diffraction_field_2d(vec2 position,float time,float periods,float duty_cycle,float distance_scale,float speed,float order){\nfloat x=position.x*periods,z=position.y*distance_scale+time*speed;vec2 v=vec2(duty_cycle,0);int nmax=int(clamp(floor(order+.5),1.,24.));for(int n=1;n<=24;n++){if(n>nmax)break;float f=float(n),c=sin(3.14159265359*f*duty_cycle)/(3.14159265359*f);float p=-6.28318530718*f*f*z;v+=2.*c*cos(6.28318530718*f*x)*vec2(cos(p),sin(p));}return MakerAA_talbot_diffraction_field_2d(v,dot(v,v),length(v),atan(v.y,v.x));\n}",
+  "glsl_outputs": {
+    "complex_value": "maker_aa_talbot_diffraction_field_2d({position},{time},{periods},{duty_cycle},{distance_scale},{speed},{order}).complex_value",
+    "intensity": "maker_aa_talbot_diffraction_field_2d({position},{time},{periods},{duty_cycle},{distance_scale},{speed},{order}).intensity",
+    "amplitude": "maker_aa_talbot_diffraction_field_2d({position},{time},{periods},{duty_cycle},{distance_scale},{speed},{order}).amplitude",
+    "phase": "maker_aa_talbot_diffraction_field_2d({position},{time},{periods},{duty_cycle},{distance_scale},{speed},{order}).phase"
+  }
+}

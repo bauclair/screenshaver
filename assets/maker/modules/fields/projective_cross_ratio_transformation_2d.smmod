@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.projective_cross_ratio_transformation_2d",
+  "name": "Projective Cross-Ratio Transformation 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Projective Cross-Ratio Transformation 2D",
+  "uses": "Procedural geometry and coloration.",
+  "notes": "Complex cross-ratio (z-a)(b-c)/((z-c)(b-a)); maps a,b,c to 0,1,infinity. Rejects degenerate anchors, poles and excessive magnitude.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*2.0",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "point_a",
+      "name": "Point A",
+      "type": "vec2",
+      "default": "vec2(-0.5,0.0)"
+    },
+    {
+      "id": "point_b",
+      "name": "Point B",
+      "type": "vec2",
+      "default": "vec2(0.5,0.0)"
+    },
+    {
+      "id": "point_c",
+      "name": "Point C",
+      "type": "vec2",
+      "default": "vec2(0.0,0.5)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "denominator_floor",
+      "name": "Denominator Floor",
+      "type": "float",
+      "default": 0.0001,
+      "min": 1e-06,
+      "max": 0.01
+    },
+    {
+      "id": "maximum_magnitude",
+      "name": "Maximum Magnitude",
+      "type": "float",
+      "default": 100,
+      "min": 1,
+      "max": 1000
+    }
+  ],
+  "outputs": [
+    {
+      "id": "transformed",
+      "name": "Transformed",
+      "type": "vec2"
+    },
+    {
+      "id": "magnitude",
+      "name": "Magnitude",
+      "type": "float"
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    },
+    {
+      "id": "validity",
+      "name": "Validity",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAB_projective_cross_ratio_transformation_2d{vec2 transformed;float magnitude;float phase;float validity;};\nMakerAB_projective_cross_ratio_transformation_2d maker_ab_projective_cross_ratio_transformation_2d(vec2 position,vec2 point_a,vec2 point_b,vec2 point_c,float denominator_floor,float maximum_magnitude){\nvec2 z=clamp(position,-1e4,1e4),a=clamp(point_a,-1e4,1e4),b=clamp(point_b,-1e4,1e4),c=clamp(point_c,-1e4,1e4);vec2 x=z-a,y=b-c,u=z-c,v=b-a;vec2 n=vec2(x.x*y.x-x.y*y.y,x.x*y.y+x.y*y.x),d=vec2(u.x*v.x-u.y*v.y,u.x*v.y+u.y*v.x);float l=length(d);if(l<denominator_floor||length(a-b)<denominator_floor||length(a-c)<denominator_floor||length(b-c)<denominator_floor)return MakerAB_projective_cross_ratio_transformation_2d(vec2(0.),0.,0.,0.);vec2 q=vec2(dot(n,d),n.y*d.x-n.x*d.y)/dot(d,d);float m=length(q);if(m>maximum_magnitude)return MakerAB_projective_cross_ratio_transformation_2d(vec2(0.),0.,0.,0.);return MakerAB_projective_cross_ratio_transformation_2d(q,m,m>1e-8?atan(q.y,q.x):0.,1.);\n}",
+  "glsl_outputs": {
+    "transformed": "maker_ab_projective_cross_ratio_transformation_2d({position},{point_a},{point_b},{point_c},{denominator_floor},{maximum_magnitude}).transformed",
+    "magnitude": "maker_ab_projective_cross_ratio_transformation_2d({position},{point_a},{point_b},{point_c},{denominator_floor},{maximum_magnitude}).magnitude",
+    "phase": "maker_ab_projective_cross_ratio_transformation_2d({position},{point_a},{point_b},{point_c},{denominator_floor},{maximum_magnitude}).phase",
+    "validity": "maker_ab_projective_cross_ratio_transformation_2d({position},{point_a},{point_b},{point_c},{denominator_floor},{maximum_magnitude}).validity"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.rayleigh_spectral_scattering_response",
+  "name": "Rayleigh Spectral Scattering Response",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Rayleigh Spectral Scattering Response",
+  "uses": "Procedural optical patterns and color composition.",
+  "notes": "Single scattering Rayleigh angular phase normalized over solid angle; RGB relative wavelength^-4 weighting, not atmospheric transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "scattering_cosine",
+      "name": "Scattering Cosine",
+      "type": "float",
+      "default": "2.0*maker_uv.x-1.0"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1.0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "phase_function",
+      "name": "Phase Function",
+      "type": "float"
+    },
+    {
+      "id": "polarization_degree",
+      "name": "Polarization Degree",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAC_rayleigh_spectral_scattering_response{vec3 color;float phase_function;float polarization_degree;};\nMakerAC_rayleigh_spectral_scattering_response maker_ac_rayleigh_spectral_scattering_response(float scattering_cosine,vec3 light_color,float strength){\nfloat m=clamp(scattering_cosine,-1.,1.);float a=1.+m*m;vec3 ratio=530./vec3(650.,530.,450.);vec3 k=ratio*ratio;k*=k;return MakerAC_rayleigh_spectral_scattering_response(max(light_color,vec3(0.))*k*strength*a*.5,0.0596831037*a,(1.-m*m)/a);\n}",
+  "glsl_outputs": {
+    "color": "maker_ac_rayleigh_spectral_scattering_response({scattering_cosine},{light_color},{strength}).color",
+    "phase_function": "maker_ac_rayleigh_spectral_scattering_response({scattering_cosine},{light_color},{strength}).phase_function",
+    "polarization_degree": "maker_ac_rayleigh_spectral_scattering_response({scattering_cosine},{light_color},{strength}).polarization_degree"
+  }
+}
