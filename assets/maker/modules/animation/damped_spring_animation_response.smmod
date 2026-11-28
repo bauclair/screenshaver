@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.damped_spring_animation_response",
+  "name": "Damped Spring Animation Response",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#B477C7",
+  "description": "Analytic underdamped step response with overshoot and velocity.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 1,
+      "min": 0.05,
+      "max": 10
+    },
+    {
+      "id": "damping",
+      "name": "Damping",
+      "type": "float",
+      "default": 0.3,
+      "min": 0.02,
+      "max": 0.98
+    },
+    {
+      "id": "duration",
+      "name": "Duration",
+      "type": "float",
+      "default": 4,
+      "min": 0.1,
+      "max": 30
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    },
+    {
+      "id": "velocity",
+      "name": "Velocity",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_damped_spring_animation_response {float value;float velocity;};\nMakerAH_damped_spring_animation_response maker_ah_damped_spring_animation_response(float time,float frequency,float damping,float duration){float t=clamp(time,0.,duration),w=6.2831853*frequency,d=damping*w,k=w*sqrt(1.-damping*damping),e=exp(-d*t);return MakerAH_damped_spring_animation_response(1.-e*(cos(k*t)+d/k*sin(k*t)),time<0.||time>duration?0.:e*w*w/k*sin(k*t));\n}",
+  "glsl_outputs": {
+    "value": "maker_ah_damped_spring_animation_response({time},{frequency},{damping},{duration}).value",
+    "velocity": "maker_ah_damped_spring_animation_response({time},{frequency},{damping},{duration}).velocity"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.softmax_weight_distribution",
+  "name": "Softmax Weight Distribution",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Stable three-signal softmax with temperature and weighted scalar response.",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "a",
+      "name": "A",
+      "type": "float",
+      "default": "0.3"
+    },
+    {
+      "id": "b",
+      "name": "B",
+      "type": "float",
+      "default": "0.7"
+    },
+    {
+      "id": "c",
+      "name": "C",
+      "type": "float",
+      "default": "0.1"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "temperature",
+      "name": "Temperature",
+      "type": "float",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 8
+    }
+  ],
+  "outputs": [
+    {
+      "id": "weights",
+      "name": "Weights",
+      "type": "vec3"
+    },
+    {
+      "id": "response",
+      "name": "Response",
+      "type": "float"
+    },
+    {
+      "id": "peak_weight",
+      "name": "Peak Weight",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_softmax_weight_distribution {vec3 weights;float response;float peak_weight;};\nMakerAF_softmax_weight_distribution maker_af_softmax_weight_distribution(float a,float b,float c,float temperature){vec3 v=clamp(vec3(a,b,c),-1e6,1e6),e=exp((v-max(v.x,max(v.y,v.z)))/temperature);vec3 w=e/dot(e,vec3(1));return MakerAF_softmax_weight_distribution(w,dot(w,v),max(w.x,max(w.y,w.z)));\n}",
+  "glsl_outputs": {
+    "weights": "maker_af_softmax_weight_distribution({a},{b},{c},{temperature}).weights",
+    "response": "maker_af_softmax_weight_distribution({a},{b},{c},{temperature}).response",
+    "peak_weight": "maker_af_softmax_weight_distribution({a},{b},{c},{temperature}).peak_weight"
+  }
+}

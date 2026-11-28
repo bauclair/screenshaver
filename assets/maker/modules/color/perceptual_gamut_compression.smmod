@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.perceptual_gamut_compression",
+  "name": "Perceptual Gamut Compression",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Reduce Oklab chroma at fixed lightness and hue to fit linear RGB gamut using bounded bisection.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "chroma_scale",
+      "name": "Chroma Scale",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAE_perceptual_gamut_compression {vec3 color;float chroma_scale;};\nMakerAE_perceptual_gamut_compression maker_ae_perceptual_gamut_compression(vec3 source_color,float strength){mat3 m=mat3(.4122214708,.2119034982,.0883024619,.5363325363,.6806995451,.2817188376,.0514459929,.1073969566,.6299787005);mat3 n=mat3(.2104542553,1.9779984951,.0259040371,.7936177850,-2.4285922050,.7827717662,-.0040720468,.4505937099,-.8086757660);mat3 p=mat3(1,1,1,.3963377774,-.1055613458,-.0894841775,.2158037573,-.0638541728,-1.2914855480);mat3 q=mat3(4.0767416621,-1.2684380046,-.0041960863,-3.3077115913,2.6097574011,-.7034186147,.2309699292,-.3413193965,1.7076147010);vec3 v=m*source_color;vec3 lab=n*(sign(v)*pow(abs(v),vec3(1./3.)));lab.x=clamp(lab.x,0.,1.);float lo=0.,hi=1.;for(int i=0;i<12;i++){float k=(lo+hi)*.5;vec3 u=p*vec3(lab.x,lab.yz*k),c=q*(u*u*u);if(all(greaterThanEqual(c,vec3(0)))&&all(lessThanEqual(c,vec3(1))))lo=k;else hi=k;}vec3 u=p*vec3(lab.x,lab.yz*lo);return MakerAE_perceptual_gamut_compression(mix(source_color,clamp(q*(u*u*u),0.,1.),strength),lo);\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_perceptual_gamut_compression({source_color},{strength}).color",
+    "chroma_scale": "maker_ae_perceptual_gamut_compression({source_color},{strength}).chroma_scale"
+  }
+}

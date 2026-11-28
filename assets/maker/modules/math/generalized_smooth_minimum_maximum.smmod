@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.generalized_smooth_minimum_maximum",
+  "name": "Generalized Smooth Minimum and Maximum",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Polynomial smooth extrema of two scalar signals; width zero gives exact extrema.",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "a",
+      "name": "A",
+      "type": "float",
+      "default": "0.3"
+    },
+    {
+      "id": "b",
+      "name": "B",
+      "type": "float",
+      "default": "0.7"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "minimum",
+      "name": "Minimum",
+      "type": "float"
+    },
+    {
+      "id": "maximum",
+      "name": "Maximum",
+      "type": "float"
+    },
+    {
+      "id": "blend_weight",
+      "name": "Blend Weight",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_generalized_smooth_minimum_maximum {float minimum;float maximum;float blend_weight;};\nMakerAF_generalized_smooth_minimum_maximum maker_af_generalized_smooth_minimum_maximum(float a,float b,float width){if(width<=0.)return MakerAF_generalized_smooth_minimum_maximum(min(a,b),max(a,b),a<=b?1.:0.);float k=max(width,1e-6),h=max(k-abs(a-b),0.)/k,c=.25*k*h*h;return MakerAF_generalized_smooth_minimum_maximum(min(a,b)-c,max(a,b)+c,clamp(.5+.5*(b-a)/k,0.,1.));\n}",
+  "glsl_outputs": {
+    "minimum": "maker_af_generalized_smooth_minimum_maximum({a},{b},{width}).minimum",
+    "maximum": "maker_af_generalized_smooth_minimum_maximum({a},{b},{width}).maximum",
+    "blend_weight": "maker_af_generalized_smooth_minimum_maximum({a},{b},{width}).blend_weight"
+  }
+}

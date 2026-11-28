@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.chromatic_adaptation_transformation",
+  "name": "Chromatic Adaptation Transformation",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Bradford chromatic adaptation of linear RGB using source and target XYZ white points.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    },
+    {
+      "id": "source_white",
+      "name": "Source White",
+      "type": "vec3",
+      "default": "vec3(.95047,1,1.08883)"
+    },
+    {
+      "id": "target_white",
+      "name": "Target White",
+      "type": "vec3",
+      "default": "vec3(.96422,1,.82521)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAE_chromatic_adaptation_transformation {vec3 color;};\nMakerAE_chromatic_adaptation_transformation maker_ae_chromatic_adaptation_transformation(vec3 source_color,vec3 source_white,vec3 target_white,float strength){mat3 r=mat3(.4124564,.2126729,.0193339,.3575761,.7151522,.1191920,.1804375,.0721750,.9503041);mat3 b=mat3(.8951,-.7502,.0389,.2664,1.7135,-.0685,-.1614,.0367,1.0296);vec3 s=b*source_white,t=b*target_white;if(any(lessThanEqual(s,vec3(.0001)))||any(lessThanEqual(t,vec3(.0001))))return MakerAE_chromatic_adaptation_transformation(source_color);return MakerAE_chromatic_adaptation_transformation(mix(source_color,inverse(r)*inverse(b)*(b*r*source_color*t/s),strength));\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_chromatic_adaptation_transformation({source_color},{source_white},{target_white},{strength}).color"
+  }
+}

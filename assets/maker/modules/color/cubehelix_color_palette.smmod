@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.cubehelix_color_palette",
+  "name": "Cubehelix Color Palette",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Helical RGB palette with approximately monotonic luminance before clipping.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "start",
+      "name": "Start",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "rotations",
+      "name": "Rotations",
+      "type": "float",
+      "default": -1.5,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "hue_strength",
+      "name": "Hue Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "gamma",
+      "name": "Gamma",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAE_cubehelix_color_palette {vec3 color;};\nMakerAE_cubehelix_color_palette maker_ae_cubehelix_color_palette(float value,float start,float rotations,float hue_strength,float gamma){float t=pow(clamp(value,0.,1.),gamma),a=hue_strength*t*(1.-t)*.5,h=6.2831853*(start/3.+rotations*clamp(value,0.,1.));return MakerAE_cubehelix_color_palette(clamp(vec3(t)+a*(vec3(-.14861,-.29227,1.97294)*cos(h)+vec3(1.78277,-.90649,0)*sin(h)),0.,1.));\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_cubehelix_color_palette({value},{start},{rotations},{hue_strength},{gamma}).color"
+  }
+}

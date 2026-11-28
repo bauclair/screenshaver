@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.wavelet_basis_response",
+  "name": "Wavelet Basis Response",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Selectable Mexican hat, real Morlet or Haar localized basis; not a wavelet transform.",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 2,
+      "min": 0.01,
+      "max": 32
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "float",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "family",
+      "name": "Family",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 12
+    }
+  ],
+  "outputs": [
+    {
+      "id": "response",
+      "name": "Response",
+      "type": "float"
+    },
+    {
+      "id": "envelope",
+      "name": "Envelope",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_wavelet_basis_response {float response;float envelope;};\nMakerAF_wavelet_basis_response maker_af_wavelet_basis_response(float value,float scale,float center,float family,float frequency){float x=clamp((value-center)*scale,-32.,32.),g=exp(-.5*x*x),r;if(family<.5)r=(1.-x*x)*g;else if(family<1.5)r=(cos(frequency*x)-exp(-.5*frequency*frequency))*g;else r=x>=-1.&&x<0.?1.:(x>=0.&&x<1.?-1.:0.);return MakerAF_wavelet_basis_response(r,g);\n}",
+  "glsl_outputs": {
+    "response": "maker_af_wavelet_basis_response({value},{scale},{center},{family},{frequency}).response",
+    "envelope": "maker_af_wavelet_basis_response({value},{scale},{center},{family},{frequency}).envelope"
+  }
+}

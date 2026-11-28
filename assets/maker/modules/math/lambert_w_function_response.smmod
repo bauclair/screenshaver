@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.lambert_w_function_response",
+  "name": "Lambert W Function Response",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Principal real branch W0, bounded monotonic bisection; supported argument [-1/e,10000].",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [],
+  "outputs": [
+    {
+      "id": "response",
+      "name": "Response",
+      "type": "float"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    },
+    {
+      "id": "residual",
+      "name": "Residual",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_lambert_w_function_response {float response;float valid;float residual;};\nMakerAF_lambert_w_function_response maker_af_lambert_w_function_response(float value){if(isnan(value)||isinf(value)||value<-.36787944117||value>10000.)return MakerAF_lambert_w_function_response(0.,0.,0.);float lo=-1.,hi=10.;for(int i=0;i<32;i++){float m=.5*(lo+hi);if(m*exp(m)<value)lo=m;else hi=m;}float w=.5*(lo+hi);return MakerAF_lambert_w_function_response(w,1.,w*exp(w)-value);\n}",
+  "glsl_outputs": {
+    "response": "maker_af_lambert_w_function_response({value}).response",
+    "valid": "maker_af_lambert_w_function_response({value}).valid",
+    "residual": "maker_af_lambert_w_function_response({value}).residual"
+  }
+}

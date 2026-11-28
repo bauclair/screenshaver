@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.asc_cdl_color_transformation",
+  "name": "ASC CDL Color Transformation",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Slope offset power and saturation grading; unclamped positive-power variant.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    },
+    {
+      "id": "slope",
+      "name": "Slope",
+      "type": "vec3",
+      "default": "vec3(1)"
+    },
+    {
+      "id": "offset",
+      "name": "Offset",
+      "type": "vec3",
+      "default": "vec3(0)"
+    },
+    {
+      "id": "power_value",
+      "name": "Power Value",
+      "type": "vec3",
+      "default": "vec3(1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "saturation",
+      "name": "Saturation",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAE_asc_cdl_color_transformation {vec3 color;};\nMakerAE_asc_cdl_color_transformation maker_ae_asc_cdl_color_transformation(vec3 source_color,vec3 slope,vec3 offset,vec3 power_value,float saturation){vec3 w=vec3(.2126,.7152,.0722);vec3 c=pow(max(source_color*slope+offset,vec3(0)),max(power_value,vec3(.01)));return MakerAE_asc_cdl_color_transformation(mix(vec3(dot(c,w)),c,saturation));\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_asc_cdl_color_transformation({source_color},{slope},{offset},{power_value},{saturation}).color"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.generalized_power_mean",
+  "name": "Generalized Power Mean",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Weighted power mean for positive inputs; zero order gives geometric mean. Inputs floored and bounded.",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "a",
+      "name": "A",
+      "type": "float",
+      "default": "0.3"
+    },
+    {
+      "id": "b",
+      "name": "B",
+      "type": "float",
+      "default": "0.7"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "order",
+      "name": "Order",
+      "type": "float",
+      "default": 1,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "weight",
+      "name": "Weight",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "response",
+      "name": "Response",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_generalized_power_mean {float response;};\nMakerAF_generalized_power_mean maker_af_generalized_power_mean(float a,float b,float order,float weight){float x=log(clamp(a,1e-4,1e4)),y=log(clamp(b,1e-4,1e4));if(weight<=0.)return MakerAF_generalized_power_mean(exp(x));if(weight>=1.)return MakerAF_generalized_power_mean(exp(y));float p=order;if(abs(p)<.001)return MakerAF_generalized_power_mean(exp(mix(x,y,weight)));float m=max(p*x,p*y);return MakerAF_generalized_power_mean(exp((m+log(mix(exp(p*x-m),exp(p*y-m),weight)))/p));\n}",
+  "glsl_outputs": {
+    "response": "maker_af_generalized_power_mean({a},{b},{order},{weight}).response"
+  }
+}

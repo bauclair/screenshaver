@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.velvet_fabric_sheen_response",
+  "name": "Velvet and Fabric Sheen Response",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Artistic grazing-angle fabric sheen with retro-facing half-vector distribution.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "light_direction",
+      "name": "Light Direction",
+      "type": "vec3",
+      "default": "vec3(0.4,0.5,1)"
+    },
+    {
+      "id": "view_direction",
+      "name": "View Direction",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "roughness",
+      "name": "Roughness",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.05,
+      "max": 1
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "sheen",
+      "name": "Sheen",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_velvet_fabric_sheen_response {vec3 color;float sheen;};\nMakerAD_velvet_fabric_sheen_response maker_ad_velvet_fabric_sheen_response(vec3 surface_normal,vec3 light_direction,vec3 view_direction,vec3 light_color,float roughness,float strength){vec3 n=surface_normal/max(length(surface_normal),1e-6),l=light_direction/max(length(light_direction),1e-6),v=view_direction/max(length(view_direction),1e-6);float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.);if(nl<=0.||nv<=0.)return MakerAD_velvet_fabric_sheen_response(vec3(0),0.);vec3 h=normalize(l+v);float nh=clamp(dot(n,h),0.,1.);float d=(2.+1./roughness)*pow(max(0.,1.-nh*nh),.5/roughness)/6.2831853;float f=strength*d*nl/max(4.*(nl+nv-nl*nv),.001);return MakerAD_velvet_fabric_sheen_response(light_color*f,f);\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_velvet_fabric_sheen_response({surface_normal},{light_direction},{view_direction},{light_color},{roughness},{strength}).color",
+    "sheen": "maker_ad_velvet_fabric_sheen_response({surface_normal},{light_direction},{view_direction},{light_color},{roughness},{strength}).sheen"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.noise.hybrid_multifractal_noise_2d",
+  "name": "Hybrid Multifractal Noise 2D",
+  "category": "Noise",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Octave contributions modulated by previous signal values rather than fixed additive FBM weights.",
+  "uses": "Stateless procedural texture and flow.",
+  "notes": "Bounded procedural evaluation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "vec2(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 3,
+      "min": 0.05,
+      "max": 32
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "octaves",
+      "name": "Octaves",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "persistence",
+      "name": "Persistence",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.1,
+      "max": 0.8
+    },
+    {
+      "id": "lacunarity",
+      "name": "Lacunarity",
+      "type": "float",
+      "default": 2,
+      "min": 1.2,
+      "max": 3
+    },
+    {
+      "id": "offset",
+      "name": "Offset",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1.5
+    }
+  ],
+  "outputs": [
+    {
+      "id": "noise",
+      "name": "Noise",
+      "type": "float"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized",
+      "type": "float"
+    }
+  ],
+  "helpers": "float maker_ag_hybrid_multifractal_noise_2d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_hybrid_multifractal_noise_2d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_hybrid_multifractal_noise_2d_H(i+b,s);}return 2.*r-1.;}\nstruct MakerAG_hybrid_multifractal_noise_2d {float noise;float normalized;};\nMakerAG_hybrid_multifractal_noise_2d maker_ag_hybrid_multifractal_noise_2d(vec2 position,float scale,float seed,float octaves,float persistence,float lacunarity,float offset){vec3 p=clamp(vec3(position,0)*scale,vec3(-1000),vec3(1000));float sum=max(0.,maker_ag_hybrid_multifractal_noise_2d_V(p,seed)+offset),w=clamp(sum,0.,1.),a=persistence;for(int i=1;i<6;i++){if(i>=int(octaves+.5))break;p*=lacunarity;float v=maker_ag_hybrid_multifractal_noise_2d_V(p,seed+float(i)*17.)+offset;sum+=a*w*v;w=clamp(w*v,0.,1.);a*=persistence;}return MakerAG_hybrid_multifractal_noise_2d(sum,clamp(sum/(1.+abs(sum)),0.,1.));\n}",
+  "glsl_outputs": {
+    "noise": "maker_ag_hybrid_multifractal_noise_2d({position},{scale},{seed},{octaves},{persistence},{lacunarity},{offset}).noise",
+    "normalized": "maker_ag_hybrid_multifractal_noise_2d({position},{scale},{seed},{octaves},{persistence},{lacunarity},{offset}).normalized"
+  }
+}

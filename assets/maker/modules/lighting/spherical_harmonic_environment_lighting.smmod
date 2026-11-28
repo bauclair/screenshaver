@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.spherical_harmonic_environment_lighting",
+  "name": "Spherical Harmonic Environment Lighting",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "First and second order real spherical harmonic irradiance expansion; RGB coefficients supplied by graph.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "constant_color",
+      "name": "Constant Color",
+      "type": "vec3",
+      "default": "vec3(.6)"
+    },
+    {
+      "id": "x_color",
+      "name": "X Color",
+      "type": "vec3",
+      "default": "vec3(.15,0,0)"
+    },
+    {
+      "id": "y_color",
+      "name": "Y Color",
+      "type": "vec3",
+      "default": "vec3(0,.2,0)"
+    },
+    {
+      "id": "z_color",
+      "name": "Z Color",
+      "type": "vec3",
+      "default": "vec3(0,0,.2)"
+    },
+    {
+      "id": "quadrupole_color",
+      "name": "Quadrupole Color",
+      "type": "vec3",
+      "default": "vec3(.1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_spherical_harmonic_environment_lighting {vec3 color;float intensity;};\nMakerAD_spherical_harmonic_environment_lighting maker_ad_spherical_harmonic_environment_lighting(vec3 surface_normal,vec3 constant_color,vec3 x_color,vec3 y_color,vec3 z_color,vec3 quadrupole_color,float strength){vec3 n=surface_normal/max(length(surface_normal),1e-6);vec3 c=max(vec3(0),.28209479*constant_color+.48860251*(n.x*x_color+n.y*y_color+n.z*z_color)+.31539156*(3.*n.z*n.z-1.)*quadrupole_color)*strength;return MakerAD_spherical_harmonic_environment_lighting(c,dot(c,vec3(.2126,.7152,.0722)));\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_spherical_harmonic_environment_lighting({surface_normal},{constant_color},{x_color},{y_color},{z_color},{quadrupole_color},{strength}).color",
+    "intensity": "maker_ad_spherical_harmonic_environment_lighting({surface_normal},{constant_color},{x_color},{y_color},{z_color},{quadrupole_color},{strength}).intensity"
+  }
+}

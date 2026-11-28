@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.perceptually_uniform_color_gradient",
+  "name": "Perceptually Uniform Color Gradient",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Interpolate two linear RGB endpoints in Oklab; clip out-of-gamut results.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "0.5"
+    },
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "vec3",
+      "default": "vec3(.05,.1,.8)"
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "vec3",
+      "default": "vec3(1,.4,.05)"
+    }
+  ],
+  "parameters": [],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAE_perceptually_uniform_color_gradient {vec3 color;};\nMakerAE_perceptually_uniform_color_gradient maker_ae_perceptually_uniform_color_gradient(float value,vec3 color_a,vec3 color_b){mat3 m=mat3(.4122214708,.2119034982,.0883024619,.5363325363,.6806995451,.2817188376,.0514459929,.1073969566,.6299787005);mat3 n=mat3(.2104542553,1.9779984951,.0259040371,.7936177850,-2.4285922050,.7827717662,-.0040720468,.4505937099,-.8086757660);mat3 p=mat3(1,1,1,.3963377774,-.1055613458,-.0894841775,.2158037573,-.0638541728,-1.2914855480);mat3 q=mat3(4.0767416621,-1.2684380046,-.0041960863,-3.3077115913,2.6097574011,-.7034186147,.2309699292,-.3413193965,1.7076147010);vec3 a=n*pow(max(m*color_a,vec3(0)),vec3(1./3.)),b=n*pow(max(m*color_b,vec3(0)),vec3(1./3.));vec3 v=p*mix(a,b,clamp(value,0.,1.));return MakerAE_perceptually_uniform_color_gradient(clamp(q*(v*v*v),0.,1.));\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_perceptually_uniform_color_gradient({value},{color_a},{color_b}).color"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.noise.curl_noise_field_3d",
+  "name": "Curl Noise Field 3D",
+  "category": "Noise",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Central-difference curl of three independent smooth random potentials; approximately divergence-free.",
+  "uses": "Stateless procedural texture and flow.",
+  "notes": "Bounded procedural evaluation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 3,
+      "min": 0.05,
+      "max": 32
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "velocity",
+      "name": "Velocity",
+      "type": "vec3"
+    },
+    {
+      "id": "speed",
+      "name": "Speed",
+      "type": "float"
+    }
+  ],
+  "helpers": "float maker_ag_curl_noise_field_3d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_curl_noise_field_3d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_curl_noise_field_3d_H(i+b,s);}return 2.*r-1.;}\nvec3 maker_ag_curl_noise_field_3d_P(vec3 p,float s){return vec3(maker_ag_curl_noise_field_3d_V(p,s),maker_ag_curl_noise_field_3d_V(p,s+31.),maker_ag_curl_noise_field_3d_V(p,s+73.));}\nstruct MakerAG_curl_noise_field_3d {vec3 velocity;float speed;};\nMakerAG_curl_noise_field_3d maker_ag_curl_noise_field_3d(vec3 position,float scale,float seed,float strength){vec3 p=clamp(position*scale,vec3(-1e4),vec3(1e4));float h=.01;vec3 x=vec3(h,0,0),y=x.yxz,z=x.yzx;vec3 dx=(maker_ag_curl_noise_field_3d_P(p+x,seed)-maker_ag_curl_noise_field_3d_P(p-x,seed))/(2.*h),dy=(maker_ag_curl_noise_field_3d_P(p+y,seed)-maker_ag_curl_noise_field_3d_P(p-y,seed))/(2.*h),dz=(maker_ag_curl_noise_field_3d_P(p+z,seed)-maker_ag_curl_noise_field_3d_P(p-z,seed))/(2.*h);vec3 v=strength*scale*vec3(dy.z-dz.y,dz.x-dx.z,dx.y-dy.x);return MakerAG_curl_noise_field_3d(v,length(v));\n}",
+  "glsl_outputs": {
+    "velocity": "maker_ag_curl_noise_field_3d({position},{scale},{seed},{strength}).velocity",
+    "speed": "maker_ag_curl_noise_field_3d({position},{scale},{seed},{strength}).speed"
+  }
+}

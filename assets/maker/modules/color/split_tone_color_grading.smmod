@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.split_tone_color_grading",
+  "name": "Split-Tone Color Grading",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Blend shadow and highlight tints using luminance-dependent weighting.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    },
+    {
+      "id": "shadow_color",
+      "name": "Shadow Color",
+      "type": "vec3",
+      "default": "vec3(.5,.7,1)"
+    },
+    {
+      "id": "highlight_color",
+      "name": "Highlight Color",
+      "type": "vec3",
+      "default": "vec3(1,.8,.5)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "balance",
+      "name": "Balance",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "softness",
+      "name": "Softness",
+      "type": "float",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 1
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAE_split_tone_color_grading {vec3 color;};\nMakerAE_split_tone_color_grading maker_ae_split_tone_color_grading(vec3 source_color,vec3 shadow_color,vec3 highlight_color,float balance,float softness,float strength){vec3 w=vec3(.2126,.7152,.0722);float t=smoothstep(balance-softness,balance+softness,dot(source_color,w));return MakerAE_split_tone_color_grading(source_color*mix(vec3(1),mix(shadow_color,highlight_color,t),strength));\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_split_tone_color_grading({source_color},{shadow_color},{highlight_color},{balance},{softness},{strength}).color"
+  }
+}

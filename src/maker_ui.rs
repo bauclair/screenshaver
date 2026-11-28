@@ -613,6 +613,56 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.lighting.analytical_subsurface_scattering_response" => (4096, 1),
         "screenshaver.lighting.pearlescent_material_response" => (2048, 1),
         "screenshaver.lighting.oren_nayar_diffuse_lighting" => (4096, 1),
+        "screenshaver.animation.damped_spring_animation_response" => (8192, 1),
+        "screenshaver.animation.generalized_adsr_envelope" => (8192, 1),
+        "screenshaver.animation.cubic_bezier_timing_curve" => (32768, 1),
+        "screenshaver.animation.multi_harmonic_temporal_oscillator" => (8192, 1),
+        "screenshaver.animation.quasiperiodic_temporal_controller" => (8192, 1),
+        "screenshaver.animation.asymmetric_cycle_controller" => (8192, 1),
+        "screenshaver.animation.temporal_wave_packet_envelope" => (8192, 1),
+        "screenshaver.animation.periodic_temporal_chirp" => (8192, 1),
+        "screenshaver.animation.spatially_propagating_animation_phase" => (8192, 1),
+        "screenshaver.animation.generalized_temporal_phase_sequencer" => (8192, 1),
+        "screenshaver.noise.wavelet_noise_approximation_2d" => (262144, 1),
+        "screenshaver.noise.sparse_convolution_noise_2d" => (65536, 1),
+        "screenshaver.noise.sparse_convolution_noise_3d" => (131072, 1),
+        "screenshaver.noise.curl_noise_field_2d" => (131072, 1),
+        "screenshaver.noise.curl_noise_field_3d" => (524288, 1),
+        "screenshaver.noise.hybrid_multifractal_noise_2d" => (262144, 1),
+        "screenshaver.noise.heterogeneous_terrain_noise_3d" => (262144, 1),
+        "screenshaver.noise.seamless_periodic_gradient_noise_2d" => (32768, 1),
+        "screenshaver.noise.seamless_looping_noise_2d" => (32768, 1),
+        "screenshaver.noise.procedural_impulse_noise_2d" => (65536, 1),
+        "screenshaver.math.generalized_smooth_minimum_maximum" => (8192, 1),
+        "screenshaver.math.generalized_power_mean" => (8192, 1),
+        "screenshaver.math.wavelet_basis_response" => (8192, 1),
+        "screenshaver.math.error_function_response" => (8192, 1),
+        "screenshaver.math.lambert_w_function_response" => (65536, 1),
+        "screenshaver.math.generalized_quantization_response" => (8192, 1),
+        "screenshaver.math.continued_fraction_response" => (32768, 1),
+        "screenshaver.math.softmax_weight_distribution" => (8192, 1),
+        "screenshaver.color.perceptually_uniform_color_gradient" => (8192, 1),
+        "screenshaver.color.cubehelix_color_palette" => (8192, 1),
+        "screenshaver.color.spectral_wavelength_color_response" => (8192, 1),
+        "screenshaver.color.chromatic_adaptation_transformation" => (8192, 1),
+        "screenshaver.color.lift_gamma_gain_color_grading" => (8192, 1),
+        "screenshaver.color.asc_cdl_color_transformation" => (8192, 1),
+        "screenshaver.color.selective_hue_range_adjustment" => (8192, 1),
+        "screenshaver.color.split_tone_color_grading" => (8192, 1),
+        "screenshaver.color.luminance_based_color_quantization" => (8192, 1),
+        "screenshaver.color.ordered_color_dithering" => (8192, 1),
+        "screenshaver.color.perceptual_gamut_compression" => (65536, 1),
+        "screenshaver.color.polynomial_color_palette" => (8192, 1),
+        "screenshaver.lighting.conductor_fresnel_rgb_response" => (8192, 1),
+        "screenshaver.lighting.ward_anisotropic_specular_response" => (8192, 1),
+        "screenshaver.lighting.velvet_fabric_sheen_response" => (8192, 1),
+        "screenshaver.lighting.clearcoat_layer_lighting" => (8192, 1),
+        "screenshaver.lighting.spherical_harmonic_environment_lighting" => (8192, 1),
+        "screenshaver.lighting.analytical_spotlight_illumination" => (8192, 1),
+        "screenshaver.lighting.analytical_tube_light_response" => (32768, 1),
+        "screenshaver.lighting.analytical_disk_light_response" => (65536, 1),
+        "screenshaver.lighting.atmospheric_height_fog" => (8192, 1),
+        "screenshaver.lighting.two_tone_gooch_shading" => (4096, 1),
         "screenshaver.lighting.anisotropic_microfacet_lighting" => (8192, 1),
         "screenshaver.lighting.birefringent_retardation_color" => (8192, 1),
         "screenshaver.fields.analytical_optical_caustic_field" => (262144, 1),
@@ -3870,19 +3920,23 @@ impl MakerUi {
                         }
                     }
                     ui.add_space(14.0);
-                    let start_discovery_clicked = ui.horizontal(|ui| {
+                    let discovery_active = connection_search.is_some() || !candidate_jobs.is_empty();
+                    let discovery_clicked = ui.horizontal(|ui| {
                         let button_width = 210.0;
                         ui.add_space(((ui.available_width() - button_width) * 0.5).max(0.0));
                         ui.add_sized(
                             [button_width, 42.0],
                             egui::Button::new(
-                                egui::RichText::new(if *candidate_mode == 2 { "Start Discovery" } else { "Discover parameters" })
+                                egui::RichText::new(if discovery_active { "Cancel Discovery" } else { "Start Discovery" })
                                     .size(18.0)
                                     .strong(),
                             ),
                         ).clicked()
                     }).inner;
-                    if start_discovery_clicked {
+                    if discovery_clicked && discovery_active {
+                        *connection_search=None;*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();
+                        *candidate_notice="Discovery cancelled; completed thumbnails preserved".into();
+                    } else if discovery_clicked {
                         candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*analysis_request=None;*analysis=None;*candidate_selected=None;
                         *candidate_base=Some(graph.clone());
                         *connection_search=None;*candidate_evaluated=0;*candidate_glsl_capable=0;*candidate_rejections=0;*candidate_uniform=0;*candidate_glsl_errors=0;*candidate_render_errors=0;
@@ -3901,12 +3955,6 @@ impl MakerUi {
                                 connection_candidate:false,
                             }).collect();
                             *candidate_notice=format!("Evaluating {count} parameter combinations...");
-                        }
-                    }
-                    if connection_search.is_some() || !candidate_jobs.is_empty(){
-                        if ui.button("Cancel discovery").clicked(){
-                            *connection_search=None;*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();
-                            *candidate_notice="Discovery cancelled; completed thumbnails preserved".into();
                         }
                     }
                     if let Some(search)=connection_search.as_ref(){

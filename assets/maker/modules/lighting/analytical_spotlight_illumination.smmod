@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.analytical_spotlight_illumination",
+  "name": "Analytical Spotlight Illumination",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Soft cone spotlight with inverse-square regularized attenuation.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(0)"
+    },
+    {
+      "id": "light_position",
+      "name": "Light Position",
+      "type": "vec3",
+      "default": "vec3(0,0,3)"
+    },
+    {
+      "id": "axis",
+      "name": "Axis",
+      "type": "vec3",
+      "default": "vec3(0,0,-1)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "inner_angle",
+      "name": "Inner Angle",
+      "type": "float",
+      "default": 20,
+      "min": 0,
+      "max": 85
+    },
+    {
+      "id": "outer_angle",
+      "name": "Outer Angle",
+      "type": "float",
+      "default": 35,
+      "min": 1,
+      "max": 89
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 4,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "distance_floor",
+      "name": "Distance Floor",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "cone_mask",
+      "name": "Cone Mask",
+      "type": "float"
+    },
+    {
+      "id": "direction",
+      "name": "Direction",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAD_analytical_spotlight_illumination {vec3 color;float cone_mask;vec3 direction;};\nMakerAD_analytical_spotlight_illumination maker_ad_analytical_spotlight_illumination(vec3 surface_normal,vec3 position,vec3 light_position,vec3 axis,vec3 light_color,float inner_angle,float outer_angle,float strength,float distance_floor){vec3 q=light_position-position;float r=length(q);vec3 l=q/max(r,1e-6),a=axis/max(length(axis),1e-6),n=surface_normal/max(length(surface_normal),1e-6);float outer=cos(radians(max(inner_angle+.1,outer_angle))),inner=cos(radians(inner_angle));float m=smoothstep(outer,inner,dot(-l,a));return MakerAD_analytical_spotlight_illumination(light_color*strength*m*max(dot(n,l),0.)/max(r*r,distance_floor*distance_floor),m,l);\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_analytical_spotlight_illumination({surface_normal},{position},{light_position},{axis},{light_color},{inner_angle},{outer_angle},{strength},{distance_floor}).color",
+    "cone_mask": "maker_ad_analytical_spotlight_illumination({surface_normal},{position},{light_position},{axis},{light_color},{inner_angle},{outer_angle},{strength},{distance_floor}).cone_mask",
+    "direction": "maker_ad_analytical_spotlight_illumination({surface_normal},{position},{light_position},{axis},{light_color},{inner_angle},{outer_angle},{strength},{distance_floor}).direction"
+  }
+}

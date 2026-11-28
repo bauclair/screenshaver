@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.conductor_fresnel_rgb_response",
+  "name": "Conductor Fresnel RGB Response",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Unpolarized conductor Fresnel reflectance using RGB optical constants eta and extinction k.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "view_direction",
+      "name": "View Direction",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "eta",
+      "name": "Eta",
+      "type": "vec3",
+      "default": "vec3(0.2,0.9,1.1)"
+    },
+    {
+      "id": "extinction",
+      "name": "Extinction",
+      "type": "vec3",
+      "default": "vec3(3.9,2.5,2.1)"
+    }
+  ],
+  "parameters": [],
+  "outputs": [
+    {
+      "id": "reflectance",
+      "name": "Reflectance",
+      "type": "vec3"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_conductor_fresnel_rgb_response {vec3 reflectance;float intensity;};\nMakerAD_conductor_fresnel_rgb_response maker_ad_conductor_fresnel_rgb_response(vec3 surface_normal,vec3 view_direction,vec3 eta,vec3 extinction){float c=clamp(dot(surface_normal/max(length(surface_normal),1e-6),view_direction/max(length(view_direction),1e-6)),0.,1.);vec3 e=max(eta,vec3(.001)),k=max(extinction,vec3(0));float s=1.-c*c;vec3 a2b2=sqrt(pow(e*e-k*k-vec3(s),vec3(2))+4.*e*e*k*k),a=sqrt(max(vec3(0),.5*(a2b2+e*e-k*k-vec3(s))));vec3 t=a2b2+c*c,u=2.*c*a;vec3 rs=(t-u)/max(t+u,vec3(1e-6));vec3 p=c*c*a2b2+s*s,q=u*s;vec3 rp=rs*(p-q)/max(p+q,vec3(1e-6));vec3 f=clamp(.5*(rs+rp),0.,1.);return MakerAD_conductor_fresnel_rgb_response(f,dot(f,vec3(.2126,.7152,.0722)));\n}",
+  "glsl_outputs": {
+    "reflectance": "maker_ad_conductor_fresnel_rgb_response({surface_normal},{view_direction},{eta},{extinction}).reflectance",
+    "intensity": "maker_ad_conductor_fresnel_rgb_response({surface_normal},{view_direction},{eta},{extinction}).intensity"
+  }
+}

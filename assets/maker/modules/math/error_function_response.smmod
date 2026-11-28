@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.error_function_response",
+  "name": "Error Function Response",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#527D94",
+  "description": "Approximate Gaussian error function and complementary response; analytic derivative.",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 16
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "float",
+      "default": 0,
+      "min": -8,
+      "max": 8
+    }
+  ],
+  "outputs": [
+    {
+      "id": "response",
+      "name": "Response",
+      "type": "float"
+    },
+    {
+      "id": "complement",
+      "name": "Complement",
+      "type": "float"
+    },
+    {
+      "id": "derivative",
+      "name": "Derivative",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_error_function_response {float response;float complement;float derivative;};\nMakerAF_error_function_response maker_af_error_function_response(float value,float scale,float center){float x=clamp((value-center)*scale,-8.,8.),t=1./(1.+.3275911*abs(x));float r=sign(x)*(1.-(((((1.061405429*t-1.453152027)*t+1.421413741)*t-.284496736)*t+.254829592)*t)*exp(-x*x));return MakerAF_error_function_response(r,1.-r,1.128379167*exp(-x*x)*scale);\n}",
+  "glsl_outputs": {
+    "response": "maker_af_error_function_response({value},{scale},{center}).response",
+    "complement": "maker_af_error_function_response({value},{scale},{center}).complement",
+    "derivative": "maker_af_error_function_response({value},{scale},{center}).derivative"
+  }
+}
