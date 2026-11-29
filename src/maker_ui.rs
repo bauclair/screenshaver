@@ -2788,7 +2788,7 @@ impl MakerUi {
         let output=self.context.run(input,|ctx|{
             if *reset_enumeration_confirm {
                 egui::Window::new(maker_text("maker.ui.5c2959a878b9", "Reset Enumeration?")).collapsible(false).resizable(false).show(ctx,|ui|{
-                    ui.label(format!("Reset enumeration for {}–{} wire connections?", *min_wire_connections,*max_wire_connections));
+                    ui.label(maker_text("maker.interface4.15", "Reset enumeration for {0}–{1} wire connections?").replace("{0}", &(*min_wire_connections).to_string()).replace("{1}", &(*max_wire_connections).to_string()));
                     ui.label(maker_text("maker.ui.afc6fda500fb", "Only the checkpoint for this wire range will be discarded."));
                     ui.label(maker_text("maker.ui.23b5311b4e1b", "Saved projects, exported shaders and module definitions will not be deleted."));
                     ui.horizontal(|ui|{
@@ -2962,7 +2962,7 @@ impl MakerUi {
             if *delete_project_confirm {
                 egui::Window::new(maker_text("maker.ui.7c883d43d338", "Delete Maker Project")).collapsible(false).resizable(false).show(ctx,|ui|{
                     if let Some(path)=project_path.clone(){
-                        ui.label(format!("Permanently delete project file {}?",path.display()));
+                        ui.label(maker_text("maker.interface4.16", "Permanently delete project file {0}?").replace("{0}", &(path.display()).to_string()));
                         ui.label(maker_text("maker.ui.c203874718f9", "The current graph will remain open."));
                         ui.horizontal(|ui|{
                             if ui.button(maker_text("maker.ui.862996056422", "Delete Project")).clicked(){
@@ -2983,7 +2983,7 @@ impl MakerUi {
                     ui.label("Batch 07 · field traversal + anchored parameter editor");ui.separator();
                     ui.label(maker_text("maker.dynamic.35", "Nodes: {0} / Connections: {1}").replace("{0}", &(graph.nodes.len()).to_string()).replace("{1}", &(graph.connections.len()).to_string()));ui.separator();
                     ui.monospace(format!("Zoom: {:.0}%", *canvas_zoom * 100.0))
-                        .on_hover_text("Current Node Graph viewport zoom (100% = actual graph scale)");
+                        .on_hover_text(maker_text("maker.interface4.1", "Current Node Graph viewport zoom (100% = actual graph scale)"));
                     ui.separator();
                     // Graph coordinates use logical graph pixels: they are stable
                     // across viewport zoom and SDL display scaling. The cursor
@@ -3000,7 +3000,7 @@ impl MakerUi {
                     let graph_width=(workspace_max[0]-workspace_min[0]).max(0.0);
                     let graph_height=(workspace_max[1]-workspace_min[1]).max(0.0);
                     ui.monospace(format!("Graph X: {:.0}  Y: {:.0} px",graph_width,graph_height))
-                        .on_hover_text("Current expandable graph workspace width × height in logical graph pixels; expands as you navigate");
+                        .on_hover_text(maker_text("maker.interface4.2", "Current expandable graph workspace width × height in logical graph pixels; expands as you navigate"));
                     ui.separator();
                     if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,format!("GLSL: {}",e));}
                     else if let Some(warning)=resolution_warning{ui.colored_label(egui::Color32::from_rgb(255,190,70),warning);}
@@ -3017,7 +3017,7 @@ impl MakerUi {
                 ui.label(egui::RichText::new(maker_text("maker.module_library", "Module Library")).heading());
                 ui.separator();
                 ui.horizontal(|ui|{
-                    ui.small(format!("{} modules", maker_library::get().modules.values().filter(|m| !m.terminal).count()));
+                    ui.small(maker_text("maker.interface4.19", "Modules: {0}").replace("{0}", &(maker_library::get().modules.values().filter(|m| !m.terminal).count()).to_string()));
                 });
                 ui.horizontal(|ui|{
                     // Bulk addition excludes Universal Test and never duplicates modules
@@ -3059,13 +3059,13 @@ impl MakerUi {
                 let searching=!search_term.is_empty();
                 ui.add_enabled_ui(!searching, |ui| {
                 ui.horizontal(|ui|{
-                    if ui.small_button("Expand All").clicked(){
+                    if ui.small_button(maker_text("maker.interface4.3", "Expand All")).clicked(){
                         for category in maker_library::get().categories.values(){
                             library_expanded.insert(category.clone(),true);
                         }
                         library_expanded.insert("third-party".to_owned(),true);
                     }
-                    if ui.small_button("Contract All").clicked(){
+                    if ui.small_button(maker_text("maker.interface4.4", "Contract All")).clicked(){
                         for category in maker_library::get().categories.values(){
                             library_expanded.insert(category.clone(),false);
                         }
@@ -3073,7 +3073,7 @@ impl MakerUi {
                     }
                 });
                 }); // Preserve expansion settings while search is active.
-                ui.small("Add nodes to the graph:");
+                ui.small(maker_text("maker.interface4.5", "Add nodes to the graph:"));
                 // Keep the category list scrollable within the library panel.
                 // Without a ScrollArea, lower categories can be clipped and
                 // their buttons cannot receive pointer input.
@@ -3281,7 +3281,7 @@ impl MakerUi {
                     *status=format!("Added {added} {display} modules without connections");
                 }
                     }); // category scroll area
-                ui.separator();ui.small("Drag from an output port to a compatible input, or click output then input. Outputs support fan-out; each input has one source.");
+                ui.separator();ui.small(maker_text("maker.interface4.6", "Drag from an output port to a compatible input, or click output then input. Outputs support fan-out; each input has one source."));
                 if let Some((id,port))=*pending{ui.label(format!("Source: node #{id}, port {port}"));if ui.button(maker_text("maker.ui.404cc165561c", "Cancel connection")).clicked(){*pending=None;*dragging_wire=None;}}
             });
             if let Some(action)=*unsaved_action {
@@ -3291,7 +3291,7 @@ impl MakerUi {
                     .collapsible(false).resizable(false).default_width(390.0)
                     .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO)
                     .show(ctx,|ui|{
-                        ui.label(format!("Save changes to {}.smprj before continuing?",project_name));
+                        ui.label(maker_text("maker.interface4.17", "Save changes to {0}.smprj before continuing?").replace("{0}", &(project_name).to_string()));
                         ui.label(maker_text("maker.ui.84d7179bd149", "Discard will lose changes made since the last save."));
                         ui.horizontal(|ui|{
                             if ui.button(maker_text("maker.ui.1509f561f241", "Save")).clicked(){
@@ -3586,7 +3586,7 @@ impl MakerUi {
                                             // A separate hit target closes this tab without treating the X as a selection click.
                                             // The existing close command handles dirty-state confirmation and Save/Discard/Cancel.
                                             if ui.small_button("×")
-                                                .on_hover_text(format!("Close {title}"))
+                                                .on_hover_text(maker_text("maker.interface4.18", "Close {0}").replace("{0}", &(title).to_string()))
                                                 .clicked() {
                                                 requested_close_tab_index = Some(index);
                                             }
@@ -3877,18 +3877,18 @@ impl MakerUi {
                             if search.generated>0 && *candidate_glsl_capable<*max_candidates {
                                 *candidate_jobs=std::mem::take(&mut search.selected_jobs);
                                 search.gpu_started=true;
-                                *candidate_notice=format!("GPU batch queued: {} graphs; GLSL-capable {} / {}",candidate_jobs.len(),*candidate_glsl_capable,*max_candidates);
+                                *candidate_notice=maker_text("maker.interface4.22", "GPU batch queued: {0} graphs; GLSL-capable {1} / {2}").replace("{0}", &(candidate_jobs.len()).to_string()).replace("{1}", &(*candidate_glsl_capable).to_string()).replace("{2}", &(*max_candidates).to_string());
                             } else if search.generated==0 {
                                 search.gpu_started=true;
                             }
 
-                            ui.small(format!("CPU discovery complete: {} selected graphs (raw storage ceiling: {}). No GLSL generated.",search.generated,MAX_RAW_GRAPHS));
+                            ui.small(maker_text("maker.interface4.21", "CPU discovery complete: {0} selected graphs (raw storage ceiling: {1}). No GLSL generated.").replace("{0}", &(search.generated).to_string()).replace("{1}", &(MAX_RAW_GRAPHS).to_string()));
                             ui.small(format!("Qualified: {} · deferred for complexity: {} · source score: {}..{} · runtime estimate: {}..{}",
                                 search.generated,search.deferred_complexity,
                                 if search.min_source_cost==u64::MAX {0}else{search.min_source_cost},search.max_source_cost,
                                 if search.min_runtime_cost==u64::MAX {0}else{search.min_runtime_cost},search.max_runtime_cost));
                             if search.generated==0 {
-                                ui.colored_label(egui::Color32::YELLOW,"No candidates passed the source-size and runtime-risk guards; GPU evaluation is unavailable for this batch.");
+                                ui.colored_label(egui::Color32::YELLOW,maker_text("maker.interface4.13", "No candidates passed the source-size and runtime-risk guards; GPU evaluation is unavailable for this batch."));
                             }
                         }
                     }
@@ -3899,9 +3899,7 @@ impl MakerUi {
                         ui.small(format!("GLSL-capable: {} / {} · rejected: {} uniform · {} GLSL · {} render",*candidate_glsl_capable,*max_candidates,*candidate_uniform,*candidate_glsl_errors,*candidate_render_errors));
                     }
                     if !candidate_notice.is_empty(){ui.small(candidate_notice.as_str());}
-                    ui.label(format!("{} visible · {} pending",
-                        candidates.len(),
-                        candidate_jobs.len()));
+                    ui.label(maker_text("maker.interface4.20", "Visible: {0} · pending: {1}").replace("{0}", &(candidates.len()).to_string()).replace("{1}", &(candidate_jobs.len()).to_string()));
                     if let Some(report)=analysis.as_ref(){
                         ui.separator();ui.strong(maker_text("maker.detail.analysis", "Analysis: {0}").replace("{0}", &report.name.to_string()));
                         let report_text=report.lines.join("\n");
@@ -3909,7 +3907,7 @@ impl MakerUi {
                         egui::ScrollArea::vertical().max_height(190.0).show(ui,|ui|{
                             for line in &report.lines {ui.small(line);}
                         });
-                    } else if analysis_request.is_some(){ui.small("Analyzing candidate...");}
+                    } else if analysis_request.is_some(){ui.small(maker_text("maker.interface4.7", "Analyzing candidate..."));}
                     // The Inspector controls use a dedicated foreground layer to
                     // protect them from graph-node hit testing. In egui 0.33 that
                     // layer can prevent the nested ScrollArea from claiming wheel
@@ -4052,14 +4050,14 @@ impl MakerUi {
                                     },candidate_score(candidate,*candidate_sort)*100.0));
                                 }
                                 ui.horizontal(|ui|{
-                                    if ui.small_button("Analyze").clicked(){*analysis_request=Some(index);*analysis=None;}
+                                    if ui.small_button(maker_text("maker.interface4.8", "Analyze")).clicked(){*analysis_request=Some(index);*analysis=None;}
                                 });
                             });
                             }); // Stable candidate-specific egui ID scope.
                         }
                     });
                 ui.separator();ui.label(maker_text("maker.ui.0044513e75c3", "Graph status"));
-                match graph.validate(){Ok(())=>{ui.small("Typed connections valid; no cycles");},Err(e)=>{ui.colored_label(egui::Color32::LIGHT_RED,e);}}
+                match graph.validate(){Ok(())=>{ui.small(maker_text("maker.interface4.9", "Typed connections valid; no cycles"));},Err(e)=>{ui.colored_label(egui::Color32::LIGHT_RED,e);}}
                 });
             });
             // Keep the preview panel allocated at its existing height even when
@@ -4109,7 +4107,7 @@ impl MakerUi {
                     }
                     ui.strong(maker_text("maker.live_preview", "Live Shader Preview"));
                     if *preview_active {
-                        ui.small("Graph-generated GLSL 330 core · preview retains last valid program on errors");
+                        ui.small(maker_text("maker.interface4.10", "Graph-generated GLSL 330 core · preview retains last valid program on errors"));
                     }
                     // The renderer must not draw into the reserved, blank panel
                     // after Close Project. Its geometry remains unchanged.
@@ -4319,7 +4317,7 @@ impl MakerUi {
                                     egui::Align2::LEFT_CENTER,display_title,title_font,
                                     if is_unresolved {egui::Color32::WHITE} else {node_header_foreground(module)});
                                 let header_response=header_response.on_hover_text(
-                                    format!("{}{}\nCreated by: {}{}{}\nDrag title bar to move the module",title,node_tooltip_category(module),module.created_by,module.creator_email.as_ref().map(|email|format!("\nCreator Email: {email}")).unwrap_or_default(),module.attributed_to.iter().map(|name|format!("\nAttributed to: {name}")).collect::<String>())
+                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string())
                                 );
                                 if header_response.clicked() {
                                     *selected=Some(id);
@@ -4333,7 +4331,7 @@ impl MakerUi {
                                 // All editable values live exclusively in the attached editor.
                                 // The compact node exposes only a Parameters link.
                                 if !module.parameters.is_empty() {
-                                    let response = ui.small_button("⚙ Parameters ↗")
+                                    let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
                                         .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
                                     if response.clicked() {
                                         *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
@@ -4402,8 +4400,7 @@ impl MakerUi {
                                         // Connector disk is painted on this node's own layer after its frame.
                                         ui.painter().text(center - egui::vec2(11.0* *canvas_zoom,0.0), egui::Align2::RIGHT_CENTER,
                                             name, egui::TextStyle::Small.resolve(ui.style()),ui.visuals().text_color());
-                                        let response = response.on_hover_text(format!(
-                                            "{} output ({})\nMultiple destinations allowed. Click or drag to an input.",name,ty));
+                                        let response = response.on_hover_text(maker_text("maker.interface4.24", "{0} output ({1})\nMultiple destinations allowed. Click or drag to an input.").replace("{0}", &(name).to_string()).replace("{1}", &(ty).to_string()));
                                         if response.drag_started() {
                                             *dragging_wire = Some((id,output_index));
                                             *pending = None;
@@ -5136,7 +5133,7 @@ impl MakerUi {
 fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool){
     let module=node.definition();
     if module.parameters.is_empty(){ui.small(module.description.as_str());}
-    if exploration {ui.small("Test exploration: expanded numeric range (3×), Shift for fine adjustment.");}
+    if exploration {ui.small(maker_text("maker.interface4.12", "Test exploration: expanded numeric range (3×), Shift for fine adjustment."));}
     for p in &module.parameters {
         let Some(value)=node.parameters.get_mut(&p.id) else {continue};
         match p.ty.as_str(){
@@ -5281,15 +5278,15 @@ fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     let Some(port) = node.definition().inputs.get(to_port) else { return "Input port missing".into() };
     let name=&port.name;let ty=&port.ty;
     let occupied = graph.input_connection(to, to_port).is_some();
-    let mut hint = format!("{} input ({})\nOne incoming connection; a new source replaces the old one.", name, ty);
-    if occupied { hint.push_str("\nCurrently connected."); }
+    let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", &(name).to_string()).replace("{1}", &(ty).to_string());
+    if occupied { hint.push_str(&maker_text("maker.interface4.25", "\nCurrently connected.")); }
     if let Some((from, from_port)) = dragging.or(pending) {
         match graph.check_connection(from, from_port, to, to_port) {
-            Ok(()) => hint.push_str("\nCompatible: connect here."),
+            Ok(()) => hint.push_str(&maker_text("maker.interface4.26", "\nCompatible: connect here.")),
             Err(reason) => hint.push_str(&format!("\nCannot connect: {reason}")),
         }
     } else {
-        hint.push_str("\nClick a source output first; click this input without a source to disconnect.");
+        hint.push_str(&maker_text("maker.interface4.27", "\nClick a source output first; click this input without a source to disconnect."));
     }
     hint
 }
@@ -5506,7 +5503,7 @@ fn node_tooltip_category(module: &Module) -> String {
 }
 
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
-    ui.heading(&module.name);ui.small(&module.category);ui.separator();
+    ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
     ui.label(&module.description);ui.add_space(5.0);
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
     if module.inputs.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
