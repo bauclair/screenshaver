@@ -3107,15 +3107,7 @@ impl MakerUi {
                 // independent of the module-button and dock widths.
                 let category_header_font = egui::TextStyle::Button.resolve(ui.style());
                 let category_header_width = grouped.keys().map(|category| {
-                    let display = category.split(|c: char| c == '_' || c == '-' || c == ' ')
-                        .filter(|part| !part.is_empty())
-                        .map(|part| {
-                            let mut chars = part.chars();
-                            match chars.next() {
-                                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-                                None => String::new(),
-                            }
-                        }).collect::<Vec<_>>().join(" ");
+                    let display = maker_category_name(category);
                     ["▶", "▼"].iter().map(|arrow| {
                         ui.painter().layout_no_wrap(
                             format!("{} {}", arrow, display),
@@ -3128,12 +3120,7 @@ impl MakerUi {
                 for (category,modules) in &mut grouped {
                     modules.sort_by(|a,b|a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(||a.id.cmp(&b.id)));
                     // Display capitalization does not change category paths or IDs.
-                    let display=category.split(|c:char|c=='_' || c=='-' || c==' ')
-                        .filter(|part|!part.is_empty())
-                        .map(|part|{
-                            let mut chars=part.chars();
-                            match chars.next(){Some(first)=>format!("{}{}",first.to_uppercase(),chars.as_str()),None=>String::new()}
-                        }).collect::<Vec<_>>().join(" ");
+                    let display = maker_category_name(category);
                     let stored_expanded=library_expanded.entry(category.clone()).or_insert(false);
                     let expanded=searching || *stored_expanded;
                     // The category header and its module buttons share one palette entry.
@@ -3183,7 +3170,7 @@ impl MakerUi {
                     modules_to_add.sort();
                     header_response.context_menu(|ui|{
                         if ui.add_enabled(!modules_to_add.is_empty(),egui::Button::new(
-                            format!("Add all {} modules to Node Graph",display))).clicked(){
+                            maker_text("maker.detail.add_category", "Add all {0} modules to Node Graph").replace("{0}", &display))).clicked(){
                             add_category=true;
                             ui.close_menu();
                         }
@@ -3871,9 +3858,9 @@ impl MakerUi {
                         let total=search.enumeration_start.saturating_add(search.examined as u64);
                         let batch_number=search.enumeration_start / batch_size + 1;
                         let batch_progress=(search.examined as u64).min(batch_size);
-                        ui.label(format!("Total states examined: {}",total));
+                        ui.label(maker_text("maker.detail.examined", "Total states examined: {0}").replace("{0}", &total.to_string()));
                         if let Some(enumerator)=search.canonical.as_ref(){
-                            ui.small(format!("Structurally valid configurations encountered: {}",enumerator.valid()));
+                            ui.small(maker_text("maker.detail.valid", "Structurally valid configurations encountered: {0}").replace("{0}", &enumerator.valid().to_string()));
                         }
                         ui.add(egui::ProgressBar::new(batch_progress as f32 / batch_size as f32)
                             .show_percentage()
@@ -3916,9 +3903,9 @@ impl MakerUi {
                         candidates.len(),
                         candidate_jobs.len()));
                     if let Some(report)=analysis.as_ref(){
-                        ui.separator();ui.strong(format!("Analysis: {}",report.name));
+                        ui.separator();ui.strong(maker_text("maker.detail.analysis", "Analysis: {0}").replace("{0}", &report.name.to_string()));
                         let report_text=report.lines.join("\n");
-                        if ui.small_button("Copy report").clicked(){*pending_clipboard=Some(report_text);}
+                        if ui.small_button(maker_text("maker.detail.copy_report", "Copy report")).clicked(){*pending_clipboard=Some(report_text);}
                         egui::ScrollArea::vertical().max_height(190.0).show(ui,|ui|{
                             for line in &report.lines {ui.small(line);}
                         });
@@ -4056,7 +4043,7 @@ impl MakerUi {
                                         None=>"Motion activity: pending".to_owned(),
                                     });
                                 } else if *candidate_sort==7 {
-                                    ui.small(format!("Wire connections: {}",candidate.connections.len()));
+                                    ui.small(maker_text("maker.detail.wires", "Wire connections: {0}").replace("{0}", &candidate.connections.len().to_string()));
                                 } else if *candidate_sort==8 {
                                     ui.small(if candidate.uses_callable_field {"Callable field: connected"} else {"Callable field: none"});
                                 } else if *candidate_sort!=5 {
@@ -5344,32 +5331,61 @@ const MAKER_CATEGORY_PALETTE: [(u32, bool); 32] = [
     (0xff6000, false), // 32: reserved
 ];
 
-fn maker_category_description(category:&str)->&'static str {
+fn maker_category_name(category: &str) -> String {
     match category {
-        "animation" => "Time-based oscillators, envelopes, timing curves and animation controllers.",
-        "artistic_rendition" => "Procedural illustration, stylization, engraving and other artistic treatments.",
-        "camera" => "Camera paths, orientations and ray projection models.",
-        "color" => "Palettes, gradients, color conversions and grading operations.",
-        "compositing" => "Blend, mask and combine colors, fields and layers.",
-        "coordinates" => "Coordinate systems, spatial mappings, warps and transformations.",
-        "dynamics" => "Analytical motion, flows, chaotic systems and spatial deformation.",
-        "environment" => "Procedural surroundings, sky and environmental effects.",
-        "fields" => "Scalar and spatial fields for procedural structure and shading.",
-        "fractals" => "Recursive and iterative mathematical structures and self-similar patterns.",
-        "geometry" => "Geometric primitives, curves, surfaces, distance fields and spatial constructions.",
-        "lighting" => "Illumination, shadows and analytical shading responses.",
-        "materials" => "Surface reflectance, scattering and material appearance.",
-        "math" => "Mathematical functions, numerical responses and scalar utilities.",
-        "noise" => "Procedural random, coherent and multiscale noise functions.",
-        "optics" => "Refraction, diffraction, interference and other optical phenomena.",
-        "particles" => "Analytical particle distributions and particle-like procedural effects.",
-        "patterns" => "Repeating motifs, tilings, grids and ornamental structures.",
-        "procedural_textures" => "Self-contained mathematical textures without external image assets.",
-        "test" => "Diagnostic modules for testing graph and shader behavior.",
-        "third-party" => "Locally installed community modules not provided by Screenshaver.",
-        "volumetrics" => "Procedural density, fog, gas and volumetric light effects.",
-        "Unresolved" => "Missing or invalid module definitions retained in the current project.",
-        _ => "Other procedural modules.",
+        "animation" => maker_text("maker.category.animation.name", "Animation"),
+        "artistic_rendition" => maker_text("maker.category.artistic_rendition.name", "Artistic Rendition"),
+        "camera" => maker_text("maker.category.camera.name", "Camera"),
+        "color" => maker_text("maker.category.color.name", "Color"),
+        "compositing" => maker_text("maker.category.compositing.name", "Compositing"),
+        "coordinates" => maker_text("maker.category.coordinates.name", "Coordinates"),
+        "dynamics" => maker_text("maker.category.dynamics.name", "Dynamics"),
+        "environment" => maker_text("maker.category.environment.name", "Environment"),
+        "fields" => maker_text("maker.category.fields.name", "Fields"),
+        "fractals" => maker_text("maker.category.fractals.name", "Fractals"),
+        "geometry" => maker_text("maker.category.geometry.name", "Geometry"),
+        "lighting" => maker_text("maker.category.lighting.name", "Lighting"),
+        "materials" => maker_text("maker.category.materials.name", "Materials"),
+        "math" => maker_text("maker.category.math.name", "Math"),
+        "noise" => maker_text("maker.category.noise.name", "Noise"),
+        "optics" => maker_text("maker.category.optics.name", "Optics"),
+        "particles" => maker_text("maker.category.particles.name", "Particles"),
+        "patterns" => maker_text("maker.category.patterns.name", "Patterns"),
+        "procedural_textures" => maker_text("maker.category.procedural_textures.name", "Procedural Textures"),
+        "test" => maker_text("maker.category.test.name", "Test"),
+        "third-party" => maker_text("maker.category.third-party.name", "Third Party"),
+        "volumetrics" => maker_text("maker.category.volumetrics.name", "Volumetrics"),
+        "Unresolved" => maker_text("maker.category.unresolved.name", "Unresolved"),
+        _ => category.to_owned(),
+    }
+}
+
+fn maker_category_description(category: &str) -> String {
+    match category {
+        "animation" => maker_text("maker.category.animation.description", "Time-based oscillators, envelopes, timing curves and animation controllers."),
+        "artistic_rendition" => maker_text("maker.category.artistic_rendition.description", "Procedural illustration, stylization, engraving and other artistic treatments."),
+        "camera" => maker_text("maker.category.camera.description", "Camera paths, orientations and ray projection models."),
+        "color" => maker_text("maker.category.color.description", "Palettes, gradients, color conversions and grading operations."),
+        "compositing" => maker_text("maker.category.compositing.description", "Blend, mask and combine colors, fields and layers."),
+        "coordinates" => maker_text("maker.category.coordinates.description", "Coordinate systems, spatial mappings, warps and transformations."),
+        "dynamics" => maker_text("maker.category.dynamics.description", "Analytical motion, flows, chaotic systems and spatial deformation."),
+        "environment" => maker_text("maker.category.environment.description", "Procedural surroundings, sky and environmental effects."),
+        "fields" => maker_text("maker.category.fields.description", "Scalar and spatial fields for procedural structure and shading."),
+        "fractals" => maker_text("maker.category.fractals.description", "Recursive and iterative mathematical structures and self-similar patterns."),
+        "geometry" => maker_text("maker.category.geometry.description", "Geometric primitives, curves, surfaces, distance fields and spatial constructions."),
+        "lighting" => maker_text("maker.category.lighting.description", "Illumination, shadows and analytical shading responses."),
+        "materials" => maker_text("maker.category.materials.description", "Surface reflectance, scattering and material appearance."),
+        "math" => maker_text("maker.category.math.description", "Mathematical functions, numerical responses and scalar utilities."),
+        "noise" => maker_text("maker.category.noise.description", "Procedural random, coherent and multiscale noise functions."),
+        "optics" => maker_text("maker.category.optics.description", "Refraction, diffraction, interference and other optical phenomena."),
+        "particles" => maker_text("maker.category.particles.description", "Analytical particle distributions and particle-like procedural effects."),
+        "patterns" => maker_text("maker.category.patterns.description", "Repeating motifs, tilings, grids and ornamental structures."),
+        "procedural_textures" => maker_text("maker.category.procedural_textures.description", "Self-contained mathematical textures without external image assets."),
+        "test" => maker_text("maker.category.test.description", "Diagnostic modules for testing graph and shader behavior."),
+        "third-party" => maker_text("maker.category.third-party.description", "Locally installed community modules not provided by Screenshaver."),
+        "volumetrics" => maker_text("maker.category.volumetrics.description", "Procedural density, fog, gas and volumetric light effects."),
+        "Unresolved" => maker_text("maker.category.unresolved.description", "Missing or invalid module definitions retained in the current project."),
+        _ => maker_text("maker.category.other.description", "Other procedural modules."),
     }
 }
 
@@ -5485,16 +5501,8 @@ fn node_tooltip_category(module: &Module) -> String {
         maker_library::get().categories.get(&module.id)
             .map(String::as_str).unwrap_or("Other")
     };
-    let display = category.split(|c: char| c == '_' || c == '-' || c == ' ')
-        .filter(|part| !part.is_empty())
-        .map(|part| {
-            let mut chars = part.chars();
-            match chars.next() {
-                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-                None => String::new(),
-            }
-        }).collect::<Vec<_>>().join(" ");
-    format!("\nCategory: {display}")
+    let display = maker_category_name(category);
+    format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display))
 }
 
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
@@ -5511,12 +5519,12 @@ fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     for p in &module.parameters{ui.label(format!("{} ({})",p.name,p.ty));}
     ui.strong(maker_text("maker.ui.4b54b8f18948", "Typical uses"));ui.label(&module.uses);
     ui.strong(maker_text("maker.ui.102206f22c80", "Behavioral notes"));ui.label(&module.notes);
-    ui.separator();ui.label(format!("Created by: {}",module.created_by));
-    if let Some(email)=&module.creator_email {ui.label(format!("Creator Email: {email}"));}
-    for name in &module.attributed_to {ui.label(format!("Attributed to: {name}"));}
+    ui.separator();ui.label(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by));
+    if let Some(email)=&module.creator_email {ui.label(maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}", email));}
+    for name in &module.attributed_to {ui.label(maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}", name));}
     if module.trust==Trust::Community{
-        ui.colored_label(egui::Color32::YELLOW,"This is a third-party module, not provided by Screenshaver");
-    }else{ui.small("Official Screenshaver Library");}
+        ui.colored_label(egui::Color32::YELLOW,maker_text("maker.detail.third_party", "This is a third-party module, not provided by Screenshaver"));
+    }else{ui.small(maker_text("maker.detail.official", "Official Screenshaver Library"));}
 }
 
 #[path = "maker_discovery.rs"]
