@@ -5935,4 +5935,7 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "maker.interface4.25", english_text: "\nCurrently connected.", translator_context: "Maker interface and tooltips." },
     FactoryTranslationKey { key: "maker.interface4.26", english_text: "\nCompatible: connect here.", translator_context: "Maker interface and tooltips." },
     FactoryTranslationKey { key: "maker.interface4.27", english_text: "\nClick a source output first; click this input without a source to disconnect.", translator_context: "Maker interface and tooltips." },
+    FactoryTranslationKey { key: "maker.metadata.screenshaver.output.color.description", english_text: "Final RGB fragment output for live shader preview.", translator_context: "Maker official module metadata: description." },
+    FactoryTranslationKey { key: "maker.metadata.screenshaver.output.color.uses", english_text: "Connect a Color3 output to display the resulting shader.", translator_context: "Maker official module metadata: uses." },
+    FactoryTranslationKey { key: "maker.metadata.screenshaver.output.color.notes", english_text: "Only one terminal node is allowed; disconnected output shows a dark fallback.", translator_context: "Maker official module metadata: notes." },
 ];

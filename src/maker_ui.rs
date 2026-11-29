@@ -5132,7 +5132,7 @@ impl MakerUi {
 }
 fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool){
     let module=node.definition();
-    if module.parameters.is_empty(){ui.small(module.description.as_str());}
+    if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
     if exploration {ui.small(maker_text("maker.interface4.12", "Test exploration: expanded numeric range (3×), Shift for fine adjustment."));}
     for p in &module.parameters {
         let Some(value)=node.parameters.get_mut(&p.id) else {continue};
@@ -5502,9 +5502,17 @@ fn node_tooltip_category(module: &Module) -> String {
     format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display))
 }
 
+// Localize official module prose without changing module definitions or identifiers.
+fn maker_module_text(module: &Module, field: &str, english: &str) -> String {
+    if module.trust != Trust::Official || module.category == "Unresolved" || english.is_empty() {
+        return english.to_owned();
+    }
+    maker_text(&format!("maker.metadata.{}.{}", module.id, field), english)
+}
+
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
-    ui.label(&module.description);ui.add_space(5.0);
+    ui.label(maker_module_text(module, "description", &module.description));ui.add_space(5.0);
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
     if module.inputs.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.inputs{ui.label(format!("{} ({})",p.name,p.ty));}
@@ -5514,8 +5522,8 @@ fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     ui.strong(maker_text("maker.ui.e68b36b17cbd", "Parameters"));
     if module.parameters.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.parameters{ui.label(format!("{} ({})",p.name,p.ty));}
-    ui.strong(maker_text("maker.ui.4b54b8f18948", "Typical uses"));ui.label(&module.uses);
-    ui.strong(maker_text("maker.ui.102206f22c80", "Behavioral notes"));ui.label(&module.notes);
+    ui.strong(maker_text("maker.ui.4b54b8f18948", "Typical uses"));ui.label(maker_module_text(module, "uses", &module.uses));
+    ui.strong(maker_text("maker.ui.102206f22c80", "Behavioral notes"));ui.label(maker_module_text(module, "notes", &module.notes));
     ui.separator();ui.label(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by));
     if let Some(email)=&module.creator_email {ui.label(maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}", email));}
     for name in &module.attributed_to {ui.label(maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}", name));}

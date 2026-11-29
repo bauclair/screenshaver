@@ -5701,4 +5701,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "fr-FR", key: "maker.interface4.25", translated_text: "\nActuellement connecté." },
     FactoryTranslation { locale: "fr-FR", key: "maker.interface4.26", translated_text: "\nCompatible : connectez ici." },
     FactoryTranslation { locale: "fr-FR", key: "maker.interface4.27", translated_text: "\nCliquez d’abord sur une sortie ; cliquez sur cette entrée sans source pour déconnecter." },
+    FactoryTranslation { locale: "fr-FR", key: "maker.metadata.screenshaver.output.color.description", translated_text: "Sortie RGB finale du fragment pour l’aperçu du shader en direct." },
+    FactoryTranslation { locale: "fr-FR", key: "maker.metadata.screenshaver.output.color.uses", translated_text: "Connectez une sortie Color3 pour afficher le shader résultant." },
+    FactoryTranslation { locale: "fr-FR", key: "maker.metadata.screenshaver.output.color.notes", translated_text: "Un seul nœud terminal est autorisé ; une sortie déconnectée affiche une couleur sombre de secours." },
 ];
