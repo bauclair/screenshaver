@@ -330,45 +330,6 @@ fn is_speed_parameter(id:&str)->bool {
     // Animation speed is user-controlled and never part of candidate discovery.
     id.eq_ignore_ascii_case("speed") || id.eq_ignore_ascii_case("animation_speed")
 }
-// Decimal multiplication avoids overflow without introducing a bigint dependency.
-fn multiply_decimal(value:&mut Vec<u8>, factor:usize) {
-    let mut carry=0u128;
-    for digit in value.iter_mut() {
-        let next=(*digit as u128)*(factor as u128)+carry;
-        *digit=(next%10) as u8;
-        carry=next/10;
-    }
-    while carry>0 {value.push((carry%10) as u8);carry/=10;}
-}
-fn decimal_string(value:&[u8])->String {
-    let digits:String=value.iter().rev().map(|d|char::from(b'0'+*d)).collect();
-    let mut result=String::new();
-    for (i,c) in digits.chars().enumerate() {
-        if i>0 && (digits.len()-i)%3==0 {result.push(',');}
-        result.push(c);
-    }
-    result
-}
-fn parameter_permutation_count(graph:&Graph)->String {
-    if graph.nodes.iter().any(|n|n.unresolved()){return "Unavailable while modules are unresolved".into();}
-    let mut total=vec![1u8];
-    for node in &graph.nodes {
-        for param in &node.definition().parameters {
-            if is_speed_parameter(&param.id) {continue;}
-            let choices=match param.ty.as_str() {
-                "float" => {
-                    let lo=param.min as f64;let hi=param.max as f64;
-                    if !lo.is_finite() || !hi.is_finite() {1}
-                    else if lo==hi {1} else {3}
-                }
-                "choice" => param.options.len().max(1),
-                _ => 1,
-            };
-            multiply_decimal(&mut total,choices);
-        }
-    }
-    decimal_string(&total)
-}
 // CPU-only eligibility check. This deliberately does not generate GLSL or touch OpenGL.
 // Required inputs must be connected on every node that contributes to Output Color;
 // disconnected modules do not affect the rendered shader.
@@ -1171,97 +1132,6 @@ fn graph_preflight(graph:&Graph, _output:NodeId)->Result<(),String> {
 
 // Bound graph snapshots independently in discovery.
 const MAX_PENDING_RENDER_JOBS: usize = 96;
-fn candidate_graphs(graph:&Graph)->Vec<(String,Graph)> {
-    if graph.nodes.iter().any(|n|n.unresolved()){return Vec::new()}
-    if graph.nodes.iter().any(|n| n.definition().category.eq_ignore_ascii_case("Test")) { return Vec::new(); }
-    const MAX_CANDIDATES:usize=1_000;
-    // Deterministic mixed-radix enumeration. Each numeric slider has exactly
-    // three sample positions: minimum, arithmetic midpoint, maximum.
-    // Equal values (degenerate ranges) are deduplicated.
-    // Speed is intentionally excluded from candidate discovery.
-    let base=graph.clone();
-    let optical_id=base.nodes.iter().find(|n|n.module_id=="screenshaver.lighting.layered_refractive_boundary_traversal"
-        && base.output_reachable_ids().contains(&n.id)).map(|n|n.id);
-    // A single bounded optical axis avoids a 3^N combinatorial explosion.
-    // Each preset is an actual graph parameter set, rendered by the normal GPU worker.
-    let optical_presets:[(&str,f64,f64,f64,[f64;3]);8]=[
-        ("neutral",1.45,0.15,2.0,[1.0,1.0,1.0]),
-        ("clear",1.15,0.0,2.0,[1.0,1.0,1.0]),
-        ("glass",1.45,0.15,4.0,[0.65,0.85,1.0]),
-        ("strong",1.8,0.15,4.0,[1.0,1.0,1.0]),
-        ("blue",1.45,0.6,4.0,[0.65,0.85,1.0]),
-        ("amber",1.45,0.6,4.0,[1.0,0.78,0.45]),
-        ("dense",1.8,0.6,2.0,[0.65,0.85,1.0]),
-        ("subtle",1.15,0.15,4.0,[1.0,0.78,0.45]),
-    ];
-    let mut dimensions:Vec<(NodeId,String,String,Vec<Value>)>=Vec::new();
-    if let Some(id)=optical_id {
-        dimensions.push((id,"__optical_preset".into(),"Optical preset".into(),
-            (0..optical_presets.len()).map(|i|serde_json::json!(i)).collect()));
-    }
-    for node in &base.nodes {
-        for param in &node.definition().parameters {
-            if is_speed_parameter(&param.id) {continue;}
-            if Some(node.id)==optical_id && matches!(param.id.as_str(),"ior"|"absorption"|"tint"|"max_boundaries") {continue;}
-            let values:Vec<Value>=match param.ty.as_str() {
-                "float" => {
-                    let lo=param.min as f64;
-                    let hi=param.max as f64;
-                    let mid=lo+(hi-lo)*0.5;
-                    let mut samples=Vec::new();
-                    for v in [lo,mid,hi] {
-                        if v.is_finite() && !samples.iter().any(|x:&Value|x.as_f64()==Some(v)) {
-                            samples.push(serde_json::json!(v));
-                        }
-                    }
-                    samples
-                }
-                "choice" => (0..param.options.len()).map(|i|serde_json::json!(i as f64)).collect(),
-                _ => Vec::new(),
-            };
-            if values.len()>1 {
-                dimensions.push((node.id,param.id.clone(),param.name.clone(),values));
-            }
-        }
-    }
-    let mut result=Vec::new();
-    let mut digits=vec![0usize;dimensions.len()];
-    loop {
-        let mut proposed=base.clone();
-        let mut labels=Vec::new();
-        for ((id,param_id,param_name,values),digit) in dimensions.iter().zip(&digits) {
-            let value=&values[*digit];
-            if param_id=="__optical_preset" {
-                let index=value.as_u64().unwrap_or(0) as usize;
-                let (name,ior,absorption,boundaries,tint)=optical_presets[index];
-                if let Some(node)=proposed.node_mut(*id){
-                    node.parameters.insert("ior".into(),serde_json::json!(ior));
-                    node.parameters.insert("absorption".into(),serde_json::json!(absorption));
-                    node.parameters.insert("max_boundaries".into(),serde_json::json!(boundaries));
-                    node.parameters.insert("tint".into(),serde_json::json!(tint));
-                }
-                labels.push(format!("Optical #{}={}",id,name));
-                continue;
-            }
-            if let Some(node)=proposed.node_mut(*id) {
-                node.parameters.insert(param_id.clone(),value.clone());
-            }
-            let shown=if value.is_number(){format!("{:.3}",value.as_f64().unwrap_or(0.0))}else{value.to_string()};
-            labels.push(format!("{} #{}={}",param_name,id,shown));
-        }
-        proposed.revision=graph.revision.wrapping_add(1);
-        result.push((if labels.is_empty(){"Current parameters".to_owned()}else{labels.join(", ")},proposed));
-        if result.len()>=MAX_CANDIDATES || dimensions.is_empty(){break;}
-        let mut carry=true;
-        for (digit,(_,_,_,values)) in digits.iter_mut().zip(&dimensions) {
-            *digit+=1;
-            if *digit<values.len(){carry=false;break;}
-            *digit=0;
-        }
-        if carry{break;}
-    }
-    result
-}
 /// Six separately timed stages. CPU stages never call GLSL or OpenGL.
 const DEFAULT_MAX_ENUMERATIONS:usize=50_000;
 const CANDIDATES_EVALUATED:usize=1_000;
@@ -2019,7 +1889,6 @@ struct MakerProjectTab {
     workspace_max: [f32;2],
     routing_undo: Vec<(Graph,Routes)>,
     routing_redo: Vec<(Graph,Routes)>,
-    candidate_mode: u8,
     candidate_sort: u8,
     max_wire_connections: usize,
     min_wire_connections: usize,
@@ -2078,7 +1947,6 @@ impl MakerProjectTab {
             workspace_max: [2000.0,2000.0],
             routing_undo: Vec::new(),
             routing_redo: Vec::new(),
-            candidate_mode: 2,
             candidate_sort: 0,
             max_wire_connections: max_wire_connections,
             min_wire_connections: min_wire_connections,
@@ -2166,7 +2034,6 @@ pub struct MakerUi {
     workspace_max: [f32;2],
     routing_undo: Vec<(Graph,Routes)>,
     routing_redo: Vec<(Graph,Routes)>,
-    candidate_mode: u8,
     candidate_sort: u8,
     max_wire_connections: usize,
     min_wire_connections: usize,
@@ -2229,7 +2096,6 @@ impl MakerUi {
         std::mem::swap(&mut self.workspace_max, &mut tab.workspace_max);
         std::mem::swap(&mut self.routing_undo, &mut tab.routing_undo);
         std::mem::swap(&mut self.routing_redo, &mut tab.routing_redo);
-        std::mem::swap(&mut self.candidate_mode, &mut tab.candidate_mode);
         std::mem::swap(&mut self.candidate_sort, &mut tab.candidate_sort);
         std::mem::swap(&mut self.max_wire_connections, &mut tab.max_wire_connections);
         std::mem::swap(&mut self.min_wire_connections, &mut tab.min_wire_connections);
@@ -2320,7 +2186,6 @@ impl MakerUi {
         let hash = candidate_composition_fingerprint(&candidate_graph);
         let source_candidates = self.candidates.clone();
         let source_base = self.candidate_base.clone();
-        let source_mode = self.candidate_mode;
         let source_sort = self.candidate_sort;
         let source_notice = self.candidate_notice.clone();
         let source_epoch = self.candidate_epoch;
@@ -2336,7 +2201,6 @@ impl MakerUi {
         if source_epoch != self.candidate_epoch {
             self.candidates = source_candidates;
             self.candidate_base = source_base;
-            self.candidate_mode = source_mode;
             self.candidate_sort = source_sort;
             self.candidate_notice = source_notice;
             self.candidate_selected = None;
@@ -2483,7 +2347,7 @@ impl MakerUi {
             modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,
             status:"Click an output port, then a compatible input port".into(),menu_icon,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
-            preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],routing_undo:Vec::new(),routing_redo:Vec::new(),candidate_mode:2,candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
+            preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],routing_undo:Vec::new(),routing_redo:Vec::new(),candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
             candidate_selected:None,candidate_undo:Vec::new(),orphan_undo:Vec::new(),orphan_redo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
@@ -2885,7 +2749,6 @@ impl MakerUi {
         let workspace_max=&mut self.workspace_max;
         let routing_undo=&mut self.routing_undo;
         let routing_redo=&mut self.routing_redo;
-        let candidate_mode=&mut self.candidate_mode;
         let candidate_sort=&mut self.candidate_sort;
         let max_wire_connections=&mut self.max_wire_connections;
         let min_wire_connections=&mut self.min_wire_connections;
@@ -3154,6 +3017,8 @@ impl MakerUi {
                 ui.separator();
                 ui.horizontal(|ui|{
                     ui.small(format!("{} modules", maker_library::get().modules.values().filter(|m| !m.terminal).count()));
+                });
+                ui.horizontal(|ui|{
                     // Bulk addition excludes Universal Test and never duplicates modules
                     // already represented in the graph. Availability follows graph state.
                     let modules:Vec<String>=maker_library::get().modules.values()
@@ -3161,7 +3026,7 @@ impl MakerUi {
                         .filter(|m|!graph.nodes.iter().any(|n|n.module_id==m.id))
                         .map(|m|m.id.clone()).collect();
                     let can_add_all=!modules.is_empty();
-                    if ui.add_enabled(can_add_all,egui::Button::new("+ Add All Modules"))
+                    if ui.add_enabled(can_add_all,egui::Button::new("+Add All Modules to Node Graph"))
                         .on_hover_text("Add missing modules (excluding Universal Test) without connecting wires")
                         .clicked(){
                     let mut added=0usize;
@@ -3258,6 +3123,7 @@ impl MakerUi {
                         ).size().x
                     }).fold(0.0_f32, f32::max)
                 }).fold(0.0_f32, f32::max) + 24.0;
+                let mut category_bulk_add=None;
                 for (category,modules) in &mut grouped {
                     modules.sort_by(|a,b|a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(||a.id.cmp(&b.id)));
                     // Display capitalization does not change category paths or IDs.
@@ -3288,9 +3154,40 @@ impl MakerUi {
                         egui::Align2::LEFT_CENTER,
                         header_text,
                         egui::TextStyle::Button.resolve(ui.style()),
-                        egui::Color32::WHITE,
+                        maker_category_foreground(category),
                     );
                     if header_response.clicked() && !searching {*stored_expanded=!*stored_expanded;}
+                    // Use the complete catalog, not the search-filtered category list.
+                    let category_count=if category=="Unresolved" {
+                        graph.nodes.iter().filter(|n|n.unresolved())
+                            .map(|n|n.module_id.as_str()).collect::<std::collections::HashSet<_>>().len()
+                    } else {
+                        library.modules.values().filter(|m|!m.terminal &&
+                            library.categories.get(&m.id).map(String::as_str).unwrap_or("Other")==category.as_str()).count()
+                    };
+                    let header_response=header_response.on_hover_ui(|ui|{
+                        ui.set_max_width(350.0);
+                        ui.strong(&display);
+                        ui.label(format!("{} module{}",category_count,if category_count==1 {""}else{"s"}));
+                        ui.separator();
+                        ui.label(maker_category_description(category));
+                    });
+                    let mut add_category=false;
+                    let represented:std::collections::HashSet<&str>=graph.nodes.iter().map(|n|n.module_id.as_str()).collect();
+                    let mut modules_to_add:Vec<String>=library.modules.values()
+                        .filter(|m|!m.terminal && m.id!="screenshaver.test.universal_test")
+                        .filter(|m|library.categories.get(&m.id).map(String::as_str).unwrap_or("Other")==category.as_str())
+                        .filter(|m|!represented.contains(m.id.as_str()))
+                        .map(|m|m.id.clone()).collect();
+                    modules_to_add.sort();
+                    header_response.context_menu(|ui|{
+                        if ui.add_enabled(!modules_to_add.is_empty(),egui::Button::new(
+                            format!("Add all {} modules to Node Graph",display))).clicked(){
+                            add_category=true;
+                            ui.close_menu();
+                        }
+                    });
+                    if add_category {category_bulk_add=Some((display.clone(),modules_to_add));}
                     if expanded {ui.indent(("maker_library_category",category.as_str()),|ui|{
                         if category == "third-party" && modules.is_empty() {
                             ui.small("No third-party modules installed");
@@ -3368,7 +3265,7 @@ impl MakerUi {
                             egui::Align2::LEFT_CENTER,
                             format!("{} {}",if is_unresolved {"!"}else{"+"},module.name),
                             egui::TextStyle::Button.resolve(ui.style()),
-                            egui::Color32::WHITE,
+                            node_header_foreground(module),
                         );
                     if add_response.clicked() && !is_unresolved{
                         let count=graph.nodes.len();
@@ -3380,6 +3277,20 @@ impl MakerUi {
                     }); // module row
                         }
                     });}
+                }
+                if let Some((display,modules))=category_bulk_add {
+                    let mut added=0usize;
+                    for module_id in modules {
+                        let index=graph.nodes.len().saturating_sub(1);
+                        let col=index%4;
+                        let row=index/4;
+                        if graph.add(&module_id,[40.0+col as f32*265.0,40.0+row as f32*200.0]).is_ok(){added+=1;}
+                    }
+                    *selected=None;*parameter_popup=None;*pending=None;*dragging_wire=None;
+                    routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
+                    candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;*candidate_base=None;
+                    candidate_undo.clear();*candidate_selected=None;candidate_notice.clear();
+                    *status=format!("Added {added} {display} modules without connections");
                 }
                     }); // category scroll area
                 ui.separator();ui.small("Drag from an output port to a compatible input, or click output then input. Outputs support fan-out; each input has one source.");
@@ -3863,20 +3774,6 @@ impl MakerUi {
                     ui.heading("Shader Discovery");
                 });
                 ui.separator();
-                ui.horizontal(|ui|{
-                    ui.selectable_value(candidate_mode,2,"Connections");
-                    ui.selectable_value(candidate_mode,1,"Parameters");
-                    ui.selectable_value(candidate_mode,0,"Properties");
-                });
-                ui.separator();
-                if *candidate_mode != 0 {
-                    if *candidate_mode==2 {
-                        // Connection feasibility and structural validity are reported by discovery itself.
-                    } else {
-                        ui.label(format!("Potential parameter combinations: {}",parameter_permutation_count(graph)))
-                            .on_hover_text("Exact number of sampled parameter combinations before the discovery cap; animation speed is excluded.");
-                    }
-                    if *candidate_mode==2 {
                         ui.add_enabled_ui(connection_search.is_none() && candidate_jobs.is_empty(),|ui|{
                             egui::ComboBox::from_label("Max. enumerations")
                                 .selected_text(max_enumerations.to_string())
@@ -3912,7 +3809,6 @@ impl MakerUi {
                                 *min_wire_connections=*max_wire_connections;
                             }
                         });
-                    }
                     egui::ComboBox::from_label("Sort thumbnails")
                         .selected_text(match *candidate_sort {
                             1=>"Visual Complexity",2=>"Perceptual Contrast",3=>"Spatial Entropy",
@@ -3933,7 +3829,7 @@ impl MakerUi {
                         let scored=candidates.iter().filter(|c|c.motion.is_some() || c.motion_failed).count();
                         ui.small(format!("Motion analyzed: {scored} / {} retained (one candidate per frame)",candidates.len()));
                     }
-                    if *candidate_mode==2 && !maker_discovery::randomized_mode() {
+                    if !maker_discovery::randomized_mode() {
                         if ui.button("Reset Enumeration").on_hover_text("Reset only the checkpoint for the selected minimum/maximum wire range. Other ranges and retained thumbnails are preserved.").clicked(){
                             *reset_enumeration_confirm=true;
                         }
@@ -3959,22 +3855,12 @@ impl MakerUi {
                         candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*analysis_request=None;*analysis=None;*candidate_selected=None;
                         *candidate_base=Some(graph.clone());
                         *connection_search=None;*candidate_evaluated=0;*candidate_glsl_capable=0;*candidate_rejections=0;*candidate_uniform=0;*candidate_glsl_errors=0;*candidate_render_errors=0;
-                        if *candidate_mode==2 {
                             if let Err(error)=maker_save_discovery_settings(*min_wire_connections,*max_wire_connections,*max_enumerations,*max_candidates){
                                 crate::maker::operational_log(format_args!("[MAKER STATE] Unable to save last discovery settings: {error}"));
                             }
                             maker_discovery::set_production_wire_limit(*max_wire_connections);
                             *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections);
                             *candidate_notice=if maker_discovery::randomized_mode(){"Randomized discovery (CPU only); exploring fresh composition branches..."}else{"Canonical discovery (CPU only); compatible checkpoint resumes automatically..."}.into();
-                        }else{
-                            let generated=candidate_graphs(graph);
-                            let count=generated.len();
-                            *candidate_jobs=generated.into_iter().rev().map(|(name,graph)|CandidateJob{
-                                graph,name,source_revision:candidate_base.as_ref().unwrap().revision,
-                                connection_candidate:false,
-                            }).collect();
-                            *candidate_notice=format!("Evaluating {count} parameter combinations...");
-                        }
                     }
                     if let Some(search)=connection_search.as_ref(){
                         // The canonical checkpoint count is cumulative, while the
@@ -4026,7 +3912,7 @@ impl MakerUi {
                     }
                     if !candidate_notice.is_empty(){ui.small(candidate_notice.as_str());}
                     ui.label(format!("{} visible · {} pending",
-                        candidates.iter().filter(|c|c.connection_candidate==(*candidate_mode==2)).count(),
+                        candidates.len(),
                         candidate_jobs.len()));
                     if let Some(report)=analysis.as_ref(){
                         ui.separator();ui.strong(format!("Analysis: {}",report.name));
@@ -4073,7 +3959,6 @@ impl MakerUi {
                         }
                         for index in display_order {
                             let candidate=&mut candidates[index];
-                            if candidate.connection_candidate!=(*candidate_mode==2){continue}
                             ui.push_id(("maker_candidate_card", index), |ui| {
                             ui.group(|ui|{
                                 // Allocate the image and its hit target together in the
@@ -4185,21 +4070,6 @@ impl MakerUi {
                             }); // Stable candidate-specific egui ID scope.
                         }
                     });
-                } else if let Some(id)=*selected{
-                    if let Some(n)=graph.node_mut(id){
-                        ui.strong(format!("{}{} #{}",n.display_name(),if n.unresolved(){" (unknown)"}else{""},id));ui.separator();
-                        ui.label(n.definition().description.as_str());
-                        if !n.definition().parameters.is_empty() {
-                            let response=ui.button("Open parameter editor");
-                            if response.clicked(){*parameter_popup=if *parameter_popup==Some(id){None}else{Some(id)};}
-                            
-                        }
-                    }
-                    // The required Output Color terminal cannot be removed.
-                    if graph.node(id).is_some_and(|node| !node.definition().terminal) {
-                        if ui.button("Remove selected module").clicked(){match graph.remove(id){Ok(())=>{*selected=None;*pending=None;*status=format!("Removed module #{id}")},Err(e)=>*status=e}}
-                    }
-                }else{ui.label("Select a node to edit its parameters.");}
                 ui.separator();ui.label("Graph status");
                 match graph.validate(){Ok(())=>{ui.small("Typed connections valid; no cycles");},Err(e)=>{ui.colored_label(egui::Color32::LIGHT_RED,e);}}
                 });
@@ -4459,9 +4329,9 @@ impl MakerUi {
                                 ui.painter().text(header_rect.left_center()
                                         +egui::vec2(title_left_padding,0.0),
                                     egui::Align2::LEFT_CENTER,display_title,title_font,
-                                    egui::Color32::WHITE);
+                                    if is_unresolved {egui::Color32::WHITE} else {node_header_foreground(module)});
                                 let header_response=header_response.on_hover_text(
-                                    format!("{}\nCreated by: {}{}{}\nDrag title bar to move the module",title,module.created_by,module.creator_email.as_ref().map(|email|format!("\nCreator Email: {email}")).unwrap_or_default(),module.attributed_to.iter().map(|name|format!("\nAttributed to: {name}")).collect::<String>())
+                                    format!("{}{}\nCreated by: {}{}{}\nDrag title bar to move the module",title,node_tooltip_category(module),module.created_by,module.creator_email.as_ref().map(|email|format!("\nCreator Email: {email}")).unwrap_or_default(),module.attributed_to.iter().map(|name|format!("\nAttributed to: {name}")).collect::<String>())
                                 );
                                 if header_response.clicked() {
                                     *selected=Some(id);
@@ -5436,38 +5306,156 @@ fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     hint
 }
 
-/// Central Maker category palette. Change colors here, not in individual .smmod files.
-/// These colors are used by category headers, library buttons and graph node titles.
+/// Approved AK-02B Separation palette. Slots are permanent; never reorder or recycle.
+/// Each entry is (sRGB background, white foreground). Slots 23–32 are reserved.
+const MAKER_CATEGORY_PALETTE: [(u32, bool); 32] = [
+    (0x1cf800, false), // 1: animation
+    (0xff3cff, false), // 2: artistic_rendition
+    (0x0424ff, true), // 3: camera
+    (0xa06c00, false), // 4: color
+    (0x20c4ff, false), // 5: compositing
+    (0x84007c, true), // 6: coordinates
+    (0xffc074, false), // 7: dynamics
+    (0x085868, true), // 8: environment
+    (0xff0c5c, false), // 9: fields
+    (0x8c70d0, false), // 10: fractals
+    (0x00ac0c, false), // 11: geometry
+    (0xecacfc, false), // 12: lighting
+    (0x6c2000, true), // 13: materials
+    (0x009498, false), // 14: math
+    (0x341898, true), // 15: noise
+    (0x7ce4b0, false), // 16: optics
+    (0x8400ff, true), // 17: particles
+    (0x007404, true), // 18: patterns
+    (0xd48888, false), // 19: procedural_textures
+    (0xcc0ca8, true), // 20: test
+    (0xb80418, true), // 21: third-party
+    (0xb8a400, false), // 22: volumetrics
+    (0x84546c, true), // 23: reserved
+    (0x0068c4, true), // 24: reserved
+    (0x0c4800, true), // 25: reserved
+    (0xc8dc00, false), // 26: reserved
+    (0x8cb0a0, false), // 27: reserved
+    (0x1c90ff, false), // 28: reserved
+    (0xff64b4, false), // 29: reserved
+    (0x4c3058, true), // 30: reserved
+    (0x645418, true), // 31: reserved
+    (0xff6000, false), // 32: reserved
+];
+
+fn maker_category_description(category:&str)->&'static str {
+    match category {
+        "animation" => "Time-based oscillators, envelopes, timing curves and animation controllers.",
+        "artistic_rendition" => "Procedural illustration, stylization, engraving and other artistic treatments.",
+        "camera" => "Camera paths, orientations and ray projection models.",
+        "color" => "Palettes, gradients, color conversions and grading operations.",
+        "compositing" => "Blend, mask and combine colors, fields and layers.",
+        "coordinates" => "Coordinate systems, spatial mappings, warps and transformations.",
+        "dynamics" => "Analytical motion, flows, chaotic systems and spatial deformation.",
+        "environment" => "Procedural surroundings, sky and environmental effects.",
+        "fields" => "Scalar and spatial fields for procedural structure and shading.",
+        "fractals" => "Recursive and iterative mathematical structures and self-similar patterns.",
+        "geometry" => "Geometric primitives, curves, surfaces, distance fields and spatial constructions.",
+        "lighting" => "Illumination, shadows and analytical shading responses.",
+        "materials" => "Surface reflectance, scattering and material appearance.",
+        "math" => "Mathematical functions, numerical responses and scalar utilities.",
+        "noise" => "Procedural random, coherent and multiscale noise functions.",
+        "optics" => "Refraction, diffraction, interference and other optical phenomena.",
+        "particles" => "Analytical particle distributions and particle-like procedural effects.",
+        "patterns" => "Repeating motifs, tilings, grids and ornamental structures.",
+        "procedural_textures" => "Self-contained mathematical textures without external image assets.",
+        "test" => "Diagnostic modules for testing graph and shader behavior.",
+        "third-party" => "Locally installed community modules not provided by Screenshaver.",
+        "volumetrics" => "Procedural density, fog, gas and volumetric light effects.",
+        "Unresolved" => "Missing or invalid module definitions retained in the current project.",
+        _ => "Other procedural modules.",
+    }
+}
+
+fn maker_category_slot(category: &str) -> Option<usize> {
+    Some(match category.to_ascii_lowercase().as_str() {
+        "animation" => 0,
+        "artistic_rendition" => 1,
+        "camera" => 2,
+        "color" => 3,
+        "compositing" => 4,
+        "coordinates" => 5,
+        "dynamics" => 6,
+        "environment" => 7,
+        "fields" => 8,
+        "fractals" => 9,
+        "geometry" => 10,
+        "lighting" => 11,
+        "materials" => 12,
+        "math" => 13,
+        "noise" => 14,
+        "optics" => 15,
+        "particles" => 16,
+        "patterns" => 17,
+        "procedural_textures" => 18,
+        "test" => 19,
+        "third-party" => 20,
+        "volumetrics" => 21,
+        _ => return None,
+    })
+}
+
 fn maker_category_color(category: &str) -> egui::Color32 {
-    let rgb = match category.to_ascii_lowercase().as_str() {
-        "animation" => [153, 57, 102],
-        "compositing" => [95, 78, 186],
-        "camera" => [0, 119, 133],
-        "color" => [207, 45, 157],
-        "coordinates" => [35, 91, 177],
-        "fields" => [38, 122, 73],
-        "geometry" => [169, 79, 31],
-        "lighting" => [132, 113, 0],
-        "math" => [16, 143, 204],
-        "noise" => [118, 54, 153],
-        "output" => [190, 45, 31],
-        "test" => [83, 125, 137],
-        "other" => [83, 91, 99],
-        "particles" => [176, 93, 37],
-        "artistic_rendition" => [163, 66, 66],
-        "optics" => [52, 101, 164],
-        "patterns" => [22, 135, 127],
-        "dynamics" => [179, 78, 112],
-        "fractals" => [99, 64, 160],
-        "procedural_textures" => [101, 124, 55],
-        "environment" => [57, 124, 155],
-        "volumetrics" => [83, 106, 155],
-        "materials" => [150, 112, 77],
-        "third-party" => [105, 95, 123],
-        // Unrecognized categories have a stable fallback until assigned a color.
-        _ => [83, 91, 99],
-    };
-    egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+    let rgb = maker_category_slot(category).map(|slot| MAKER_CATEGORY_PALETTE[slot].0)
+        .unwrap_or(if category.eq_ignore_ascii_case("output") { 0xbe2d1f } else { 0x535b63 });
+    egui::Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+}
+
+fn maker_category_foreground(category: &str) -> egui::Color32 {
+    if maker_category_slot(category).map(|slot| MAKER_CATEGORY_PALETTE[slot].1).unwrap_or(true) {
+        egui::Color32::WHITE
+    } else { egui::Color32::BLACK }
+}
+
+fn node_header_foreground(module: &Module) -> egui::Color32 {
+    if module.terminal || module.category == "Unresolved" { return egui::Color32::WHITE; }
+    let category = maker_library::get().categories.get(&module.id)
+        .map(String::as_str).unwrap_or("Other");
+    maker_category_foreground(category)
+}
+
+#[cfg(test)]
+mod maker_category_palette_tests {
+    use super::*;
+    #[test]
+    fn permanent_assignments_and_reserves() {
+        let expected = [
+            ("animation", 0x1cf800),
+            ("artistic_rendition", 0xff3cff),
+            ("camera", 0x0424ff),
+            ("color", 0xa06c00),
+            ("compositing", 0x20c4ff),
+            ("coordinates", 0x84007c),
+            ("dynamics", 0xffc074),
+            ("environment", 0x085868),
+            ("fields", 0xff0c5c),
+            ("fractals", 0x8c70d0),
+            ("geometry", 0x00ac0c),
+            ("lighting", 0xecacfc),
+            ("materials", 0x6c2000),
+            ("math", 0x009498),
+            ("noise", 0x341898),
+            ("optics", 0x7ce4b0),
+            ("particles", 0x8400ff),
+            ("patterns", 0x007404),
+            ("procedural_textures", 0xd48888),
+            ("test", 0xcc0ca8),
+            ("third-party", 0xb80418),
+            ("volumetrics", 0xb8a400),
+        ];
+        for (category, rgb) in expected.into_iter().rev() {
+            assert_eq!(MAKER_CATEGORY_PALETTE[maker_category_slot(category).unwrap()].0, rgb);
+        }
+        assert_eq!(maker_category_slot("future-category"), None);
+        assert_eq!(maker_category_slot("output"), None);
+        let unique: std::collections::HashSet<_> = MAKER_CATEGORY_PALETTE.iter().map(|entry| entry.0).collect();
+        assert_eq!(unique.len(), 32);
+    }
 }
 
 // Graph-space port pitch includes egui's vertical item spacing at render time.
@@ -5485,6 +5473,27 @@ fn node_header_color(module:&Module)->egui::Color32 {
     let category = maker_library::get().categories.get(&module.id)
         .map(String::as_str).unwrap_or("Other");
     maker_category_color(category)
+}
+
+// Use the same loader-assigned category as the Module Library and node colors.
+fn node_tooltip_category(module: &Module) -> String {
+    if module.id == "screenshaver.output.color" { return String::new(); }
+    let category = if module.category == "Unresolved" {
+        "Unresolved"
+    } else {
+        maker_library::get().categories.get(&module.id)
+            .map(String::as_str).unwrap_or("Other")
+    };
+    let display = category.split(|c: char| c == '_' || c == '-' || c == ' ')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        }).collect::<Vec<_>>().join(" ");
+    format!("\nCategory: {display}")
 }
 
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
