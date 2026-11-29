@@ -39,6 +39,7 @@ pub enum Command {
     },
 
     TestLocalization,
+    Localization { locale: String },
 
     AuditTranslation {
         locale: Option<String>,
@@ -258,6 +259,13 @@ pub fn parse() -> Result<Command, String> {
                 return Err(format!("Invalid lyric translation locale: '{}'. Expected a language code such as fr or fr-FR.", locale));
             }
             Ok(Command::TestLyricTranslation { locale: locale.to_string() })
+        }
+
+        "--localization" => {
+            if args.len() != 2 || args[1].trim().is_empty() {
+                return Err("--localization requires exactly one locale (e.g. en-US)".into());
+            }
+            Ok(Command::Localization { locale: args[1].trim().to_owned() })
         }
 
         "--test-localization" => {
@@ -1057,12 +1065,15 @@ pub fn print_help() {
                  Retrieve and print synchronized lyrics for the playing MPRIS track.\n\
                  Translation requests are not enabled in this first-stage test.\n\
          \n\
+             --localization <LOCALE>\n\
+                 Persist the interface language and exit.\n\
+         \n\
              --test-localization\n\
                  Test locale selection, translation lookup, and English fallback.\n\
          \n\
              --audit-translation [LOCALE|--all] [MODULE]\n\
                  Audit Rust source for user-facing English text not covered by localization.\n\
-                 If LOCALE is omitted, use [language].locale from screenshaver.toml.\n\
+                 If LOCALE is omitted, use the database interface language.\n\
                  Use --all to audit every locale supported by the current Screenshaver build.\n\
                  If MODULE is supplied, scan only that Rust module while still auditing the selected locale catalog(s).\n\
          \n\

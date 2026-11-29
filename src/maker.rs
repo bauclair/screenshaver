@@ -431,6 +431,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
         crate::maker_library::initialize()?;
         return crate::maker_ui::run_discovery_test().map(|_| false);
     }
+    initialize_maker_localization();
     let sdl=sdl2::init()?;let video=sdl.video()?;
     {let a=video.gl_attr();a.set_context_profile(GLProfile::Core);a.set_context_version(3,3);a.set_double_buffer(true);}
     let window=video.window("Screenshaver Maker — graph prototype",1440,850).position_centered().resizable().opengl().build().map_err(|e|e.to_string())?;
@@ -760,5 +761,31 @@ pub(crate) fn operational_log(args:std::fmt::Arguments<'_>){
 fn log_graphics(){
     for (label,key) in [("vendor",gl::VENDOR),("renderer",gl::RENDERER),("version",gl::VERSION)]{
         unsafe{let p=gl::GetString(key);if !p.is_null(){operational_log(format_args!("[MAKER GL] {label}={}",std::ffi::CStr::from_ptr(p.cast()).to_string_lossy()));}}
+    }
+}
+
+
+/// Maker can start independently of the Effects Manager initialization path.
+fn initialize_maker_localization() {
+    let result = (|| -> Result<String, String> {
+        let mut connection = rusqlite::Connection::open_with_flags(
+            crate::locate_paths::database_path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        ).map_err(|e| e.to_string())?;
+        crate::open_database::configure_connection(&connection)?;
+        let version: i64 = connection.query_row("SELECT schema_version FROM schema_metadata WHERE metadata_id = 1", [], |row| row.get(0)).map_err(|e| e.to_string())?;
+        if version != 4 { return Err(format!("Expected schema v004, found {version}")); }
+        crate::validate_database::validate_startup(&connection)?;
+        let locale = crate::language_preferences::interface_locale(&connection)?;
+        crate::database_factory::synchronize_localization_catalog(&mut connection)?;
+        let catalog = crate::manage_localization::load_runtime_catalog(&connection, &locale)?;
+        crate::manage_localization::swap_runtime_catalog(catalog);
+        Ok(locale)
+    })();
+    match result {
+        Ok(locale) => operational_log(format_args!("[MAKER LOCALIZATION] locale={locale}")),
+        Err(error) => {
+            crate::manage_localization::swap_runtime_catalog(std::collections::HashMap::new());
+            operational_log(format_args!("[MAKER LOCALIZATION] English fallback: {error}"));
+        }
     }
 }

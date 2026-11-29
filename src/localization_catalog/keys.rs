@@ -6,6 +6,19 @@
 use super::FactoryTranslationKey;
 
 pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
+    FactoryTranslationKey { key: "maker.module_library", english_text: "Module Library", translator_context: "Maker panel heading." },
+    FactoryTranslationKey { key: "maker.shader_discovery", english_text: "Shader Discovery", translator_context: "Maker panel heading." },
+    FactoryTranslationKey { key: "maker.live_preview", english_text: "Live Shader Preview", translator_context: "Maker panel heading." },
+    FactoryTranslationKey { key: "maker.node_graph", english_text: "Node Graph", translator_context: "Maker panel heading." },
+    FactoryTranslationKey { key: "language.tab", english_text: "Language", translator_context: "Interface language selection and confirmation." },
+    FactoryTranslationKey { key: "language.help", english_text: "Select an interface language. Confirm the preview within 20 seconds to save it.", translator_context: "Interface language selection and confirmation." },
+    FactoryTranslationKey { key: "language.confirm", english_text: "Keep this interface language?", translator_context: "Interface language selection and confirmation." },
+    FactoryTranslationKey { key: "language.revert_in", english_text: "Automatic reversion in seconds", translator_context: "Interface language selection and confirmation." },
+    FactoryTranslationKey { key: "language.keep", english_text: "Keep language", translator_context: "Interface language selection and confirmation." },
+    FactoryTranslationKey { key: "language.revert", english_text: "Revert", translator_context: "Interface language selection and confirmation." },
+    FactoryTranslationKey { key: "lyrics.no_translation", english_text: "No translation", translator_context: "Lyrics configuration control." },
+    FactoryTranslationKey { key: "lyrics.translation_language", english_text: "Translation language", translator_context: "Lyrics configuration control." },
+    FactoryTranslationKey { key: "lyrics.show_original", english_text: "Show original lyrics alongside translation", translator_context: "Lyrics configuration control." },
     FactoryTranslationKey {
         key: "app.name",
         english_text: "Screenshaver",

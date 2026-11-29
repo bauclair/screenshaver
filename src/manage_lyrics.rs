@@ -419,7 +419,14 @@ fn run_worker(
     target_locale: Option<String>,
     show_original_lyrics: bool,
 ) {
-    let target_language = target_locale.as_deref().and_then(|v| v.split(['-', '_']).next()).map(str::to_ascii_lowercase).filter(|v| !v.is_empty() && v != "en");
+    let target_language = target_locale.as_deref().and_then(|code| {
+        match crate::open_database::open().and_then(|connection| {
+            crate::language_preferences::translation_mapping(&connection, code)
+        }) {
+            Ok(mapping) => Some(mapping),
+            Err(error) => { log_warning(&format!("[LYRICS] Translation unavailable: {error}")); None }
+        }
+    });
     let (translation_tx, translation_rx) = mpsc::channel::<(u64, Result<Vec<(usize, String)>, String>)>();
     let mut translation_generation = 0u64;
     let mut translation_cancel: Option<Arc<AtomicBool>> = None;
@@ -926,7 +933,7 @@ fn run_worker(
 
         translation_workers.retain(|handle| !handle.is_finished());
         if !translation_started_for_track && !synchronized_lines.is_empty() {
-            if let Some(target) = target_language.as_deref() {
+            if let Some(target) = target_language.as_ref() {
                 // Avoid unbounded detached requests when songs are skipped rapidly.
                 if translation_workers.len() < 2 {
                     translation_started_for_track = true;
@@ -935,7 +942,7 @@ fn run_worker(
                     translation_cancel = Some(Arc::clone(&cancelled));
                     let sender = translation_tx.clone();
                     let generation = translation_generation;
-                    let target = target.to_owned();
+                    let target = target.clone();
                     // Prioritize the current lyric and the next few lines, not
                     // necessarily the beginning of the track after a seek.
                     let start_index = last_trusted_position
@@ -1507,7 +1514,7 @@ fn log_warning(message: &str) {
 // by the next four, then the remaining lines in playback order. Publish each
 // successful request independently; a failed request never discards earlier work.
 fn translate_production_lines_incrementally(
-    source: &[String], target: &str, cancelled: &AtomicBool,
+    source: &[String], target: &crate::language_preferences::TranslationMapping, cancelled: &AtomicBool,
     start_index: usize, mut publish: impl FnMut(Result<Vec<(usize, String)>, String>),
 ) {
     const MAX_CHUNK_BYTES: usize = 380;
@@ -1525,6 +1532,7 @@ fn translate_production_lines_incrementally(
     // The first request is intentionally small to reduce time to first display.
     // Subsequent requests can use the full byte budget.
     let mut priority_remaining = PRIORITY_LINES;
+    let mut detected_source: Option<String> = None;
     while !order.is_empty() {
         if cancelled.load(Ordering::Acquire) { return; }
         let limit = if priority_remaining > 0 { priority_remaining } else { usize::MAX };
@@ -1551,8 +1559,9 @@ fn translate_production_lines_incrementally(
         if batch.is_empty() { continue; }
         priority_remaining = priority_remaining.saturating_sub(batch.len());
         let input = batch.iter().map(|&i| protected[i].core.as_str()).collect::<Vec<_>>().join("\n");
-        match translate_chunk(&client, &input, "en", target, batch.len()) {
-            Ok((response, _provider)) => {
+        match translate_chunk(&client, &input, target, batch.len(), cancelled, &mut detected_source) {
+            Ok((response, provider)) => {
+                log_information(&format!("[LYRICS] Translation batch received from {} ({} lines)", provider, batch.len()));
                 if cancelled.load(Ordering::Acquire) { return; }
                 let lines: Vec<&str> = response.split('\n').collect();
                 if lines.len() != batch.len() || lines.iter().any(|line| line.trim().is_empty()) {
@@ -1566,24 +1575,68 @@ fn translate_production_lines_incrementally(
             Err(error) => {
                 if cancelled.load(Ordering::Acquire) { return; }
                 publish(Err(error));
+                // Do not keep sending requests after both available paths fail.
+                return;
             }
         }
     }
 }
 
-fn translate_chunk(client: &reqwest::blocking::Client, source: &str, from: &str, to: &str, expected: usize) -> Result<(String, String), String> {
+// Shared across tracks and workers in this process. A date-form or invalid
+// Retry-After conservatively blocks the provider for the rest of the process.
+static GOOGLE_COOLDOWN: Mutex<Option<Instant>> = Mutex::new(None);
+static MYMEMORY_COOLDOWN: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn provider_available(gate: &Mutex<Option<Instant>>) -> bool {
+    gate.lock().map(|until| until.map_or(true, |t| Instant::now() >= t)).unwrap_or(false)
+}
+
+fn provider_status(response: &reqwest::blocking::Response, gate: &Mutex<Option<Instant>>) -> Result<(), String> {
+    let status = response.status();
+    if status.as_u16() == 429 || status.as_u16() == 503 {
+        let delay = match response.headers().get("retry-after") {
+            None => Duration::from_secs(900),
+            Some(value) => value.to_str().ok().and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|n| Duration::from_secs(n.max(60)))
+                .unwrap_or(Duration::from_secs(365 * 24 * 3600)),
+        };
+        if let Ok(mut until) = gate.lock() {
+            *until = Instant::now().checked_add(delay).or_else(|| Instant::now().checked_add(Duration::from_secs(365 * 24 * 3600)));
+        }
+    }
+    if status.is_success() { Ok(()) } else { Err(format!("HTTP {}", status)) }
+}
+
+fn translate_chunk(client: &reqwest::blocking::Client, source: &str, target: &crate::language_preferences::TranslationMapping, expected: usize, cancelled: &AtomicBool, detected_source: &mut Option<String>) -> Result<(String, String), String> {
     let mut errors = Vec::new();
-    match mymemory(client, source, from, to) {
-        Ok(s) if valid_line_count(&s, expected) => return Ok((s, "MyMemory".into())),
-        Ok(s) => errors.push(format!("MyMemory line count mismatch: {} vs {}", s.split('\n').count(), expected)),
-        Err(e) => errors.push(format!("MyMemory: {}", e)),
-    }
-    std::thread::sleep(Duration::from_millis(250));
-    match google(client, source, from, to) {
-        Ok(s) if valid_line_count(&s, expected) => Ok((s, "Google reference endpoint".into())),
-        Ok(s) => Err(format!("Translation line alignment failed: {}; Google returned {} vs {} lines", errors.join("; "), s.split('\n').count(), expected)),
-        Err(e) => Err(format!("Translation providers failed: {}; Google: {}", errors.join("; "), e)),
-    }
+    if provider_available(&GOOGLE_COOLDOWN) {
+        match google_detected(client, source, "auto", &target.google) {
+            Ok((text, detected)) => {
+                if detected.is_some() { *detected_source = detected; }
+                if valid_line_count(&text, expected) { return Ok((text, "Google".into())); }
+                errors.push("Google: line alignment mismatch".to_string());
+            }
+            Err(e) => errors.push(format!("Google: {}", e)),
+        }
+        log_warning(&format!("[LYRICS] {}", errors.last().unwrap()));
+    } else { errors.push("Google: cooldown active".into()); }
+    if cancelled.load(Ordering::Acquire) { return Err("Translation cancelled".into()); }
+    // Restore the historical English-source fallback only for non-English
+    // destinations when detection is unavailable. Do not guess a source for
+    // translation into English, or override a known non-English source.
+    let english_source = detected_source.as_deref() == Some("en")
+        || (detected_source.is_none() && target.mymemory != "en");
+    if english_source && target.mymemory != "en" && provider_available(&MYMEMORY_COOLDOWN) {
+        if detected_source.is_none() {
+            log_information("[LYRICS] MyMemory fallback: assuming English source (automatic detection unavailable)");
+        }
+        match mymemory(client, source, "en", &target.mymemory) {
+            Ok(text) if valid_line_count(&text, expected) => return Ok((text, "MyMemory".into())),
+            Ok(_) => errors.push("MyMemory: line alignment mismatch".into()),
+            Err(e) => errors.push(format!("MyMemory: {}", e)),
+        }
+    } else { errors.push("MyMemory: cooldown active or no usable source/destination pair".into()); }
+    Err(errors.join("; "))
 }
 
 fn valid_line_count(text: &str, count: usize) -> bool {
@@ -1595,24 +1648,31 @@ fn mymemory(client: &reqwest::blocking::Client, source: &str, from: &str, to: &s
     let response = client.get("https://api.mymemory.translated.net/get")
         .query(&[("q", source), ("langpair", pair.as_str())])
         .send().map_err(|e| e.to_string())?;
-    if !response.status().is_success() { return Err(format!("HTTP {}", response.status())); }
+    provider_status(&response, &MYMEMORY_COOLDOWN)?;
     let data: serde_json::Value = response.json().map_err(|e| e.to_string())?;
     let status = data.get("responseStatus").and_then(|v| v.as_i64()).unwrap_or(0);
-    if status != 200 { return Err(format!("provider status {}: {}", status, data["responseDetails"])); }
+    if status != 200 {
+        if status == 429 || status == 403 {
+            if let Ok(mut until) = MYMEMORY_COOLDOWN.lock() {
+                *until = Instant::now().checked_add(Duration::from_secs(24 * 3600));
+            }
+        }
+        return Err(format!("provider status {}: {}", status, data["responseDetails"]));
+    }
     data.pointer("/responseData/translatedText").and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty()).map(str::to_owned)
         .ok_or_else(|| "missing translatedText".into())
 }
 
-fn google(client: &reqwest::blocking::Client, source: &str, from: &str, to: &str) -> Result<String, String> {
+fn google_detected(client: &reqwest::blocking::Client, source: &str, from: &str, to: &str) -> Result<(String, Option<String>), String> {
     let response = client.get("https://translate.googleapis.com/translate_a/single")
         .query(&[("client", "gtx"), ("sl", from), ("tl", to), ("dt", "t"), ("q", source)])
         .send().map_err(|e| e.to_string())?;
-    if !response.status().is_success() { return Err(format!("HTTP {}", response.status())); }
+    provider_status(&response, &GOOGLE_COOLDOWN)?;
     let data: serde_json::Value = response.json().map_err(|e| e.to_string())?;
     let segments = data.get(0).and_then(|v| v.as_array()).ok_or("missing translation segments")?;
     let output: String = segments.iter().filter_map(|segment| segment.get(0).and_then(|v| v.as_str())).collect();
-    if output.trim().is_empty() { Err("empty translation".into()) } else { Ok(output) }
+    if output.trim().is_empty() { Err("empty translation".into()) } else { Ok((output, data.get(2).and_then(|v| v.as_str()).map(str::to_owned))) }
 }
 
 

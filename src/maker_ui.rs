@@ -2323,6 +2323,7 @@ impl MakerUi {
         let recent_projects=maker_recent_projects();
         let (saved_min_wires,saved_max_wires,saved_max_enumerations,saved_max_candidates)=maker_last_discovery_settings();
         let context=egui::Context::default();
+        crate::editor_layout::configure_editor_fonts(&context, "MAKER");
         let menu_icon=context.load_texture(
             "screenshaver_maker_menu_icon",
             egui::ColorImage::from_rgba_unmultiplied([22,22], &MAKER_MENU_ICON_RGBA),
@@ -3013,7 +3014,7 @@ impl MakerUi {
                 .max_width(library_dock_width)
                 .show(ctx,|ui|{
                 ui.heading("Screenshaver Maker");
-                ui.label(egui::RichText::new("Module Library").heading());
+                ui.label(egui::RichText::new(maker_text("maker.module_library", "Module Library")).heading());
                 ui.separator();
                 ui.horizontal(|ui|{
                     ui.small(format!("{} modules", maker_library::get().modules.values().filter(|m| !m.terminal).count()));
@@ -3771,7 +3772,7 @@ impl MakerUi {
                 let logo_height = logo_width / branding_aspect_ratio.max(0.001);
                 ui.vertical_centered(|ui| {
                     ui.add(egui::Image::new((branding_texture.id(), egui::vec2(logo_width, logo_height))));
-                    ui.heading("Shader Discovery");
+                    ui.heading(maker_text("maker.shader_discovery", "Shader Discovery"));
                 });
                 ui.separator();
                         ui.add_enabled_ui(connection_search.is_none() && candidate_jobs.is_empty(),|ui|{
@@ -4119,7 +4120,7 @@ impl MakerUi {
                             crate::maker::operational_log(format_args!("[MAKER STATE] Could not save preview height: {error}"));
                         }
                     }
-                    ui.strong("Live Shader Preview");
+                    ui.strong(maker_text("maker.live_preview", "Live Shader Preview"));
                     if *preview_active {
                         ui.small("Graph-generated GLSL 330 core · preview retains last valid program on errors");
                     }
@@ -4132,7 +4133,7 @@ impl MakerUi {
                     };
                 });
             egui::CentralPanel::default().frame(egui::Frame::default().fill(egui::Color32::from_rgba_unmultiplied(12,16,25,228))).show(ctx,|ui|{
-                ui.strong("Node Graph");ui.small("Drag from output to input to wire · click-to-connect also works · drag node headers to move");ui.separator();
+                ui.strong(maker_text("maker.node_graph", "Node Graph"));ui.small("Drag from output to input to wire · click-to-connect also works · drag node headers to move");ui.separator();
                 let available=ui.available_rect_before_wrap();
                 // Reserve the bottom and right strips for graph navigation.
                 let canvas=egui::Rect::from_min_max(available.min,
@@ -5611,4 +5612,10 @@ mod safety_estimator_regression {
         assert_eq!(fold_iteration_work(None),15360);
         assert_eq!(fold_iteration_work(Some(f64::NAN)),15360);
     }
+}
+
+
+fn maker_text(key: &str, english: &str) -> String {
+    let text = crate::manage_localization::runtime_text(key);
+    if text == format!("[{key}]") || text.is_empty() { english.to_owned() } else { text }
 }

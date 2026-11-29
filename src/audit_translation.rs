@@ -605,23 +605,10 @@ fn display_relative(root: &Path, path: &Path) -> String {
 }
 
 fn configured_locale() -> Option<String> {
-    let path = crate::locate_paths::config_path();
-    let text = fs::read_to_string(path).ok()?;
-    let mut in_language = false;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            in_language = line == "[language]";
-            continue;
-        }
-        if in_language && line.starts_with("locale") {
-            let value = line.split_once('=')?.1.trim().trim_matches('"').trim();
-            if !value.is_empty() {
-                return Some(value.to_string());
-            }
-        }
-    }
-    None
+    let connection = rusqlite::Connection::open_with_flags(
+        crate::locate_paths::database_path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    ).ok()?;
+    crate::language_preferences::interface_locale(&connection).ok()
 }
 
 fn locale_module_path(src: &Path, locale: &str) -> Result<PathBuf, String> {

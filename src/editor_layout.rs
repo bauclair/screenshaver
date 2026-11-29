@@ -334,6 +334,8 @@ pub struct ControlConfiguration {
     pub windowshader_enabled: bool,
     pub notifications: bool,
     pub lyrics_enabled: bool,
+    pub translate_lyrics: Option<String>,
+    pub show_original_lyrics: bool,
     pub wallpaper_display_format:
         crate::manage_configuration::WallpaperDisplayFormat,
     pub windowshader_display: String,
@@ -438,7 +440,7 @@ impl ControlConfiguration {
             screensaver_single_policy_name,
             screensaver_playlist_id,
             screensaver_playlist_name,
-            screensaver_idle_timeout_value: screensaver_defaults.as_ref().and_then(|d| d.idle_timeout_value).unwrap_or(10),
+            screensaver_idle_timeout_value: screensaver_defaults.as_ref().and_then(|d| d.idle_timeout_value).unwrap_or(5),
             screensaver_idle_timeout_unit: screensaver_defaults.as_ref().and_then(|d| d.idle_timeout_unit.clone()).unwrap_or_else(|| "minutes".to_string()),
             screensaver_animation_speed: screensaver_defaults.as_ref().map(|d| d.animation_speed).unwrap_or(1.0),
             screensaver_global_texture: target_texture(
@@ -458,12 +460,14 @@ impl ControlConfiguration {
             windowshader_single_policy_name,
             windowshader_playlist_id,
             windowshader_playlist_name: playlist_name_for_id(windowshader_playlist_id),
-            windowshader_animation_speed: windowshader_defaults.as_ref().map(|d| d.animation_speed).unwrap_or(0.03),
+            windowshader_animation_speed: windowshader_defaults.as_ref().map(|d| d.animation_speed).unwrap_or(0.30),
             windowshader_global_texture: target_texture(windowshader_defaults.as_ref(), "random".to_string()),
             windowshader_texture_primitives: windowshader_defaults.as_ref().map(|d| d.texture_primitives).unwrap_or(64),
             windowshader_global_palette: target_palette(windowshader_defaults.as_ref(), "random".to_string()),
             notifications: app_defaults.as_ref().map(|d| d.wallpaper_notifications).unwrap_or(config.wallpaper.notifications),
             lyrics_enabled: app_defaults.as_ref().map(|d| d.lyrics_enabled).unwrap_or(config.lyrics_enabled),
+            translate_lyrics: app_defaults.as_ref().map(|d| d.translate_lyrics.clone()).unwrap_or_else(|| config.translate_lyrics.clone()),
+            show_original_lyrics: app_defaults.as_ref().map(|d| d.show_original_lyrics).unwrap_or(config.show_original_lyrics),
             // Legacy presentation compatibility until the independent target editor lands.
             // Schema v004 no longer stores this field in app_defaults.
             wallpaper_display_format: config.wallpaper_display_format,
@@ -1658,6 +1662,9 @@ impl EditWindowOverlay {
 
         let context =
             egui::Context::default();
+
+        configure_editor_fonts(&context, "EFFECTS");
+
 
 
         #[cfg(debug_assertions)]
@@ -3377,10 +3384,12 @@ impl EditWindowOverlay {
             };
 
 
+        crate::nested_tabs::expire_language_preview(&self.context);
         let full_output =
             self.context.run(
                 raw_input,
                 |context| {
+                    crate::nested_tabs::draw_language_dialogs(context);
                     // A SidePanel owns the complete client height. Unlike an
                     // egui Window, it never shrink-wraps to its tab contents.
                     let main_window_response =
@@ -3398,7 +3407,11 @@ impl EditWindowOverlay {
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             if ui.small_button("✕").clicked() {
+                                                crate::nested_tabs::cancel_language_preview(context);
                                                 self.close_requested = true;
+                                            }
+                                            if ui.small_button("🌐 EN").on_hover_text("Language / Langue / Idioma").clicked() {
+                                                crate::nested_tabs::open_language_recovery(context);
                                             }
                                         },
                                     );
@@ -4886,6 +4899,7 @@ impl EditWindowOverlay {
         &mut self,
     ) {
 
+        crate::nested_tabs::cancel_language_preview(&self.context);
         self.commit_window_position();
 
         self.close_requested =
@@ -13461,3 +13475,89 @@ fn egui_pointer_button(
 }
 
 
+
+
+/// Shared font configuration for both egui editors.
+pub(crate) fn configure_editor_fonts(context: &egui::Context, diagnostic: &str) {
+    // Keep egui's built-in fonts first. Select additional faces by actual
+    // catalog glyph coverage, not just Fontconfig's language preference.
+    let mut fonts = egui::FontDefinitions::default();
+    let mut seen = std::collections::HashSet::<(String, u32)>::new();
+    let mut covered = std::collections::HashSet::<u32>::new();
+    for &(code, _, native, _, _) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {
+        let language = match code {
+            "zh-Hans" => "zh-cn",
+            "zh-Hant" => "zh-tw",
+            other => other,
+        };
+        let mut required: Vec<u32> = native.chars()
+            .filter(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control())
+            .map(|c| c as u32).collect();
+        required.sort_unstable();
+        required.dedup();
+        required.retain(|c| !covered.contains(c));
+        if required.is_empty() { continue; }
+        let charset = required.iter().map(|c| format!("{c:x}"))
+            .collect::<Vec<_>>().join(" ");
+        let pattern = format!("sans-serif:lang={language}:charset={charset}");
+        let output = match std::process::Command::new("fc-match")
+            .args(["-s", "-f", "%{file}\t%{index}\t%{charset}\n", &pattern]).output() {
+            Ok(output) if output.status.success() => output,
+            Ok(output) => {
+                eprintln!("[{diagnostic} FONT] Fontconfig failed for {code}: {}", String::from_utf8_lossy(&output.stderr));
+                continue;
+            }
+            Err(error) => {
+                eprintln!("[{diagnostic} FONT] Unable to run fc-match for {code}: {error}");
+                continue;
+            }
+        };
+        let result = String::from_utf8_lossy(&output.stdout);
+        for line in result.lines() {
+            let mut fields = line.splitn(3, '\t');
+            let (Some(path), Some(index), Some(charset)) = (fields.next(), fields.next(), fields.next()) else { continue; };
+            let Ok(index) = index.parse::<u32>() else { continue; };
+            // Named variable-font instances encode extra bits in the index;
+            // egui expects the actual collection face index.
+            let index = index & 0xffff;
+            let ranges: Vec<(u32, u32)> = charset.split_whitespace().filter_map(|range| {
+                let (lo, hi) = range.split_once('-').unwrap_or((range, range));
+                Some((u32::from_str_radix(lo, 16).ok()?, u32::from_str_radix(hi, 16).ok()?))
+            }).collect();
+            let contains = |c: u32| ranges.iter().any(|&(lo, hi)| lo <= c && c <= hi);
+            if !required.iter().any(|&c| contains(c)) { continue; }
+            if !seen.contains(&(path.to_owned(), index)) {
+                let bytes = match std::fs::read(path) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        eprintln!("[{diagnostic} FONT] Cannot read {path}: {error}");
+                        continue;
+                    }
+                };
+                // Only register sfnt fonts/collections, not bitmap fonts.
+                if ![b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true"].iter().any(|magic| bytes.starts_with(*magic)) {
+                    continue;
+                }
+                let name = format!("screenshaver-fallback-{}", seen.len());
+                let mut data = egui::FontData::from_owned(bytes);
+                data.index = index;
+                fonts.font_data.insert(name.clone(), data.into());
+                for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                    fonts.families.entry(family).or_default().push(name.clone());
+                }
+                seen.insert((path.to_owned(), index));
+                eprintln!("[{diagnostic} FONT] Registered {code}: {path} face={index}");
+            }
+            // Only catalog codepoints are needed for cross-language reuse.
+            for &(_, _, label, _, _) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {
+                covered.extend(label.chars().map(|c| c as u32).filter(|&c| contains(c)));
+            }
+            required.retain(|c| !covered.contains(c));
+            if required.is_empty() { break; }
+        }
+        if !required.is_empty() {
+            eprintln!("[{diagnostic} FONT] Missing catalog glyphs for {code}: {:?}", required.iter().map(|c| format!("U+{c:04X}")).collect::<Vec<_>>());
+        }
+    }
+    context.set_fonts(fonts);
+}

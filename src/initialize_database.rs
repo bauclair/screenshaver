@@ -141,10 +141,14 @@ fn initialize_contents(
     )?;
 
 
+    crate::database_factory::seed_lyrics_translation_catalog(connection)?;
+
     create_app_defaults(
         connection
     )?;
 
+
+    crate::language_preferences::initialize_system_locale(connection)?;
 
     create_target_defaults(
         connection
@@ -157,23 +161,8 @@ fn initialize_contents(
         )?;
 
 
-    let (
-        default_screensaver_policy_id,
-        default_wallpaper_policy_id,
-        default_windowshader_policy_id,
-    ) =
-        create_default_policies(
-            connection,
-            default_shader_id,
-        )?;
-
-
-    create_runtime_targets(
-        connection,
-        default_screensaver_policy_id,
-        default_wallpaper_policy_id,
-        default_windowshader_policy_id,
-    )?;
+    create_default_policies(connection, default_shader_id)?;
+    create_runtime_targets(connection)?;
 
     insert_schema_metadata(
         connection
@@ -525,7 +514,7 @@ fn create_target_defaults(
     ) in [
         (
             "screensaver",
-            Some(10_i64),
+            Some(5_i64),
             Some("minutes"),
             1.0_f64,
         ),
@@ -539,7 +528,7 @@ fn create_target_defaults(
             "windowshader",
             None,
             None,
-            0.03_f64,
+            0.30_f64,
         ),
     ] {
         statement
@@ -661,78 +650,18 @@ fn insert_default_policy(
 }
 
 
-fn create_runtime_targets(
-    connection: &Connection,
-    screensaver_policy_id: i64,
-    wallpaper_policy_id: i64,
-    windowshader_policy_id: i64,
-) -> Result<(), String> {
-
-    let mut statement =
-        connection
-            .prepare(
-                "INSERT INTO runtime_targets (
-                     target,
-                     display_mode,
-                     interval_seconds,
-                     single_policy_id,
-                     playlist_id
-                 )
-                 VALUES (
-                     ?1,
-                     'single',
-                     NULL,
-                     ?2,
-                     NULL
-                 )"
-            )
-            .map_err(
-                |error| {
-                    format!(
-                        "Unable to prepare initial runtime-target configuration: {}",
-                        error,
-                    )
-                }
-            )?;
-
-
-    for (
-        target,
-        policy_id,
-    ) in [
-        (
-            "screensaver",
-            screensaver_policy_id,
-        ),
-        (
-            "wallpaper",
-            wallpaper_policy_id,
-        ),
-        (
-            "windowshader",
-            windowshader_policy_id,
-        ),
+fn create_runtime_targets(connection: &Connection) -> Result<(), String> {
+    for (target, interval_seconds) in [
+        ("screensaver", 60_i64),
+        ("wallpaper", 300_i64),
+        ("windowshader", 180_i64),
     ] {
-        statement
-            .execute(
-                params![
-                    target,
-                    policy_id,
-                ]
-            )
-            .map_err(
-                |error| {
-                    format!(
-                        "Unable to create initial {} runtime target using policy ID {}: {}",
-                        target,
-                        policy_id,
-                        error,
-                    )
-                }
-            )?;
+        connection.execute(
+            "INSERT INTO runtime_targets (target, display_mode, interval_seconds, single_policy_id, playlist_id)
+             VALUES (?1, 'random', ?2, NULL, NULL)",
+            params![target, interval_seconds],
+        ).map_err(|error| format!("Unable to create initial {} runtime target: {}", target, error))?;
     }
-
-
     Ok(())
 }
 

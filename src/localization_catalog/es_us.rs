@@ -3,6 +3,19 @@
 use super::FactoryTranslation;
 
 pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
+    FactoryTranslation { locale: "es-US", key: "maker.module_library", translated_text: "Biblioteca de módulos" },
+    FactoryTranslation { locale: "es-US", key: "maker.shader_discovery", translated_text: "Descubrimiento de shaders" },
+    FactoryTranslation { locale: "es-US", key: "maker.live_preview", translated_text: "Vista previa del shader en vivo" },
+    FactoryTranslation { locale: "es-US", key: "maker.node_graph", translated_text: "Grafo de nodos" },
+    FactoryTranslation { locale: "es-US", key: "language.tab", translated_text: "Idioma" },
+    FactoryTranslation { locale: "es-US", key: "language.help", translated_text: "Seleccione un idioma de interfaz. Confirme la vista previa en 20 segundos para guardarlo." },
+    FactoryTranslation { locale: "es-US", key: "language.confirm", translated_text: "¿Conservar este idioma de interfaz?" },
+    FactoryTranslation { locale: "es-US", key: "language.revert_in", translated_text: "Reversión automática en segundos" },
+    FactoryTranslation { locale: "es-US", key: "language.keep", translated_text: "Conservar idioma" },
+    FactoryTranslation { locale: "es-US", key: "language.revert", translated_text: "Revertir" },
+    FactoryTranslation { locale: "es-US", key: "lyrics.no_translation", translated_text: "Sin traducción" },
+    FactoryTranslation { locale: "es-US", key: "lyrics.translation_language", translated_text: "Idioma de traducción" },
+    FactoryTranslation { locale: "es-US", key: "lyrics.show_original", translated_text: "Mostrar la letra original junto a la traducción" },
     FactoryTranslation {
         locale: "es-US",
         key: "target.screensaver",

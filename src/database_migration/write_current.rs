@@ -391,9 +391,8 @@ fn seed_factory_catalogs(
         )?;
 
 
-    crate::database_factory::seed_localization_catalog(
-        connection
-    )
+    crate::database_factory::seed_localization_catalog(connection)?;
+    crate::database_factory::seed_lyrics_translation_catalog(connection)
 }
 
 

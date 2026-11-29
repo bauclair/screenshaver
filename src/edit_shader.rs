@@ -11330,6 +11330,8 @@ fn save_control_configuration(
         subtitle_placement: control.subtitle_placement.clone(),
         wallpaper_notifications: control.notifications,
         lyrics_enabled: control.lyrics_enabled,
+        translate_lyrics: control.translate_lyrics.clone(),
+        show_original_lyrics: control.show_original_lyrics,
         rendered_fps: control.rendered_fps,
         anti_aliasing: control.anti_aliasing.clone(),
         dithering: control.dithering.clone(),

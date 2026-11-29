@@ -130,6 +130,7 @@ mod select_render_precision;
 mod database_factory;
 mod initialize_database;
 mod evaluate_database;
+mod language_preferences;
 mod open_database;
 mod validate_database;
 mod migrate_database;
@@ -806,6 +807,7 @@ fn main() {
         | crate::parse_arguments::Command::TestWallpaperProtocol
         | crate::parse_arguments::Command::TestKdeWallpaper { .. }
         | crate::parse_arguments::Command::TestPlaylists
+        | crate::parse_arguments::Command::Localization { .. }
         | crate::parse_arguments::Command::TestLocalization
         | crate::parse_arguments::Command::BenchmarkRender { .. }
         | crate::parse_arguments::Command::TestAudioMotion { .. }
@@ -1136,10 +1138,17 @@ fn main() {
     }
 
 
+    if let crate::parse_arguments::Command::Localization { locale } = &command {
+        match crate::language_preferences::set_interface_locale(&database_connection, locale) {
+            Ok(selected) => println!("Interface language saved: {selected}. Restart Screenshaver to apply."),
+            Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+        }
+        return;
+    }
+
     // --test-localization exercises the Schema-2 localization catalog after
     // normal database preparation, but before shader reconciliation or runtime
-    // startup.  Existing configuration files without [language] default to
-    // en-US.
+    // startup.  The persisted database locale is authoritative.
     if let crate::parse_arguments::Command::TestLocalization = &command {
 
         let cfg_path =
@@ -1862,6 +1871,7 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         | crate::parse_arguments::Command::TestLibdecorBridge
         | crate::parse_arguments::Command::TestLyrics
         | crate::parse_arguments::Command::TestLyricTranslation { .. }
+        | crate::parse_arguments::Command::Localization { .. }
         | crate::parse_arguments::Command::TestLocalization
         | crate::parse_arguments::Command::TestReverseAnimation { .. }
         | crate::parse_arguments::Command::AuditTranslation { .. }

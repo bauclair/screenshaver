@@ -152,6 +152,8 @@ pub fn validate_initialization(
     )?;
 
 
+    validate_lyrics_catalog(connection)?;
+
     validate_app_defaults(
         connection
     )?;
@@ -169,8 +171,7 @@ pub fn validate_initialization(
         )?;
 
 
-    let default_screensaver_policy_id =
-        validate_default_policy(
+    validate_default_policy(
             connection,
             default_shader_id,
             "screensaver default",
@@ -178,8 +179,7 @@ pub fn validate_initialization(
         )?;
 
 
-    let default_wallpaper_policy_id =
-        validate_default_policy(
+    validate_default_policy(
             connection,
             default_shader_id,
             "wallpaper default",
@@ -187,20 +187,14 @@ pub fn validate_initialization(
         )?;
 
 
-    let default_windowshader_policy_id =
-        validate_default_policy(
+    validate_default_policy(
             connection,
             default_shader_id,
             "windowshader default",
             "windowshader",
         )?;
 
-    validate_runtime_targets(
-        connection,
-        default_screensaver_policy_id,
-        default_wallpaper_policy_id,
-        default_windowshader_policy_id,
-    )?;
+    validate_runtime_targets(connection)?;
 
 
     validate_integrity(
@@ -319,7 +313,7 @@ fn validate_required_tables(
     connection: &Connection,
 ) -> Result<(), String> {
 
-    const REQUIRED_TABLES: [&str; 13] = [
+    const REQUIRED_TABLES: [&str; 15] = [
         "schema_metadata",
         "shaders",
         "shader_policies",
@@ -331,6 +325,8 @@ fn validate_required_tables(
         "playlists",
         "playlist_members",
         "languages",
+        "translation_languages",
+        "translation_provider_languages",
         "translation_keys",
         "translations",
     ];
@@ -787,6 +783,9 @@ fn validate_app_defaults(
                    AND screensaver_subtitles = 1
                    AND subtitle_placement = 'bottom:center'
                    AND wallpaper_notifications = 1
+                   AND interface_language IN (SELECT locale FROM languages WHERE enabled = 1)
+                   AND translate_lyrics IS NULL
+                   AND show_original_lyrics = 1
                    AND rendered_fps = 30
                    AND anti_aliasing = 'fxaa'
                    AND dithering = 'subtle'
@@ -869,7 +868,7 @@ fn validate_target_defaults(
     ) in [
         (
             "screensaver",
-            Some(10_i64),
+            Some(5_i64),
             Some("minutes"),
             1.0_f64,
         ),
@@ -883,7 +882,7 @@ fn validate_target_defaults(
             "windowshader",
             None,
             None,
-            0.03_f64,
+            0.30_f64,
         ),
     ] {
         let (
@@ -1381,120 +1380,21 @@ fn validate_reconstructed_default_policy(
 }
 
 
-fn validate_runtime_targets(
-    connection: &Connection,
-    expected_screensaver_policy_id: i64,
-    expected_wallpaper_policy_id: i64,
-    expected_windowshader_policy_id: i64,
-) -> Result<(), String> {
-
-    let row_count: i64 =
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM runtime_targets",
-                [],
-                |row| {
-                    row.get(0)
-                },
-            )
-            .map_err(
-                |error| {
-                    format!(
-                        "Unable to count runtime-target rows during initialization validation: {}",
-                        error,
-                    )
-                }
-            )?;
-
-
+fn validate_runtime_targets(connection: &Connection) -> Result<(), String> {
+    let row_count: i64 = connection.query_row("SELECT COUNT(*) FROM runtime_targets", [], |row| row.get(0))
+        .map_err(|error| format!("Unable to count runtime targets: {}", error))?;
     if row_count != 3 {
-        return Err(
-            format!(
-                "Runtime-target validation failed: expected exactly 3 rows, found {}",
-                row_count,
-            )
-        );
+        return Err(format!("Runtime-target validation failed: expected 3 rows, found {}", row_count));
     }
-
-
-    for (
-        target,
-        expected_policy_id,
-    ) in [
-        (
-            "screensaver",
-            expected_screensaver_policy_id,
-        ),
-        (
-            "wallpaper",
-            expected_wallpaper_policy_id,
-        ),
-        (
-            "windowshader",
-            expected_windowshader_policy_id,
-        ),
-    ] {
-        let (
-            display_mode,
-            interval_seconds,
-            single_policy_id,
-            selected_policy_target,
-        ): (
-            String,
-            Option<i64>,
-            Option<i64>,
-            Option<String>,
-        ) =
-            connection
-                .query_row(
-                    "SELECT
-                         rt.display_mode,
-                         rt.interval_seconds,
-                         rt.single_policy_id,
-                         p.policy_target
-                     FROM runtime_targets AS rt
-                     LEFT JOIN shader_policies AS p
-                       ON p.policy_id = rt.single_policy_id
-                     WHERE rt.target = ?1",
-                    [target],
-                    |row| {
-                        Ok(
-                            (
-                                row.get(0)?,
-                                row.get(1)?,
-                                row.get(2)?,
-                                row.get(3)?,
-                            )
-                        )
-                    },
-                )
-                .map_err(
-                    |error| {
-                        format!(
-                            "Runtime-target validation failed: unable to read '{}' row: {}",
-                            target,
-                            error,
-                        )
-                    }
-                )?;
-
-
-        if display_mode != "single"
-            || interval_seconds.is_some()
-            || single_policy_id != Some(expected_policy_id)
-            || selected_policy_target.as_deref() != Some(target)
-        {
-            return Err(
-                format!(
-                    "Runtime-target validation failed: '{}' must initially be Single using policy ID {} for the same target",
-                    target,
-                    expected_policy_id,
-                )
-            );
+    for (target, expected_interval) in [("screensaver", 60_i64), ("wallpaper", 300_i64), ("windowshader", 180_i64)] {
+        let actual: (String, Option<i64>, Option<i64>, Option<i64>) = connection.query_row(
+            "SELECT display_mode, interval_seconds, single_policy_id, playlist_id FROM runtime_targets WHERE target = ?1",
+            [target], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).map_err(|error| format!("Unable to validate runtime target '{}': {}", target, error))?;
+        if actual != ("random".to_string(), Some(expected_interval), None, None) {
+            return Err(format!("Runtime-target validation failed: '{}' must initially be Random with interval {} seconds and no selected policy or playlist", target, expected_interval));
         }
     }
-
-
     Ok(())
 }
 
@@ -1520,3 +1420,22 @@ fn is_lowercase_sha256(
 }
 
 
+
+
+fn validate_lyrics_catalog(connection: &Connection) -> Result<(), String> {
+    for &(code, english, native, mymemory, google) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {
+        let count: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM translation_languages WHERE language_code = ?1 AND english_name = ?2 AND native_name = ?3 AND enabled = 1",
+            params![code, english, native], |row| row.get(0),
+        ).map_err(|e| e.to_string())?;
+        if count != 1 { return Err(format!("Missing factory lyrics language {code}")); }
+        for (provider, provider_code) in [("mymemory", mymemory), ("google", google)] {
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM translation_provider_languages WHERE language_code = ?1 AND provider_id = ?2 AND provider_language_code = ?3",
+                params![code, provider, provider_code], |row| row.get(0),
+            ).map_err(|e| e.to_string())?;
+            if count != 1 { return Err(format!("Missing lyrics mapping {code} for {provider}")); }
+        }
+    }
+    Ok(())
+}

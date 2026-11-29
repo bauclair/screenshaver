@@ -438,6 +438,8 @@ pub(crate) fn synchronize_localization_catalog(
     }
 
 
+    synchronize_lyrics_rows(&transaction)?;
+
     transaction
         .commit()
         .map_err(
@@ -448,4 +450,62 @@ pub(crate) fn synchronize_localization_catalog(
                 )
             }
         )
+}
+
+
+// Candidate destinations based on provider language-code documentation.
+// Live endpoint qualification remains separate from catalog provisioning.
+pub(crate) const FACTORY_LYRIC_LANGUAGES: &[(&str, &str, &str, &str, &str)] = &[
+    ("ar", "Arabic", "العربية", "ar-SA", "ar"),
+    ("bg", "Bulgarian", "Български", "bg-BG", "bg"),
+    ("ca", "Catalan", "Català", "ca-ES", "ca"),
+    ("zh-Hans", "Chinese (Simplified)", "简体中文", "zh-CN", "zh-CN"),
+    ("zh-Hant", "Chinese (Traditional)", "繁體中文", "zh-TW", "zh-TW"),
+    ("cs", "Czech", "Čeština", "cs-CZ", "cs"),
+    ("da", "Danish", "Dansk", "da-DK", "da"),
+    ("nl", "Dutch", "Nederlands", "nl-NL", "nl"),
+    ("en", "English", "English", "en", "en"),
+    ("fi", "Finnish", "Suomi", "fi-FI", "fi"),
+    ("fr", "French", "Français", "fr", "fr"),
+    ("de", "German", "Deutsch", "de-DE", "de"),
+    ("el", "Greek", "Ελληνικά", "el-GR", "el"),
+    ("he", "Hebrew", "עברית", "he-IL", "iw"),
+    ("hi", "Hindi", "हिन्दी", "hi-IN", "hi"),
+    ("hu", "Hungarian", "Magyar", "hu-HU", "hu"),
+    ("id", "Indonesian", "Bahasa Indonesia", "id-ID", "id"),
+    ("it", "Italian", "Italiano", "it", "it"),
+    ("ja", "Japanese", "日本語", "ja-JP", "ja"),
+    ("ko", "Korean", "한국어", "ko-KR", "ko"),
+    ("pl", "Polish", "Polski", "pl-PL", "pl"),
+    ("pt", "Portuguese", "Português", "pt-PT", "pt"),
+    ("ro", "Romanian", "Română", "ro-RO", "ro"),
+    ("ru", "Russian", "Русский", "ru-RU", "ru"),
+    ("es", "Spanish", "Español", "es", "es"),
+    ("sv", "Swedish", "Svenska", "sv-SE", "sv"),
+    ("th", "Thai", "ไทย", "th-TH", "th"),
+    ("tr", "Turkish", "Türkçe", "tr-TR", "tr"),
+    ("uk", "Ukrainian", "Українська", "uk-UA", "uk"),
+    ("vi", "Vietnamese", "Tiếng Việt", "vi-VN", "vi"),
+];
+
+pub(crate) fn seed_lyrics_translation_catalog(connection: &mut Connection) -> Result<(), String> {
+    let tx = connection.transaction().map_err(|e| e.to_string())?;
+    synchronize_lyrics_rows(&tx)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+fn synchronize_lyrics_rows(connection: &Connection) -> Result<(), String> {
+    for &(code, english, native, mymemory, google) in FACTORY_LYRIC_LANGUAGES {
+        connection.execute(
+            "INSERT INTO translation_languages (language_code, english_name, native_name) VALUES (?1, ?2, ?3) ON CONFLICT(language_code) DO UPDATE SET english_name = excluded.english_name, native_name = excluded.native_name WHERE english_name <> excluded.english_name OR native_name <> excluded.native_name",
+            params![code, english, native],
+        ).map_err(|e| format!("Unable to synchronize lyrics language {code}: {e}"))?;
+        for (provider, provider_code) in [("mymemory", mymemory), ("google", google)] {
+            connection.execute(
+                "INSERT INTO translation_provider_languages (language_code, provider_id, provider_language_code) VALUES (?1, ?2, ?3) ON CONFLICT(language_code, provider_id) DO UPDATE SET provider_language_code = excluded.provider_language_code WHERE provider_language_code <> excluded.provider_language_code",
+                params![code, provider, provider_code],
+            ).map_err(|e| format!("Unable to synchronize lyrics mapping {code} for {provider}: {e}"))?;
+        }
+    }
+    Ok(())
 }
