@@ -2787,13 +2787,13 @@ impl MakerUi {
         let mut editor_anchor: Option<(NodeId, egui::Pos2)> = None;
         let output=self.context.run(input,|ctx|{
             if *reset_enumeration_confirm {
-                egui::Window::new("Reset Enumeration?").collapsible(false).resizable(false).show(ctx,|ui|{
+                egui::Window::new(maker_text("maker.ui.5c2959a878b9", "Reset Enumeration?")).collapsible(false).resizable(false).show(ctx,|ui|{
                     ui.label(format!("Reset enumeration for {}–{} wire connections?", *min_wire_connections,*max_wire_connections));
-                    ui.label("Only the checkpoint for this wire range will be discarded.");
-                    ui.label("Saved projects, exported shaders and module definitions will not be deleted.");
+                    ui.label(maker_text("maker.ui.afc6fda500fb", "Only the checkpoint for this wire range will be discarded."));
+                    ui.label(maker_text("maker.ui.23b5311b4e1b", "Saved projects, exported shaders and module definitions will not be deleted."));
                     ui.horizontal(|ui|{
-                        if ui.button("Cancel").clicked(){*reset_enumeration_confirm=false;}
-                        if ui.button("Reset Enumeration").clicked(){
+                        if ui.button(maker_text("maker.ui.19766ed6ccb2", "Cancel")).clicked(){*reset_enumeration_confirm=false;}
+                        if ui.button(maker_text("maker.ui.c8b0bf3e4f02", "Reset Enumeration")).clicked(){
                             // The enumeration is advanced synchronously on the UI thread.
                             // Epoch invalidation discards replies from older GPU requests.
                             *connection_search=None;
@@ -2830,18 +2830,18 @@ impl MakerUi {
                     .order(egui::Order::Foreground)
                     .collapsible(false).resizable(true).default_width(650.0).min_width(480.0)
                     .show(ctx,|ui|{
-                        ui.label("Browse to a folder, select a .smprj project, or enter a filename.");
+                        ui.label(maker_text("maker.ui.d6c8c9bfb989", "Browse to a folder, select a .smprj project, or enter a filename."));
                         ui.horizontal(|ui|{
-                            if ui.button("Home").clicked(){if let Ok(p)=maker_projects_dir(){browser.change_directory(p);}}
-                            if ui.button("Up").clicked(){if let Some(p)=browser.directory.parent(){browser.change_directory(p.to_path_buf());}}
-                            if ui.button("Refresh").clicked(){browser.error=None;}
+                            if ui.button(maker_text("maker.ui.3a78695388b3", "Home")).clicked(){if let Ok(p)=maker_projects_dir(){browser.change_directory(p);}}
+                            if ui.button(maker_text("maker.ui.55490a4bf3a8", "Up")).clicked(){if let Some(p)=browser.directory.parent(){browser.change_directory(p.to_path_buf());}}
+                            if ui.button(maker_text("maker.ui.0e9161011702", "Refresh")).clicked(){browser.error=None;}
                         });
                         ui.horizontal(|ui|{
-                            ui.label("Folder:");
+                            ui.label(maker_text("maker.ui.a6b3283eb666", "Folder:"));
                             let mut typed=browser.directory.to_string_lossy().into_owned();
                             let response=ui.add(egui::TextEdit::singleline(&mut typed).desired_width(f32::INFINITY));
                             let enter=response.lost_focus() && ui.input(|i|i.key_pressed(egui::Key::Enter));
-                            if ui.button("Go").clicked() || enter {
+                            if ui.button(maker_text("maker.ui.6cc8519b9158", "Go")).clicked() || enter {
                                 browser.change_directory(std::path::PathBuf::from(typed));
                             }
                         });
@@ -2873,23 +2873,23 @@ impl MakerUi {
                         }
                         ui.separator();
                         ui.horizontal(|ui|{
-                            ui.label("File name:");
+                            ui.label(maker_text("maker.ui.89bc8683aec1", "File name:"));
                             ui.add(egui::TextEdit::singleline(&mut browser.filename).desired_width(400.0));
                         });
                         if let Some(path)=browser.overwrite.clone(){
                             ui.colored_label(egui::Color32::YELLOW,format!("Overwrite existing project {}?",path.display()));
                             ui.horizontal(|ui|{
-                                if ui.button("Confirm Overwrite").clicked(){
+                                if ui.button(maker_text("maker.ui.421c37653ead", "Confirm Overwrite")).clicked(){
                                     match maker_save_project(graph,&path){
                                         Ok(())=>completed=Some((path,None)),
                                         Err(e)=>browser.error=Some(format!("Save failed: {e}")),
                                     }
                                 }
-                                if ui.button("Keep Existing").clicked(){browser.overwrite=None;}
+                                if ui.button(maker_text("maker.ui.7f6c3da9dbde", "Keep Existing")).clicked(){browser.overwrite=None;}
                             });
                         }else{
                             ui.horizontal(|ui|{
-                                let open_button_clicked = ui.button(if browser.save{"Save"}else{"Open"}).clicked();
+                                let open_button_clicked = ui.button(if browser.save{maker_text("maker.ui.1509f561f241", "Save")}else{maker_text("maker.ui.ed077f3d8125", "Open")}).clicked();
                                 if open_button_clicked || open_on_double_click {
                                     match browser.selected_path(){
                                         Ok(path)=>{
@@ -2909,7 +2909,7 @@ impl MakerUi {
                                         Err(e)=>browser.error=Some(e),
                                     }
                                 }
-                                if ui.button("Cancel").clicked(){close=true;}
+                                if ui.button(maker_text("maker.ui.19766ed6ccb2", "Cancel")).clicked(){close=true;}
                             });
                         }
                         if let Some(e)=&browser.error{ui.colored_label(egui::Color32::LIGHT_RED,e);}
@@ -2960,19 +2960,19 @@ impl MakerUi {
             let pinpoint_column_width = 25.0_f32;
             let library_dock_width = library_button_width + pinpoint_column_width + 48.0;
             if *delete_project_confirm {
-                egui::Window::new("Delete Maker Project").collapsible(false).resizable(false).show(ctx,|ui|{
+                egui::Window::new(maker_text("maker.ui.7c883d43d338", "Delete Maker Project")).collapsible(false).resizable(false).show(ctx,|ui|{
                     if let Some(path)=project_path.clone(){
                         ui.label(format!("Permanently delete project file {}?",path.display()));
-                        ui.label("The current graph will remain open.");
+                        ui.label(maker_text("maker.ui.c203874718f9", "The current graph will remain open."));
                         ui.horizontal(|ui|{
-                            if ui.button("Delete Project").clicked(){
+                            if ui.button(maker_text("maker.ui.862996056422", "Delete Project")).clicked(){
                                 match std::fs::remove_file(&path) {
                                     Ok(())=>{*status=format!("Deleted project {}",path.display());*project_path=None;*project_name="Untitled".into();},
                                     Err(e)=>*status=format!("Delete failed: {e}"),
                                 }
                                 *delete_project_confirm=false;
                             }
-                            if ui.button("Cancel").clicked(){*delete_project_confirm=false;}
+                            if ui.button(maker_text("maker.ui.19766ed6ccb2", "Cancel")).clicked(){*delete_project_confirm=false;}
                         });
                     }else{*delete_project_confirm=false;}
                 });
@@ -3027,8 +3027,8 @@ impl MakerUi {
                         .filter(|m|!graph.nodes.iter().any(|n|n.module_id==m.id))
                         .map(|m|m.id.clone()).collect();
                     let can_add_all=!modules.is_empty();
-                    if ui.add_enabled(can_add_all,egui::Button::new("+Add All Modules to Node Graph"))
-                        .on_hover_text("Add missing modules (excluding Universal Test) without connecting wires")
+                    if ui.add_enabled(can_add_all,egui::Button::new(maker_text("maker.ui.ea99302e4c7a", "+Add All Modules to Node Graph")))
+                        .on_hover_text(maker_text("maker.ui.f840e5b2e31e", "Add missing modules (excluding Universal Test) without connecting wires"))
                         .clicked(){
                     let mut added=0usize;
                     for module_id in modules {
@@ -3049,9 +3049,9 @@ impl MakerUi {
                 ui.horizontal(|ui| {
                     let available = (ui.available_width() - 24.0).max(80.0);
                     ui.add_sized([available, ui.spacing().interact_size.y],
-                        egui::TextEdit::singleline(library_search).hint_text("Search modules..."));
+                        egui::TextEdit::singleline(library_search).hint_text(maker_text("maker.ui.6919d5ac6e19", "Search modules...")));
                     if ui.add_enabled(!library_search.is_empty(), egui::Button::new("✕"))
-                        .on_hover_text("Clear search").clicked() {
+                        .on_hover_text(maker_text("maker.ui.3b7ea51793e9", "Clear search")).clicked() {
                         library_search.clear();
                     }
                 });
@@ -3191,7 +3191,7 @@ impl MakerUi {
                     if add_category {category_bulk_add=Some((display.clone(),modules_to_add));}
                     if expanded {ui.indent(("maker_library_category",category.as_str()),|ui|{
                         if category == "third-party" && modules.is_empty() {
-                            ui.small("No third-party modules installed");
+                            ui.small(maker_text("maker.ui.4c682ef8e53f", "No third-party modules installed"));
                         }
                         for module in modules.iter().copied(){
                     // Each category owns its own aligned pinpoint column. The
@@ -3295,25 +3295,25 @@ impl MakerUi {
                 }
                     }); // category scroll area
                 ui.separator();ui.small("Drag from an output port to a compatible input, or click output then input. Outputs support fan-out; each input has one source.");
-                if let Some((id,port))=*pending{ui.label(format!("Source: node #{id}, port {port}"));if ui.button("Cancel connection").clicked(){*pending=None;*dragging_wire=None;}}
+                if let Some((id,port))=*pending{ui.label(format!("Source: node #{id}, port {port}"));if ui.button(maker_text("maker.ui.404cc165561c", "Cancel connection")).clicked(){*pending=None;*dragging_wire=None;}}
             });
             if let Some(action)=*unsaved_action {
-                egui::Window::new("Unsaved Project Changes")
+                egui::Window::new(maker_text("maker.ui.40a5f2e34ddb", "Unsaved Project Changes"))
                     .id(egui::Id::new("maker_unsaved_changes"))
                     .order(egui::Order::Foreground)
                     .collapsible(false).resizable(false).default_width(390.0)
                     .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO)
                     .show(ctx,|ui|{
                         ui.label(format!("Save changes to {}.smprj before continuing?",project_name));
-                        ui.label("Discard will lose changes made since the last save.");
+                        ui.label(maker_text("maker.ui.84d7179bd149", "Discard will lose changes made since the last save."));
                         ui.horizontal(|ui|{
-                            if ui.button("Save").clicked(){
+                            if ui.button(maker_text("maker.ui.1509f561f241", "Save")).clicked(){
                                 *unsaved_action=None;
                                 *after_save_action=Some(action);
                                 if project_path.is_some(){*pending_menu_command=Some("save");}
                                 else {*project_dialog=Some(MakerProjectBrowser::open(true,None,thumbnail_hash.as_deref().unwrap_or(project_name)));}
                             }
-                            if ui.button("Discard").clicked(){
+                            if ui.button(maker_text("maker.ui.eb1a70e39274", "Discard")).clicked(){
                                 *unsaved_action=None;
                                 // Close All owns its own sequential state machine.
                                 // Do not requeue it through the File command handler:
@@ -3326,21 +3326,21 @@ impl MakerUi {
                                 // chosen action actually completes.
                                 *discard_approved=Some(action);
                             }
-                            if ui.button("Cancel").clicked(){*unsaved_action=None; if action=="close_all" {*close_all_running=false;} }
+                            if ui.button(maker_text("maker.ui.19766ed6ccb2", "Cancel")).clicked(){*unsaved_action=None; if action=="close_all" {*close_all_running=false;} }
                         });
                     });
             }
             if let Some((directory,filename,confirm_overwrite,curator,clipboard,export_format))=glsl_export_dialog.as_mut(){
                 let mut close_export=false;
-                egui::Window::new(if *clipboard {"Export GLSL Code"} else {"Export GLSL File"})
+                egui::Window::new(if *clipboard {maker_text("maker.ui.7270e832648c", "Export GLSL Code")} else {maker_text("maker.ui.5ded6911f332", "Export GLSL File")})
                     .id(egui::Id::new("maker_export_glsl"))
                     .order(egui::Order::Foreground)
                     .collapsible(false).resizable(false).default_width(440.0)
                     .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO)
                     .show(ctx,|ui|{
-                        ui.label("Export the current Node Graph as a GLSL shader:");
+                        ui.label(maker_text("maker.ui.565961f0a9b3", "Export the current Node Graph as a GLSL shader:"));
                         let previous_format=*export_format;
-                        ui.label("Export format:");
+                        ui.label(maker_text("maker.ui.d2a7bc1f0427", "Export format:"));
                         for target in ExportFormat::ALL {
                             ui.radio_value(export_format, target, target.label());
                         }
@@ -3352,26 +3352,26 @@ impl MakerUi {
                             }
                         }
                         if *export_format!=ExportFormat::Native {
-                            ui.label("External host compatibility depends on GLSL features; not yet runtime verified.");
+                            ui.label(maker_text("maker.ui.d53c33d74945", "External host compatibility depends on GLSL features; not yet runtime verified."));
                         }
                         if !*clipboard {
-                        ui.label("Export directory:");
+                        ui.label(maker_text("maker.ui.01315e14a32c", "Export directory:"));
                         if ui.add(egui::TextEdit::singleline(directory).desired_width(410.0)).changed(){
                             *confirm_overwrite=false;
                         }
-                        ui.label("Filename:");
+                        ui.label(maker_text("maker.ui.8b30574455fb", "Filename:"));
                         if ui.add(egui::TextEdit::singleline(filename).desired_width(410.0)).changed(){
                             *confirm_overwrite=false;
                         }
                         }
-                        ui.label("Curated by:");
+                        ui.label(maker_text("maker.ui.5c930994b935", "Curated by:"));
                         ui.add(egui::TextEdit::singleline(curator).desired_width(410.0));
-                        ui.label("Optional composition attribution.");
+                        ui.label(maker_text("maker.ui.736051260a19", "Optional composition attribution."));
                         if *confirm_overwrite {
                             ui.colored_label(egui::Color32::YELLOW,"File exists. Replace it?");
                         }
                         ui.horizontal(|ui|{
-                            if ui.button(if *clipboard {"Copy GLSL"} else if *confirm_overwrite {"Confirm Overwrite"} else {"Export"}).clicked(){
+                            if ui.button(if *clipboard {maker_text("maker.ui.901b77e56d66", "Copy GLSL")} else if *confirm_overwrite {maker_text("maker.ui.421c37653ead", "Confirm Overwrite")} else {maker_text("maker.ui.3664895579f0", "Export")}).clicked(){
                                 if *clipboard {
                                     match crate::maker_compiler::fragment_source_for_export(graph,curator,*export_format){
                                         Ok(source)=>{
@@ -3415,7 +3415,7 @@ impl MakerUi {
                                 }
                             }
                             }
-                            if ui.button("Cancel").clicked(){close_export=true;}
+                            if ui.button(maker_text("maker.ui.19766ed6ccb2", "Cancel")).clicked(){close_export=true;}
                         });
                     });
                 if close_export {*glsl_export_dialog=None;}
@@ -3447,17 +3447,17 @@ impl MakerUi {
                     // retains its existing compact header layout.
                     ui.add(egui::Image::new((menu_icon.id(), egui::vec2(22.0, 22.0))));
                     ui.add_space(4.0);
-                    ui.menu_button("File", |ui| {
+                    ui.menu_button(maker_text("maker.ui.50009ce1da4d", "File"), |ui| {
                         for (label, action, enabled) in [
                             ("New Project    Ctrl+N", "new", true),
                             ("Open Project    Ctrl+O", "open", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                            if ui.add_enabled(enabled, egui::Button::new(maker_menu_text(label))).clicked() {
                                 command=Some(action);ui.close_menu();
                             }
                         }
-                        ui.menu_button("Open Recent Project", |ui| {
-                            if recent_projects.is_empty(){ui.add_enabled(false,egui::Label::new("No recent projects"));}
+                        ui.menu_button(maker_text("maker.ui.fc8a920f27dc", "Open Recent Project"), |ui| {
+                            if recent_projects.is_empty(){ui.add_enabled(false,egui::Label::new(maker_text("maker.ui.091f4b8e2db6", "No recent projects")));}
                             for (index,path) in recent_projects.iter().enumerate(){
                                 let label=format!("{}  {}",index+1,path.file_name().and_then(|n|n.to_str()).unwrap_or("Project"));
                                 if ui.button(label).on_hover_text(path.display().to_string()).clicked(){
@@ -3476,12 +3476,12 @@ impl MakerUi {
                             ("Export GLSL Code    Ctrl+Shift+X", "export_glsl_clipboard", true),
                             ("Exit    Ctrl+Q", "exit", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                            if ui.add_enabled(enabled, egui::Button::new(maker_menu_text(label))).clicked() {
                                 command = Some(action); ui.close_menu();
                             }
                         }
                     });
-                    ui.menu_button("Edit", |ui| {
+                    ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
                         for (label, action, enabled) in [
                             ("Remove Orphan Modules    Ctrl+>", "remove_orphans", !graph.orphan_ids().is_empty()),
                             ("Undo Remove", "undo_remove", !orphan_undo.is_empty()),
@@ -3492,30 +3492,30 @@ impl MakerUi {
                             ("Center Graph", "center", true),
                             ("Clear Graph", "clear", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                            if ui.add_enabled(enabled, egui::Button::new(maker_menu_text(label))).clicked() {
                                 command = Some(action); ui.close_menu();
                             }
                         }
                     });
-                    ui.menu_button("Tools", |ui| {
+                    ui.menu_button(maker_text("maker.ui.ea93d6a262ec", "Tools"), |ui| {
                         for (label, action) in [
                             ("Start Screenshaver", "start_screenshaver"),
                             ("Open Effects Manager", "open_control_center"),
                         ] {
-                            if ui.button(label).clicked() {
+                            if ui.button(maker_menu_text(label)).clicked() {
                                 command = Some(action);
                                 ui.close_menu();
                             }
                         }
                     });
-                    ui.menu_button("View", |ui| {
+                    ui.menu_button(maker_text("maker.ui.dcc839a4015c", "View"), |ui| {
                         for (label, action) in [
                             ("Zoom In    Ctrl++", "zoom_in"),
                             ("Zoom Out    Ctrl+-", "zoom_out"),
                             ("Reset Zoom (100%)    Ctrl+0", "zoom_reset"),
                             ("Zoom to Fit    Ctrl+Shift+F", "zoom_fit"),
                         ] {
-                            if ui.button(label).clicked() {
+                            if ui.button(maker_menu_text(label)).clicked() {
                                 command = Some(action); ui.close_menu();
                             }
                         }
@@ -3562,7 +3562,7 @@ impl MakerUi {
                     // The Thumbnail workspace is fixed outside the scrolling tab rail.
                     // Give it the same independent close target as ordinary projects.
                     if let Some(index) = thumbnail_tab_index {
-                        if ui.small_button("×").on_hover_text("Close Thumbnail").clicked() {
+                        if ui.small_button("×").on_hover_text(maker_text("maker.ui.e51a4a69f2e9", "Close Thumbnail")).clicked() {
                             requested_close_tab_index = Some(index);
                         }
                     }
@@ -3572,7 +3572,7 @@ impl MakerUi {
                     let rail_width = (ui.available_width() - 78.0).max(48.0);
                     let step = 140.0_f32;
                     let left = ui.add_enabled(*project_tab_scroll_x > 0.5, egui::Button::new("◀"))
-                        .on_hover_text("Scroll project tabs left");
+                        .on_hover_text(maker_text("maker.ui.25e660af494e", "Scroll project tabs left"));
                     if left.clicked() {
                         *project_tab_scroll_x = (*project_tab_scroll_x - step).max(0.0);
                     }
@@ -3607,7 +3607,7 @@ impl MakerUi {
                                                 response.scroll_to_me(Some(egui::Align::Center));
                                             }
                                         }
-                                        if !has_active_project { ui.label("No project open"); }
+                                        if !has_active_project { ui.label(maker_text("maker.ui.213778b10250", "No project open")); }
                                     });
                                 });
                             max_scroll = (output.content_size.x - output.inner_rect.width()).max(0.0);
@@ -3615,10 +3615,10 @@ impl MakerUi {
                         },
                     );
                     if ui.add_enabled(*project_tab_scroll_x < max_scroll - 0.5, egui::Button::new("▶"))
-                        .on_hover_text("Scroll project tabs right").clicked() {
+                        .on_hover_text(maker_text("maker.ui.c90cd9c39f20", "Scroll project tabs right")).clicked() {
                         *project_tab_scroll_x = (*project_tab_scroll_x + step).min(max_scroll);
                     }
-                    if ui.small_button("+").on_hover_text("New Project Tab").clicked() {
+                    if ui.small_button("+").on_hover_text(maker_text("maker.ui.aa523f9f2b6a", "New Project Tab")).clicked() {
                         requested_new_tab = true;
                     }
                 });
@@ -3776,28 +3776,28 @@ impl MakerUi {
                 });
                 ui.separator();
                         ui.add_enabled_ui(connection_search.is_none() && candidate_jobs.is_empty(),|ui|{
-                            egui::ComboBox::from_label("Max. enumerations")
+                            egui::ComboBox::from_label(maker_text("maker.ui.3cd90103da10", "Max. enumerations"))
                                 .selected_text(max_enumerations.to_string())
                                 .show_ui(ui,|ui|{
                                     for count in [10_000usize,25_000,50_000,100_000] {
                                         ui.selectable_value(max_enumerations,count,count.to_string());
                                     }
                                 });
-                            egui::ComboBox::from_label("Max. GLSL candidates")
+                            egui::ComboBox::from_label(maker_text("maker.ui.eb6c0096f34d", "Max. GLSL candidates"))
                                 .selected_text(max_candidates.to_string())
                                 .show_ui(ui,|ui|{
                                     for count in [100usize,250,500,1_000] {
                                         ui.selectable_value(max_candidates,count,count.to_string());
                                     }
                                 });
-                            egui::ComboBox::from_label("Max. wire connections")
+                            egui::ComboBox::from_label(maker_text("maker.ui.44853ad561a6", "Max. wire connections"))
                                 .selected_text(max_wire_connections.to_string())
                                 .show_ui(ui,|ui|{
                                     for count in 3..=25 {
                                         ui.selectable_value(max_wire_connections,count,count.to_string());
                                     }
                                 });
-                            egui::ComboBox::from_label("Min. wire connections")
+                            egui::ComboBox::from_label(maker_text("maker.ui.b3823bfc1938", "Min. wire connections"))
                                 .selected_text(min_wire_connections.to_string())
                                 .show_ui(ui,|ui|{
                                     for count in 2..=24 {
@@ -3810,28 +3810,28 @@ impl MakerUi {
                                 *min_wire_connections=*max_wire_connections;
                             }
                         });
-                    egui::ComboBox::from_label("Sort thumbnails")
+                    egui::ComboBox::from_label(maker_text("maker.ui.5c1e697902d8", "Sort thumbnails"))
                         .selected_text(match *candidate_sort {
-                            1=>"Visual Complexity",2=>"Perceptual Contrast",3=>"Spatial Entropy",
-                            4=>"Color Vibrancy",5=>"Discovery Order",6=>"Motion Activity",7=>"Wire Connections",8=>"Callable Fields",_=>"Visual Interest",
+                            1=>maker_text("maker.ui.151b020315d3", "Visual Complexity"),2=>maker_text("maker.ui.e916747290bd", "Perceptual Contrast"),3=>maker_text("maker.ui.c4b3de6d11f9", "Spatial Entropy"),
+                            4=>maker_text("maker.ui.11ffb803a62a", "Color Vibrancy"),5=>maker_text("maker.ui.db548f402544", "Discovery Order"),6=>maker_text("maker.ui.33883f8ea844", "Motion Activity"),7=>maker_text("maker.ui.ff59d5ab0f6e", "Wire Connections"),8=>maker_text("maker.ui.31c68af456b8", "Callable Fields"),_=>maker_text("maker.ui.3973b56e8918", "Visual Interest"),
                         })
                         .show_ui(ui,|ui|{
-                            ui.selectable_value(candidate_sort,0,"Visual Interest");
-                            ui.selectable_value(candidate_sort,1,"Visual Complexity");
-                            ui.selectable_value(candidate_sort,2,"Perceptual Contrast");
-                            ui.selectable_value(candidate_sort,3,"Spatial Entropy");
-                            ui.selectable_value(candidate_sort,4,"Color Vibrancy");
-                            ui.selectable_value(candidate_sort,5,"Discovery Order");
-                            ui.selectable_value(candidate_sort,6,"Motion Activity");
-                            ui.selectable_value(candidate_sort,7,"Wire Connections (most first)");
-                            ui.selectable_value(candidate_sort,8,"Callable Fields");
+                            ui.selectable_value(candidate_sort,0,maker_text("maker.ui.3973b56e8918", "Visual Interest"));
+                            ui.selectable_value(candidate_sort,1,maker_text("maker.ui.151b020315d3", "Visual Complexity"));
+                            ui.selectable_value(candidate_sort,2,maker_text("maker.ui.e916747290bd", "Perceptual Contrast"));
+                            ui.selectable_value(candidate_sort,3,maker_text("maker.ui.c4b3de6d11f9", "Spatial Entropy"));
+                            ui.selectable_value(candidate_sort,4,maker_text("maker.ui.11ffb803a62a", "Color Vibrancy"));
+                            ui.selectable_value(candidate_sort,5,maker_text("maker.ui.db548f402544", "Discovery Order"));
+                            ui.selectable_value(candidate_sort,6,maker_text("maker.ui.33883f8ea844", "Motion Activity"));
+                            ui.selectable_value(candidate_sort,7,maker_text("maker.ui.43dd1df32406", "Wire Connections (most first)"));
+                            ui.selectable_value(candidate_sort,8,maker_text("maker.ui.31c68af456b8", "Callable Fields"));
                         });
                     if *candidate_sort==6 {
                         let scored=candidates.iter().filter(|c|c.motion.is_some() || c.motion_failed).count();
                         ui.small(format!("Motion analyzed: {scored} / {} retained (one candidate per frame)",candidates.len()));
                     }
                     if !maker_discovery::randomized_mode() {
-                        if ui.button("Reset Enumeration").on_hover_text("Reset only the checkpoint for the selected minimum/maximum wire range. Other ranges and retained thumbnails are preserved.").clicked(){
+                        if ui.button(maker_text("maker.ui.c8b0bf3e4f02", "Reset Enumeration")).on_hover_text(maker_text("maker.ui.21c71f11d8a9", "Reset only the checkpoint for the selected minimum/maximum wire range. Other ranges and retained thumbnails are preserved.")).clicked(){
                             *reset_enumeration_confirm=true;
                         }
                     }
@@ -3843,7 +3843,7 @@ impl MakerUi {
                         ui.add_sized(
                             [button_width, 42.0],
                             egui::Button::new(
-                                egui::RichText::new(if discovery_active { "Cancel Discovery" } else { "Start Discovery" })
+                                egui::RichText::new(if discovery_active { maker_text("maker.ui.2016464d41e0", "Cancel Discovery") } else { maker_text("maker.ui.6125986a7ab1", "Start Discovery") })
                                     .size(18.0)
                                     .strong(),
                             ),
@@ -4071,7 +4071,7 @@ impl MakerUi {
                             }); // Stable candidate-specific egui ID scope.
                         }
                     });
-                ui.separator();ui.label("Graph status");
+                ui.separator();ui.label(maker_text("maker.ui.0044513e75c3", "Graph status"));
                 match graph.validate(){Ok(())=>{ui.small("Typed connections valid; no cycles");},Err(e)=>{ui.colored_label(egui::Color32::LIGHT_RED,e);}}
                 });
             });
@@ -4133,7 +4133,7 @@ impl MakerUi {
                     };
                 });
             egui::CentralPanel::default().frame(egui::Frame::default().fill(egui::Color32::from_rgba_unmultiplied(12,16,25,228))).show(ctx,|ui|{
-                ui.strong(maker_text("maker.node_graph", "Node Graph"));ui.small("Drag from output to input to wire · click-to-connect also works · drag node headers to move");ui.separator();
+                ui.strong(maker_text("maker.node_graph", "Node Graph"));ui.small(maker_text("maker.ui.16d64a72d94b", "Drag from output to input to wire · click-to-connect also works · drag node headers to move"));ui.separator();
                 let available=ui.available_rect_before_wrap();
                 // Reserve the bottom and right strips for graph navigation.
                 let canvas=egui::Rect::from_min_max(available.min,
@@ -4347,7 +4347,7 @@ impl MakerUi {
                                 // The compact node exposes only a Parameters link.
                                 if !module.parameters.is_empty() {
                                     let response = ui.small_button("⚙ Parameters ↗")
-                                        .on_hover_text("Open parameter editor");
+                                        .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
                                     if response.clicked() {
                                         *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
                                         *selected = Some(id);
@@ -4441,11 +4441,11 @@ impl MakerUi {
                     // and parameter interactions. Defer mutation until all nodes
                     // have been rendered so iteration and connector layout remain valid.
                     area.response.context_menu(|ui| {
-                        if ui.button("Examine Module Code").clicked() {
+                        if ui.button(maker_text("maker.ui.3a025ccee39f", "Examine Module Code")).clicked() {
                             context_examine_module = Some(module.id.clone());
                             ui.close_menu();
                         }
-                        if !module.terminal && ui.button("Remove Module").clicked() {
+                        if !module.terminal && ui.button(maker_text("maker.ui.02c2e4fb7a3e", "Remove Module")).clicked() {
                             context_remove_node = Some(id);
                             ui.close_menu();
                         }
@@ -4968,7 +4968,7 @@ impl MakerUi {
                                     ui.horizontal(|ui| {
                                         ui.strong(format!("{} #{} — Parameters",
                                             graph.node(id).unwrap().definition().name, id));
-                                        if ui.button("✕").on_hover_text("Close parameter editor").clicked() {
+                                        if ui.button("✕").on_hover_text(maker_text("maker.ui.b550a1a42934", "Close parameter editor")).clicked() {
                                             *parameter_popup = None;
                                         }
                                     });
@@ -5046,7 +5046,7 @@ impl MakerUi {
                             });
                         ui.separator();
                         ui.horizontal(|ui| {
-                            if ui.button("Copy to Clipboard").clicked() {
+                            if ui.button(maker_text("maker.ui.fa8f2b6c07fb", "Copy to Clipboard")).clicked() {
                                 // Maker owns the SDL2 event loop; egui copy_text alone
                                 // does not update the native clipboard. Queue the exact
                                 // .smmod source for Maker's existing SDL2 clipboard writer.
@@ -5055,7 +5055,7 @@ impl MakerUi {
                                 *pending_clipboard_is_module=true;
                                 *status="Copying module JSON to system clipboard".into();
                             }
-                            if ui.button("Close").clicked() { close_button = true; }
+                            if ui.button(maker_text("maker.ui.7d9eb7acb13e", "Close")).clicked() { close_button = true; }
                         });
                     });
                 if !window_open || close_button || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -5500,17 +5500,17 @@ fn node_tooltip_category(module: &Module) -> String {
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     ui.heading(&module.name);ui.small(&module.category);ui.separator();
     ui.label(&module.description);ui.add_space(5.0);
-    ui.strong("Inputs");
-    if module.inputs.is_empty(){ui.label("None");}
+    ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
+    if module.inputs.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.inputs{ui.label(format!("{} ({})",p.name,p.ty));}
-    ui.strong("Outputs");
-    if module.outputs.is_empty(){ui.label("None (terminal node)");}
+    ui.strong(maker_text("maker.ui.e7ce99764a2d", "Outputs"));
+    if module.outputs.is_empty(){ui.label(maker_text("maker.ui.66b2710c4c35", "None (terminal node)"));}
     for p in &module.outputs{ui.label(format!("{} ({})",p.name,p.ty));}
-    ui.strong("Parameters");
-    if module.parameters.is_empty(){ui.label("None");}
+    ui.strong(maker_text("maker.ui.e68b36b17cbd", "Parameters"));
+    if module.parameters.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.parameters{ui.label(format!("{} ({})",p.name,p.ty));}
-    ui.strong("Typical uses");ui.label(&module.uses);
-    ui.strong("Behavioral notes");ui.label(&module.notes);
+    ui.strong(maker_text("maker.ui.4b54b8f18948", "Typical uses"));ui.label(&module.uses);
+    ui.strong(maker_text("maker.ui.102206f22c80", "Behavioral notes"));ui.label(&module.notes);
     ui.separator();ui.label(format!("Created by: {}",module.created_by));
     if let Some(email)=&module.creator_email {ui.label(format!("Creator Email: {email}"));}
     for name in &module.attributed_to {ui.label(format!("Attributed to: {name}"));}
@@ -5618,4 +5618,34 @@ mod safety_estimator_regression {
 fn maker_text(key: &str, english: &str) -> String {
     let text = crate::manage_localization::runtime_text(key);
     if text == format!("[{key}]") || text.is_empty() { english.to_owned() } else { text }
+}
+
+fn maker_menu_text(label: &str) -> String {
+    match label {
+        "New Project    Ctrl+N" => maker_text("maker.ui.1ca4aa68cfa5", "New Project    Ctrl+N"),
+        "Open Project    Ctrl+O" => maker_text("maker.ui.4f0b83a3d94d", "Open Project    Ctrl+O"),
+        "Save Project    Ctrl+S" => maker_text("maker.ui.2379ba387695", "Save Project    Ctrl+S"),
+        "Save Project As    Ctrl+Shift+S" => maker_text("maker.ui.306b7af8bbad", "Save Project As    Ctrl+Shift+S"),
+        "Close Project    Ctrl+C" => maker_text("maker.ui.68a403d673cc", "Close Project    Ctrl+C"),
+        "Close All Projects    Ctrl+Shift+C" => maker_text("maker.ui.4178c18a6717", "Close All Projects    Ctrl+Shift+C"),
+        "Delete Project    Ctrl+Shift+D" => maker_text("maker.ui.989f61110446", "Delete Project    Ctrl+Shift+D"),
+        "Export GLSL File    Ctrl+X" => maker_text("maker.ui.9f4fb64396bd", "Export GLSL File    Ctrl+X"),
+        "Export GLSL Code    Ctrl+Shift+X" => maker_text("maker.ui.40527b02838b", "Export GLSL Code    Ctrl+Shift+X"),
+        "Exit    Ctrl+Q" => maker_text("maker.ui.783e4b239d4d", "Exit    Ctrl+Q"),
+        "Remove Orphan Modules    Ctrl+>" => maker_text("maker.ui.f991560c865e", "Remove Orphan Modules    Ctrl+>"),
+        "Undo Remove" => maker_text("maker.ui.995d94a6cc6a", "Undo Remove"),
+        "Redo Remove" => maker_text("maker.ui.f4dd4abf7ae7", "Redo Remove"),
+        "Optimize Routing    Ctrl+<" => maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"),
+        "Undo Routing" => maker_text("maker.ui.6fbe242c5247", "Undo Routing"),
+        "Redo Routing" => maker_text("maker.ui.4a6602f5cb2b", "Redo Routing"),
+        "Center Graph" => maker_text("maker.ui.d677edf2fbd8", "Center Graph"),
+        "Clear Graph" => maker_text("maker.ui.13ff8507f37b", "Clear Graph"),
+        "Start Screenshaver" => maker_text("maker.ui.d4e9a8e12111", "Start Screenshaver"),
+        "Open Effects Manager" => maker_text("maker.ui.5149b043ada2", "Open Effects Manager"),
+        "Zoom In    Ctrl++" => maker_text("maker.ui.5878b56b18ae", "Zoom In    Ctrl++"),
+        "Zoom Out    Ctrl+-" => maker_text("maker.ui.66b2e2df3f0a", "Zoom Out    Ctrl+-"),
+        "Reset Zoom (100%)    Ctrl+0" => maker_text("maker.ui.8e6e2216382b", "Reset Zoom (100%)    Ctrl+0"),
+        "Zoom to Fit    Ctrl+Shift+F" => maker_text("maker.ui.bdfd3e23ab5c", "Zoom to Fit    Ctrl+Shift+F"),
+        _ => label.to_owned(),
+    }
 }
