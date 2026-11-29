@@ -8,7 +8,7 @@
   "description": "Six directional lobes and finite-sphere option; missed sphere uses infinite direction.",
   "uses": "Directional Softmax Environment Lighting",
   "notes": "Six directional lobes and finite-sphere option; missed sphere uses infinite direction.",
-  "header_color": "#348F8B",
+  "header_color": "#847100",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Strip-Indexed Coordinate Displacement 2D",
   "uses": "Procedural coordinate and field composition.",
   "notes": "Orientation zero produces vertical strips. Edge transition blends adjacent strip responses continuously; index remains discrete.",

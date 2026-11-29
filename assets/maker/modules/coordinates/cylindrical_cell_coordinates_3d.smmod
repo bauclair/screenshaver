@@ -8,7 +8,7 @@
   "description": "Partition cylindrical space into radial, angular and axial cells.",
   "uses": "Partition cylindrical space into radial, angular and axial cells.",
   "notes": "Cylindrical coordinates are radius, angle in radians, axial coordinate. Angular offset and radial/axial phases shift cell boundaries; local coordinates are centered in each cell. Axis X uses YZ, Y uses ZX, Z uses XY. Angular offset is radians.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

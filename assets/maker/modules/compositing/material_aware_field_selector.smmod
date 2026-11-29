@@ -8,7 +8,7 @@
   "description": "Material-Aware Field Selector",
   "uses": "Material-Aware Field Selector",
   "notes": "Selection mask is one for A. Bias applies to A comparison only. Does not transport material through callable ray traversal.",
-  "header_color": "#527D94",
+  "header_color": "#5F4EBA",
   "terminal": false,
   "inputs": [
     {

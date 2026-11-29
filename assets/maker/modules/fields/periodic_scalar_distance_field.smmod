@@ -8,7 +8,7 @@
   "description": "Repeating signed scalar bands with external modulation.",
   "uses": "Repeating signed scalar bands with external modulation.",
   "notes": "Phase locates the center of cell zero. Duty modulation is additive; period multiplier is positive and bounded. Distance is in scalar coordinate units, not necessarily a spatial SDF. Duty zero has no mask; duty one has full mask.",
-  "header_color": "#538A73",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

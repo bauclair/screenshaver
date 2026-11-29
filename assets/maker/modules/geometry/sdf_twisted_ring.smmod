@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_twisted_ring",
   "name": "SDF Twisted Ring",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Ring with angle-dependent rotated rectangular cross-section and folding.",
   "uses": "Composable signed-distance geometry and spatial animation.",
   "notes": "Position is evaluated for each ray-march sample when used as a callable field.",

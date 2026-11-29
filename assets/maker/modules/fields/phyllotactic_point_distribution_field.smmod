@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#267A49",
   "description": "Phyllotactic Point Distribution Field",
   "uses": "Procedural geometric patterns and independent color composition.",
   "notes": "Planar Fermat spiral with configurable angular increment. Exhaustive bounded search over all points, not accelerated inverse Fibonacci mapping. Distance is exact to the finite point set up to floating point precision.",

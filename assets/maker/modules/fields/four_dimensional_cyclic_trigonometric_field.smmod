@@ -8,7 +8,7 @@
   "description": "Four-Dimensional Cyclic Trigonometric Field",
   "uses": "Four-Dimensional Cyclic Trigonometric Field",
   "notes": "Implicit field; frequency compensation is not an SDF guarantee.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

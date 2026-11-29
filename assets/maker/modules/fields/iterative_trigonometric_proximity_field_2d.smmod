@@ -8,7 +8,7 @@
   "description": "Bounded periodic feedback and proximity accumulation; normalized field is weighted mean before gain.",
   "uses": "Iterative Trigonometric Proximity Field 2D",
   "notes": "Bounded periodic feedback and proximity accumulation; normalized field is weighted mean before gain.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

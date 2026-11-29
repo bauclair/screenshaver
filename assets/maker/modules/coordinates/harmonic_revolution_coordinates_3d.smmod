@@ -8,7 +8,7 @@
   "description": "Cross-section coordinates, not an exact distance. Transformed position packs cross-section and angle in radians; lobe and twist counts rounded for closure.",
   "uses": "Harmonic Revolution Coordinates 3D",
   "notes": "Cross-section coordinates, not an exact distance. Transformed position packs cross-section and angle in radians; lobe and twist counts rounded for closure.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

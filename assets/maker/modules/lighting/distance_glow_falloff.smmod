@@ -7,7 +7,7 @@
   "id": "screenshaver.lighting.distance_glow_falloff",
   "name": "Distance Glow Falloff",
   "category": "Lighting",
-  "header_color": "#B58A49",
+  "header_color": "#847100",
   "description": "Convert a nonnegative distance into a bounded, smooth glow intensity.",
   "uses": "Soft highlights around procedural segments, curves, distance fields and outlines.",
   "notes": "Standard rational falloff: intensity / (1 + (distance/radius)^2). Finite at zero distance; no original third-party code. Smooth retains rational response. Reciprocal uses normalized distance floor; exponential uses radius. Negative strength multiplier is clamped to zero. Negative distances are treated as zero.",

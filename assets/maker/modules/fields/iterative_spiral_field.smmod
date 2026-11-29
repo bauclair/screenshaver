@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Accumulates bounded harmonic rings over iteratively rotated and scaled 2D coordinates.",
   "uses": "Abstract spiral textures, animated radial interference and iterative fields.",
   "notes": "Independent bounded polar harmonic accumulation; does not reproduce Aurora_xL iteration expressions. Source Aurora_xL credits Old Salt for xLights optimization and conversion and cites GLSL Sandbox e#58544.0; license not established.",

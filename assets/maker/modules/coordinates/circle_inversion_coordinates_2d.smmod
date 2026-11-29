@@ -8,7 +8,7 @@
   "description": "Geometric circle inversion with bounded singularity handling.",
   "uses": "Geometric circle inversion with bounded singularity handling.",
   "notes": "Standard uses exact inversion outside minimum radius and before output cap; otherwise bounded. Regularized uses r^2 + minimum_radius^2 denominator. Validity is one only for unconstrained standard inversion. Magnification is ideal local scale in standard mode and radial scale factor in regularized mode, not an isotropic derivative. At center returns center. Nonfinite inputs return zero.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

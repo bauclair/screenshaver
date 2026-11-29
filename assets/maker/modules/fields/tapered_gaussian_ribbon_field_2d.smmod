@@ -8,7 +8,7 @@
   "description": "Oriented tapered ribbon with generalized Gaussian transverse response.",
   "uses": "Oriented tapered ribbon with generalized Gaussian transverse response.",
   "notes": "Longitudinal coordinate is unbounded fraction along segment; transverse distance is unsigned. Endpoint softness is a fraction of segment length outside each endpoint. Extended mode holds endpoint widths. Degenerate segment returns zero.",
-  "header_color": "#527D79",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

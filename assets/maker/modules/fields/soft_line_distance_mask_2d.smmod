@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#4B9A86",
+  "header_color": "#267A49",
   "description": "Generates a soft mask around a single infinite straight line in a 2D coordinate plane.",
   "uses": "Line art, isolated stripes, geometric contours and spatial masks.",
   "notes": "Orientation is the direction of the line in radians; zero is horizontal. Center is a point on the line. Half Width defines the fully opaque region; Edge Softness extends outward from that region. No repetition or color is applied.",

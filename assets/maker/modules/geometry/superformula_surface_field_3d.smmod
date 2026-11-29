@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Superformula Surface Field 3D",
   "uses": "Procedural geometry and contour composition.",
   "notes": "Radial spherical extension of the Gielis formula: independent longitude and latitude factors multiply. Not the conventional separable parametric supershape embedding. Not an SDF or safe sphere-tracing bound. Angular seams and pole dependence possible for some parameters.",

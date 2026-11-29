@@ -8,7 +8,7 @@
   "description": "SDF Capsule procedural geometry and animation utility.",
   "uses": "SDF Capsule procedural geometry and animation utility.",
   "notes": "Coincident endpoints become a sphere. Radius modulation is additive.",
-  "header_color": "#477D9A",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

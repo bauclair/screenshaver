@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#CF2D9D",
   "description": "Helical RGB palette with approximately monotonic luminance before clipping.",
   "uses": "Stateless color generation and grading.",
   "notes": "Linear RGB unless otherwise stated.",
@@ -60,7 +60,5 @@
     }
   ],
   "helpers": "struct MakerAE_cubehelix_color_palette {vec3 color;};\nMakerAE_cubehelix_color_palette maker_ae_cubehelix_color_palette(float value,float start,float rotations,float hue_strength,float gamma){float t=pow(clamp(value,0.,1.),gamma),a=hue_strength*t*(1.-t)*.5,h=6.2831853*(start/3.+rotations*clamp(value,0.,1.));return MakerAE_cubehelix_color_palette(clamp(vec3(t)+a*(vec3(-.14861,-.29227,1.97294)*cos(h)+vec3(1.78277,-.90649,0)*sin(h)),0.,1.));\n}",
-  "glsl_outputs": {
-    "color": "maker_ae_cubehelix_color_palette({value},{start},{rotations},{hue_strength},{gamma}).color"
-  }
+  "glsl": "maker_ae_cubehelix_color_palette({value},{start},{rotations},{hue_strength},{gamma}).color"
 }

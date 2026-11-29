@@ -8,7 +8,7 @@
   "description": "Hollow angular lobe from the difference of two cosine powers, with analytical peak normalization.",
   "uses": "Hollow angular lobe from the difference of two cosine powers, with analytical peak normalization.",
   "notes": "Exponents sorted so Broad Lobe uses the smaller exponent. Equal or nearly equal exponents (difference <= 0.0001) yield zero difference. Normalized Response is independent of intensity. Zero or nonfinite directions return zero. Bidirectional uses absolute alignment; Forward clamps negative alignment to zero. Intensity multiplier bounded to [0,10].",
-  "header_color": "#C29A56",
+  "header_color": "#847100",
   "terminal": false,
   "inputs": [
     {

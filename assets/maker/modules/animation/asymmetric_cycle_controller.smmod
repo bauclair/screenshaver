@@ -5,7 +5,7 @@
   "category": "Animation",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#B477C7",
+  "header_color": "#993966",
   "description": "Independent rise, plateau, fall and rest fractions with smooth transitions.",
   "uses": "Stateless temporal modulation.",
   "notes": "Time is in seconds unless otherwise specified; no persistent state.",

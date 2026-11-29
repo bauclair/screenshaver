@@ -8,7 +8,7 @@
   "description": "Apply an external vector displacement to a position.",
   "uses": "Gradient-driven warping, flow and general coordinate offsets.",
   "notes": "Direct mode preserves magnitude. Normalized mode uses unit direction. Magnitude Limited caps the final scaled offset. Maximum Displacement applies only in Magnitude Limited mode.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

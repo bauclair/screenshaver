@@ -8,7 +8,7 @@
   "description": "Three independently weighted cosine-power directional lobes.",
   "uses": "Three independently weighted cosine-power directional lobes.",
   "notes": "Alignment is signed cosine. Output gain affects combined response only. Invalid or zero directions return zero.",
-  "header_color": "#9A8053",
+  "header_color": "#847100",
   "terminal": false,
   "inputs": [
     {

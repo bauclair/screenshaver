@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_sphere",
   "name": "SDF Sphere",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Signed distance to a sphere.",
   "uses": "Reusable signed-distance geometry and procedural field composition.",
   "notes": "Position is evaluated at the active ray-march sample. No texture dependency.",

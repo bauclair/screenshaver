@@ -8,7 +8,7 @@
   "description": "Interpolated scalar noise with adjustable weighted lattice projection.",
   "uses": "Interpolated scalar noise with adjustable weighted lattice projection.",
   "notes": "Coefficients are rounded integers. Equal weighted lattice sums intentionally share hash values. Animation translates all three sampling axes. Frequency Multiplier is bounded to +/-16 and sample coordinates to +/-1000000. Nonfinite inputs return zero outputs. Gradient is of unsigned noise in input coordinates; signed noise gradient is twice this value. Linear interpolation derivative is one-sided at lattice boundaries.",
-  "header_color": "#806B99",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#477D9A",
+  "header_color": "#267A49",
   "description": "Accumulates projected circular outlines along a camera-relative depth interval, sampling two connected scalar 3D fields for independent horizontal and vertical path offsets.",
   "uses": "Repeated rings, abstract perspective corridors and depth-layered luminous outlines.",
   "notes": "Both Path X and Path Y require connected Field 3D callable outputs. They are sampled with vec3(0,0,world_depth) for each ring. Camera position and screen UV are explicit. Up to 128 rings. Output is bounded by optional exposure tonemapping. Unlike a raymarcher, this performs projected ring accumulation.",

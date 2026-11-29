@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Hopf Fibration Coordinate Field 3D",
   "uses": "Mathematical geometry and field composition.",
   "notes": "Inverse stereographic projection to S3 followed by Hopf map to S2. Base direction is constant along a fiber. Fiber phase uses the first complex coordinate and is undefined at its zero; validity output identifies this chart singularity. No explicit fiber search or distance estimate.",

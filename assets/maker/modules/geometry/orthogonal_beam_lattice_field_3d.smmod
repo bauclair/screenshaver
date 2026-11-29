@@ -8,7 +8,7 @@
   "description": "Union of periodic infinite orthogonal beams; union residual is conservative outside, not exact inside overlaps.",
   "uses": "Orthogonal Beam Lattice Field 3D",
   "notes": "Union of periodic infinite orthogonal beams; union residual is conservative outside, not exact inside overlaps.",
-  "header_color": "#557C9B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

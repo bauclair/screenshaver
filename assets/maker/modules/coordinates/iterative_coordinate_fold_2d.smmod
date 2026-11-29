@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Repeated planar scaling, rotation and optional coordinate folding with radial statistics.",
   "uses": "Recursive mosaics, orbit statistics and procedural coordinate distortion.",
   "notes": "Rotation in degrees; animation speed in radians per second. Each iteration rotates with optional radial twist, scales, folds, then applies angular symmetry. Radii are relative to Fold Center and measured after folding; Folded Position is returned in world coordinates. Response is the mean of exp(-x^e), 1/(1+x^e), or exp(-0.5*(x^e)^2), times gain, where x is radius/width. Coordinates are bounded to one million per component; this is not a signed distance field. Invalid position, center or time returns zero.",

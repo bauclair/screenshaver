@@ -5,10 +5,10 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "description": "Bounded cross-coupled sine displacement with legacy simultaneous or sequential harmonic feedback.",
   "uses": "Liquid patterns, coupled sine distortions, animated UV warps.",
-  "notes": "Existing mode retains the original 12-step limit and final translation; new controls apply only to Sequential Harmonic mode, which rounds Iterations to nearest integer and clamps to 1\u201350. Per Iteration translation updates X before the Y wave. Frequency floor 0.05 prevents zero division. Low frequency and high exponent can produce very large displacements; use moderate settings. Non-default frequency progression selects the sequential path; Existing preserves legacy behavior.",
+  "notes": "Existing mode retains the original 12-step limit and final translation; new controls apply only to Sequential Harmonic mode, which rounds Iterations to nearest integer and clamps to 1–50. Per Iteration translation updates X before the Y wave. Frequency floor 0.05 prevents zero division. Low frequency and high exponent can produce very large displacements; use moderate settings. Non-default frequency progression selects the sequential path; Existing preserves legacy behavior.",
   "inputs": [
     {
       "id": "position",

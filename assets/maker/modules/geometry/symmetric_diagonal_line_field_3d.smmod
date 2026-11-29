@@ -8,7 +8,7 @@
   "description": "Minimum distance to symmetric lines or finite segments, minus radius; union field is not exact inside overlaps.",
   "uses": "Symmetric Diagonal Line Field 3D",
   "notes": "Minimum distance to symmetric lines or finite segments, minus radius; union field is not exact inside overlaps.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

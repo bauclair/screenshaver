@@ -8,7 +8,7 @@
   "description": "Animated capped tapered tubes parallel to Z on concentric rings. Five nearby rings are evaluated; local implicit residual, not a globally conservative SDF. Use as a procedural field.",
   "uses": "Animated capped tapered tubes parallel to Z on concentric rings. Five nearby rings are evaluated; local implicit residual, not a globally conservative SDF. Use as a procedural field.",
   "notes": "Animated capped tapered tubes parallel to Z on concentric rings. Five nearby rings are evaluated; local implicit residual, not a globally conservative SDF. Use as a procedural field.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

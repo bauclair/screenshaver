@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#B46A35",
+  "header_color": "#CF2D9D",
   "description": "Computes a scalar alpha/extrusion value from the sum of RGB channels.",
   "uses": "Brightness-driven opacity and scalar extrusion masks.",
   "notes": "Outputs a float, not framebuffer alpha. Current Output Color forces alpha=1.0; no output-stage changes included.",

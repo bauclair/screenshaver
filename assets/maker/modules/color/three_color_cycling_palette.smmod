@@ -6,7 +6,7 @@
   "id": "screenshaver.color.three_color_cycling_palette",
   "name": "Three-Color Cycling Palette",
   "category": "Color",
-  "header_color": "#B46A35",
+  "header_color": "#CF2D9D",
   "description": "Cycles through three adjustable colors using a scalar field.",
   "uses": "Neon plasma, animated palettes and gradients.",
   "notes": "Preserves Abstraction two-segment palette; cycle wraps from C to A at the boundary.",

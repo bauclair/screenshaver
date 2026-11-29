@@ -8,7 +8,7 @@
   "description": "Radially varying affine transform; local scale and shear precede strength blending.",
   "uses": "Radially Modulated Affine Warp 2D",
   "notes": "Radially varying affine transform; local scale and shear precede strength blending.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

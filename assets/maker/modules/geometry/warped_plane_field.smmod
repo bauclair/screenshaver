@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.warped_plane_field",
   "name": "Warped Plane Field",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Plane field displaced by independent sine waves and an optional scalar Cell Field input.",
   "uses": "Abstract terrain and raymarched surfaces.",
   "notes": "Uses ordinary periodic height displacement; Cell Field can add surface variation without texture sampling.",

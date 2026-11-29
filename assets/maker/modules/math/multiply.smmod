@@ -34,7 +34,7 @@
   "id": "screenshaver.math.multiply",
   "name": "Multiply",
   "category": "Math",
-  "header_color": "#5D6FAF",
+  "header_color": "#108FCC",
   "description": "Multiplies a scalar input by a configurable factor.",
   "glsl": "({value}*{factor})"
 }

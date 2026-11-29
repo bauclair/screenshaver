@@ -8,7 +8,7 @@
   "description": "Analytical selected-band envelope and scalar classification.",
   "uses": "Layered scalar fields and masks.",
   "notes": "Zero-based band selector. Reject suppresses envelope and membership outside range; metadata remains clamped. Repeat wraps input, not selected envelope across seam.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

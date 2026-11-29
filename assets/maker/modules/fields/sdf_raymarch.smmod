@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.sdf_raymarch",
   "name": "SDF Ray March",
   "category": "Fields",
-  "header_color": "#477D9A",
+  "header_color": "#267A49",
   "description": "Ray marches a callable signed-distance field with selectable internal or external perspective camera, surface shading, and proximity glow.",
   "uses": "Corridors, caves and other procedural signed-distance geometry.",
   "notes": "Color, hit normal, ambient occlusion and signed curvature are calculated from the same ray-march hit. AO=1 is unoccluded; curvature is scaled and clamped to [-1,1]. No texture dependencies. Glow is accumulated during the same march; falloff is applied per sample. External Camera uses connected Ray Origin and Ray Direction; existing internal camera remains the default. External direction is normalized; zero-length external direction falls back to the internal camera. Additional outputs provide the primary hit position, incoming ray direction and hit mask without retracing. These outputs are zero for a miss.",

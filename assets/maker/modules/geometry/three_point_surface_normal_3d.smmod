@@ -5,10 +5,10 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "description": "Normal from point winding; optional orientation relative to reference. Tolerance applies to edge lengths and sine of included angle. Degenerate normal is zero; area retained for near-collinear nonzero edges. Coordinates bounded to \u00b11e8.",
+  "description": "Normal from point winding; optional orientation relative to reference. Tolerance applies to edge lengths and sine of included angle. Degenerate normal is zero; area retained for near-collinear nonzero edges. Coordinates bounded to ±1e8.",
   "uses": "Three-Point Surface Normal 3D",
-  "notes": "Normal from point winding; optional orientation relative to reference. Tolerance applies to edge lengths and sine of included angle. Degenerate normal is zero; area retained for near-collinear nonzero edges. Coordinates bounded to \u00b11e8.",
-  "header_color": "#876B91",
+  "notes": "Normal from point winding; optional orientation relative to reference. Tolerance applies to edge lengths and sine of included angle. Degenerate normal is zero; area retained for near-collinear nonzero edges. Coordinates bounded to ±1e8.",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

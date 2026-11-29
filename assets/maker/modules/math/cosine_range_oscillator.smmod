@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#7C72B3",
+  "header_color": "#108FCC",
   "description": "Smooth cosine oscillation between minimum and minimum plus range, with phase measured in degrees.",
   "uses": "Periodic modulation of shader parameters and scalar fields.",
   "notes": "Phase is measured in degrees. Negative range reverses the output interval.",

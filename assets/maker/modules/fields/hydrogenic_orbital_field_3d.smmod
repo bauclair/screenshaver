@@ -5,10 +5,10 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Hydrogenic Orbital Field 3D",
   "uses": "Analytical mathematical fields and independent color composition.",
-  "notes": "Real hydrogenic orbital shape, unnormalized radial and angular factors; n 1\u20136, l<n, |m|<=l. Coordinates in configurable Bohr-radius units. Density is relative, not normalized probability.",
+  "notes": "Real hydrogenic orbital shape, unnormalized radial and angular factors; n 1–6, l<n, |m|<=l. Coordinates in configurable Bohr-radius units. Density is relative, not normalized probability.",
   "inputs": [
     {
       "id": "position",

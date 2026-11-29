@@ -8,7 +8,7 @@
   "description": "Nearest-cell four-dimensional shell expression, not exact spatial slice SDF or union for overlapping shells.",
   "uses": "Periodic Hyperspherical Shell Field",
   "notes": "Nearest-cell four-dimensional shell expression, not exact spatial slice SDF or union for overlapping shells.",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

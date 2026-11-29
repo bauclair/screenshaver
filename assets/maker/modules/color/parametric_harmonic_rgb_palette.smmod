@@ -8,7 +8,7 @@
   "description": "Independent signed coefficients. Phase in degrees; animation speed in palette-index units per second. Luminance is weighted output RGB.",
   "uses": "Independent signed coefficients. Phase in degrees; animation speed in palette-index units per second. Luminance is weighted output RGB.",
   "notes": "Independent signed coefficients. Phase in degrees; animation speed in palette-index units per second. Luminance is weighted output RGB.",
-  "header_color": "#527D94",
+  "header_color": "#CF2D9D",
   "terminal": false,
   "inputs": [
     {

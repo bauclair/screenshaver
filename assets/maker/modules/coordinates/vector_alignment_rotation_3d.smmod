@@ -8,7 +8,7 @@
   "description": "Rotates a vector by the shortest rotation aligning two directions.",
   "uses": "Coordinate orientation, camera alignment and procedural geometry.",
   "notes": "Zero-length reference directions leave position unchanged. Opposite directions use a deterministic perpendicular axis. Direction magnitudes are ignored.",
-  "header_color": "#557C9C",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

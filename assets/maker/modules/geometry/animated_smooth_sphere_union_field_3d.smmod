@@ -8,7 +8,7 @@
   "description": "Smooth union implicit field; not exact Euclidean distance.",
   "uses": "Animated Smooth Sphere Union Field 3D",
   "notes": "Smooth union implicit field; not exact Euclidean distance.",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

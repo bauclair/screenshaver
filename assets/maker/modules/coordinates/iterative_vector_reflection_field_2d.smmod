@@ -8,7 +8,7 @@
   "description": "Bounded reflection recurrence; orbit extrema include initial position; mean uses updated positions.",
   "uses": "Iterative Vector Reflection Field 2D",
   "notes": "Bounded reflection recurrence; orbit extrema include initial position; mean uses updated positions.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

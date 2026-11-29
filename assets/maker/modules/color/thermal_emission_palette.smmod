@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#B86A3C",
+  "header_color": "#CF2D9D",
   "description": "Approximate thermal radiation colors from temperature using Planck spectral radiance at representative visible wavelengths.",
   "uses": "Fire, heated surfaces, lava, incandescent effects and temperature-driven color ramps.",
   "notes": "Independent implementation of Planck radiation mathematics. RGB channels approximate narrow-band visible samples, not a calibrated blackbody-to-sRGB conversion. No randomized artistic RGB parameters: physical spectral relationships remain fixed. Exposure and temperature are editable scalar controls.",

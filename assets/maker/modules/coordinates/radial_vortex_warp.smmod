@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#5287B8",
+  "header_color": "#235BB1",
   "description": "Rotates each point by a radius-dependent angle, creating smooth spiral and vortex distortion.",
   "uses": "Whirlpool shapes, curved procedural stripes and fluid-looking coordinate distortions.",
   "notes": "Falloff controls how quickly the twist weakens away from the center. Core Radius prevents a singularity. Spin Speed rotates the entire coordinate frame.",

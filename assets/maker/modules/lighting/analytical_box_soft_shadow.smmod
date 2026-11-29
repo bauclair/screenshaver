@@ -6,7 +6,7 @@
   "id": "screenshaver.lighting.analytical_box_soft_shadow",
   "name": "Analytical Box Soft Shadow",
   "category": "Lighting",
-  "header_color": "#477D9A",
+  "header_color": "#847100",
   "description": "Fixed-cost approximate visibility from a square area light occluded by an axis-aligned box.",
   "uses": "Modulating procedural point lighting or color using approximate soft shadows from box obstacles.",
   "notes": "Independently implemented 9-sample deterministic area-light visibility, not an exact analytic penumbra or physically correct area-light integral. The square emitter faces the surface point; radius is its half-width in world units. Visibility 0 means blocked and 1 means clear. A zero radius uses one exact segment/box test. No SDF or scene traversal.",

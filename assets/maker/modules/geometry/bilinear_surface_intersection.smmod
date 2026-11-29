@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.bilinear_surface_intersection",
   "name": "Bilinear Surface Intersection",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Nearest forward ray intersection with a finite bilinear patch specified by four corner positions.",
   "uses": "Analytical ray intersections with warped quadrilateral surfaces, including nonplanar patches.",
   "notes": "Independently derived projection/quadratic intersection. Corner order: p00, p10, p01, p11. Returns the nearest forward root, ray parameter t (not world distance for non-unit direction), patch UV, geometric normal, and hit mask. Miss: t=-1, normal=0, UV=0, hit=0. Degenerate and tangent configurations may return a miss. This is not an SDF.",

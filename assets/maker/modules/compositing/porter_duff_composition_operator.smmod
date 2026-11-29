@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.porter_duff_composition_operator",
+  "name": "Porter-Duff Composition Operator",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Straight RGB inputs; selectable over, in, out, atop, xor and destination over.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "vec3",
+      "default": "vec3(.15,.4,.8)"
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "vec3",
+      "default": "vec3(.9,.3,.1)"
+    },
+    {
+      "id": "alpha_a",
+      "name": "Alpha A",
+      "type": "float",
+      "default": "0.7"
+    },
+    {
+      "id": "alpha_b",
+      "name": "Alpha B",
+      "type": "float",
+      "default": "0.6"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Mode",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 5
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "premultiplied",
+      "name": "Premultiplied",
+      "type": "vec3"
+    },
+    {
+      "id": "alpha",
+      "name": "Alpha",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAI_porter_duff_composition_operator {vec3 color;vec3 premultiplied;float alpha;};\nMakerAI_porter_duff_composition_operator maker_ai_porter_duff_composition_operator(vec3 color_a,vec3 color_b,float alpha_a,float alpha_b,float mode){float a=clamp(alpha_a,0.,1.),b=clamp(alpha_b,0.,1.),f=1.,g=1.-a;int m=int(floor(mode+.5));if(m==1){f=b;g=0.;}else if(m==2){f=1.-b;g=0.;}else if(m==3){f=b;g=1.-a;}else if(m==4){f=1.-b;g=1.-a;}else if(m==5){f=1.-b;g=1.;}float t=a*f+b*g;vec3 p=color_a*a*f+color_b*b*g;return MakerAI_porter_duff_composition_operator(t>1e-6?p/t:vec3(0),p,t);\n}",
+  "glsl_outputs": {
+    "color": "maker_ai_porter_duff_composition_operator({color_a},{color_b},{alpha_a},{alpha_b},{mode}).color",
+    "premultiplied": "maker_ai_porter_duff_composition_operator({color_a},{color_b},{alpha_a},{alpha_b},{mode}).premultiplied",
+    "alpha": "maker_ai_porter_duff_composition_operator({color_a},{color_b},{alpha_a},{alpha_b},{mode}).alpha"
+  }
+}

@@ -8,7 +8,7 @@
   "description": "Bounded fractal gradient noise with slope-dependent octave weighting.",
   "uses": "Bounded fractal gradient noise with slope-dependent octave weighting.",
   "notes": "Accumulated gradient is the amplitude-weighted sum of octave gradients in input coordinates, not the derivative of the final attenuated field. Attenuation is amplitude-weighted mean. Rotation speed is degrees per second; octave rotation is degrees. Frequency capped at 4096.",
-  "header_color": "#398F94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

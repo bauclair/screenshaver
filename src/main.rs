@@ -9,6 +9,7 @@ mod parse_interval;
 mod parse_duration;
 mod parse_arguments;
 mod maker;
+mod maker_palette;
 mod maker_ui;
 mod maker_preview;
 mod maker_graph;
@@ -210,6 +211,15 @@ fn main() {
         return;
     }
 
+
+    // Palette evaluation is opt-in and independent of application startup.
+    if std::env::var("SCREENSHAVER_MAKER_GENERATE_PALETTE").as_deref() == Ok("1") {
+        if let Err(error) = crate::maker_palette::run() {
+            eprintln!("[MAKER PALETTE] {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
 
     let command =
         match crate::parse_arguments::parse() {

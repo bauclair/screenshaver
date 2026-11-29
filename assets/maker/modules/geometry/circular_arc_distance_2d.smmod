@@ -8,7 +8,7 @@
   "description": "Nearest point and distance to a finite circular arc.",
   "uses": "Nearest point and distance to a finite circular arc.",
   "notes": "Angles and modulation are degrees. Center samples select the middle angle; antipodal ties select the starting endpoint. Zero extent has progress zero. Stroke distance is distance to centerline minus half width.",
-  "header_color": "#477D9A",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "description": "Rotates and smoothly scales XY coordinates as functions of depth and animation time while preserving Z.",
   "uses": "Animated crystalline tunnels, twisting columns, depth-varying repeated geometry, and pulsing 3D coordinate domains.",
   "notes": "Independent implementation of axial rotation and bounded periodic radial scaling. This is a coordinate transformation, not an SDF; nonuniform or varying scaling can affect exact signed-distance properties. Twist modulation is in radians. Mapping frequencies are radians per coordinate unit. Sinusoidal mapping precedes rotation; pulse depth is clamped after nonnegative external modulation. Z is unchanged.",

@@ -8,7 +8,7 @@
   "description": "Triangular lattice gradient noise with analytic derivative; normalized output clips amplitude-scaled noise.",
   "uses": "Simplex Gradient Noise 2D",
   "notes": "Triangular lattice gradient noise with analytic derivative; normalized output clips amplitude-scaled noise.",
-  "header_color": "#627FC2",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

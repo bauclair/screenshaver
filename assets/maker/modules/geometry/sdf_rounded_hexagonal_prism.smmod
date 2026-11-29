@@ -8,7 +8,7 @@
   "description": "Finite rounded regular hexagonal prism.",
   "uses": "Finite rounded regular hexagonal prism.",
   "notes": "Apothem and half height are outer dimensions. Component distances describe rounded cross-section and axial extent; their extrusion alone does not reproduce the rounded 3D corners.",
-  "header_color": "#477D9A",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

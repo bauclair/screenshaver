@@ -8,7 +8,7 @@
   "description": "Signed finite triangle distance and independent edge distances.",
   "uses": "Signed finite triangle distance and independent edge distances.",
   "notes": "Preset vertices anchored at origin; size scales all vertices including custom. Signed distance negative inside; mask includes boundary. Degenerate triangle treated as union of finite segments with no interior. Infinite-line mode falls back to point distance for zero-length edge. Coordinates bounded to +/-1e6.",
-  "header_color": "#627FC2",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {
@@ -83,7 +83,7 @@
       "options": [
         "Equilateral",
         "Right",
-        "30\u00b0\u201360\u00b0\u201390\u00b0",
+        "30°–60°–90°",
         "Custom"
       ]
     },

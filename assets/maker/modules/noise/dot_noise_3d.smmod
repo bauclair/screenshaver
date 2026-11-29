@@ -5,7 +5,7 @@
   "category": "Noise",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#6D729A",
+  "header_color": "#763699",
   "description": "Smooth 3D lattice value noise from independently chosen integer-coordinate hashing.",
   "uses": "Reusable scalar field detail and procedural modulation.",
   "notes": "Uses integer-coordinate hashing and smooth 3D lattice interpolation.",

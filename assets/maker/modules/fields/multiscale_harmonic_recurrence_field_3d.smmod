@@ -8,7 +8,7 @@
   "description": "Bounded harmonic recurrence with componentwise normalization.",
   "uses": "Multiscale Harmonic Recurrence Field 3D",
   "notes": "Bounded harmonic recurrence with componentwise normalization.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "description": "Regular convex polygon with exact Euclidean boundary distance and alternative half-plane responses.",
   "uses": "Procedural geometry, masks and distance fields.",
-  "notes": "Negative signed distance inside. Apothem is center-to-edge distance. Quadratic exterior response accumulates positive half-plane violations and is not an exact Euclidean distance. Soft Mask is one inside and fades outward over Edge Softness. Angle Modulation is radians; Rotation is degrees. Radius Multiplier bounded to 0.0001\u2013100; positions bounded to +/-1e10. Nonfinite inputs return zero. Up to 32 edges.",
-  "header_color": "#557C9C",
+  "notes": "Negative signed distance inside. Apothem is center-to-edge distance. Quadratic exterior response accumulates positive half-plane violations and is not an exact Euclidean distance. Soft Mask is one inside and fades outward over Edge Softness. Angle Modulation is radians; Rotation is degrees. Radius Multiplier bounded to 0.0001–100; positions bounded to +/-1e10. Nonfinite inputs return zero. Up to 32 edges.",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

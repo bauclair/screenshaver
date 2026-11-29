@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Classical Polar Curve Field 2D",
   "uses": "Procedural geometric patterns and independent color composition.",
   "notes": "Finite parametric classical curves including non-single-valued radial forms; not a radial residual. Distance is to sampled polyline, not analytic curve. Parameter is normalized, not arc length.",

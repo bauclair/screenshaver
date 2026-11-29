@@ -8,7 +8,7 @@
   "description": "Upper half-space conformal map. Positive height required. Horizontal planes YZ, ZX, XY for X, Y, Z height axes. All-NaN coefficients select defaults. Invalid or out-of-bounds results return zero and validity zero; local scale is Euclidean, not hyperbolic.",
   "uses": "Hyperbolic Möbius Coordinate Transformation 3D",
   "notes": "Upper half-space conformal map. Positive height required. Horizontal planes YZ, ZX, XY for X, Y, Z height axes. All-NaN coefficients select defaults. Invalid or out-of-bounds results return zero and validity zero; local scale is Euclidean, not hyperbolic.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

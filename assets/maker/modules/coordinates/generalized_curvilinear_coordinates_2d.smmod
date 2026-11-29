@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Generalized Curvilinear Coordinates 2D",
   "uses": "Analytical mathematical fields and independent color composition.",
   "notes": "Forward Cartesian to elliptic, parabolic or bipolar coordinates. Parabolic convention x=(u^2-v^2)/2, y=u*v; principal branch. Elliptic foci +/-a; bipolar angle principal branch. Validity excludes singular points.",

@@ -8,7 +8,7 @@
   "description": "Product Harmonic Coordinate Warp 2D",
   "uses": "Product Harmonic Coordinate Warp 2D",
   "notes": "",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

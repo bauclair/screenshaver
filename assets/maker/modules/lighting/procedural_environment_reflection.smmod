@@ -6,7 +6,7 @@
   "id": "screenshaver.lighting.procedural_environment_reflection",
   "name": "Procedural Environment Reflection",
   "category": "Lighting",
-  "header_color": "#477D9A",
+  "header_color": "#847100",
   "description": "Computes a reflected direction and shades it with an editable-color procedural grid-and-sky environment.",
   "uses": "Procedural reflections without cubemaps or texture samplers.",
   "notes": "Dark sky, bright sky and grid accent colors are independently editable. Original colors are retained as defaults.",

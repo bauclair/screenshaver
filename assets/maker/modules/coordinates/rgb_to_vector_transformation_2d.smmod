@@ -8,7 +8,7 @@
   "description": "Affine RGB-to-vector mapping; no texture sampling.",
   "uses": "RGB-to-Vector Transformation 2D",
   "notes": "Affine RGB-to-vector mapping; no texture sampling.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

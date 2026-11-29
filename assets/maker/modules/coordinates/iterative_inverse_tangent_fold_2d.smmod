@@ -8,7 +8,7 @@
   "description": "Bounded iterative inverse tangent compression with optional periodic folding and rotation.",
   "uses": "Bounded iterative inverse tangent compression with optional periodic folding and rotation.",
   "notes": "Rotation and increment in degrees; speed in radians per second. Radius statistics include completed iterations only. Folded Position is centered on Center.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

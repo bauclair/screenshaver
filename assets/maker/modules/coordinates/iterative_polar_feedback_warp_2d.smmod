@@ -8,7 +8,7 @@
   "description": "Bounded polar feedback; minimum includes initial radius, mean uses updated states.",
   "uses": "Iterative Polar Feedback Warp 2D",
   "notes": "Bounded polar feedback; minimum includes initial radius, mean uses updated states.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

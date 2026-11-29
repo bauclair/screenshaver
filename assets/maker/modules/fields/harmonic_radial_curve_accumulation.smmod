@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.harmonic_radial_curve_accumulation",
   "name": "Harmonic Radial Curve Accumulation",
   "category": "Fields",
-  "header_color": "#557C9C",
+  "header_color": "#267A49",
   "description": "Accumulates phase-offset harmonic radial contours with a cyclic color gradient.",
   "uses": "Layered rosettes, luminous radial patterns and spectral geometry.",
   "notes": "Count is rounded to an integer. RGB is additive and may exceed one; use downstream tone mapping. Phase spacing and hue cycles are independent.",

@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "id": "screenshaver.geometry.bezier_curve_field_2d",
-  "name": "B\u00e9zier Curve Field 2D",
+  "name": "Bézier Curve Field 2D",
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
-  "description": "B\u00e9zier Curve Field 2D",
+  "header_color": "#A94F1F",
+  "description": "Bézier Curve Field 2D",
   "uses": "Procedural geometric patterns and independent color composition.",
-  "notes": "Quadratic or cubic B\u00e9zier curve with editable control points; finite sampled curve. Distance is to sampled polyline, not analytic curve. Parameter is normalized, not arc length.",
+  "notes": "Quadratic or cubic Bézier curve with editable control points; finite sampled curve. Distance is to sampled polyline, not analytic curve. Parameter is normalized, not arc length.",
   "inputs": [
     {
       "id": "position",

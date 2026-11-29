@@ -5,10 +5,10 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#CF2D9D",
   "description": "CIE Lab and LCh Color Conversion",
   "uses": "Analytical mathematical fields and independent color composition.",
-  "notes": "CIELAB D65 reference white, linear sRGB primaries; no D50 adaptation. L nominal 0\u2013100, hue radians. Optional signed sRGB transfer and RGB clipping; gamut tested before clipping. Numeric Lab/LCh ports are not display RGB.",
+  "notes": "CIELAB D65 reference white, linear sRGB primaries; no D50 adaptation. L nominal 0–100, hue radians. Optional signed sRGB transfer and RGB clipping; gamut tested before clipping. Numeric Lab/LCh ports are not display RGB.",
   "inputs": [
     {
       "id": "components",

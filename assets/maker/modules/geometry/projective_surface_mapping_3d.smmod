@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "description": "Projective Surface Mapping 3D",
   "uses": "Reusable mathematical geometry and field composition.",
   "notes": "Roman surface parametric map from antipodally identified sphere; unlike existing implicit Roman residual, outputs spatial points and local differential geometry. Not a regular immersion at singularities. Finite-difference normal and area scale; not a distance field. Validity indicates nondegenerate local tangent frame.",

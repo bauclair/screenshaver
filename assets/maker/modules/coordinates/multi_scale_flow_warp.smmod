@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#438FBC",
+  "header_color": "#235BB1",
   "description": "Applies two successive smooth cross-axis sinusoidal distortions to a 2D position.",
   "uses": "Liquid motion, animated domain deformation, soft plasma and melted patterns.",
   "notes": "Inspired by the broad and secondary flow stages of the original Screenshaver Swirlpool shader. Unlike Radial Vortex Warp, this module does not apply radial rotation.",

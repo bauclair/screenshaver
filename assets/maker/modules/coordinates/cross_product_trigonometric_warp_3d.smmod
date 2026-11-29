@@ -8,7 +8,7 @@
   "description": "Bounded cross-product domain warp.",
   "uses": "Cross-Product Trigonometric Warp 3D",
   "notes": "Bounded cross-product domain warp.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Orthographic polygon projection; selects greatest depth. Rotation offset and output orientation are radians.",
   "uses": "Rotating Polygon Face Coordinates 2D",
   "notes": "Orthographic polygon projection; selects greatest depth. Rotation offset and output orientation are radians.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

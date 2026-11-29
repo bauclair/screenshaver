@@ -8,7 +8,7 @@
   "description": "Stops at first escape, caps final coordinate; escape fraction zero if no escape. Extrema include initial position.",
   "uses": "Iterative Complex Rational Warp 2D",
   "notes": "Stops at first escape, caps final coordinate; escape fraction zero if no escape. Extrema include initial position.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

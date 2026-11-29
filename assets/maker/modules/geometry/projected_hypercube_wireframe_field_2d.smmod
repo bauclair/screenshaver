@@ -8,7 +8,7 @@
   "description": "Regular 16-vertex 32-edge hypercube; six orthogonal plane rotations, perspective 4D to 3D followed by orthographic 2D projection. Distances are screen-plane centerline distances.",
   "uses": "Projected Hypercube Wireframe Field 2D",
   "notes": "Regular 16-vertex 32-edge hypercube; six orthogonal plane rotations, perspective 4D to 3D followed by orthographic 2D projection. Distances are screen-plane centerline distances. Added 5-cell, 16-cell and 24-cell modes. Original hypercube default and edge ordering retained. No hidden-line removal. Larger 600-cell and 120-cell deferred.",
-  "header_color": "#557C9B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

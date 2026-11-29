@@ -8,7 +8,7 @@
   "description": "Forward direction uses UV input; inverse UV and angles use direction input independently. Angles in radians; poles use zero longitude. Zero direction uses canonical north and validity zero.",
   "uses": "Equirectangular Spherical Coordinates",
   "notes": "Forward direction uses UV input; inverse UV and angles use direction input independently. Angles in radians; poles use zero longitude. Zero direction uses canonical north and validity zero.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

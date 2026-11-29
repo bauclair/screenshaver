@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#477D9A",
+  "header_color": "#267A49",
   "description": "Integrates an animated procedural density field along a view ray.",
   "uses": "Procedural volumetric streaks, layered light, and glowing abstract shapes.",
   "notes": "Fixed samples use uniform depth intervals; adaptive steps use smaller intervals where the sampled field is stronger. Seed Field influences both modes.",

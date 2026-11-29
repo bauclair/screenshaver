@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#5287B8",
+  "header_color": "#235BB1",
   "description": "Maps a 2D position into a repeating angular wedge with mirrored or rotational symmetry.",
   "uses": "Kaleidoscopic domain mapping before procedural fields, masks and geometry.",
   "notes": "Sectors are rounded to an integer from 2 to 32. Rotation animates the fold frame; scale applies after folding. Mirrored preserves the original fold. Rotational retains the signed sector angle without reflection.",

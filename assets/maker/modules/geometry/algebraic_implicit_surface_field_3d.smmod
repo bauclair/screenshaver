@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "description": "Algebraic Implicit Surface Field 3D",
   "uses": "Mathematical geometry and field composition.",
   "notes": "Classical polynomial zero sets; Cayley cubic in symmetric coordinates, Roman surface, Whitney umbrella, Tanglecube and Barth sextic. Gradient is analytical with respect to world position within coordinate clamp. Linearized residual is only a local approximation, not a conservative SDF; negative mask is sign classification, not necessarily a solid interior. Singular points may have zero gradient.",

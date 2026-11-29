@@ -6,7 +6,7 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
-  "header_color": "#429F91",
+  "header_color": "#5F4EBA",
   "description": "Nonnegative weighted RGB average with raw sum and weight outputs.",
   "uses": "Procedural fields and material composition.",
   "notes": "NaN inputs select adjustable defaults. Weights clamp to [0,1e12], colors to signed magnitude 1e12. Gain and clamp affect blended color only. Zero total weight returns black. For hierarchical blending use blended color with gain 1 and clamp off, and total weight.",

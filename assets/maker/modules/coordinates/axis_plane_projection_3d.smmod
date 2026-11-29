@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.axis_plane_projection_3d",
   "name": "Axis Plane Projection 3D",
   "category": "Coordinates",
-  "header_color": "#557C9C",
+  "header_color": "#235BB1",
   "description": "Selects two components of a three-dimensional coordinate.",
   "uses": "Planar mapping, spherical direction projection and coordinate conversion.",
   "notes": "Orthographic component selection, not perspective projection. Swapping occurs before inversion.",

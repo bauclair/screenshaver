@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#398F94",
+  "header_color": "#267A49",
   "description": "Combines two independently parameterized harmonic vectors into a bounded deterministic interference field.",
   "uses": "Procedural materials, geometry displacement, interference textures and density modulation.",
   "notes": "Not stochastic noise. Euler rotation applies X then Y then Z. Shared uses the same unrotated position for both vectors; Independent rotates the secondary position; Counter-Rotated rotates the primary and applies the inverse rotation to the secondary. Phase modulation is in radians and affects the secondary vector; speeds are radians per second. Frequency multiplier is signed. Components are signed products; scalar field is their arithmetic mean.",

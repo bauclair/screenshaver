@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#108FCC",
   "description": "Bounded Euler integral midpoint approximation for Gamma or truncated Dirichlet series for Zeta. Domain 2 <= real <= 8, |imaginary| <= 12; no analytic continuation. Connect shifted coordinates to enter domain.",
   "uses": "Reusable coordinate and field composition.",
   "notes": "Bounded Euler integral midpoint approximation for Gamma or truncated Dirichlet series for Zeta. Domain 2 <= real <= 8, |imaginary| <= 12; no analytic continuation. Connect shifted coordinates to enter domain.",

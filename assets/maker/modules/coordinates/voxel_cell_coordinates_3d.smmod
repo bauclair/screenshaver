@@ -8,7 +8,7 @@
   "description": "Cell center always denotes geometric center; sampling position controls quantization displacement. No ray traversal.",
   "uses": "Voxel Cell Coordinates 3D",
   "notes": "Cell center always denotes geometric center; sampling position controls quantization displacement. No ray traversal.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

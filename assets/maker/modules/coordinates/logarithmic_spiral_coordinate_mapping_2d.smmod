@@ -8,7 +8,7 @@
   "description": "Independent angular and logarithmic radial coefficients. Angular coordinate in turns; radius floor applies to dimensionless radius/reference radius. Below floor validity is zero but mapping remains finite. Noninteger angular coefficients can create a branch seam. Time bounded to +/-1e6 seconds.",
   "uses": "Procedural coordinate transformations",
   "notes": "Independent angular and logarithmic radial coefficients. Angular coordinate in turns; radius floor applies to dimensionless radius/reference radius. Below floor validity is zero but mapping remains finite. Noninteger angular coefficients can create a branch seam. Time bounded to +/-1e6 seconds.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

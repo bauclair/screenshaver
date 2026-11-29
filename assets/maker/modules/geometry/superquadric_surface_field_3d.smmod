@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Superquadric Surface Field 3D",
   "uses": "Procedural geometry and contour composition.",
   "notes": "Nested power norms with optional toroidal radial offset. Residual is dimensionless and not an SDF. Exponents below one produce nonconvex profiles. Supertoroid major radius is in normalized horizontal units.",

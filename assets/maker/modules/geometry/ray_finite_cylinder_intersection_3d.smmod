@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "id": "screenshaver.geometry.ray_finite_cylinder_intersection_3d",
-  "name": "Ray\u2013Finite Cylinder Intersection 3D",
+  "name": "Ray–Finite Cylinder Intersection 3D",
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "description": "Closed finite cylinder; normalized ray distances. Inside origins have entry distance zero and normal at exit. Miss outputs zero. Near-parallel directions use tolerance-based interval approximation; relative coordinates beyond 1e7 rejected.",
-  "uses": "Ray\u2013Finite Cylinder Intersection 3D",
+  "uses": "Ray–Finite Cylinder Intersection 3D",
   "notes": "Closed finite cylinder; normalized ray distances. Inside origins have entry distance zero and normal at exit. Miss outputs zero. Near-parallel directions use tolerance-based interval approximation; relative coordinates beyond 1e7 rejected.",
-  "header_color": "#876B91",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

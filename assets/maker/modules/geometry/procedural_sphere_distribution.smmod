@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.procedural_sphere_distribution",
   "name": "Procedural Sphere Distribution",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Deterministic jittered sphere center for an integer 3D grid cell.",
   "uses": "Independent placement of repeated procedural spheres.",
   "notes": "Cell is floored; output is the sphere center in world units. Uses deterministic hash-based cell jitter.",

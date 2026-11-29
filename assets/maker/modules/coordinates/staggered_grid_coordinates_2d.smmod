@@ -7,7 +7,7 @@
   "id": "screenshaver.coordinates.staggered_grid_coordinates_2d",
   "name": "Staggered Grid Coordinates 2D",
   "category": "Coordinates",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Maps a 2D position into local coordinates and integer cell indices of a staggered grid.",
   "uses": "Offset-row dot arrangements, repeating motifs, procedural bokeh layouts and staggered tiling.",
   "notes": "Rows are offset by a fraction of cell width. Cell Coordinates are the unshifted integer column and row indices after staggering. This is an independent implementation of a common offset-row lattice technique. Column mode transposes the grid. Random offsets are stable per row or column, repeating every 1048576 indices. Progressive mode uses fract(index * offset) in cell units; seed is ignored. Very large indices lose fractional precision.",

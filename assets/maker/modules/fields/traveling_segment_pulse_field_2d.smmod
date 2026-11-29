@@ -5,10 +5,10 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "description": "Pulse length and phase in segment fractions; pulse position identifies nearest pulse center. Up to sixteen pulses; single pass ends outside phase 0\u20131.",
+  "description": "Pulse length and phase in segment fractions; pulse position identifies nearest pulse center. Up to sixteen pulses; single pass ends outside phase 0–1.",
   "uses": "Traveling Segment Pulse Field 2D",
-  "notes": "Pulse length and phase in segment fractions; pulse position identifies nearest pulse center. Up to sixteen pulses; single pass ends outside phase 0\u20131.",
-  "header_color": "#527D94",
+  "notes": "Pulse length and phase in segment fractions; pulse position identifies nearest pulse center. Up to sixteen pulses; single pass ends outside phase 0–1.",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Cassini Oval Field 2D",
   "uses": "Procedural geometry and contour composition.",
   "notes": "Cassini locus: product of focal distances equals product_radius squared. Residual is square root of distance product minus radius, not exact Euclidean distance. Equal radius and focal half separation gives Bernoulli lemniscate.",

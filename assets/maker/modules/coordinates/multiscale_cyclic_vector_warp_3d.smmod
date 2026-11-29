@@ -8,7 +8,7 @@
   "description": "Bounded multiscale periodic coordinate feedback with selectable component permutation.",
   "uses": "Bounded multiscale periodic coordinate feedback with selectable component permutation.",
   "notes": "All components use the pre-iteration position. Phase Offset is radians; phase parameters are degrees. Frequency capped at 4096; strength multiplier bounded to [-4,4]. Nonfinite inputs return zero.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

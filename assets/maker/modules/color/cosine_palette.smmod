@@ -92,7 +92,7 @@
   "id": "screenshaver.color.cosine_palette",
   "name": "Cosine Palette",
   "category": "Color",
-  "header_color": "#B46A35",
+  "header_color": "#CF2D9D",
   "description": "Five selectable palette colors with smooth cosine interpolation and optional animation.",
   "glsl": "screenshaver_cosine_palette_five(({value})*({frequency})+u_time*({animation_speed}), {color}, {color_2}, {color_3}, {color_4}, {color_5})"
 }

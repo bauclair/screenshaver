@@ -8,7 +8,7 @@
   "description": "Analytical path derivatives with respect to path parameter, not time.",
   "uses": "Differential Harmonic Path 3D",
   "notes": "Analytical path derivatives with respect to path parameter, not time.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

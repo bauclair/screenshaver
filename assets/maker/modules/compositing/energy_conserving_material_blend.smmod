@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.energy_conserving_material_blend",
+  "name": "Energy-Conserving Material Blend",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Convex combination of bounded diffuse and specular reflectance budgets; not a full BRDF.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "diffuse_a",
+      "name": "Diffuse A",
+      "type": "vec3",
+      "default": "vec3(.6,.2,.1)"
+    },
+    {
+      "id": "specular_a",
+      "name": "Specular A",
+      "type": "vec3",
+      "default": "vec3(.1)"
+    },
+    {
+      "id": "diffuse_b",
+      "name": "Diffuse B",
+      "type": "vec3",
+      "default": "vec3(.1,.3,.5)"
+    },
+    {
+      "id": "specular_b",
+      "name": "Specular B",
+      "type": "vec3",
+      "default": "vec3(.4)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "blend",
+      "name": "Blend",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "diffuse",
+      "name": "Diffuse",
+      "type": "vec3"
+    },
+    {
+      "id": "specular",
+      "name": "Specular",
+      "type": "vec3"
+    },
+    {
+      "id": "total",
+      "name": "Total",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAI_energy_conserving_material_blend {vec3 diffuse;vec3 specular;vec3 total;};\nMakerAI_energy_conserving_material_blend maker_ai_energy_conserving_material_blend(vec3 diffuse_a,vec3 specular_a,vec3 diffuse_b,vec3 specular_b,float blend){vec3 a=max(diffuse_a,vec3(0)),b=max(specular_a,vec3(0)),c=max(diffuse_b,vec3(0)),d=max(specular_b,vec3(0)),s=max(vec3(1),a+b),t=max(vec3(1),c+d);vec3 x=mix(a/s,c/t,blend),y=mix(b/s,d/t,blend);return MakerAI_energy_conserving_material_blend(x,y,x+y);\n}",
+  "glsl_outputs": {
+    "diffuse": "maker_ai_energy_conserving_material_blend({diffuse_a},{specular_a},{diffuse_b},{specular_b},{blend}).diffuse",
+    "specular": "maker_ai_energy_conserving_material_blend({diffuse_a},{specular_a},{diffuse_b},{specular_b},{blend}).specular",
+    "total": "maker_ai_energy_conserving_material_blend({diffuse_a},{specular_a},{diffuse_b},{specular_b},{blend}).total"
+  }
+}

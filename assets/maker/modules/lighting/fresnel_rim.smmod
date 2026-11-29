@@ -5,7 +5,7 @@
   "category": "Lighting",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#477D9A",
+  "header_color": "#847100",
   "description": "Adds angle-dependent rim illumination based on a normal and viewing direction.",
   "uses": "Glowing edges, abstract surfaces and stylized silhouettes.",
   "notes": "Uses absolute normal/view dot product for a two-sided stylized rim; intended for artistic effects, not physical Fresnel reflectance. Reflectance endpoints are independently adjustable, including inverted response. Scalar outputs exclude Rim Strength; color retains additive rim strength. Default endpoints preserve the original response for ordinary finite nondegenerate vectors.",

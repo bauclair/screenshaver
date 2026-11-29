@@ -8,7 +8,7 @@
   "description": "Differentiable Absolute Response",
   "uses": "Differentiable Absolute Response",
   "notes": "Bounded procedural mathematical response.",
-  "header_color": "#527D94",
+  "header_color": "#108FCC",
   "terminal": false,
   "inputs": [
     {

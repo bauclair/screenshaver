@@ -8,7 +8,7 @@
   "description": "Assigns independent deterministic occupancy and brightness to grid cells.",
   "uses": "Stars, stippling, sparse cellular masks and debris.",
   "notes": "Piecewise constant cell values; seed rounded to integer. Probability zero and one give empty and full occupancy. No particle loop.",
-  "header_color": "#557C9C",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

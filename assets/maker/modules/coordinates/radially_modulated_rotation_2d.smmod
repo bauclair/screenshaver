@@ -8,7 +8,7 @@
   "description": "Radially Modulated Rotation 2D",
   "uses": "Radially Modulated Rotation 2D",
   "notes": "Angles are radians on outputs; parameter angles are degrees. Reciprocal response is 1/max(abs(radial phase), denominator floor).",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

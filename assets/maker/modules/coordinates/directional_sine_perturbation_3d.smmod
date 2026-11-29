@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.directional_sine_perturbation_3d",
   "name": "Directional Sine Perturbation 3D",
   "category": "Coordinates",
-  "header_color": "#4E8D84",
+  "header_color": "#235BB1",
   "description": "Offsets a 3D sample position along a user-supplied displacement direction using a traveling sinusoidal plane wave.",
   "uses": "Surface deformation, flowing domains, and procedural geometry variation.",
   "notes": "Independent plane-wave displacement. The wave vector and displacement direction are separate inputs; zero-length directions yield no displacement.",

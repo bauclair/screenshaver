@@ -8,7 +8,7 @@
   "description": "Implicit residual, not an exact SDF or guaranteed safe ray step.",
   "uses": "Depth-Coupled Harmonic Surface Field 3D",
   "notes": "Implicit residual, not an exact SDF or guaranteed safe ray step.",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

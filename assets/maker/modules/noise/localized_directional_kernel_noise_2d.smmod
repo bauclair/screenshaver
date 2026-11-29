@@ -8,7 +8,7 @@
   "description": "Compactly supported directional oscillatory kernels; maximum selects strongest absolute response.",
   "uses": "Localized Directional Kernel Noise 2D",
   "notes": "Compactly supported directional oscillatory kernels; maximum selects strongest absolute response.",
-  "header_color": "#348F8B",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

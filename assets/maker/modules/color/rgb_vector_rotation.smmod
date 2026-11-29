@@ -8,7 +8,7 @@
   "description": "RGB vector rotation around a neutral scalar pivot, X then Y then Z; magnitude of returned RGB.",
   "uses": "RGB Vector Rotation",
   "notes": "RGB vector rotation around a neutral scalar pivot, X then Y then Z; magnitude of returned RGB.",
-  "header_color": "#627FC2",
+  "header_color": "#CF2D9D",
   "terminal": false,
   "inputs": [
     {

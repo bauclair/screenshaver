@@ -6,7 +6,7 @@
   "id": "screenshaver.lighting.curvature_shading",
   "name": "Curvature Shading",
   "category": "Lighting",
-  "header_color": "#6D8293",
+  "header_color": "#847100",
   "description": "Darken or emphasize edges using a signed curvature signal.",
   "uses": "Combine with SDF Ray March outputs or other scalar/vector sources.",
   "notes": "Works with ordinary typed ports; no texture dependencies.",

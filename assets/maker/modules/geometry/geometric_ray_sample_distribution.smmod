@@ -6,7 +6,7 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Computes a normalized geometric ray interval and sample position by index.",
   "uses": "Nonuniform ray sampling, volume integration experiments and depth inspection.",
   "notes": "Index is zero-based; count and index are rounded and clamped. Direction is normalized; zero direction falls back to +Z. Ratio is successive interval length ratio. Extreme ratios and counts may produce intervals too small to resolve in float positions. This module does not modify existing integrators.",

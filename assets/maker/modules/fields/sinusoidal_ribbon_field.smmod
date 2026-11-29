@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Generates a soft ribbon around an animated sinusoidal centerline in 2D.",
   "uses": "Animated wave ribbons, light trails and procedural band masks.",
   "notes": "Original independent implementation of a general sinusoidal distance-to-curve mask; no GLSL expressions copied from Aurora_xL.",

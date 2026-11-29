@@ -8,7 +8,7 @@
   "description": "Independent scalar transfer functions on either side of a threshold.",
   "uses": "Independent scalar transfer functions on either side of a threshold.",
   "notes": "Linear uses x, Inverted uses 1-x, Smooth uses smoothstep(0,1,x). Gain and bias follow shaping. Softness is transition half-width; zero uses hard classification. Region Index is one at or above threshold. Inputs bounded to +/-1e6; nonfinite inputs return zero.",
-  "header_color": "#8B789C",
+  "header_color": "#108FCC",
   "terminal": false,
   "inputs": [
     {

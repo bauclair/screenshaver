@@ -8,7 +8,7 @@
   "description": "Convex-Faced Box Field 3D",
   "uses": "Convex-Faced Box Field 3D",
   "notes": "Conservative Lipschitz-scaled field; face normal is dominant axis, not exact curved surface normal.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

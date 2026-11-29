@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.periodic_mirror_tile_3d",
   "name": "Periodic Mirror Tile 3D",
   "category": "Coordinates",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Reflects 3D coordinates into repeating mirrored cells with independently adjustable axis periods.",
   "uses": "Seamless spatial repetition, periodic fractal domains and geometric tiling.",
   "notes": "Independent triangular-wave coordinate mapping. Unlike 3D Domain Fold, this operates directly on 3D position and returns a coordinate.",

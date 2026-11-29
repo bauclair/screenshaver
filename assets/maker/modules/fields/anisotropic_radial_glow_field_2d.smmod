@@ -8,7 +8,7 @@
   "description": "Rotated elliptical metric; rotation offset in degrees. Reciprocal, exponential and Gaussian responses use exponent as response power. Normalized intensity is unit-amplitude falloff, independent of intensity multiplier. Negative multiplier treated as zero; multiplier capped at 32. Invalid inputs return zero.",
   "uses": "Anisotropic Radial Glow Field 2D",
   "notes": "Rotated elliptical metric; rotation offset in degrees. Reciprocal, exponential and Gaussian responses use exponent as response power. Normalized intensity is unit-amplitude falloff, independent of intensity multiplier. Negative multiplier treated as zero; multiplier capped at 32. Invalid inputs return zero.",
-  "header_color": "#527D79",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

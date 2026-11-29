@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.euclidean_voronoi_boundary_field_2d",
   "name": "Euclidean Voronoi Boundary Field 2D",
   "category": "Fields",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Euclidean nearest-site distance and true Voronoi cell-boundary distance, with an adjustable boundary mask.",
   "uses": "Cracks, stone cells, cellular patterns, tiling boundaries, irregular organic outlines and procedural masks.",
   "notes": "Independently implemented standard Euclidean nearest-site and bisector geometry. Deterministic cell hashing; no code from the submitted shader. Distances are measured in scaled cell units. For domain distortion, connect an existing warp to Position. The boundary distance is measured to neighboring bisectors of the nearest site. Animated sites remain within cells; animated search uses 5x5 nearest and 7x7 boundary neighborhoods. Feature positions and displacement use scaled cell units. Zero amplitude preserves original outputs.",

@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "description": "Periodic toothed radial geometry with analytical first-order distance correction.",
   "uses": "Periodic toothed radial geometry with analytical first-order distance correction.",
-  "notes": "Negative inside. Raw Radial Field includes ring boundaries. Tooth Profile is normalized to 0\u20131. Radius multiplier scales all radii and tooth height; angle modulation is radians. Corrected distance is approximate, not an exact SDF.",
-  "header_color": "#927044",
+  "notes": "Negative inside. Raw Radial Field includes ring boundaries. Tooth Profile is normalized to 0–1. Radius multiplier scales all radii and tooth height; angle modulation is radians. Corrected distance is approximate, not an exact SDF.",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

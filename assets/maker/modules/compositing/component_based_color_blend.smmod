@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.component_based_color_blend",
+  "name": "Component-Based Color Blend",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Independent luminance and opponent chroma magnitude and angle mixing in YIQ-like coordinates.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "vec3",
+      "default": "vec3(.15,.4,.8)"
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "vec3",
+      "default": "vec3(.9,.3,.1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "luminance_mix",
+      "name": "Luminance Mix",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "hue_mix",
+      "name": "Hue Mix",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "chroma_mix",
+      "name": "Chroma Mix",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAI_component_based_color_blend {vec3 color;};\nMakerAI_component_based_color_blend maker_ai_component_based_color_blend(vec3 color_a,vec3 color_b,float luminance_mix,float hue_mix,float chroma_mix){vec3 a=color_a,b=color_b;vec3 y=vec3(.299,.587,.114),i=vec3(.596,-.274,-.322),q=vec3(.211,-.523,.312);vec2 u=vec2(dot(a,i),dot(a,q)),v=vec2(dot(b,i),dot(b,q));float h=length(u)>1e-6?atan(u.y,u.x):0.,j=length(v)>1e-6?atan(v.y,v.x):h;h+=hue_mix*mod(j-h+3.14159265,6.2831853)-hue_mix*3.14159265;vec2 c=mix(length(u),length(v),chroma_mix)*vec2(cos(h),sin(h));return MakerAI_component_based_color_blend(vec3(mix(dot(a,y),dot(b,y),luminance_mix))+vec3(.956,-.272,-1.106)*c.x+vec3(.621,-.647,1.703)*c.y);\n}",
+  "glsl": "maker_ai_component_based_color_blend({color_a},{color_b},{luminance_mix},{hue_mix},{chroma_mix}).color"
+}

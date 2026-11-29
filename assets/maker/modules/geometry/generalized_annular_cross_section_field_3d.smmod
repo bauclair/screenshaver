@@ -8,7 +8,7 @@
   "description": "Conservative distance from a Lipschitz bound on the scaled power norm; not exact Euclidean distance. Use Conservative Distance for traversal.",
   "uses": "Generalized Annular Cross-Section Field 3D",
   "notes": "Conservative distance from a Lipschitz bound on the scaled power norm; not exact Euclidean distance. Use Conservative Distance for traversal.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

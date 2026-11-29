@@ -8,7 +8,7 @@
   "description": "Support-function contour residual in scaled coordinates, not exact Euclidean distance. Interior mask is union of layers.",
   "uses": "Multiscale Polygonal Contour Field 2D",
   "notes": "Support-function contour residual in scaled coordinates, not exact Euclidean distance. Interior mask is union of layers.",
-  "header_color": "#65758B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

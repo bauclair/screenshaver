@@ -8,7 +8,7 @@
   "description": "Mixes two RGB colors using a scalar mask and adjustable influence.",
   "uses": "Layering independently generated colors, masked transitions, and color composition.",
   "notes": "The mask and influence are clamped to 0..1. No texture sampling is performed.",
-  "header_color": "#429F91",
+  "header_color": "#5F4EBA",
   "inputs": [
     {
       "id": "color_a",

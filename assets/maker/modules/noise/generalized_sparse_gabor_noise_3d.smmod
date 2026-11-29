@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.generalized_sparse_gabor_noise_3d",
+  "name": "Generalized Sparse Gabor Noise 3D",
+  "category": "Noise",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#763699",
+  "description": "Finite-support Gaussian-windowed sinusoidal impulses on jittered spatial lattice; approximate sparse Gabor noise.",
+  "uses": "Stateless wave and stochastic morphology.",
+  "notes": "Bounded analytical or numerical approximation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv-vec2(0.5),0.2)"
+    },
+    {
+      "id": "axis",
+      "name": "Axis",
+      "type": "vec3",
+      "default": "vec3(1,0.4,0.2)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "default": 5,
+      "min": 0.1,
+      "max": 30
+    },
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 8,
+      "min": 1,
+      "max": 30
+    },
+    {
+      "id": "bandwidth",
+      "name": "Bandwidth",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "id": "spread",
+      "name": "Spread",
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "occupancy",
+      "name": "Occupancy",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.1,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "outputs": [
+    {
+      "id": "noise",
+      "name": "Noise",
+      "type": "float"
+    },
+    {
+      "id": "envelope",
+      "name": "Envelope",
+      "type": "float"
+    },
+    {
+      "id": "energy",
+      "name": "Energy",
+      "type": "float"
+    }
+  ],
+  "helpers": "\nstruct MakerV_generalized_sparse_gabor_noise_3d {float noise;float envelope;float energy;};\nMakerV_generalized_sparse_gabor_noise_3d maker_v_generalized_sparse_gabor_noise_3d(vec3 position,vec3 axis,float density,float frequency,float bandwidth,float spread,float occupancy,float seed){\nvec3 p=position*density,b=floor(p);vec3 a=axis/max(length(axis),1e-6);float v=0.,e=0.,w=0.;for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec3 q=b+vec3(x,y,z);vec4 h=fract(sin(vec4(dot(q,vec3(127.1,311.7,74.7)),dot(q,vec3(269.5,183.3,246.1)),dot(q,vec3(113.5,271.9,124.6)),dot(q,vec3(53.3,97.1,211.7)))+seed)*43758.5453);if(h.w>occupancy)continue;vec3 d=p-q-h.xyz;float r=length(d);float k=exp(-bandwidth*r*r)*(1.-smoothstep(.7,1.,r));vec3 dir=a+spread*(2.*h.xyz-1.);dir/=max(length(dir),1e-6);float t=k*cos(frequency*dot(d,dir)+6.2831853*h.w);v+=t;e+=t*t;w+=k;}return MakerV_generalized_sparse_gabor_noise_3d(v,w,e);\n}",
+  "glsl_outputs": {
+    "noise": "maker_v_generalized_sparse_gabor_noise_3d({position},{axis},{density},{frequency},{bandwidth},{spread},{occupancy},{seed}).noise",
+    "envelope": "maker_v_generalized_sparse_gabor_noise_3d({position},{axis},{density},{frequency},{bandwidth},{spread},{occupancy},{seed}).envelope",
+    "energy": "maker_v_generalized_sparse_gabor_noise_3d({position},{axis},{density},{frequency},{bandwidth},{spread},{occupancy},{seed}).energy"
+  }
+}

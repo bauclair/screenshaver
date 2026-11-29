@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#108FCC",
   "description": "Bounded simple continued fraction convergents for real input in [-100,100]; returns last safe convergent.",
   "uses": "Stateless scalar mathematical utility.",
   "notes": "Bounded numerical domains where applicable.",

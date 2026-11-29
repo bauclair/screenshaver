@@ -8,7 +8,7 @@
   "description": "Integer planar subdivision followed by radial projection. Local barycentric weights refer to the planar subdivision before projection. Boundary ties use the lower triangle where possible.",
   "uses": "Procedural geometry and animation compositions.",
   "notes": "Integer planar subdivision followed by radial projection. Local barycentric weights refer to the planar subdivision before projection. Boundary ties use the lower triangle where possible.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

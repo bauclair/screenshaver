@@ -8,7 +8,7 @@
   "description": "Compress planar coordinates into a bounded radial domain.",
   "uses": "Compress planar coordinates into a bounded radial domain.",
   "notes": "Output is centered on Center. Compression Factor includes blend strength. Radii are measured relative to Center. New restriction modes use +X at the origin; factor is zero there.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

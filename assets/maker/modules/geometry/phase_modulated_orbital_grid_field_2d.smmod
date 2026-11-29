@@ -8,7 +8,7 @@
   "description": "Fixed 5x5 neighborhood. Radii and widths are fractions of minimum spacing; orbital offsets capped to 0.75 cell spacing per axis. Nearest distance is unsigned distance to enabled filled geometry within searched cells.",
   "uses": "Phase-Modulated Orbital Grid Field 2D",
   "notes": "Fixed 5x5 neighborhood. Radii and widths are fractions of minimum spacing; orbital offsets capped to 0.75 cell spacing per axis. Nearest distance is unsigned distance to enabled filled geometry within searched cells.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

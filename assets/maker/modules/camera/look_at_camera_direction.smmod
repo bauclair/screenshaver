@@ -5,7 +5,7 @@
   "category": "Camera",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#5678A1",
+  "header_color": "#007785",
   "description": "World-space camera ray direction constructed from eye, target, up and screen coordinates.",
   "uses": "Ray directions for procedural camera movement and 3D ray-based effects.",
   "notes": "Independently designed. UV is interpreted in the range 0..1. Handles degenerate eye-target and up-axis alignment with deterministic fallbacks. FOV is in degrees. Default UV now uses normalized framebuffer coordinates, matching the documented 0..1 range. Eye Position is available for SDF Ray March Ray Origin.",

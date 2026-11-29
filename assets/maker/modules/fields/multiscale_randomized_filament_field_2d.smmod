@@ -8,7 +8,7 @@
   "description": "Animated cell-local curved filaments; distance is an approximate transverse response, not exact curve distance.",
   "uses": "Multiscale Randomized Filament Field 2D",
   "notes": "Animated cell-local curved filaments; distance is an approximate transverse response, not exact curve distance.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Radial Branched Distance Field 2D",
   "uses": "Radial Branched Distance Field 2D",
   "notes": "Bounded procedural mathematical response.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

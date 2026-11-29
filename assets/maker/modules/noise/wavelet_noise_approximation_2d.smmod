@@ -5,7 +5,7 @@
   "category": "Noise",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "description": "Multiscale random compact Mexican-hat-like kernels with zero integral in 2D; not a wavelet transform.",
   "uses": "Stateless procedural texture and flow.",
   "notes": "Bounded procedural evaluation; no persistent state.",

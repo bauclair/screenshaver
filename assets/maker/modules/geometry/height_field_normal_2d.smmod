@@ -7,7 +7,7 @@
   "id": "screenshaver.geometry.height_field_normal_2d",
   "name": "Height Field Normal 2D",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Estimate the surface normal of a height field from four samples of a connected callable 2D scalar field.",
   "uses": "Bump lighting on procedural scalar height fields, including warped noise and periodic patterns.",
   "notes": "Central finite differences of a callable 2D field; output is a normalized vec3 normal for z=h(x,y). Requires a Field 2D connection. Unlike SDF Normal Estimation, this samples a two-dimensional height function. Gradient is unscaled by Bump Strength. Each output may independently sample the field.",

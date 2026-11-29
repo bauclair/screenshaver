@@ -8,7 +8,7 @@
   "description": "Blend RGB with optional saturation restoration.",
   "uses": "Blend RGB with optional saturation restoration.",
   "notes": "Inputs are clamped to display RGB. Achromatic blends stay neutral. Luminance preservation limits correction to the RGB gamut. Endpoints remain unchanged within display range.",
-  "header_color": "#527D94",
+  "header_color": "#5F4EBA",
   "terminal": false,
   "inputs": [
     {

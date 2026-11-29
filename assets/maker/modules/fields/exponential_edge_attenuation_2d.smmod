@@ -8,7 +8,7 @@
   "description": "Normalized exponential attenuation toward rectangular boundaries.",
   "uses": "Vignettes, edge fades and rectangular masks.",
   "notes": "Extents are half widths. Center is one; boundary and exterior equal minimum.",
-  "header_color": "#557C9C",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -5,10 +5,10 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#477D9A",
+  "header_color": "#267A49",
   "description": "Accumulates soft circular outlines along animated planar parametric trajectories.",
   "uses": "Rosettes, harmonic ring distributions, geometric patterns and luminous outlines.",
-  "notes": "Independent implementation of general parametric geometry. Phase Offset input is radians; phase and rotation parameters are degrees. Line Width is full width. Periodic mode uses symmetric repeated radial contours. Radius multiplier is bounded to 0\u201316. Maximum 64 rings. Normalized and union outputs exclude gain.",
+  "notes": "Independent implementation of general parametric geometry. Phase Offset input is radians; phase and rotation parameters are degrees. Line Width is full width. Periodic mode uses symmetric repeated radial contours. Radius multiplier is bounded to 0–16. Maximum 64 rings. Normalized and union outputs exclude gain.",
   "inputs": [
     {
       "id": "position",

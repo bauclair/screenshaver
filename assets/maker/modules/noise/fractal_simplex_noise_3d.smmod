@@ -8,7 +8,7 @@
   "description": "Fractal Simplex Noise 3D",
   "uses": "Fractal Simplex Noise 3D",
   "notes": "Uses native simplex gradient implementation; absolute-value modes have derivative cusps. Rotation applies to spatial coordinates before octave sampling; animation offsets remain in octave coordinates. Gradient is transformed by inverse rotation.",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

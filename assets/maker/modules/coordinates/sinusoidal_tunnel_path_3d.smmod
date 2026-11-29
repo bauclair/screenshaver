@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.sinusoidal_tunnel_path_3d",
   "name": "Sinusoidal Tunnel Path 3D",
   "category": "Coordinates",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Bends 3D positions along a sinusoidal, linear or combined two-axis centerline.",
   "uses": "Curved procedural tunnels, winding volumetric structures and camera-path coordinate offsets.",
   "notes": "Independent implementation of a general sinusoidal path technique. The warped position subtracts the path offset; the path offset output can be added to camera or object positions. No textures or channel inputs required. Path Mode selects sinusoidal displacement, linear displacement proportional to axial Z, or their sum. Slopes are transverse displacement per unit Z. Linear mode is independent of animation time. Existing sinusoidal behavior is preserved by default.",

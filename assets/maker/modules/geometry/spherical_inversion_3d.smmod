@@ -4,7 +4,7 @@
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "helpers": "",
   "id": "screenshaver.geometry.spherical_inversion_3d",
   "name": "Spherical Inversion 3D",

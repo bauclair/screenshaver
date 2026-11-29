@@ -8,7 +8,7 @@
   "description": "Recursive Rectangular Subdivision Field 2D",
   "uses": "Recursive Rectangular Subdivision Field 2D",
   "notes": "Boundary response is one at the edge and decays inward. Coordinates and dimensions use original position units.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

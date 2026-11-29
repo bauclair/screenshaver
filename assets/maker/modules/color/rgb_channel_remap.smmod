@@ -6,7 +6,7 @@
   "id": "screenshaver.color.rgb_channel_remap",
   "name": "RGB Channel Remap",
   "category": "Color",
-  "header_color": "#6689A6",
+  "header_color": "#CF2D9D",
   "description": "Map the three source channels to arbitrary RGB basis colors.",
   "uses": "Procedural shader composition.",
   "notes": "Reusable creative effect.",

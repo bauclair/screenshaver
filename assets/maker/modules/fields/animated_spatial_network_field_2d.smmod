@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#398F94",
+  "header_color": "#267A49",
   "description": "Deterministic moving lattice vertices and finite connecting segments with pulsed point intensity.",
   "uses": "Animated networks, constellations, geometric meshes and luminous grids.",
   "notes": "Widths and radii are in cell units; distances are in input units. Displacement is capped at 0.45 cell per axis. Point glow tapers to zero between 1.5 and 2 cells to ensure finite support. Pulse multiplier scales point intensity. Bounded neighborhood evaluation; multiple connected outputs may repeat computation.",

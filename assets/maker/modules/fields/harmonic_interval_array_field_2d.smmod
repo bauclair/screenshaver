@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Harmonic Interval Array Field 2D",
   "uses": "Procedural coordinate and field composition.",
   "notes": "Residual is transverse, not Euclidean. No active interval returns index -1 and zero residual. Mean divides by configured count.",

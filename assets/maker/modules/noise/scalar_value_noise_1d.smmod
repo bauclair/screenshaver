@@ -8,7 +8,7 @@
   "description": "Deterministic one-dimensional lattice value noise for scalar field remapping.",
   "uses": "Remap scalar fields into smooth or piecewise-linear irregular responses, optionally animated.",
   "notes": "Noise ranges from zero to Amplitude; Signed Noise ranges from negative to positive Amplitude. Derivative is with respect to Value, including effective frequency. Linear interpolation uses the right-hand derivative at lattice boundaries. Frequency Multiplier is bounded to +/-16; sampling coordinate is bounded to +/-1000000, with zero derivative outside that bound. Nonfinite inputs return zero. No textures or loops. Interpolation exponent shapes the interpolation weight; 1 preserves original behavior.",
-  "header_color": "#806B99",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

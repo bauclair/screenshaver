@@ -8,7 +8,7 @@
   "description": "Transform planar coordinates into independently coupled periodic lattice axes.",
   "uses": "Transform planar coordinates into independently coupled periodic lattice axes.",
   "notes": "Rotation precedes the linear transformation; phase is in transformed units. Cell Index identifies the unmirrored tile. Centered and Mirrored coordinates are centered within each cell; Positive starts at zero. Cell Radius is measured from the cell center in every mode. Boundary Distance is in transformed space, not world-space Euclidean distance. Singular matrices are allowed. Nonfinite inputs return zero.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

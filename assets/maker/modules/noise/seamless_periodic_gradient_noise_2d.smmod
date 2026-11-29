@@ -5,7 +5,7 @@
   "category": "Noise",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "description": "Integer-period wrapped gradient lattice with quintic interpolation; repeats over unit coordinate tiles.",
   "uses": "Stateless procedural texture and flow.",
   "notes": "Bounded procedural evaluation; no persistent state.",

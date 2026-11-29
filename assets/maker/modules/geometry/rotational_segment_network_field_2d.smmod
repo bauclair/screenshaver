@@ -8,7 +8,7 @@
   "description": "At most 256 segments; closest point is evaluated on the length-adjusted segment.",
   "uses": "Rotational Segment Network Field 2D",
   "notes": "At most 256 segments; closest point is evaluated on the length-adjusted segment.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Animated lattice gradients with analytical spatial derivatives.",
   "uses": "Evolving noise, gradient displacement and curl fields.",
   "notes": "Gradient and curl differentiate signed noise with respect to position at fixed time. Domain repeats every 65536 lattice units. Rotation speed is degrees per second.",
-  "header_color": "#398F94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

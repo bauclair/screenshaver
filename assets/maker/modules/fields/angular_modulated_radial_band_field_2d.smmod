@@ -8,7 +8,7 @@
   "description": "Periodic angularly displaced radial bands; residual is not exact Euclidean distance. Angular frequencies rounded for seam continuity.",
   "uses": "Angular-Modulated Radial Band Field 2D",
   "notes": "Periodic angularly displaced radial bands; residual is not exact Euclidean distance. Angular frequencies rounded for seam continuity.",
-  "header_color": "#627FC2",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Exact polygon boundary distance before offset; offset contours are not guaranteed exact distances.",
   "uses": "Concave Star Polygon Distance Field 2D",
   "notes": "Exact polygon boundary distance before offset; offset contours are not guaranteed exact distances.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

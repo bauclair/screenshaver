@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_box",
   "name": "SDF Box",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Axis-aligned box field using the maximum signed axis offset.",
   "uses": "Reusable signed-distance geometry and procedural field composition.",
   "notes": "Fast box field with planar-distance behavior near corners; not an exact Euclidean signed distance outside the box. Position is evaluated at the active sample.",

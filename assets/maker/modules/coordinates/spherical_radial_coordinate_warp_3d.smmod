@@ -8,7 +8,7 @@
   "description": "Compress a plane using a spherical-cap interior and quadratic exterior response. Boundary response is not a distance field; axial coordinate is preserved.",
   "uses": "Compress a plane using a spherical-cap interior and quadratic exterior response. Boundary response is not a distance field; axial coordinate is preserved.",
   "notes": "Compress a plane using a spherical-cap interior and quadratic exterior response. Boundary response is not a distance field; axial coordinate is preserved.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

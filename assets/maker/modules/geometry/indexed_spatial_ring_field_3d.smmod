@@ -8,7 +8,7 @@
   "description": "Bounded ring union; not exact signed distance inside overlaps.",
   "uses": "Indexed Spatial Ring Field 3D",
   "notes": "Bounded ring union; not exact signed distance inside overlaps.",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

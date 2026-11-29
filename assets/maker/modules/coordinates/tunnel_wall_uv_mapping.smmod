@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#438FBC",
+  "header_color": "#235BB1",
   "description": "Maps a rectangular tunnel wall hit to consistent world-scale 2D texture coordinates.",
   "uses": "Wall-aligned procedural patterns and future texture sampling when paired with Rectangular Tunnel Intersection.",
   "notes": "Wall ID convention: 0 floor, 1 ceiling, 2 left, 3 right. Connect Hit Position and Wall ID from Rectangular Tunnel Intersection. Misses should be masked using its Hit Mask. UV coordinates are unbounded; wrap or sample as desired.",

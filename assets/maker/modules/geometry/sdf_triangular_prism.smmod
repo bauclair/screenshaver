@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_triangular_prism",
   "name": "SDF Triangular Prism",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Triangular prism distance field, with adjustable cross-section and extrusion.",
   "uses": "Composable signed-distance geometry and spatial animation.",
   "notes": "Position is evaluated for each ray-march sample when used as a callable field.",

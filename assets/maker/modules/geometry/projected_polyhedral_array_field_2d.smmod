@@ -8,7 +8,7 @@
   "description": "Projected wireframes without occlusion. Perspective distance is guarded per object; depth is interpolated along projected edge.",
   "uses": "Projected Polyhedral Array Field 2D",
   "notes": "Projected wireframes without occlusion. Perspective distance is guarded per object; depth is interpolated along projected edge. Alternative connectivity capped at four objects. Secondary selects next distinct pair distance; tetrahedron has none. Empty edge network returns sentinel distance 1e20.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

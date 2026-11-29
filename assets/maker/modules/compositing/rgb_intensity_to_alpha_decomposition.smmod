@@ -8,7 +8,7 @@
   "description": "Nonnegative RGB only. Preserve mode reconstructs input over black except below threshold or zero alpha; clamp mode may lose intensity.",
   "uses": "RGB Intensity-to-Alpha Decomposition",
   "notes": "Nonnegative RGB only. Preserve mode reconstructs input over black except below threshold or zero alpha; clamp mode may lose intensity.",
-  "header_color": "#527D94",
+  "header_color": "#5F4EBA",
   "terminal": false,
   "inputs": [
     {

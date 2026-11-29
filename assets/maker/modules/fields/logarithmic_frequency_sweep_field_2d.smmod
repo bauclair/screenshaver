@@ -8,7 +8,7 @@
   "description": "Procedural frequency trajectory, not audio analysis; curve distance is vertical residual.",
   "uses": "Logarithmic Frequency Sweep Field 2D",
   "notes": "Procedural frequency trajectory, not audio analysis; curve distance is vertical residual.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

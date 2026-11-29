@@ -8,7 +8,7 @@
   "description": "Principal branch for logarithm and powers. Singular operations return regularized values with validity zero; magnitude capped.",
   "uses": "Complex Arithmetic Transformation 2D",
   "notes": "Principal branch for logarithm and powers. Singular operations return regularized values with validity zero; magnitude capped.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

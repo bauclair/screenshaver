@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#477D9A",
+  "header_color": "#267A49",
   "description": "Traverses a connected position-dependent 3D scalar field with bounded adaptive steps and opacity-weighted response accumulation.",
   "uses": "Procedural volumetric structures, glow paths, tunnels and non-SDF scalar fields.",
   "notes": "Requires a connected callable Field 3D. The field is sampled anew at each ray position. Response is exp(-abs(field)*Response Sharpness); positive step lengths vary between Minimum Step and Maximum Step. Accumulation uses exponential opacity and transmittance, not SDF surface intersection. At most 96 iterations. Invalid or zero-length ray directions yield zero response and no traversal.",

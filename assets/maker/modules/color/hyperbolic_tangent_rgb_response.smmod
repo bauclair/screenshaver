@@ -8,7 +8,7 @@
   "description": "Direct or multiplicative hyperbolic tangent response for RGB intensity.",
   "uses": "Direct or multiplicative hyperbolic tangent response for RGB intensity.",
   "notes": "Signed per-channel direct response; modulated mode multiplies input by signed response. Luminance mode uses nonnegative Rec.709 luminance of absolute RGB for a hue-preserving scale. Response Color and Response Luminance are pre-output-gain, pre-blend. Nonfinite inputs return zero.",
-  "header_color": "#B76E85",
+  "header_color": "#CF2D9D",
   "terminal": false,
   "inputs": [
     {

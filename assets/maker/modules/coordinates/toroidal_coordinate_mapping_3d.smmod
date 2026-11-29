@@ -8,7 +8,7 @@
   "description": "Map a spatial position to coordinates relative to a circular centerline.",
   "uses": "Map a spatial position to coordinates relative to a circular centerline.",
   "notes": "Axis X uses YZ, Y uses ZX, Z uses XY. Toroidal vector is (major angle, minor angle, centerline distance). Angles in radians, offsets in degrees affect angular outputs only. Cross-section and centerline remain physical. At the axis choose positive first radial direction; at the centerline choose zero minor angle before offset. Coordinates and radius multiplier are bounded.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

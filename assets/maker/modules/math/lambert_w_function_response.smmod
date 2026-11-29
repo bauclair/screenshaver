@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#108FCC",
   "description": "Principal real branch W0, bounded monotonic bisection; supported argument [-1/e,10000].",
   "uses": "Stateless scalar mathematical utility.",
   "notes": "Bounded numerical domains where applicable.",

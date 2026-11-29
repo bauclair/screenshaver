@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#CF2D9D",
   "description": "Cubic Bernstein RGB palette with four editable control colors.",
   "uses": "Stateless color generation and grading.",
   "notes": "Linear RGB unless otherwise stated.",
@@ -51,7 +51,5 @@
     }
   ],
   "helpers": "struct MakerAE_polynomial_color_palette {vec3 color;};\nMakerAE_polynomial_color_palette maker_ae_polynomial_color_palette(float value,vec3 color_a,vec3 color_b,vec3 color_c,vec3 color_d){float t=clamp(value,0.,1.),s=1.-t;return MakerAE_polynomial_color_palette(s*s*s*color_a+3.*s*s*t*color_b+3.*s*t*t*color_c+t*t*t*color_d);\n}",
-  "glsl_outputs": {
-    "color": "maker_ae_polynomial_color_palette({value},{color_a},{color_b},{color_c},{color_d}).color"
-  }
+  "glsl": "maker_ae_polynomial_color_palette({value},{color_a},{color_b},{color_c},{color_d}).color"
 }

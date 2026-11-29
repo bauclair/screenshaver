@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Superformula Field 2D",
   "uses": "Procedural geometry and contour composition.",
   "notes": "Gielis superformula, independently implemented from the published mathematical equation. Radial residual is not Euclidean distance or a sphere-tracing bound. Radius factor clamped to [0.001,1000]. Nonclosing symmetry/exponent combinations may have an angular seam.",

@@ -5,7 +5,7 @@
   "category": "Lighting",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#B88655",
+  "header_color": "#847100",
   "terminal": false,
   "description": "Ray intersection with an adjustable procedural illuminated plane.",
   "uses": "Texture-free environment lighting and reflected highlights.",

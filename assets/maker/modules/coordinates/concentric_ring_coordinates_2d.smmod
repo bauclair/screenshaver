@@ -8,7 +8,7 @@
   "description": "Partition radial space into indexed concentric rings.",
   "uses": "Partition radial space into indexed concentric rings.",
   "notes": "Spacing multiplier scales spacing directly; nonpositive values use the minimum spacing 0.0001. Index is nonnegative, ties select the outer ring. Normalized offset is signed offset divided by spacing, not clamped. Angular coordinate is radians; center uses positive X.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

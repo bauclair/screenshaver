@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_torus",
   "name": "SDF Torus",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Signed distance to a torus with independent major and tube radii.",
   "uses": "Composable signed-distance geometry and spatial animation.",
   "notes": "Position is evaluated for each ray-march sample when used as a callable field.",

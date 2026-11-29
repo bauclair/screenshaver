@@ -8,7 +8,7 @@
   "description": "Probabilistic Hierarchical Grid Coordinates 2D",
   "uses": "Probabilistic Hierarchical Grid Coordinates 2D",
   "notes": "Local coordinates normalized; cell identifier is level-local.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Ordered Bayer Sampling Field 2D",
   "uses": "Ordered Bayer Sampling Field 2D",
   "notes": "",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#108FCC",
   "description": "Stable three-signal softmax with temperature and weighted scalar response.",
   "uses": "Stateless scalar mathematical utility.",
   "notes": "Bounded numerical domains where applicable.",

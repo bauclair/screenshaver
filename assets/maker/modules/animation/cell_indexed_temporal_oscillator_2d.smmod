@@ -8,7 +8,7 @@
   "description": "Deterministic cell oscillation; phase is measured in cycles.",
   "uses": "Cell-Indexed Temporal Oscillator 2D",
   "notes": "Deterministic cell oscillation; phase is measured in cycles.",
-  "header_color": "#627FC2",
+  "header_color": "#993966",
   "terminal": false,
   "inputs": [
     {

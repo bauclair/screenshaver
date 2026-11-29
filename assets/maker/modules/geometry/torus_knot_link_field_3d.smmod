@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "description": "Torus Knot and Link Field 3D",
   "uses": "Mathematical geometry and field composition.",
   "notes": "Polyline approximation to all gcd(p,q) distinct torus link components; segments per component, maximum 4096 segments total. Distance is to sampled segments minus tube radius, not exact analytical knot distance. Major radius should exceed minor radius for an embedded torus.",

@@ -8,7 +8,7 @@
   "description": "Strip identity is fixed before scrolling. Local and scrolled coordinates are center-relative. Time is bounded to avoid overflow.",
   "uses": "Strip identity is fixed before scrolling. Local and scrolled coordinates are center-relative. Time is bounded to avoid overflow.",
   "notes": "Strip identity is fixed before scrolling. Local and scrolled coordinates are center-relative. Time is bounded to avoid overflow.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#A26D9C",
+  "header_color": "#CF2D9D",
   "description": "Converts hue, saturation and brightness into RGB with smoothly interpolated hue transitions.",
   "uses": "Procedural rainbow palettes, color cycling, and coloring scalar fields through a hue-mapping module.",
   "notes": "Independent HSV conversion based on standard sector interpolation and cubic smoothing. Hue wraps every 1.0; saturation and value are clamped to [0,1].",

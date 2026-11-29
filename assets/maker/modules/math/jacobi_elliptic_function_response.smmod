@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#108FCC",
   "description": "Jacobi Elliptic Function Response",
   "uses": "Analytical mathematical fields and independent color composition.",
   "notes": "Real Jacobi sn, cn, dn for parameter m in [0,0.95]. Inverts incomplete elliptic integral using fixed bisection and Simpson quadrature; argument limited to +/-32, periodic reduction by computed K. Approximate.",

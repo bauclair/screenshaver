@@ -6,7 +6,7 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
-  "header_color": "#557C9C",
+  "header_color": "#235BB1",
   "description": "Remaps fractional lattice coordinates while preserving cell boundaries.",
   "uses": "Noise sampling, grid deformation and procedural fields.",
   "notes": "Cell Scale is lattice cells per position unit. Align with downstream noise frequency. Smooth mode uses cubic interpolation; Linear is identity. Exponents apply only in Power mode.",

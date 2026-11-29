@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "description": "Iteratively displaces vertical coordinates using two coupled sinusoidal phases with bounded feedback.",
   "uses": "Crumpled wave patterns, rippling bands, animated fabric-like distortions and abstract coordinate folding.",
   "notes": "Independent mathematical implementation. Fixed maximum of eight feedback steps. Unlike Cross-Axis Sine Warp, only the vertical coordinate is displaced.",

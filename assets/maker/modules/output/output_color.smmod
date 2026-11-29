@@ -19,7 +19,7 @@
   "id": "screenshaver.output.color",
   "name": "Output Color",
   "category": "Output",
-  "header_color": "#388765",
+  "header_color": "#BE2D1F",
   "description": "Final RGB fragment output for live shader preview.",
   "glsl": "vec4(clamp({color},0.0,1.0),1.0)"
 }

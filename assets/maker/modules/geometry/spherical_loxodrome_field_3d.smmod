@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "description": "Constant-bearing spherical spiral phase from longitude and Mercator latitude. Distance is a local angular approximation, not an exact spatial SDF; polar caps are excluded.",
   "uses": "Decorative geometric fields and reusable composition.",
   "notes": "Constant-bearing spherical spiral phase from longitude and Mercator latitude. Distance is a local angular approximation, not an exact spatial SDF; polar caps are excluded.",

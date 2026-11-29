@@ -8,7 +8,7 @@
   "description": "Angular offset is radians; radial phase is a length offset to first ring. Local axes are tangent, axial, radial regardless of selected world axis. One ring only.",
   "uses": "Angular offset is radians; radial phase is a length offset to first ring. Local axes are tangent, axial, radial regardless of selected world axis. One ring only.",
   "notes": "Angular offset is radians; radial phase is a length offset to first ring. Local axes are tangent, axial, radial regardless of selected world axis. One ring only.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

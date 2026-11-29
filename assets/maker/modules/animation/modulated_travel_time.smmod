@@ -6,7 +6,7 @@
   "id": "screenshaver.animation.modulated_travel_time",
   "name": "Modulated Travel Time",
   "category": "Animation",
-  "header_color": "#6B68A8",
+  "header_color": "#993966",
   "description": "Analytic integral of a nonnegative sinusoidally modulated travel speed.",
   "uses": "Smooth camera progression, looping motion, and variable-rate animation.",
   "notes": "Generic analytic integration; not a reproduction of the source shader. The modulation depth is clamped to [0,1] so travel is monotonic. Phase is in radians.",

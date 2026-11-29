@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#4B9A86",
+  "header_color": "#267A49",
   "description": "Generates soft disks, rings, diamonds, rectangles and elliptical petals from 2D coordinates.",
   "uses": "Soft shape layering, kaleidoscopic ornaments, geometric masks and procedural patterns.",
   "notes": "Shape index: 0 Disk, 1 Ring, 2 Diamond, 3 Box, 4 Petal. Position and Center are in the same coordinate space. Angle is in radians; Size X/Y control box and petal proportions. Ellipse and Heart use Radius times Size X/Y as semi-axis scales. Heart is a soft union of lobes and tapered body, not an exact SDF. Existing Petal is already elliptical; Ellipse adds radius scaling.",

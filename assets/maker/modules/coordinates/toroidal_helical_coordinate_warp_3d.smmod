@@ -8,7 +8,7 @@
   "description": "Integer twist and pulse counts preserve Cartesian angular seam; axis singularity uses zero angle.",
   "uses": "Toroidal Helical Coordinate Warp 3D",
   "notes": "Integer twist and pulse counts preserve Cartesian angular seam; axis singularity uses zero angle.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

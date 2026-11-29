@@ -6,7 +6,7 @@
   "id": "screenshaver.lighting.distance_attenuated_point_light",
   "name": "Distance-Attenuated Point Lighting",
   "category": "Lighting",
-  "header_color": "#477D9A",
+  "header_color": "#847100",
   "description": "Diffuse point lighting with inverse-square-style distance falloff and a softening radius.",
   "uses": "Illuminating a known surface point and normal in procedural 3D scenes.",
   "notes": "Independently implemented from conventional Lambert diffuse lighting and inverse-distance attenuation. The light position is a point, not a direction. Output is linear RGB and is not clamped. Spotlight attenuates direct contribution only; ambient unchanged. Cone angles sorted, zero direction disables direct spotlight.",

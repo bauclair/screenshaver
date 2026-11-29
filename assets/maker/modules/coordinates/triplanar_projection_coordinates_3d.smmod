@@ -8,7 +8,7 @@
   "description": "Three planar projections with normalized normal-dependent blending weights.",
   "uses": "Three planar projections with normalized normal-dependent blending weights.",
   "notes": "Weights X/Y/Z correspond to YZ/XZ/XY. Normal-Aligned flips the first coordinate to orient each plane toward the normal. Zero normal uses +Z; excessive bias falls back to unbiased weights. Nonfinite inputs return zero. Scale multiplier bounded to [0.0001,100]. No texture sampling. Blended Coordinates combines the existing oriented YZ/XZ/XY projections. Coordinate Weighting affects only this new output; signed modes use unit normal components, optionally L1-normalized. Existing weights and projections are unchanged.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Hyperbolic Model Conversion 2D",
   "uses": "Reusable mathematical coordinate transformations.",
   "notes": "Unit curvature models. Upper half-plane origin is (0,1). Invalid or near-boundary inputs return finite zero outputs and validity zero.",

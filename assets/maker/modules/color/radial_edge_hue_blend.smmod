@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#A27660",
+  "header_color": "#CF2D9D",
   "description": "Blends a base RGB color toward an independently chosen edge RGB color using radial distance.",
   "uses": "Colored borders, radial chroma gradients, glowing procedural compositions.",
   "notes": "Uses radial smoothstep interpolation for a continuous edge-to-center blend.",

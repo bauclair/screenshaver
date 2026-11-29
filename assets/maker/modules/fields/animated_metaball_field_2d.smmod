@@ -6,7 +6,7 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
-  "header_color": "#597D69",
+  "header_color": "#267A49",
   "description": "Animated Gaussian implicit density with analytical spatial gradient.",
   "uses": "Procedural fields and material composition.",
   "notes": "Motion and pulse frequencies are cycles per time unit. Extents are center travel limits. Radius endpoints are sorted before pulsing. Shape blends Euclidean and Chebyshev distance; ties use the mean subgradient. Normal treats density as height, not an exact 3D surface. Density is unclamped. Time and coordinates are bounded.",

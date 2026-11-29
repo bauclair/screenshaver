@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.deep_fbm_domain_warp",
   "name": "Deep FBM Domain Warp",
   "category": "Coordinates",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "description": "Two-stage 2D domain distortion using independent integer-hash value noise.",
   "uses": "Swirling liquid patterns, warped fields.",
   "notes": "Uses integer-hash value noise with two stages of coordinate distortion.",

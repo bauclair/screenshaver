@@ -8,7 +8,7 @@
   "description": "Explicit per-channel linear-light and encoded RGB conversion.",
   "uses": "Explicit per-channel linear-light and encoded RGB conversion.",
   "notes": "Clamp mode restricts inputs to [0,1]. Extended mode preserves sign and allows HDR values up to magnitude 10000. No automatic renderer conversion. Gamma Encode uses reciprocal gamma.",
-  "header_color": "#A07652",
+  "header_color": "#CF2D9D",
   "terminal": false,
   "inputs": [
     {

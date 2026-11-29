@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#398F94",
+  "header_color": "#267A49",
   "description": "Repeatedly samples a connected position-dependent scalar 3D field with independently scaled spatial and temporal frequencies.",
   "uses": "Animated fractal noise, layered cellular fields, turbulence and parallax-like motion.",
   "notes": "Requires a connected position-dependent scalar source. Samples up to eight layers. Each octave changes the sample position and the time-offset independently. The field is normalized by accumulated nonnegative amplitude. Uses a compiler-generated callable rather than copying source shader code.",

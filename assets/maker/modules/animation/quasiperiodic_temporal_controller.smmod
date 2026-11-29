@@ -5,7 +5,7 @@
   "category": "Animation",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#B477C7",
+  "header_color": "#993966",
   "description": "Superposition of incommensurate frequencies with golden-ratio and square-root-two ratios.",
   "uses": "Stateless temporal modulation.",
   "notes": "Time is in seconds unless otherwise specified; no persistent state.",
@@ -52,7 +52,5 @@
     }
   ],
   "helpers": "struct MakerAH_quasiperiodic_temporal_controller {float value;};\nMakerAH_quasiperiodic_temporal_controller maker_ah_quasiperiodic_temporal_controller(float time,float frequency,float offset,float mix_weight){float p=time*frequency+offset;return MakerAH_quasiperiodic_temporal_controller(mix(sin(6.2831853*fract(p)),.5*(sin(6.2831853*fract(p*1.61803399))+sin(6.2831853*fract(p*1.41421356))),mix_weight));\n}",
-  "glsl_outputs": {
-    "value": "maker_ah_quasiperiodic_temporal_controller({time},{frequency},{offset},{mix_weight}).value"
-  }
+  "glsl": "maker_ah_quasiperiodic_temporal_controller({time},{frequency},{offset},{mix_weight}).value"
 }

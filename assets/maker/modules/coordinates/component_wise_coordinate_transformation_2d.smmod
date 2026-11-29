@@ -8,7 +8,7 @@
   "description": "Independent component operators; tangent denominator guarded and signed power input bounded.",
   "uses": "Component-Wise Coordinate Transformation 2D",
   "notes": "Independent component operators; tangent denominator guarded and signed power input bounded.",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

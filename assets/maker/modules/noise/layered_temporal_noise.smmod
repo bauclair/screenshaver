@@ -6,7 +6,7 @@
   "id": "screenshaver.noise.layered_temporal_noise",
   "name": "Layered Temporal Noise",
   "category": "Noise",
-  "header_color": "#596D85",
+  "header_color": "#763699",
   "description": "Deterministic layered one-dimensional lattice noise with three independent channels.",
   "uses": "Temporal modulation of procedural parameters, colors and coordinates.",
   "notes": "Independent integer hash and normalized equal-weight layers. Time is bounded by periodic wrapping; output range may be reversed. Eight layers maximum.",

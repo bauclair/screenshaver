@@ -8,7 +8,7 @@
   "description": "Normalized response is signed mean divided by total absolute response weights. Contributions are sums.",
   "uses": "Indexed Angular-Radial Superposition Field 2D",
   "notes": "Normalized response is signed mean divided by total absolute response weights. Contributions are sums.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

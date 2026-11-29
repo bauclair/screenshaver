@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.gyroid_surface_field_3d",
   "name": "Gyroid Surface Field 3D",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Evaluates a periodic gyroid implicit field and an adjustable shell response.",
   "uses": "Porous lattices, biomorphic surfaces, tunnels and periodic geometry.",
   "notes": "Independent standard trigonometric implicit surface. Field is not a signed-distance estimate; use appropriate distance bounds when ray marching. Biomine credits third-party techniques and has no identified license.",

@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "id": "screenshaver.geometry.ray_disc_intersection_3d",
-  "name": "Ray\u2013Disc Intersection 3D",
+  "name": "Ray–Disc Intersection 3D",
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "description": "Ray direction normalized internally; distance in world units. Plane validity requires forward intersection; disc mask additionally tests radius and face.",
-  "uses": "Ray\u2013Disc Intersection 3D",
+  "uses": "Ray–Disc Intersection 3D",
   "notes": "Ray direction normalized internally; distance in world units. Plane validity requires forward intersection; disc mask additionally tests radius and face.",
-  "header_color": "#65758B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

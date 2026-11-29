@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.camera.panoramic_camera_ray_generator",
+  "name": "Panoramic Camera Ray Generator",
+  "category": "Camera",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#007785",
+  "description": "Equirectangular angular mapping from normalized UV to world-space spherical rays.",
+  "uses": "Stateless camera and ray generation.",
+  "notes": "Angles in degrees; normalized UV in 0..1; camera coordinates are world-space.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "eye",
+      "name": "Eye",
+      "type": "vec3",
+      "default": "vec3(0,0,5)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "type": "vec3",
+      "default": "vec3(0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "up",
+      "name": "Up",
+      "type": "vec3",
+      "default": "vec3(0,1,0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "uv",
+      "name": "Uv",
+      "type": "vec2",
+      "default": "gl_FragCoord.xy/max(u_resolution,vec2(1.0))",
+      "semantic_role": "uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "horizontal_fov",
+      "name": "Horizontal Fov",
+      "type": "float",
+      "default": 360,
+      "min": 1,
+      "max": 360
+    },
+    {
+      "id": "vertical_fov",
+      "name": "Vertical Fov",
+      "type": "float",
+      "default": 180,
+      "min": 1,
+      "max": 180
+    }
+  ],
+  "outputs": [
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "helpers": "struct MakerAJ_panoramic_camera_ray_generator {vec3 ray_origin;vec3 ray_direction;};\nMakerAJ_panoramic_camera_ray_generator maker_aj_panoramic_camera_ray_generator(vec3 eye,vec3 target,vec3 up,vec2 uv,float horizontal_fov,float vertical_fov){vec3 f=target-eye;f=length(f)>1e-6?normalize(f):vec3(0,0,-1);vec3 r=cross(f,up);if(length(r)<1e-6)r=cross(f,abs(f.y)<.9?vec3(0,1,0):vec3(1,0,0));r=normalize(r);vec3 u=cross(r,f);vec2 a=radians((uv-.5)*vec2(horizontal_fov,vertical_fov));return MakerAJ_panoramic_camera_ray_generator(eye,normalize(cos(a.y)*(cos(a.x)*f+sin(a.x)*r)+sin(a.y)*u));\n}",
+  "glsl_outputs": {
+    "ray_origin": "maker_aj_panoramic_camera_ray_generator({eye},{target},{up},{uv},{horizontal_fov},{vertical_fov}).ray_origin",
+    "ray_direction": "maker_aj_panoramic_camera_ray_generator({eye},{target},{up},{uv},{horizontal_fov},{vertical_fov}).ray_direction"
+  }
+}

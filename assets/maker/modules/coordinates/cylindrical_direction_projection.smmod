@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Projects a centered ray direction onto an infinite cylindrical surface.",
   "uses": "Procedural tunnels, cylindrical sampling and perspective patterns.",
   "notes": "Angular units are revolutions; angular offset is degrees. Axial units are spatial units. Cyclic axis permutations preserve handedness. Near-axis distances are regularized and validity is zero below the radial floor. Zero direction returns zero outputs. Angular seam is not wrapped after modulation.",

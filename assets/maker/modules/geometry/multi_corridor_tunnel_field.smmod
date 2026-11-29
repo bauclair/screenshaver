@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.multi_corridor_tunnel_field",
   "name": "Multi-Corridor Tunnel Field",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Combines distances from two independently positioned circular corridor cross-sections using a smooth union of interior clearances.",
   "uses": "Overlapping passages, branching tunnel masks, and procedural interior boundaries.",
   "notes": "The scalar output is positive inside at least one corridor and negative outside. This is a generic two-disc smooth-max field; it does not reproduce the source tunnel geometry.",

@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Polygonal Conformal Mapping 2D",
   "uses": "Reusable mathematical coordinate transformations.",
   "notes": "Forward disk-to-regular-polygon Schwarz-Christoffel map via 24-term power series; restricted to interior radius 0.95. Polygon circumradius is not normalized; derivative is analytic for the target map, not exact derivative of truncated series.",

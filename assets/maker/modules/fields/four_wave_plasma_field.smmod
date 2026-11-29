@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.four_wave_plasma_field",
   "name": "Four-Wave Plasma Field",
   "category": "Fields",
-  "header_color": "#5A78A8",
+  "header_color": "#267A49",
   "description": "Four directional travelling waves combined into a normalized plasma field.",
   "uses": "Animated plasma and interference patterns.",
   "notes": "Independent directions, frequencies and relative phases; no reuse of Abstraction wave constants.",

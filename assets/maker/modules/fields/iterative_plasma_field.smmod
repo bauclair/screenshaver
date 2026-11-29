@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#5A78A8",
+  "header_color": "#267A49",
   "description": "Scalar plasma field from a bounded sequence of rotated, phase-shifted periodic waves.",
   "uses": "Animated plasma, gold-like swirls, turbulent color fields.",
   "notes": "Bounded iterative harmonic field with adjustable parameters.",

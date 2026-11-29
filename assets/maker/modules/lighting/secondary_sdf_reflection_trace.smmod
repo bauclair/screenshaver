@@ -6,7 +6,7 @@
   "id": "screenshaver.lighting.secondary_sdf_reflection_trace",
   "name": "Secondary SDF Reflection Trace",
   "category": "Lighting",
-  "header_color": "#B37B54",
+  "header_color": "#847100",
   "description": "One bounded nonrecursive secondary reflection ray through a connected callable SDF scene.",
   "uses": "Reflected geometry on primary SDF raymarch surfaces.",
   "notes": "Connect the Field 3D callable output of the same geometry used by SDF Ray March. Connect SDF Ray March Hit Position, Surface Normal, Incoming Ray Direction, and Hit Mask. Hit Color is a constant material approximation, not full reflected scene shading. Output Reflection Color can be blended with the primary color. Misses return Miss Color; reflection strength scales secondary hits only. Maximum 48 steps and one bounce.",

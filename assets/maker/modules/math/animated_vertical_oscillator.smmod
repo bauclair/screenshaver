@@ -6,7 +6,7 @@
   "id": "screenshaver.math.animated_vertical_oscillator",
   "name": "Animated Vertical Oscillator",
   "category": "Math",
-  "header_color": "#587F9B",
+  "header_color": "#108FCC",
   "description": "Smooth periodic vertical displacement with configurable period, phase, and amplitude.",
   "uses": "Bobbing objects, camera motion, and field animation.",
   "notes": "General sinusoidal motion, independently implemented. Output is an offset; add it to a base height.",

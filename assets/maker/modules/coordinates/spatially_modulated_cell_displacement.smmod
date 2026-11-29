@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.spatially_modulated_cell_displacement",
   "name": "Spatially Modulated Cell Displacement",
   "category": "Coordinates",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Translate every point in a discrete 3D cell by the same time-varying displacement, preserving local shape.",
   "uses": "Coherent per-cell motion for tiled 3D geometry and animated voxel fields.",
   "notes": "Independently designed. Cell identity is computed from the original input position, so this is a coordinate warp rather than an object-instance transform. When feeding a repeated SDF, use displaced sample positions consistently with cell repetition. Boundary discontinuities are intentional. External anchors are used directly as phase coordinates (not divided by Cell Size). Radial expansion uses the internal cell center (floor(position/size)+0.5)*size or the external anchor interpreted as a world-space center. Proportional expansion is dimensionless; Constant Distance is in world units and contraction is capped at 90% of the center distance. Amplitude Multiplier affects animated displacement only. Radial displacement is added to the sampling coordinate; apparent object movement may be opposite when used as an inverse coordinate warp. This is not a neighbor-aware object-instance SDF.",

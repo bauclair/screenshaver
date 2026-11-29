@@ -8,7 +8,7 @@
   "description": "Procedural fractal noise with bounded per-octave circulation and displacement feedback.",
   "uses": "Procedural fractal noise with bounded per-octave circulation and displacement feedback.",
   "notes": "Final Displacement is in final octave sampling units. Flow multiplier bounded to +/-4; displacement components bounded to +/-64; frequency capped at 4096. Ridged response uses squared ridge; sinusoidal response frequency in cycles per signed noise unit. No textures.",
-  "header_color": "#806B99",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

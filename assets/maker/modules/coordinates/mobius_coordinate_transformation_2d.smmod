@@ -8,7 +8,7 @@
   "description": "General complex fractional linear map. All-NaN coefficient inputs select parameter defaults. Coefficients normalized together before denominator and determinant checks. Singular or invalid evaluations return zero; capped magnitude or derivative marks validity zero. Angle in radians.",
   "uses": "Procedural coordinate transformations",
   "notes": "General complex fractional linear map. All-NaN coefficient inputs select parameter defaults. Coefficients normalized together before denominator and determinant checks. Singular or invalid evaluations return zero; capped magnitude or derivative marks validity zero. Angle in radians.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

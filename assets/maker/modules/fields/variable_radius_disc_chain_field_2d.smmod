@@ -8,7 +8,7 @@
   "description": "Bounded local union of 17 discs. Radius limited to three spacings, height to two spacings; local field is not a global exact distance far from the chain.",
   "uses": "Variable-Radius Disc Chain Field 2D",
   "notes": "Bounded local union of 17 discs. Radius limited to three spacings, height to two spacings; local field is not a global exact distance far from the chain.",
-  "header_color": "#627FC2",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

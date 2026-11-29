@@ -6,7 +6,7 @@
   "id": "screenshaver.animation.beat_phase_envelope",
   "name": "Beat Phase Envelope",
   "category": "Animation",
-  "header_color": "#B477C7",
+  "header_color": "#993966",
   "description": "Derives beat and bar progress and exponential onset envelopes from a tempo.",
   "uses": "Musical timing, synchronized pulses and rhythmic procedural animation.",
   "notes": "Procedural timing only; does not analyze audio. Beat and bar pulses decay from each cycle onset.",

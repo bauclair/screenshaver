@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.hyperbolic_distance_3d",
   "name": "Hyperbolic Distance 3D",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Distance in Klein or Poincare ball coordinates.",
   "uses": "Procedural geometry and analytical spatial queries.",
   "notes": "Unit curvature; domain radius normalizes coordinates, distance scale controls metric units. Invalid points return maximum distance and zero validity. Valid points near boundary are radially regularized.",

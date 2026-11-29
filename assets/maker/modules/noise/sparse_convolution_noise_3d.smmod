@@ -5,7 +5,7 @@
   "category": "Noise",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "description": "Signed random compact polynomial impulses; nonoscillatory convolution distinct from directional Gabor kernels.",
   "uses": "Stateless procedural texture and flow.",
   "notes": "Bounded procedural evaluation; no persistent state.",

@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.neon_filament_extractor",
   "name": "Neon Filament Extractor",
   "category": "Fields",
-  "header_color": "#5A78A8",
+  "header_color": "#267A49",
   "description": "Extracts thin bright filaments from a scalar field.",
   "uses": "Neon contours, plasma highlights and light streams.",
   "notes": "Sharpness 2 and concentration 6 are baseline settings; output remains scalar for palette and multiplication.",

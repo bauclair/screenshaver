@@ -6,7 +6,7 @@
   "id": "screenshaver.lighting.ambient_occlusion_shading",
   "name": "Ambient Occlusion Shading",
   "category": "Lighting",
-  "header_color": "#627B95",
+  "header_color": "#847100",
   "description": "Darken a color according to a sampled ambient-occlusion factor.",
   "uses": "Combine with SDF Ray March outputs or other scalar/vector sources.",
   "notes": "Works with ordinary typed ports; no texture dependencies.",

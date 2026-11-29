@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_normal_estimation",
   "name": "SDF Normal Estimation",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Estimate a surface normal with central or tetrahedral callable field samples.",
   "uses": "Connect a callable SDF field; supply the surface position to estimate its normal.",
   "notes": "Finite-difference central gradient. A callable connection is required; no field is evaluated until the consumer samples it. Tetrahedral uses four unit-direction offsets; central uses six. Degenerate gradients use +Z.",

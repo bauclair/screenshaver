@@ -5,10 +5,10 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#108FCC",
   "description": "Bessel Function Field",
   "uses": "Mathematical field and contour composition.",
-  "notes": "Integer-order Bessel J_n via 128-point midpoint quadrature of the defining integral. Orders 0\u201312; argument clamped to \u00b164. Derivative is with respect to evaluated argument, not input. Intensity is J squared. Default argument is radial; arbitrary scalar inputs supported.",
+  "notes": "Integer-order Bessel J_n via 128-point midpoint quadrature of the defining integral. Orders 0–12; argument clamped to ±64. Derivative is with respect to evaluated argument, not input. Intensity is J squared. Default argument is radial; arbitrary scalar inputs supported.",
   "inputs": [
     {
       "id": "argument",

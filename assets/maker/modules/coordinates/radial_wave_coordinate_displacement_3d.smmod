@@ -8,7 +8,7 @@
   "description": "Radial traveling wave displaces the selected axis; compensation is a conservative inverse Lipschitz bound for downstream distance fields.",
   "uses": "Radial Wave Coordinate Displacement 3D",
   "notes": "Radial traveling wave displaces the selected axis; compensation is a conservative inverse Lipschitz bound for downstream distance fields.",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

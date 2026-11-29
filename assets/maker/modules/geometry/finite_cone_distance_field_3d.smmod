@@ -8,7 +8,7 @@
   "description": "Oriented finite solid distance field.",
   "uses": "Oriented finite solid distance field.",
   "notes": "Center is the axial midpoint. Zero axis falls back to +Y. Dimensions are bounded.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

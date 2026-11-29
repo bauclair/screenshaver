@@ -8,7 +8,7 @@
   "description": "Rotate radial and axial cells independently around a cylinder axis.",
   "uses": "Rotate radial and axial cells independently around a cylinder axis.",
   "notes": "Speed and influences are degrees per second; modulation adds degrees to the final angle. Time offset is seconds. Rotation is discontinuous at cell boundaries; not an exact SDF-preserving warp.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

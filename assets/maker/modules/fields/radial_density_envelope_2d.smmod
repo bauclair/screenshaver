@@ -8,7 +8,7 @@
   "description": "Smooth disc or annular density with independently shaped radial envelopes.",
   "uses": "Smooth disc or annular density with independently shaped radial envelopes.",
   "notes": "Normalized Density is the unscaled envelope difference clamped to [0,1], not peak-normalized. Inner radius limited to outer radius; zero inner radius disables subtraction. Radius multiplier bounded to [0.0001,100], density multiplier to [0,10]. Nonfinite inputs return zero. No color or opacity integration.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Axially Modulated Coordinate Warp 2D",
   "uses": "Procedural coordinate and field composition.",
   "notes": "Sampling-coordinate transform. Orientation zero is vertical. Reciprocal uses absolute denominator.",

@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "description": "Generate an indexed golden-angle point on a sphere.",
   "uses": "Spherical sampling, particle placement and distributed geometry.",
-  "notes": "Count rounded and clamped to 1\u20134096; index rounded and clamped to valid range.",
-  "header_color": "#557C9C",
+  "notes": "Count rounded and clamped to 1–4096; index rounded and clamped to valid range.",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

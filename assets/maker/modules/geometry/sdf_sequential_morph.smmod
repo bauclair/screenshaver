@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_sequential_morph",
   "name": "Sequential SDF Morph",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Cycles smoothly among four connected distance fields.",
   "uses": "Composable signed-distance geometry and spatial animation.",
   "notes": "Position is evaluated for each ray-march sample when used as a callable field.",

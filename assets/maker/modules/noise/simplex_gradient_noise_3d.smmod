@@ -8,7 +8,7 @@
   "description": "Simplex Gradient Noise 3D",
   "uses": "Simplex Gradient Noise 3D",
   "notes": "Gradient is with respect to input position; normalized noise is clamped.",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.spherical_aperture_mask",
   "name": "Spherical Aperture Mask",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Antipodally paired, approximately uniform circular apertures over the unit sphere, evaluated from a 3D direction.",
   "uses": "Masks for perforated spheres, patterned planets and independently designed shell compositions.",
   "notes": "Outputs masks, not a signed-distance field. To make physical openings, a geometry/composition stage must use the aperture mask to remove shell material. Axes are generated procedurally using a Fibonacci-sphere distribution; no fixed third-party direction tables or star-sky code are used. At the zero vector the aperture mask is zero. Overlapping apertures merge naturally.",

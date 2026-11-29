@@ -8,7 +8,7 @@
   "description": "Product-based perpendicular flares with radial attenuation; rotation speed in radians per second.",
   "uses": "Orthogonal Product Flare Field 2D",
   "notes": "Product-based perpendicular flares with radial attenuation; rotation speed in radians per second.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

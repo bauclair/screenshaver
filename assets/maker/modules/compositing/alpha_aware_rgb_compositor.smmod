@@ -8,7 +8,7 @@
   "description": "Porter-Duff over composition; opacity gain rescales premultiplied inputs consistently.",
   "uses": "Alpha-Aware RGB Compositor",
   "notes": "Porter-Duff over composition; opacity gain rescales premultiplied inputs consistently.",
-  "header_color": "#527D94",
+  "header_color": "#5F4EBA",
   "terminal": false,
   "inputs": [
     {

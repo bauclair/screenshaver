@@ -8,7 +8,7 @@
   "description": "Projects a point onto a ray or infinite line and reports the closest separation.",
   "uses": "Analytical spatial proximity, procedural beams and geometry masks.",
   "notes": "Direction is normalized internally. Zero or invalid direction collapses to the origin. Invalid positions become zero; finite positions are bounded to +/-1e12. Offset points from closest point toward input point.",
-  "header_color": "#477D9A",
+  "header_color": "#A94F1F",
   "inputs": [
     {
       "id": "point",

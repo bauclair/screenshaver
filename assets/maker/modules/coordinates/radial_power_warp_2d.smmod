@@ -5,10 +5,10 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "description": "Power mapping around center; strength blends original and transformed radius. Center returns zero scale by convention. Exponent clamped to 0.1\u20138; transformed radius capped at 1e8.",
+  "description": "Power mapping around center; strength blends original and transformed radius. Center returns zero scale by convention. Exponent clamped to 0.1–8; transformed radius capped at 1e8.",
   "uses": "Radial Power Warp 2D",
-  "notes": "Power mapping around center; strength blends original and transformed radius. Center returns zero scale by convention. Exponent clamped to 0.1\u20138; transformed radius capped at 1e8. Angular mode uses integer angular frequency; radial scale output remains unsigned magnitude ratio.",
-  "header_color": "#65758B",
+  "notes": "Power mapping around center; strength blends original and transformed radius. Center returns zero scale by convention. Exponent clamped to 0.1–8; transformed radius capped at 1e8. Angular mode uses integer angular frequency; radial scale output remains unsigned magnitude ratio.",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

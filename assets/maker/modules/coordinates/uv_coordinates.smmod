@@ -3,7 +3,7 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "uses": "Coordinate source for procedural textures and spatial patterns.",
-  "notes": "Coordinates are centered, not limited to 0\u20131.",
+  "notes": "Coordinates are centered, not limited to 0–1.",
   "inputs": [],
   "outputs": [
     {
@@ -18,7 +18,7 @@
   "id": "screenshaver.coordinates.uv",
   "name": "UV Coordinates",
   "category": "Coordinates",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "description": "Supplies centered, aspect-corrected fragment coordinates.",
   "glsl": "maker_uv"
 }

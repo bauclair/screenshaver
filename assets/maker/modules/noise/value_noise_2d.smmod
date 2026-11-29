@@ -34,7 +34,7 @@
   "id": "screenshaver.noise.value2d",
   "name": "Value Noise 2D",
   "category": "Noise",
-  "header_color": "#8660B0",
+  "header_color": "#763699",
   "description": "Smooth animated 2D lattice value noise using a distinct integer hash.",
   "glsl": "maker_value_lattice({uv}*{scale}+vec2(u_time*0.17,-u_time*0.11))"
 }

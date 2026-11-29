@@ -8,7 +8,7 @@
   "description": "Nested radial harmonic angular displacement with a bounded radial envelope.",
   "uses": "Animated polar warps, woven curves and noise domain distortion.",
   "notes": "Independent mathematical implementation inspired by Polar Experiments. Polar output is (angle in radians, radius); displacement in radians. Radius is preserved; envelope is zero at and beyond reference radius. Center angle is defined as zero.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

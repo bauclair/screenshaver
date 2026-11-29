@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Generalized Curvilinear Coordinates 3D",
   "uses": "Analytical mathematical fields and independent color composition.",
   "notes": "Cartesian to prolate spheroidal, oblate spheroidal, bispherical or rotational parabolic coordinates around Z. Angular seam and axis singularities; validity zero on axis. Coordinates are dimensionless except parabolic square-root length.",

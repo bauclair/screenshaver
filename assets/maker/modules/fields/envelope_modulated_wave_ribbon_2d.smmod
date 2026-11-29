@@ -8,7 +8,7 @@
   "description": "Single finite ribbon; frequency in cycles along length, phase in radians. Centerline distance is transverse, not exact Euclidean distance.",
   "uses": "Envelope-Modulated Wave Ribbon 2D",
   "notes": "Single finite ribbon; frequency in cycles along length, phase in radians. Centerline distance is transverse, not exact Euclidean distance.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Procedural B-Spline Profile 1D",
   "uses": "Procedural B-Spline Profile 1D",
   "notes": "Derivatives are spatial; second derivative can jump at knots.",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

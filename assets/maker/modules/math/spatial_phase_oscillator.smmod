@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#688C91",
+  "header_color": "#108FCC",
   "description": "Bounded scalar oscillation with phase driven by three-dimensional position and time.",
   "uses": "Spatially coordinated motion, pulsating material values and connected size modulation.",
   "notes": "Independently designed. Output can connect to the Finite Cube Cluster Field Size Modulation port. A connected value is evaluated at the graph sample position, not separately for each cluster cell. Spatial origin is subtracted from position. Spatial scale multiplier is signed; phase modulation is in radians. Directional mode retains the original diagonal projection. Output endpoints are sorted as before.",

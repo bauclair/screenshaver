@@ -8,7 +8,7 @@
   "description": "Phased Step Cycle procedural geometry and animation utility.",
   "uses": "Phased Step Cycle procedural geometry and animation utility.",
   "notes": "Phase in cycles. Travel extent is half range. Positive index lag delays phase. Signed amplitude scales both offsets.",
-  "header_color": "#627FC2",
+  "header_color": "#993966",
   "terminal": false,
   "inputs": [
     {

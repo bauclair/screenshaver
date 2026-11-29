@@ -8,7 +8,7 @@
   "description": "Local radial-shell proximity residual, not an exact or conservative signed distance. Direction is radial orientation, not curve tangent.",
   "uses": "Radially Modulated Filament Field 3D",
   "notes": "Local radial-shell proximity residual, not an exact or conservative signed distance. Direction is radial orientation, not curve tangent.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

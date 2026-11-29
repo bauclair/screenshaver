@@ -8,7 +8,7 @@
   "description": "Remaps a normalized scalar through selectable easing curves.",
   "uses": "Smooth parameter transitions, controlled acceleration, and motion shaping.",
   "notes": "Input is clamped to 0..1. Modes: linear, smoothstep, smootherstep, ease-in quadratic, ease-out quadratic, ease-in-out quadratic.",
-  "header_color": "#B477C7",
+  "header_color": "#993966",
   "inputs": [
     {
       "id": "progress",

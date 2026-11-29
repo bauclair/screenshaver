@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.hexagonal_grid_coordinates_2d",
   "name": "Hexagonal Grid Coordinates 2D",
   "category": "Coordinates",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Converts planar positions to pointy-top regular hexagon cell indices, centers, and local positions.",
   "uses": "Honeycomb tilings, cellular motifs, and hexagonal pattern construction.",
   "notes": "Cell Radius is the center-to-vertex distance. Cell Coordinates are axial q,r indices. Cell Center and Local Position use the same units as Position. Uses cube-coordinate rounding for stable nearest-hex selection. Cube Coordinates exposes continuous unrounded (q,r,s) with s=-q-r. Frequency Multiplier scales inverse cell radius. Nonpositive values collapse cell, center and cube to zero and leave local position unchanged. Positive effective radius is floored at 0.0001; frequency denominator is floored at 1e-20.",

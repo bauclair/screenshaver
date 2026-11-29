@@ -8,7 +8,7 @@
   "description": "Three independent spatial and temporal harmonics displace coordinates perpendicular to a sampling axis.",
   "uses": "Three independent spatial and temporal harmonics displace coordinates perpendicular to a sampling axis.",
   "notes": "Spatial frequency in cycles per unit; temporal frequency in Hz; external phase in radians. Derivatives are of scalar displacement with respect to axis coordinate and time. Inputs bounded for numerical stability.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

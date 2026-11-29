@@ -8,7 +8,7 @@
   "description": "Complex Plane Transformation 3D",
   "uses": "Complex Plane Transformation 3D",
   "notes": "Bounded procedural mathematical response.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

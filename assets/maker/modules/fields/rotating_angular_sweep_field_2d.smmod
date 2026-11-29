@@ -8,7 +8,7 @@
   "description": "Directional angular trail and radial clipping.",
   "uses": "Directional angular trail and radial clipping.",
   "notes": "Positive rotation is counterclockwise in mathematical XY. Negative speed reverses trail direction. Zero speed uses positive direction. Angular Distance is trailing angle in radians. Sweep Phase is turns in [0,1). Beam Width is full angular width.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

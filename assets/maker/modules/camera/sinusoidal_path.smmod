@@ -6,7 +6,7 @@
   "id": "screenshaver.camera.sinusoidal_path",
   "name": "Sinusoidal Path",
   "category": "Camera",
-  "header_color": "#4A829B",
+  "header_color": "#007785",
   "description": "Longitudinal path offset formed from two periodic oscillations.",
   "uses": "Curving tunnel centerlines and camera positions.",
   "notes": "Returns a vec2 offset. Period controls are positive divisors; both oscillations use the supplied Z coordinate.",

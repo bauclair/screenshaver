@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_octahedron",
   "name": "SDF Octahedron",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Approximate signed distance to an axis-aligned regular octahedron.",
   "uses": "Reusable signed-distance geometry and procedural field composition.",
   "notes": "Uses the L1 implicit surface |x|+|y|+|z|=size and its normalized plane distance. Conservative raymarch stepping may be needed near vertices.",

@@ -8,7 +8,7 @@
   "description": "Circular junction rounding for scalar distance fields.",
   "uses": "Circular junction rounding for scalar distance fields.",
   "notes": "Distance approximation at nonorthogonal junctions. Difference subtracts B from A. Contribution is rounded minus hard distance.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

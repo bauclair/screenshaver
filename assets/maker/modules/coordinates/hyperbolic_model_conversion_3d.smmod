@@ -8,7 +8,7 @@
   "description": "Coordinates use curvature-radius units; hyperboloid time is reconstructed on the positive sheet. Ball inputs outside margin are clamped or replaced.",
   "uses": "Hyperbolic Model Conversion 3D",
   "notes": "Coordinates use curvature-radius units; hyperboloid time is reconstructed on the positive sheet. Ball inputs outside margin are clamped or replaced.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

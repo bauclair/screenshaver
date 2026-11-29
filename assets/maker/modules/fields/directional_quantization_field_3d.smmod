@@ -8,7 +8,7 @@
   "description": "Band indices remain discrete; softness blends quantized coordinate near boundaries. Boundary distance is measured along normalized direction.",
   "uses": "Directional Quantization Field 3D",
   "notes": "Band indices remain discrete; softness blends quantized coordinate near boundaries. Boundary distance is measured along normalized direction.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

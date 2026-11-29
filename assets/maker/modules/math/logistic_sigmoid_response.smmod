@@ -8,7 +8,7 @@
   "description": "Stable logistic response and derivative with respect to Value.",
   "uses": "Logistic Sigmoid Response",
   "notes": "Stable logistic response and derivative with respect to Value.",
-  "header_color": "#527D94",
+  "header_color": "#108FCC",
   "terminal": false,
   "inputs": [
     {

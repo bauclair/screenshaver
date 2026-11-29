@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.sdf_morph",
   "name": "SDF Morph",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Blend between two distance fields with optional animation.",
   "uses": "Reusable signed-distance geometry and procedural field composition.",
   "notes": "Position is evaluated at the active ray-march sample. No texture dependency.",

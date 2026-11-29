@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Dupin Cyclide Field 3D",
   "uses": "Procedural geometry and contour composition.",
   "notes": "Inversion of a torus produces a cyclide. Residual measured in inverted coordinates, not world-space distance. Inversion center invalid; ring torus when major radius exceeds minor radius.",

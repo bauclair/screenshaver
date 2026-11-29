@@ -7,7 +7,7 @@
   "id": "screenshaver.geometry.point_segment_distance_2d",
   "name": "Point-to-Segment Distance 2D",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Shortest Euclidean distance from a 2D point to a finite line segment.",
   "uses": "Procedural line art, finite line masks, geometric motifs and wireframes.",
   "notes": "Uses orthogonal projection clamped to the segment, with a guard for coincident endpoints. Standard analytic geometry, independently implemented.",

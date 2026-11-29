@@ -8,7 +8,7 @@
   "description": "Bounded expansion; velocity at reset and power singularity is not defined and reported as zero at power origin.",
   "uses": "Expanding Comoving Coordinates 3D",
   "notes": "Bounded expansion; velocity at reset and power singularity is not defined and reported as zero at power origin.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

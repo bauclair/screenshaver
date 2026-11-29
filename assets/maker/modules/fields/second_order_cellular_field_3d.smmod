@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.second_order_cellular_field_3d",
   "name": "Second-Order Cellular Field 3D",
   "category": "Fields",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Computes nearest and second-nearest 3D feature distances from a deterministic jittered cubic lattice.",
   "uses": "Cell interiors, borders, bevel-like patterns, mineral and organic surface detail.",
   "notes": "Independent F1/F2 lattice-neighbor search, distinct from existing 3D Cellular Tile Field (which measures cubic tile edges). A procedural alternative inspired by general cellular mathematics, not a copy of Biomine cellular expressions. Compact mode selects eight neighboring cell centers before jitter; approximate. Distances in lattice units; positions and displacement in world units.",

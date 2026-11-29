@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Signed distance to a bounded three-dimensional lattice of boxes, with externally controlled size modulation.",
   "uses": "Finite block assemblies, cube sculptures, structured SDF scenes and animated grid forms.",
   "notes": "Independently designed. Up to four cubes per axis (64 box evaluations per sample). Size Modulation is a scalar applied uniformly to the box half-size for this evaluation; the graph does not automatically evaluate a connected oscillator separately for each cube. This is an approximate box SDF using the standard exact box distance expression.",

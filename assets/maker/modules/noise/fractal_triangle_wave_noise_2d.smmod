@@ -8,7 +8,7 @@
   "description": "Bounded multiscale periodic triangle-wave field with cross-axis feedback.",
   "uses": "Structured turbulence and coordinate modulation.",
   "notes": "Periodic rather than statistically isotropic noise. No analytical gradient. Accumulated field follows normalization selector; normalized and signed outputs always amplitude normalized.",
-  "header_color": "#527D94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

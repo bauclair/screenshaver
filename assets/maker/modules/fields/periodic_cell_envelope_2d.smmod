@@ -8,7 +8,7 @@
   "description": "Periodic Cell Envelope 2D",
   "uses": "Periodic Cell Envelope 2D",
   "notes": "Bounded procedural mathematical response.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

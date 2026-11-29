@@ -6,7 +6,7 @@
   "id": "screenshaver.animation.staggered_emission_phase",
   "name": "Staggered Emission Phase",
   "category": "Animation",
-  "header_color": "#B477C7",
+  "header_color": "#993966",
   "description": "Creates a deterministic offset emission phase and cycle index for one indexed particle.",
   "uses": "Independently staggered particle bursts, repeatable emitter scheduling and indexed animation.",
   "notes": "Evaluates one particle index per graph node; does not iterate over a particle collection. Cycle index can seed other procedural modules.",

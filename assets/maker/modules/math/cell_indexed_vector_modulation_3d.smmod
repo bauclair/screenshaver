@@ -8,7 +8,7 @@
   "description": "Maps a cell index through an adjustable three-by-three matrix and vector offset.",
   "uses": "Cell-dependent rotation, scaling, displacement and animation phase.",
   "notes": "Output = multiplier * matrix * cell index + offset. Input indices are not rounded. Periodic mode wraps each component into [0, period). Index components are bounded to +/-1e6 and multiplier to +/-100; nonfinite inputs return zero. Large values may lose periodic precision in GLSL float arithmetic. Outputs are unitless; match coefficients to downstream units.",
-  "header_color": "#65758B",
+  "header_color": "#108FCC",
   "terminal": false,
   "inputs": [
     {

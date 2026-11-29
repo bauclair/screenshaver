@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#108FCC",
   "description": "Polynomial smooth extrema of two scalar signals; width zero gives exact extrema.",
   "uses": "Stateless scalar mathematical utility.",
   "notes": "Bounded numerical domains where applicable.",

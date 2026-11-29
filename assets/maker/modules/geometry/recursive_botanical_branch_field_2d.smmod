@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#A94F1F",
   "description": "Bounded binary branching tree of tapered capsule segments; evaluates at most 63 segments, no simulation. Distance is union capsule residual, not exact interior signed distance.",
   "uses": "Procedural botanical geometry and composition.",
   "notes": "Bounded binary branching tree of tapered capsule segments; evaluates at most 63 segments, no simulation. Distance is union capsule residual, not exact interior signed distance.",

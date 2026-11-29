@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.procedural_spectrum_envelope",
   "name": "Procedural Spectrum Envelope",
   "category": "Fields",
-  "header_color": "#4B9A86",
+  "header_color": "#267A49",
   "description": "Generates an animated pseudo-spectrum from low-frequency emphasis, a moving mid-band peak and high-frequency modulation.",
   "uses": "Audio-reactive-looking graphics without an audio input, abstract equalizers and radial frequency patterns.",
   "notes": "This is synthetic modulation, not an audio spectrum. Frequency coordinate is normalized to zero through one.",

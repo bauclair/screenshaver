@@ -6,7 +6,7 @@
   "id": "screenshaver.coordinates.organic_coordinate_mutation_3d",
   "name": "Organic Coordinate Mutation 3D",
   "category": "Coordinates",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "description": "Warps a 3D position using coupled, time-varying trigonometric displacements.",
   "uses": "Organic deformation of implicit surfaces, lattices and procedural volumes.",
   "notes": "Independent coordinate-domain deformation; does not reproduce Biomine source expressions. Input and output remain 3D positions.",

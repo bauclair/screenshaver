@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.2nd_order_distance_extractor",
   "name": "2nd-Order Distance Extractor",
   "category": "Fields",
-  "header_color": "#6C7D9B",
+  "header_color": "#267A49",
   "description": "Second-nearest minus nearest of four scalar distances, preserving the Abstract Plane distance ordering.",
   "uses": "Cell boundaries and beveled cellular patterns.",
   "notes": "No external texture dependency.",

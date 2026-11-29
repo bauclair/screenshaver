@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.generalized_hyperspherical_projection_4d",
+  "name": "Generalized 4D Hyperspherical Projection",
+  "category": "Coordinates",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#235BB1",
+  "description": "Generalized 4D Hyperspherical Projection",
+  "uses": "Procedural geometry and coloration.",
+  "notes": "Normalizes arbitrary split 4D input onto S3; orthographic or stereographic projection, with pole rejection. Fourth output is normalized rotated coordinate.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv-vec2(0.5),0.5)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "fourth_coordinate",
+      "name": "Fourth Coordinate",
+      "type": "float",
+      "default": "0.5"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "id": "rotation_xw",
+      "name": "Rotation Xw",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_yw",
+      "name": "Rotation Yw",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_zw",
+      "name": "Rotation Zw",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "name": "Speed",
+      "type": "float",
+      "default": 0.2,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "projection_mode",
+      "name": "Projection Mode",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "pole_margin",
+      "name": "Pole Margin",
+      "type": "float",
+      "default": 0.02,
+      "min": 0.001,
+      "max": 0.2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "projected",
+      "name": "Projected",
+      "type": "vec3"
+    },
+    {
+      "id": "fourth",
+      "name": "Fourth",
+      "type": "float"
+    },
+    {
+      "id": "projection_scale",
+      "name": "Projection Scale",
+      "type": "float"
+    },
+    {
+      "id": "validity",
+      "name": "Validity",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAB_generalized_hyperspherical_projection_4d{vec3 projected;float fourth;float projection_scale;float validity;};\nMakerAB_generalized_hyperspherical_projection_4d maker_ab_generalized_hyperspherical_projection_4d(vec3 position,float fourth_coordinate,float time,float radius,float rotation_xw,float rotation_yw,float rotation_zw,float speed,float projection_mode,float pole_margin){\nvec4 q=vec4(position,fourth_coordinate);float l=length(q);if(l<1e-6)return MakerAB_generalized_hyperspherical_projection_4d(vec3(0.),0.,0.,0.);q/=l;\nfloat a=radians(rotation_xw)+time*speed,c=cos(a),s=sin(a);q.xw=mat2(c,s,-s,c)*q.xw;\na=radians(rotation_yw);c=cos(a);s=sin(a);q.yw=mat2(c,s,-s,c)*q.yw;\na=radians(rotation_zw);c=cos(a);s=sin(a);q.zw=mat2(c,s,-s,c)*q.zw;\nfloat d=projection_mode<.5?1.:1.-q.w;if(d<pole_margin)return MakerAB_generalized_hyperspherical_projection_4d(vec3(0.),q.w,0.,0.);float f=radius/d;return MakerAB_generalized_hyperspherical_projection_4d(q.xyz*f,q.w,f,1.);\n}",
+  "glsl_outputs": {
+    "projected": "maker_ab_generalized_hyperspherical_projection_4d({position},{fourth_coordinate},{time},{radius},{rotation_xw},{rotation_yw},{rotation_zw},{speed},{projection_mode},{pole_margin}).projected",
+    "fourth": "maker_ab_generalized_hyperspherical_projection_4d({position},{fourth_coordinate},{time},{radius},{rotation_xw},{rotation_yw},{rotation_zw},{speed},{projection_mode},{pole_margin}).fourth",
+    "projection_scale": "maker_ab_generalized_hyperspherical_projection_4d({position},{fourth_coordinate},{time},{radius},{rotation_xw},{rotation_yw},{rotation_zw},{speed},{projection_mode},{pole_margin}).projection_scale",
+    "validity": "maker_ab_generalized_hyperspherical_projection_4d({position},{fourth_coordinate},{time},{radius},{rotation_xw},{rotation_yw},{rotation_zw},{speed},{projection_mode},{pole_margin}).validity"
+  }
+}

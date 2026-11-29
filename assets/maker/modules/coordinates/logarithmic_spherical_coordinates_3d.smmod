@@ -8,7 +8,7 @@
   "description": "Logarithmic spherical domain mapping; angles in radians.",
   "uses": "Logarithmic Spherical Coordinates 3D",
   "notes": "Logarithmic spherical domain mapping; angles in radians.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

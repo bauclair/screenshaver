@@ -8,7 +8,7 @@
   "description": "Analytical Minkowski Tube Intersection 3D",
   "uses": "Analytical Minkowski Tube Intersection 3D",
   "notes": "Axis-centered origins only; miss outputs zero. Surface angle in turns.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

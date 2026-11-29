@@ -8,7 +8,7 @@
   "description": "Finds closest points on a forward ray and finite segment by comparing feasible interior and boundary solutions.",
   "uses": "Analytical spatial proximity, procedural beams and geometry masks.",
   "notes": "Direction is normalized internally; zero or invalid direction collapses to the origin. Segments shorter than tolerance collapse to their start. Near-parallel configurations below angular tolerance use boundary solutions, which can approximate the minimum. Invalid positions become zero; finite positions bounded to +/-1e12.",
-  "header_color": "#477D9A",
+  "header_color": "#A94F1F",
   "inputs": [
     {
       "id": "origin",

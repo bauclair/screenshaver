@@ -5,10 +5,10 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "description": "Lorentz boost with rapidity bounded to \u00b18. Conformal scale refers only to Poincare coordinates; input ball coordinates are clamped at the margin.",
+  "description": "Lorentz boost with rapidity bounded to ±8. Conformal scale refers only to Poincare coordinates; input ball coordinates are clamped at the margin.",
   "uses": "Hyperbolic Translation 3D",
-  "notes": "Lorentz boost with rapidity bounded to \u00b18. Conformal scale refers only to Poincare coordinates; input ball coordinates are clamped at the margin.",
-  "header_color": "#527D94",
+  "notes": "Lorentz boost with rapidity bounded to ±8. Conformal scale refers only to Poincare coordinates; input ball coordinates are clamped at the margin.",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

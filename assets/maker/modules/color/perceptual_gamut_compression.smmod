@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#CF2D9D",
   "description": "Reduce Oklab chroma at fixed lightness and hue to fit linear RGB gamut using bounded bisection.",
   "uses": "Stateless color generation and grading.",
   "notes": "Linear RGB unless otherwise stated.",

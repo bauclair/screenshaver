@@ -8,7 +8,7 @@
   "description": "Finite repeated harmonic lines with Gaussian cores and exponential glow.",
   "uses": "Finite repeated harmonic lines with Gaussian cores and exponential glow.",
   "notes": "Distance is transverse at the sampled longitudinal coordinate, not Euclidean curve distance. Nearest index uses lowest index on ties. Average divides by all lines; maximum combined is maximum per-line sum. Core and glow truncated at 6 and 24 widths respectively; rejection preserves nearest distance. Phase offset radians.",
-  "header_color": "#527D79",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

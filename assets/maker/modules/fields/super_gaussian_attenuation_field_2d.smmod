@@ -8,7 +8,7 @@
   "description": "Adjustable spatial attenuation envelope.",
   "uses": "Adjustable spatial attenuation envelope.",
   "notes": "Width is the 1/e radius along each axis. Inverse is one minus the unit envelope, independent of intensity. Separable distance is the Lp norm.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

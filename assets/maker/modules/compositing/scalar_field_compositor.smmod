@@ -8,7 +8,7 @@
   "description": "Combines two scalar fields using arithmetic or Boolean mask operations.",
   "uses": "Field layering, mask intersections, procedural blending, and modulation.",
   "notes": "Modes are Add, Multiply, Maximum, Minimum, and Subtract (A-B). Clamp Output limits the result to 0..1. Absolute Difference preserves continuous values unless Clamp Output is enabled. Boolean operations classify each input as true when it is greater than or equal to Boolean Threshold and return exactly zero or one.",
-  "header_color": "#429F91",
+  "header_color": "#5F4EBA",
   "inputs": [
     {
       "id": "field_a",

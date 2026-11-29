@@ -8,7 +8,7 @@
   "description": "Local three-vertex angular partition; not exact global Voronoi. Metric in radians, negative inside, gap is total separation. Local index is not a global cell ID.",
   "uses": "Procedural geometry and animation compositions.",
   "notes": "Local three-vertex angular partition; not exact global Voronoi. Metric in radians, negative inside, gap is total separation. Local index is not a global cell ID.",
-  "header_color": "#568B78",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

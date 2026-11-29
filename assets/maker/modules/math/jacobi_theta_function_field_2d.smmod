@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.jacobi_theta_function_field_2d",
+  "name": "Jacobi Theta Function Field 2D",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#108FCC",
+  "description": "Complex theta3 or theta4 with real nome; bounded imaginary argument.",
+  "uses": "Modular and number theoretic patterns.",
+  "notes": "Bounded stateless evaluation; validity indicates supported domain, not a numerical error bound.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "nome",
+      "name": "Nome",
+      "type": "float",
+      "default": 0.35,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "mode",
+      "name": "Mode",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "vec2"
+    },
+    {
+      "id": "magnitude",
+      "name": "Magnitude",
+      "type": "float"
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerW_jacobi_theta_function_field_2d{vec2 value;float magnitude;float phase;float valid;};\nMakerW_jacobi_theta_function_field_2d maker_w_jacobi_theta_function_field_2d(vec2 position,float nome,float mode,float scale){\nvec2 z=position*scale;if(abs(z.y)>2.)return MakerW_jacobi_theta_function_field_2d(vec2(0),0.,0.,0.);vec2 v=vec2(1,0);for(int n=1;n<=16;n++){float k=float(n);float a=2.*pow(nome,k*k);if(mode>=.5&&n%2==1)a=-a;float x=2.*k*z.x,y=2.*k*z.y;float ep=exp(y),em=exp(-y);v+=a*vec2(cos(x)*.5*(ep+em),-sin(x)*.5*(ep-em));}return MakerW_jacobi_theta_function_field_2d(v,length(v),atan(v.y,v.x),1.);\n}",
+  "glsl_outputs": {
+    "value": "maker_w_jacobi_theta_function_field_2d({position},{nome},{mode},{scale}).value",
+    "magnitude": "maker_w_jacobi_theta_function_field_2d({position},{nome},{mode},{scale}).magnitude",
+    "phase": "maker_w_jacobi_theta_function_field_2d({position},{nome},{mode},{scale}).phase",
+    "valid": "maker_w_jacobi_theta_function_field_2d({position},{nome},{mode},{scale}).valid"
+  }
+}

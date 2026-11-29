@@ -8,7 +8,7 @@
   "description": "Geometric Sequence Coordinates procedural geometry and animation utility.",
   "uses": "Geometric Sequence Coordinates procedural geometry and animation utility.",
   "notes": "Finite sequence, ties select lower index. Ratios within 0.0001 of unity use uniform spacing. Very small spacing near a convergent sequence loses distinct coordinates in float precision.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

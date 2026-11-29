@@ -8,7 +8,7 @@
   "description": "Regular polygon radial coordinates with circular-to-polygonal interpolation.",
   "uses": "Faceted radial patterns, polygonal waves and angular coordinate mapping.",
   "notes": "Polar Coordinates packs blended radius and selected angle. Polygonal Radius is the unblended polygon metric; Euclidean Radius is scaled circular distance. Circumradius normalization gives radius one at vertices of a unit circumradius polygon; Apothem normalization gives radius one on the edges of a unit apothem polygon. Orientation defines an edge normal. Angle Modulation and Sector Angle are radians; Sector Angle is signed relative to the nearest edge normal. Origin and nonfinite inputs return zero. Scale Multiplier bounded to [0.0001,100], coordinates to +/-1e10.",
-  "header_color": "#527D94",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

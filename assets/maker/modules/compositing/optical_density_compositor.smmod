@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.optical_density_compositor",
+  "name": "Optical Density Compositor",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Combine RGB optical depths of two absorbing layers and apply transmission.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "incident",
+      "name": "Incident",
+      "type": "vec3",
+      "default": "vec3(1)"
+    },
+    {
+      "id": "density_a",
+      "name": "Density A",
+      "type": "vec3",
+      "default": "vec3(.2,.7,1)"
+    },
+    {
+      "id": "density_b",
+      "name": "Density B",
+      "type": "vec3",
+      "default": "vec3(.8,.2,.1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "thickness_a",
+      "name": "Thickness A",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "thickness_b",
+      "name": "Thickness B",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "transmittance",
+      "name": "Transmittance",
+      "type": "vec3"
+    },
+    {
+      "id": "optical_depth",
+      "name": "Optical Depth",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAI_optical_density_compositor {vec3 color;vec3 transmittance;vec3 optical_depth;};\nMakerAI_optical_density_compositor maker_ai_optical_density_compositor(vec3 incident,vec3 density_a,vec3 density_b,float thickness_a,float thickness_b){vec3 d=clamp(max(density_a,vec3(0))*thickness_a+max(density_b,vec3(0))*thickness_b,0.,80.),t=exp(-d);return MakerAI_optical_density_compositor(incident*t,t,d);\n}",
+  "glsl_outputs": {
+    "color": "maker_ai_optical_density_compositor({incident},{density_a},{density_b},{thickness_a},{thickness_b}).color",
+    "transmittance": "maker_ai_optical_density_compositor({incident},{density_a},{density_b},{thickness_a},{thickness_b}).transmittance",
+    "optical_depth": "maker_ai_optical_density_compositor({incident},{density_a},{density_b},{thickness_a},{thickness_b}).optical_depth"
+  }
+}

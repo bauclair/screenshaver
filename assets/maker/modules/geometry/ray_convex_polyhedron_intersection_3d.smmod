@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.ray_convex_polyhedron_intersection_3d",
   "name": "Ray–Convex Polyhedron Intersection 3D",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Analytical ray clipping against regular convex solids.",
   "uses": "Procedural geometry and analytical spatial queries.",
   "notes": "Direction is normalized internally; distances are world units. Entry may be negative for inside origins. Hit is nearest forward boundary; maximum distance applies to hit only. Miss returns -1 distances and face, zero vectors and hit mask; inside mask is independent. Face indices are zero-based and shape-specific.",

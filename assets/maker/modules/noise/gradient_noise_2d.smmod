@@ -8,7 +8,7 @@
   "description": "Interpolated unit lattice gradients in two dimensions.",
   "uses": "Interpolated unit lattice gradients in two dimensions.",
   "notes": "Signed output includes amplitude; normalized output clamps 0.5 + 0.5 times signed output. Domain repeats every 65536 lattice units; extreme coordinates lose float precision. Optional independent axis repetition wraps both lattice coordinates and adjacent gradient corners. Periods round to integer lattice units; spatial repeat distance is period/frequency. Default preserves original 65536-unit wrap. Periodicity is subject to floating-point precision.",
-  "header_color": "#398F94",
+  "header_color": "#763699",
   "terminal": false,
   "inputs": [
     {

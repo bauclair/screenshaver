@@ -8,7 +8,7 @@
   "description": "Bounded harmonic point distribution; density and glow are additive, normalized intensity is mean glow.",
   "uses": "Harmonic Point Distribution Field 2D",
   "notes": "Bounded harmonic point distribution; density and glow are additive, normalized intensity is mean glow. Optional primitive shape and outline modify response, not nearest center distance. Alternating difference uses absolute difference; normalized intensity retains legacy count normalization.",
-  "header_color": "#627FC2",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

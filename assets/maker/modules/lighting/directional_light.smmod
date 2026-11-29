@@ -5,7 +5,7 @@
   "category": "Lighting",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#477D9A",
+  "header_color": "#847100",
   "description": "Diffuse and ambient lighting from a surface normal and light direction.",
   "uses": "Procedural 3D surfaces and abstract vector lighting.",
   "notes": "Normal and Light Direction are vectors; a true SDF surface normal is not yet exposed by SDF Ray March. This module can already process other vec3 signals.",

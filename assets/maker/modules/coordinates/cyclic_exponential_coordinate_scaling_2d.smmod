@@ -8,7 +8,7 @@
   "description": "Exponentially scale sampling coordinates around a center with repeat or ping-pong animation.",
   "uses": "Exponentially scale sampling coordinates around a center with repeat or ping-pong animation.",
   "notes": "Phase modulation is in cycles. Pattern expansion reduces sampling scale. Cycle Phase is the raw fractional cycle, including in Ping-Pong mode. Position and center bounded to +/-1e6.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

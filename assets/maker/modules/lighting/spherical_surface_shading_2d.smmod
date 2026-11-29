@@ -6,7 +6,7 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
-  "header_color": "#477D9A",
+  "header_color": "#847100",
   "description": "Reconstructs the visible hemisphere of a circular 2D footprint and shades it with an adjustable light.",
   "uses": "Shaded discs, spherical ornaments, bubble-like highlights and procedural round objects.",
   "notes": "Independently implemented from standard sphere geometry and Lambertian lighting; does not reproduce the submitted shader. Alpha is a soft circle mask. Colors are editable and randomized during thumbnail enumeration.",

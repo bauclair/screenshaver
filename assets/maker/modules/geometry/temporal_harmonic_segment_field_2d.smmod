@@ -8,7 +8,7 @@
   "description": "Stateless time-indexed segments; positive spacing samples past times. Maximum response is attenuation-weighted.",
   "uses": "Temporal Harmonic Segment Field 2D",
   "notes": "Stateless time-indexed segments; positive spacing samples past times. Maximum response is attenuation-weighted.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#5A78A8",
+  "header_color": "#267A49",
   "description": "Animated scalar field built from smooth 3D value noise and independent sinusoidal modulation.",
   "uses": "Organic animated patterns and field-guided effects.",
   "notes": "General mode blends noise and waves; Layered mode adds a second wave octave. Both modes are original generic procedural constructions.",

@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#A26D9C",
+  "header_color": "#CF2D9D",
   "description": "Cycles smoothly through five independently editable palette colors.",
   "uses": "Colorizing procedural fields, rainbow gradients and animated spectral lighting.",
   "notes": "Five color stops are independently editable and wrap from Color 5 to Color 1. Original colors are retained as defaults.",
@@ -52,7 +52,7 @@
     },
     {
       "id": "color_a",
-      "name": "Color 1 \u2014 Red",
+      "name": "Color 1 — Red",
       "type": "color3",
       "default": [
         1.0,
@@ -62,7 +62,7 @@
     },
     {
       "id": "color_b",
-      "name": "Color 2 \u2014 Yellow",
+      "name": "Color 2 — Yellow",
       "type": "color3",
       "default": [
         1.0,
@@ -72,7 +72,7 @@
     },
     {
       "id": "color_c",
-      "name": "Color 3 \u2014 Green",
+      "name": "Color 3 — Green",
       "type": "color3",
       "default": [
         0.01,
@@ -82,7 +82,7 @@
     },
     {
       "id": "color_d",
-      "name": "Color 4 \u2014 Blue",
+      "name": "Color 4 — Blue",
       "type": "color3",
       "default": [
         0.01,
@@ -92,7 +92,7 @@
     },
     {
       "id": "color_e",
-      "name": "Color 5 \u2014 Violet",
+      "name": "Color 5 — Violet",
       "type": "color3",
       "default": [
         0.72,

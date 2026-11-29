@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Triangular Lattice Cellular Field 2D",
   "uses": "Procedural coordinate and field composition.",
   "notes": "Three-vertex mode is approximate. Extended 9x9 search; displacement <=0.5 lattice units. Two containing triangle vertices are within 1.5 units; excluded vertices have at least 4 coordinate units along one lattice axis, implying Euclidean separation >=3.46 before displacement. Raw distances in world units; normalized in lattice units. Barycentric weights refer to undisplaced containing triangle.",

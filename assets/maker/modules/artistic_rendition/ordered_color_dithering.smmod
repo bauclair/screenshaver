@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.ordered_color_dithering",
+  "name": "Ordered Color Dithering",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A34242",
+  "description": "Deterministic 4x4 Bayer ordered RGB quantization in supplied grid coordinates.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "vec2(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "default": 64,
+      "min": 1,
+      "max": 512
+    },
+    {
+      "id": "levels",
+      "name": "Levels",
+      "type": "float",
+      "default": 5,
+      "min": 2,
+      "max": 32
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "threshold",
+      "name": "Threshold",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAE_ordered_color_dithering {vec3 color;float threshold;};\nMakerAE_ordered_color_dithering maker_ae_ordered_color_dithering(vec3 source_color,vec2 position,float density,float levels){ivec2 p=ivec2(mod(floor(position*density),4.));int x=p.x,y=p.y;int a=((x&1)^(y&1))*2+(y&1),b=(((x>>1)&1)^((y>>1)&1))*2+((y>>1)&1);float t=(float(4*a+b)+.5)/16.,n=max(1.,floor(levels+.5)-1.);return MakerAE_ordered_color_dithering(clamp(floor(clamp(source_color,0.,1.)*n+t)/n,0.,1.),t);\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_ordered_color_dithering({source_color},{position},{density},{levels}).color",
+    "threshold": "maker_ae_ordered_color_dithering({source_color},{position},{density},{levels}).threshold"
+  }
+}

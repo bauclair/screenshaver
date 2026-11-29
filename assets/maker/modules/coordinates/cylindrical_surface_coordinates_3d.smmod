@@ -8,7 +8,7 @@
   "description": "Unwraps a 3D position into angular and axial surface coordinates with radial distance and normal.",
   "uses": "Unwraps a 3D position into angular and axial surface coordinates with radial distance and normal.",
   "notes": "Angular modulation in radians; axial modulation additive in world units before scaling. Angular coordinate in turns, scaled before wrapping; Signed maps to [-0.5,0.5). Integer angular scales preserve seam continuity with periodic downstream fields. Axis planes X: YZ, Y: ZX, Z: XY. At axis use zero base angle and zero normal. Nonfinite inputs return zero. Positions bounded to +/-1e10.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

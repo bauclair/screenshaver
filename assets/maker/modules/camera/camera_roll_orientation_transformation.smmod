@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.camera.camera_roll_orientation_transformation",
+  "name": "Camera Roll and Orientation Transformation",
+  "category": "Camera",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#007785",
+  "description": "Construct an orthonormal camera frame and apply local yaw, pitch and roll.",
+  "uses": "Stateless camera and ray generation.",
+  "notes": "Angles in degrees; normalized UV in 0..1; camera coordinates are world-space.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "eye",
+      "name": "Eye",
+      "type": "vec3",
+      "default": "vec3(0,0,5)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "type": "vec3",
+      "default": "vec3(0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "up",
+      "name": "Up",
+      "type": "vec3",
+      "default": "vec3(0,1,0)",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "yaw",
+      "name": "Yaw",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "pitch",
+      "name": "Pitch",
+      "type": "float",
+      "default": 0,
+      "min": -89,
+      "max": 89
+    },
+    {
+      "id": "roll",
+      "name": "Roll",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    }
+  ],
+  "outputs": [
+    {
+      "id": "forward",
+      "name": "Forward",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "right",
+      "name": "Right",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "up_direction",
+      "name": "Up Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "target_position",
+      "name": "Target Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    }
+  ],
+  "helpers": "struct MakerAJ_camera_roll_orientation_transformation {vec3 forward;vec3 right;vec3 up_direction;vec3 target_position;};\nMakerAJ_camera_roll_orientation_transformation maker_aj_camera_roll_orientation_transformation(vec3 eye,vec3 target,vec3 up,float yaw,float pitch,float roll){vec3 f=target-eye;f=length(f)>1e-6?normalize(f):vec3(0,0,-1);vec3 r=cross(f,up);if(length(r)<1e-6)r=cross(f,abs(f.y)<.9?vec3(0,1,0):vec3(1,0,0));r=normalize(r);vec3 u=cross(r,f);float a=radians(yaw),b=radians(pitch),c=radians(roll);vec3 g=cos(a)*f+sin(a)*r,s=cos(a)*r-sin(a)*f;f=cos(b)*g+sin(b)*u;u=cos(b)*u-sin(b)*g;r=cos(c)*s+sin(c)*u;u=cos(c)*u-sin(c)*s;return MakerAJ_camera_roll_orientation_transformation(f,r,u,eye+f*max(length(target-eye),.001));\n}",
+  "glsl_outputs": {
+    "forward": "maker_aj_camera_roll_orientation_transformation({eye},{target},{up},{yaw},{pitch},{roll}).forward",
+    "right": "maker_aj_camera_roll_orientation_transformation({eye},{target},{up},{yaw},{pitch},{roll}).right",
+    "up_direction": "maker_aj_camera_roll_orientation_transformation({eye},{target},{up},{yaw},{pitch},{roll}).up_direction",
+    "target_position": "maker_aj_camera_roll_orientation_transformation({eye},{target},{up},{yaw},{pitch},{roll}).target_position"
+  }
+}

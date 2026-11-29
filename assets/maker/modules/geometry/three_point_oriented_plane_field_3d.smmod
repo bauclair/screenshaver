@@ -8,7 +8,7 @@
   "description": "Oriented plane from three points.",
   "uses": "Oriented plane from three points.",
   "notes": "Invalid geometry returns zero distance, zero normal, original bounded position and zero validity. Offset moves plane along its normal.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

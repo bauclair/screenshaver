@@ -8,7 +8,7 @@
   "description": "Preserve Extents caps rounding at the smallest half extent. Expand Extents adds rounding outside the box.",
   "uses": "Preserve Extents caps rounding at the smallest half extent. Expand Extents adds rounding outside the box.",
   "notes": "Preserve Extents caps rounding at the smallest half extent. Expand Extents adds rounding outside the box.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

@@ -8,7 +8,7 @@
   "description": "Periodic or nonperiodic animated cellular distances and nearest-site attributes.",
   "uses": "Periodic or nonperiodic animated cellular distances and nearest-site attributes.",
   "notes": "Distances and offset in scaled lattice units. Wrapped axes repeat every period/density coordinate units within floating-point precision. F2-F1 is not exact boundary distance. Fixed 5x5 search; ties use traversal order. Animation blends seeded static offsets with bounded sinusoidal offsets; speed zero freezes motion. Coordinates outside +/-100000 are clamped. Nonfinite position/time returns zero. Nonperiodic hash uses integer lattice identities. Polygonal mode uses 13x13 search; gauge >= 0.5 Euclidean distance, and two sites in own/adjacent cells are at most sqrt(5) away, so excluded sites (distance >=6) cannot win. Cell ID is wrapped where repetition is enabled. Region uses site offset direction.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

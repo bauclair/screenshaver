@@ -8,7 +8,7 @@
   "description": "Directional mask with longitudinally varying transverse width.",
   "uses": "Directional mask with longitudinally varying transverse width.",
   "notes": "Orientation zero points along positive Y; angle modulation is radians. Boundary Response is signed transverse excess, not Euclidean distance. Forward/backward modes hard-gate the longitudinal region; bidirectional uses absolute longitudinal distance.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

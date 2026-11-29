@@ -6,7 +6,7 @@
   "id": "screenshaver.geometry.grid_ray_step_3d",
   "name": "3D Grid Ray Step",
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Find the next voxel-grid boundary crossed by a ray using a single 3D DDA step.",
   "uses": "Composable spatial traversal and voxel-grid inspection; call repeatedly with a progressively advanced ray origin to traverse multiple cells.",
   "notes": "This is a stateless single-cell DDA primitive, NOT a complete scene ray tracer or arbitrary-occupancy search. Returns distance along ray and the next cell index; cell_size must be positive. Zero ray direction yields distance -1. For repeated traversal, advance the origin slightly beyond the returned crossing.",

@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#CF2D9D",
   "description": "Bradford chromatic adaptation of linear RGB using source and target XYZ white points.",
   "uses": "Stateless color generation and grading.",
   "notes": "Linear RGB unless otherwise stated.",
@@ -48,7 +48,5 @@
     }
   ],
   "helpers": "struct MakerAE_chromatic_adaptation_transformation {vec3 color;};\nMakerAE_chromatic_adaptation_transformation maker_ae_chromatic_adaptation_transformation(vec3 source_color,vec3 source_white,vec3 target_white,float strength){mat3 r=mat3(.4124564,.2126729,.0193339,.3575761,.7151522,.1191920,.1804375,.0721750,.9503041);mat3 b=mat3(.8951,-.7502,.0389,.2664,1.7135,-.0685,-.1614,.0367,1.0296);vec3 s=b*source_white,t=b*target_white;if(any(lessThanEqual(s,vec3(.0001)))||any(lessThanEqual(t,vec3(.0001))))return MakerAE_chromatic_adaptation_transformation(source_color);return MakerAE_chromatic_adaptation_transformation(mix(source_color,inverse(r)*inverse(b)*(b*r*source_color*t/s),strength));\n}",
-  "glsl_outputs": {
-    "color": "maker_ae_chromatic_adaptation_transformation({source_color},{source_white},{target_white},{strength}).color"
-  }
+  "glsl": "maker_ae_chromatic_adaptation_transformation({source_color},{source_white},{target_white},{strength}).color"
 }

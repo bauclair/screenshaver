@@ -5,7 +5,7 @@
   "category": "Color",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#CF2D9D",
   "description": "Blend shadow and highlight tints using luminance-dependent weighting.",
   "uses": "Stateless color generation and grading.",
   "notes": "Linear RGB unless otherwise stated.",
@@ -64,7 +64,5 @@
     }
   ],
   "helpers": "struct MakerAE_split_tone_color_grading {vec3 color;};\nMakerAE_split_tone_color_grading maker_ae_split_tone_color_grading(vec3 source_color,vec3 shadow_color,vec3 highlight_color,float balance,float softness,float strength){vec3 w=vec3(.2126,.7152,.0722);float t=smoothstep(balance-softness,balance+softness,dot(source_color,w));return MakerAE_split_tone_color_grading(source_color*mix(vec3(1),mix(shadow_color,highlight_color,t),strength));\n}",
-  "glsl_outputs": {
-    "color": "maker_ae_split_tone_color_grading({source_color},{shadow_color},{highlight_color},{balance},{softness},{strength}).color"
-  }
+  "glsl": "maker_ae_split_tone_color_grading({source_color},{shadow_color},{highlight_color},{balance},{softness},{strength}).color"
 }

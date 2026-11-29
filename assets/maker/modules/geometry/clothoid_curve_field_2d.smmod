@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.clothoid_curve_field_2d",
+  "name": "Clothoid Curve Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "description": "Euler spiral integrated with midpoint quadrature; curvature grows linearly with arc length.",
+  "uses": "Procedural geometry, masks and coloration.",
+  "notes": "Bounded stateless evaluation; distances to sampled curves are polyline approximations.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "extent",
+      "name": "Extent",
+      "type": "float",
+      "default": 4,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "curvature_rate",
+      "name": "Curvature Rate",
+      "type": "float",
+      "default": 1,
+      "min": 0.05,
+      "max": 3
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.001,
+      "max": 0.3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    },
+    {
+      "id": "curve_parameter",
+      "name": "Curve Parameter",
+      "type": "float"
+    },
+    {
+      "id": "tangent",
+      "name": "Tangent",
+      "type": "vec2"
+    }
+  ],
+  "helpers": "struct MakerY_clothoid_curve_field_2d{float distance;float mask;float curve_parameter;vec2 tangent;};\nMakerY_clothoid_curve_field_2d maker_y_clothoid_curve_field_2d(vec2 position,float extent,float curvature_rate,float width){\nfloat best=1e9,bt=0.;vec2 tangent=vec2(1,0);for(int side=0;side<2;side++){float ds=extent/128.*(side==0?1.:-1.);vec2 a=vec2(0);for(int i=0;i<128;i++){float s=(float(i)+.5)*ds;float ang=.5*curvature_rate*s*s;vec2 b=a+ds*vec2(cos(ang),sin(ang));vec2 v=b-a;float h=clamp(dot(position-a,v)/max(dot(v,v),1e-12),0.,1.);float d=length(position-a-h*v);if(d<best){best=d;bt=(float(i)+h)*ds;float q=.5*curvature_rate*bt*bt;tangent=vec2(cos(q),sin(q));}a=b;}}return MakerY_clothoid_curve_field_2d(best,1.-smoothstep(width,width*1.5,best),bt,tangent);\n}",
+  "glsl_outputs": {
+    "distance": "maker_y_clothoid_curve_field_2d({position},{extent},{curvature_rate},{width}).distance",
+    "mask": "maker_y_clothoid_curve_field_2d({position},{extent},{curvature_rate},{width}).mask",
+    "curve_parameter": "maker_y_clothoid_curve_field_2d({position},{extent},{curvature_rate},{width}).curve_parameter",
+    "tangent": "maker_y_clothoid_curve_field_2d({position},{extent},{curvature_rate},{width}).tangent"
+  }
+}

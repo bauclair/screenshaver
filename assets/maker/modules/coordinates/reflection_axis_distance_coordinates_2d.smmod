@@ -8,7 +8,7 @@
   "description": "Reflection and folding about an oriented line; optional normal displacement of reflected point.",
   "uses": "Reflection-Axis Distance Coordinates 2D",
   "notes": "Reflection and folding about an oriented line; optional normal displacement of reflected point.",
-  "header_color": "#287C9B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

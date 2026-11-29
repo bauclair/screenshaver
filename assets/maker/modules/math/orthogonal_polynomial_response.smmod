@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#108FCC",
   "description": "Orthogonal Polynomial Response",
   "uses": "Analytical mathematical fields and independent color composition.",
   "notes": "Unnormalized classical polynomials; physicists Hermite, ordinary Laguerre, Jacobi alpha/beta nonnegative. Argument clamped to [-1,1] for Chebyshev/Legendre/Jacobi, [-6,6] Hermite, [0,24] Laguerre.",

@@ -8,7 +8,7 @@
   "description": "Bounded radial wave superposition; energy is mean squared emitter response, gradient is spatial derivative except at emitter centers.",
   "uses": "Radial Wave Interference Field 2D",
   "notes": "Bounded radial wave superposition; energy is mean squared emitter response, gradient is spatial derivative except at emitter centers.",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

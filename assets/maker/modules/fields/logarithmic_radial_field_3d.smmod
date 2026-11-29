@@ -8,7 +8,7 @@
   "description": "Evaluate a radial power multiplied by logarithmic growth around a configurable center.",
   "uses": "Nonlinear density distributions, spatial attenuation and procedural volumetric fields.",
   "notes": "Non-SDF field. Field 3D samples the Radial Field output. Positive exponent ensures a defined value at the center.",
-  "header_color": "#557C9C",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

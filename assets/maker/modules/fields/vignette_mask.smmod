@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#5A78A8",
+  "header_color": "#267A49",
   "description": "Separable polynomial vignette mask with optional nonnegative clamping.",
   "uses": "Edge attenuation, masks, and modulation of scalar fields.",
   "notes": "Input must be normalized UV in [0,1], unlike centered Maker UV. Unconnected default uses fragment coordinates and resolution; confirm uniform naming in shader generator. Polynomial may be negative.",

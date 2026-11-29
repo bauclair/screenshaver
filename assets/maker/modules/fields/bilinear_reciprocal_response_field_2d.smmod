@@ -8,7 +8,7 @@
   "description": "Weighted bilinear responses with positive denominator floor and capped intensity.",
   "uses": "Bilinear Reciprocal Response Field 2D",
   "notes": "Weighted bilinear responses with positive denominator floor and capped intensity. Sum-product mode uses weighted component products as its two scalar operands.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

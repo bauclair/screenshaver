@@ -5,7 +5,7 @@
   "category": "Geometry",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "description": "Damped Harmonic Curve Field 2D",
   "uses": "Procedural geometric patterns and independent color composition.",
   "notes": "Four independently damped harmonic terms form a finite harmonograph trace; distinct from time-evaluated Harmonic Motion Path. Distance is to sampled polyline, not analytic curve. Parameter is normalized, not arc length.",

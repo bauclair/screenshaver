@@ -8,7 +8,7 @@
   "description": "Coordinate mapping only; cap value is a signed angular residual, not a complete swept SDF.",
   "uses": "Partial Revolution Coordinates 3D",
   "notes": "Coordinate mapping only; cap value is a signed angular residual, not a complete swept SDF.",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

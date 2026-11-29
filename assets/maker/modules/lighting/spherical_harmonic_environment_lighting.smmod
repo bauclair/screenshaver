@@ -5,7 +5,7 @@
   "category": "Lighting",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#847100",
   "description": "First and second order real spherical harmonic irradiance expansion; RGB coefficients supplied by graph.",
   "uses": "Analytical stateless lighting and artistic shading.",
   "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",

@@ -8,7 +8,7 @@
   "description": "Maps angular sectors to a shared local primitive coordinate system.",
   "uses": "Maps angular sectors to a shared local primitive coordinate system.",
   "notes": "Radius modulation is additive in coordinate units; angle modulation is additive in radians. Sector angle is absolute placement angle in radians wrapped to [0,2pi). Index is zero-based; normalized index is index/(count-1), or zero for one instance. At the axis choose sector zero. Fixed orientation preserves common world-plane orientation. Local rotation is applied relative to the selected orientation. Nearest angular sector is not an exact union for overlapping or asymmetric primitives. XY/XZ/YZ preserve the remaining axis. Radius clamped to [0,10000]; positions bounded to +/-1e10.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

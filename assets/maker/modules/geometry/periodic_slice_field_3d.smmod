@@ -4,7 +4,7 @@
   "creator_email": "screenshaver@proton.me",
   "terminal": false,
   "category": "Geometry",
-  "header_color": "#557C9C",
+  "header_color": "#A94F1F",
   "helpers": "",
   "id": "screenshaver.geometry.periodic_slice_field_3d",
   "name": "Periodic Slice Field 3D",

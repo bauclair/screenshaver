@@ -8,7 +8,7 @@
   "description": "Positive Z camera convention. Ellipse residual and softness are normalized ellipse units; not exact spatial distance or pixel coverage.",
   "uses": "Analytical Sphere Projection 2D",
   "notes": "Positive Z camera convention. Ellipse residual and softness are normalized ellipse units; not exact spatial distance or pixel coverage.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

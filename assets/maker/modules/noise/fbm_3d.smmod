@@ -6,7 +6,7 @@
   "id": "screenshaver.noise.fbm_3d",
   "name": "FBM Noise 3D",
   "category": "Noise",
-  "header_color": "#5B789C",
+  "header_color": "#763699",
   "description": "Normalized multi-octave three-dimensional lattice value noise.",
   "uses": "Clouds, terrain, volumetric density and organic spatial fields.",
   "notes": "Eight octave ceiling. Coordinates wrap on a 65536-cell periodic lattice before integer conversion; animation translates the domain before octave scaling. Turbulence and ridged modes transform each octave before accumulation. Octaves and seed are rounded to integers. Nonfinite position or time returns zero.",

@@ -8,7 +8,7 @@
   "description": "Fixed regular Platonic solid topology; union of edge capsules and vertex spheres.",
   "uses": "Polyhedral Edge Network Field 3D",
   "notes": "Fixed regular Platonic solid topology; union of edge capsules and vertex spheres. Secondary selects next distinct pair distance; tetrahedron has none (edge index -1). Alternative networks are not necessarily stellations.",
-  "header_color": "#557C9B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

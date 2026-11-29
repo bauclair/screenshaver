@@ -8,7 +8,7 @@
   "description": "Canonical square or triangular lattice coordinates under rotational and optional mirror symmetry.",
   "uses": "Canonical square or triangular lattice coordinates under rotational and optional mirror symmetry.",
   "notes": "p4/p6 use rotational sectors; p4m/p6m fold additionally by reflection. Fundamental position in normalized lattice units; domain UV is bounding-box normalized, not barycentric. Lattice cell is nearest lattice vertex index before folding; ties deterministic. Boundary distance measures nearest supporting edge of canonical domain in lattice units. Cell index can break symmetry. Angle modulation radians; scale multiplier bounded. Fixed nine-candidate nearest lattice search for triangular lattice.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

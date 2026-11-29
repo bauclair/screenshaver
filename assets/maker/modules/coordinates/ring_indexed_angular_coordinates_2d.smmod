@@ -8,7 +8,7 @@
   "description": "Ring-local angle in radians; transformed coordinate uses cycles and radial offset. Inner region masked.",
   "uses": "Ring-Indexed Angular Coordinates 2D",
   "notes": "Ring-local angle in radians; transformed coordinate uses cycles and radial offset. Inner region masked.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

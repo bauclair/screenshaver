@@ -6,7 +6,7 @@
   "id": "screenshaver.noise.triangle3d",
   "name": "Triangle Noise 3D",
   "category": "Noise",
-  "header_color": "#8165A6",
+  "header_color": "#763699",
   "description": "Independent layered triangular-wave signal for inexpensive faceted 3D patterns.",
   "uses": "Angular rocky displacement, inexpensive geometric roughness.",
   "notes": "Deterministic periodic geometry rather than stochastic noise.",

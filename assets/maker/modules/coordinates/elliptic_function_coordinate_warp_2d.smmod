@@ -5,7 +5,7 @@
   "category": "Coordinates",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#235BB1",
   "description": "Truncated rectangular lattice sum for Weierstrass P; periodic wrapping enforces repetition but finite truncation may introduce seam error. Pole excluded. Not Jacobi sn/cn/dn.",
   "uses": "Reusable coordinate and field composition.",
   "notes": "Truncated rectangular lattice sum for Weierstrass P; periodic wrapping enforces repetition but finite truncation may introduce seam error. Pole excluded. Not Jacobi sn/cn/dn.",

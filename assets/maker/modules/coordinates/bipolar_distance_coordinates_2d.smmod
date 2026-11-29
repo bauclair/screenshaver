@@ -8,7 +8,7 @@
   "description": "Two-focus distances with optional signed offsets and scale.",
   "uses": "Bipolar Distance Coordinates 2D",
   "notes": "Two-focus distances with optional signed offsets and scale.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

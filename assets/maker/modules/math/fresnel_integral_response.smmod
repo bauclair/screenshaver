@@ -5,7 +5,7 @@
   "category": "Math",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#348F8B",
+  "header_color": "#108FCC",
   "description": "Fresnel Integral Response",
   "uses": "Analytical mathematical fields and independent color composition.",
   "notes": "Normalized Fresnel C and S integrals with phase pi*t^2/2. Composite Simpson quadrature 256 intervals; argument bounded to +/-8. Derivatives evaluated analytically at clamped argument.",

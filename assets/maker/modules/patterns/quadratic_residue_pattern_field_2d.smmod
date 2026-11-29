@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.quadratic_residue_pattern_field_2d",
+  "name": "Quadratic Residue Pattern Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#16877F",
+  "description": "Discrete quadratic residues and modular parabola on periodic integer grid.",
+  "uses": "Modular and number theoretic patterns.",
+  "notes": "Bounded stateless evaluation; validity indicates supported domain, not a numerical error bound.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "modulus",
+      "name": "Modulus",
+      "type": "float",
+      "default": 17,
+      "min": 2,
+      "max": 61
+    },
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 64
+    }
+  ],
+  "outputs": [
+    {
+      "id": "residue",
+      "name": "Residue",
+      "type": "float"
+    },
+    {
+      "id": "parabola",
+      "name": "Parabola",
+      "type": "float"
+    },
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerW_quadratic_residue_pattern_field_2d{float residue;float parabola;float value;};\nMakerW_quadratic_residue_pattern_field_2d maker_w_quadratic_residue_pattern_field_2d(vec2 position,float modulus,float density){\nint m=int(floor(modulus+.5));vec2 c=mod(floor(position*density),float(m));int x=int(c.x),y=int(c.y);int r=(x*x)%m;float hit=0.;for(int k=0;k<61;k++){if(k>=m)break;if((k*k)%m==y)hit=1.;}return MakerW_quadratic_residue_pattern_field_2d(hit,float(r==y),float(r)/float(m-1));\n}",
+  "glsl_outputs": {
+    "residue": "maker_w_quadratic_residue_pattern_field_2d({position},{modulus},{density}).residue",
+    "parabola": "maker_w_quadratic_residue_pattern_field_2d({position},{modulus},{density}).parabola",
+    "value": "maker_w_quadratic_residue_pattern_field_2d({position},{modulus},{density}).value"
+  }
+}

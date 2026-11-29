@@ -8,7 +8,7 @@
   "description": "Axially clipped harmonic tube; conservative Lipschitz-scaled residual, not exact Euclidean SDF.",
   "uses": "Axial Harmonic Tube Field 3D",
   "notes": "Axially clipped harmonic tube; conservative Lipschitz-scaled residual, not exact Euclidean SDF.",
-  "header_color": "#557C9B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

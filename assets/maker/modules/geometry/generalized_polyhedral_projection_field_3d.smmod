@@ -8,7 +8,7 @@
   "description": "Generalized Polyhedral Projection Field 3D",
   "uses": "Generalized Polyhedral Projection Field 3D",
   "notes": "Maximum normalized plane violation; conservative exterior distance, not exact at corners.",
-  "header_color": "#527D94",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {

@@ -5,7 +5,7 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "description": "Angular nearest-site partition of a sphere using bounded Fibonacci sites.",
   "uses": "Cellular tessellation and decorative geometry.",
   "notes": "Bounded stateless evaluation; validity indicates supported domain, not a numerical error bound.",

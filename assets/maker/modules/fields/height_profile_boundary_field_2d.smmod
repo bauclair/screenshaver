@@ -8,7 +8,7 @@
   "description": "Height Profile Boundary Field 2D",
   "uses": "Height Profile Boundary Field 2D",
   "notes": "Normal distance is a local approximation. Shadow offset is in approximate normal-distance units.",
-  "header_color": "#527D94",
+  "header_color": "#267A49",
   "terminal": false,
   "inputs": [
     {

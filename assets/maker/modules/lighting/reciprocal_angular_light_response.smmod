@@ -8,7 +8,7 @@
   "description": "Bounded reciprocal angular illumination.",
   "uses": "Bounded reciprocal angular illumination.",
   "notes": "Directions point toward the reference and light. Forward Only suppresses nonpositive alignment. Invalid or zero directions yield zero outputs.",
-  "header_color": "#A07652",
+  "header_color": "#847100",
   "terminal": false,
   "inputs": [
     {

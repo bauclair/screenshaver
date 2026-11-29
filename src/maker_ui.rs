@@ -613,6 +613,23 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.lighting.analytical_subsurface_scattering_response" => (4096, 1),
         "screenshaver.lighting.pearlescent_material_response" => (2048, 1),
         "screenshaver.lighting.oren_nayar_diffuse_lighting" => (4096, 1),
+        "screenshaver.camera.helical_camera_path" => (8192, 1),
+        "screenshaver.camera.cinematic_camera_sway" => (8192, 1),
+        "screenshaver.camera.camera_dolly_zoom_controller" => (8192, 1),
+        "screenshaver.camera.orthographic_camera_ray_generator" => (8192, 1),
+        "screenshaver.camera.panoramic_camera_ray_generator" => (8192, 1),
+        "screenshaver.camera.cylindrical_camera_ray_generator" => (8192, 1),
+        "screenshaver.camera.generalized_fisheye_camera_ray_generator" => (8192, 1),
+        "screenshaver.camera.camera_roll_orientation_transformation" => (8192, 1),
+        "screenshaver.compositing.generalized_artistic_rgb_blend" => (8192, 1),
+        "screenshaver.compositing.porter_duff_composition_operator" => (8192, 1),
+        "screenshaver.compositing.luminance_preserving_color_compositor" => (8192, 1),
+        "screenshaver.compositing.component_based_color_blend" => (8192, 1),
+        "screenshaver.compositing.depth_weighted_layer_compositor" => (8192, 1),
+        "screenshaver.compositing.optical_density_compositor" => (8192, 1),
+        "screenshaver.compositing.emission_absorption_compositor" => (8192, 1),
+        "screenshaver.compositing.multiband_scalar_mask_compositor" => (8192, 1),
+        "screenshaver.compositing.energy_conserving_material_blend" => (8192, 1),
         "screenshaver.animation.damped_spring_animation_response" => (8192, 1),
         "screenshaver.animation.generalized_adsr_envelope" => (8192, 1),
         "screenshaver.animation.cubic_bezier_timing_curve" => (32768, 1),
@@ -3136,7 +3153,7 @@ impl MakerUi {
                 ui.label(egui::RichText::new("Module Library").heading());
                 ui.separator();
                 ui.horizontal(|ui|{
-                    ui.small(format!("{} modules", maker_library::get().modules.len()));
+                    ui.small(format!("{} modules", maker_library::get().modules.values().filter(|m| !m.terminal).count()));
                     // Bulk addition excludes Universal Test and never duplicates modules
                     // already represented in the graph. Availability follows graph state.
                     let modules:Vec<String>=maker_library::get().modules.values()
@@ -3180,11 +3197,13 @@ impl MakerUi {
                         for category in maker_library::get().categories.values(){
                             library_expanded.insert(category.clone(),true);
                         }
+                        library_expanded.insert("third-party".to_owned(),true);
                     }
                     if ui.small_button("Contract All").clicked(){
                         for category in maker_library::get().categories.values(){
                             library_expanded.insert(category.clone(),false);
                         }
+                        library_expanded.insert("third-party".to_owned(),false);
                     }
                 });
                 }); // Preserve expansion settings while search is active.
@@ -3202,7 +3221,7 @@ impl MakerUi {
                 let mut grouped:BTreeMap<String,Vec<&Module>>=BTreeMap::new();
                 for module in library.modules.values(){
                     if searching && !module.name.to_lowercase().contains(&search_term) {continue}
-                    if module.terminal && graph.nodes.iter().any(|n|n.definition().terminal){continue}
+                    if module.terminal {continue}
                     let category=library.categories.get(&module.id).map(String::as_str).unwrap_or("Other");
                     grouped.entry(category.to_owned()).or_default().push(module);
                 }
@@ -5434,6 +5453,16 @@ fn maker_category_color(category: &str) -> egui::Color32 {
         "output" => [190, 45, 31],
         "test" => [83, 125, 137],
         "other" => [83, 91, 99],
+        "particles" => [176, 93, 37],
+        "artistic_rendition" => [163, 66, 66],
+        "optics" => [52, 101, 164],
+        "patterns" => [22, 135, 127],
+        "dynamics" => [179, 78, 112],
+        "fractals" => [99, 64, 160],
+        "procedural_textures" => [101, 124, 55],
+        "environment" => [57, 124, 155],
+        "volumetrics" => [83, 106, 155],
+        "materials" => [150, 112, 77],
         "third-party" => [105, 95, 123],
         // Unrecognized categories have a stable fallback until assigned a color.
         _ => [83, 91, 99],

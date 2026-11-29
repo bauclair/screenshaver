@@ -8,7 +8,7 @@
   "description": "Expresses position relative to a translating axial origin.",
   "uses": "Moving modulation envelopes and traveling coordinate domains.",
   "notes": "Gain applies only to relative scalar coordinate. Translation is not periodic.",
-  "header_color": "#627FC2",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

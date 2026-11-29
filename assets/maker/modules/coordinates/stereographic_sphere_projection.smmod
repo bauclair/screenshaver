@@ -8,7 +8,7 @@
   "description": "Plane to sphere and sphere to plane independently. Plane Scale is physical plane units per normalized unit. Sphere input is radially normalized about center; off-surface points use their direction. Projection pole invalid for sphere-to-plane; out-of-range plane output returns zero and invalid. Surface Normal corresponds to plane-to-sphere output.",
   "uses": "Stereographic Sphere Projection",
   "notes": "Plane to sphere and sphere to plane independently. Plane Scale is physical plane units per normalized unit. Sphere input is radially normalized about center; off-surface points use their direction. Projection pole invalid for sphere-to-plane; out-of-range plane output returns zero and invalid. Surface Normal corresponds to plane-to-sphere output.",
-  "header_color": "#65758B",
+  "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
     {

@@ -6,7 +6,7 @@
   "id": "screenshaver.fields.chebyshev_voronoi_edge_2d",
   "name": "Chebyshev Voronoi Edge Field 2D",
   "category": "Fields",
-  "header_color": "#348F8B",
+  "header_color": "#267A49",
   "description": "Nearest and second-nearest feature-site distances under the Chebyshev metric, with a soft cell-boundary mask.",
   "uses": "Angular cellular boundaries, square-like networks, animated procedural line patterns, and scalar masks.",
   "notes": "Independent implementation of standard Chebyshev metric and nearest/second-nearest distance statistics. Sites use a deterministic cell hash; optional bounded periodic motion. No third-party shader code is included. Density changes coordinate units; output distances are in scaled cell units. Feature metadata describes the winning site in the existing 3x3 search; position and displacement are in input units.",

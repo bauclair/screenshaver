@@ -8,7 +8,7 @@
   "description": "Bounded radial array of capped tapered primitives; conservative implicit residual, not exact SDF.",
   "uses": "Radial Tapered Primitive Array Field 3D",
   "notes": "Bounded radial array of capped tapered primitives; conservative implicit residual, not exact SDF.",
-  "header_color": "#557C9B",
+  "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
     {
