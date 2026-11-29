@@ -1794,7 +1794,7 @@ impl MakerProjectBrowser {
         match std::fs::canonicalize(&path){
             Ok(p) if p.is_dir()=>{self.directory=p;self.overwrite=None;self.error=None;},
             Ok(_)=>self.error=Some("Not a directory".into()),
-            Err(e)=>self.error=Some(format!("Cannot open directory: {e}")),
+            Err(e)=>self.error=Some(maker_text("maker.dynamic.26", "Cannot open directory: {0}").replace("{0}", &(e).to_string())),
         }
     }
     fn selected_path(&self)->Result<std::path::PathBuf,String>{
@@ -2176,7 +2176,7 @@ impl MakerUi {
         self.after_save_action=None;
         self.discard_approved=None;
         self.pending_menu_command=None;
-        self.status="New project tab created".into();
+        self.status=maker_text("maker.dynamic.1", "New project tab created");
         self.context.request_repaint();
     }
     // Only one unsaved Thumbnail workspace exists. Discovery results are copied
@@ -2230,14 +2230,14 @@ impl MakerUi {
         self.pending_zoom_to_fit = true;
         self.preview_active = true;
         self.preview_rect = egui::Rect::NOTHING;
-        self.status = "Thumbnail loaded; click another candidate to replace it, or save to keep it".into();
+        self.status = maker_text("maker.dynamic.5", "Thumbnail loaded; click another candidate to replace it, or save to keep it");
         self.context.request_repaint();
     }
     fn advance_close_all(&mut self) {
         if !self.close_all_running { return; }
         if !self.project_open {
             self.close_all_running = false;
-            self.status = "All projects closed".into();
+            self.status = maker_text("maker.dynamic.2", "All projects closed");
             return;
         }
         if self.unsaved_action.is_some() || self.project_dialog.is_some()
@@ -2264,7 +2264,7 @@ impl MakerUi {
             self.project_open=false;
             self.active_tab=0;
             self.preview_active=false;
-            self.status="No project open".into();
+            self.status=maker_text("maker.dynamic.3", "No project open");
         }else{
             let old=self.active_tab;
             let next=if old>0 {old-1} else {0};
@@ -2272,7 +2272,7 @@ impl MakerUi {
             let mut tab=self.inactive_tabs.remove(slot);
             self.exchange_tab(&mut tab);
             self.active_tab=next;
-            self.status="Project closed".into();
+            self.status=maker_text("maker.dynamic.4", "Project closed");
         }
         self.project_dialog=None;
         self.unsaved_action=None;
@@ -2373,12 +2373,12 @@ impl MakerUi {
         let is_glsl=std::mem::take(&mut self.pending_clipboard_is_glsl);
         let is_module=std::mem::take(&mut self.pending_clipboard_is_module);
         let message=match (is_glsl,is_module,result) {
-            (_,true,Ok(()))=>"Module JSON copied to system clipboard".to_owned(),
-            (_,true,Err(e))=>format!("Module JSON clipboard copy failed: {e}"),
-            (true,false,Ok(()))=>"Active project GLSL copied to system clipboard".to_owned(),
-            (true,false,Err(e))=>format!("GLSL clipboard export failed: {e}"),
-            (false,false,Ok(()))=>"Analysis report copied to system clipboard".to_owned(),
-            (false,false,Err(e))=>format!("Clipboard copy failed: {e}"),
+            (_,true,Ok(()))=>maker_text("maker.dynamic.15", "Module JSON copied to system clipboard"),
+            (_,true,Err(e))=>maker_text("maker.dynamic.29", "Module JSON clipboard copy failed: {0}").replace("{0}", &(e).to_string()),
+            (true,false,Ok(()))=>maker_text("maker.dynamic.16", "Active project GLSL copied to system clipboard"),
+            (true,false,Err(e))=>maker_text("maker.dynamic.28", "GLSL clipboard export failed: {0}").replace("{0}", &(e).to_string()),
+            (false,false,Ok(()))=>maker_text("maker.dynamic.17", "Analysis report copied to system clipboard"),
+            (false,false,Err(e))=>maker_text("maker.dynamic.27", "Clipboard copy failed: {0}").replace("{0}", &(e).to_string()),
         };
         self.status=message.clone();
         self.candidate_notice=message;
@@ -2659,7 +2659,7 @@ impl MakerUi {
                     // The UI below schedules this batch's jobs. Do not advance yet.
                     self.connection_search=Some(search);
                 } else if self.candidate_glsl_capable>=self.max_candidates {
-                    self.candidate_notice=format!("GLSL target reached: {} / {} capable; {} thumbnails retained",self.candidate_glsl_capable,self.max_candidates,self.candidates.len());
+                    self.candidate_notice=maker_text("maker.dynamic.39", "GLSL target reached: {0} / {1} capable; thumbnails retained: {2}").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string()).replace("{2}", &(self.candidates.len()).to_string());
                     crate::maker::operational_log(format_args!("[MAKER DISCOVERY TARGET] reached capable={} retained={}",self.candidate_glsl_capable,self.candidates.len()));
                 } else if search.examined<search.max_enumerations {
                     self.candidate_notice=format!("{} after {} GLSL-capable candidates",if maker_discovery::randomized_mode(){"Randomized sampling reached retry limit"}else{"Canonical enumeration exhausted"},self.candidate_glsl_capable);
@@ -2869,7 +2869,7 @@ impl MakerUi {
                                     }
                                 });
                             }
-                            Err(e)=>{ui.colored_label(egui::Color32::LIGHT_RED,format!("Cannot list folder: {e}"));}
+                            Err(e)=>{ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.dynamic.25", "Cannot list folder: {0}").replace("{0}", &(e).to_string()));}
                         }
                         ui.separator();
                         ui.horizontal(|ui|{
@@ -2882,7 +2882,7 @@ impl MakerUi {
                                 if ui.button(maker_text("maker.ui.421c37653ead", "Confirm Overwrite")).clicked(){
                                     match maker_save_project(graph,&path){
                                         Ok(())=>completed=Some((path,None)),
-                                        Err(e)=>browser.error=Some(format!("Save failed: {e}")),
+                                        Err(e)=>browser.error=Some(maker_text("maker.dynamic.19", "Save failed: {0}").replace("{0}", &(e).to_string())),
                                     }
                                 }
                                 if ui.button(maker_text("maker.ui.7f6c3da9dbde", "Keep Existing")).clicked(){browser.overwrite=None;}
@@ -2897,12 +2897,12 @@ impl MakerUi {
                                                 if path.exists(){browser.overwrite=Some(path);}
                                                 else {match maker_save_project(graph,&path){
                                                     Ok(())=>completed=Some((path,None)),
-                                                    Err(e)=>browser.error=Some(format!("Save failed: {e}")),
+                                                    Err(e)=>browser.error=Some(maker_text("maker.dynamic.19", "Save failed: {0}").replace("{0}", &(e).to_string())),
                                                 }}
                                             }else{
                                                 match maker_load_project(&path){
                                                     Ok(loaded)=>completed=Some((path,Some(loaded))),
-                                                    Err(e)=>browser.error=Some(format!("Open failed: {e}")),
+                                                    Err(e)=>browser.error=Some(maker_text("maker.dynamic.20", "Open failed: {0}").replace("{0}", &(e).to_string())),
                                                 }
                                             }
                                         }
@@ -2919,13 +2919,13 @@ impl MakerUi {
                     let was_open=loaded.is_some();
                     if let Some(loaded)=loaded {
                         requested_open_project=Some((path.clone(),loaded));
-                        *status=format!("Opening project {}",path.display());
+                        *status=maker_text("maker.dynamic.30", "Opening project {0}").replace("{0}", &(path.display()).to_string());
                     }else{
                         *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
                         if *thumbnail_workspace { saved_thumbnail_this_frame=true; }
                         *thumbnail_workspace=false;
                         *thumbnail_hash=None;
-                        *status=format!("Saved project {}",path.display());
+                        *status=maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &(path.display()).to_string());
                         if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                     }
                     if !was_open {*project_name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Untitled").to_owned();}
@@ -2967,8 +2967,8 @@ impl MakerUi {
                         ui.horizontal(|ui|{
                             if ui.button(maker_text("maker.ui.862996056422", "Delete Project")).clicked(){
                                 match std::fs::remove_file(&path) {
-                                    Ok(())=>{*status=format!("Deleted project {}",path.display());*project_path=None;*project_name="Untitled".into();},
-                                    Err(e)=>*status=format!("Delete failed: {e}"),
+                                    Ok(())=>{*status=maker_text("maker.dynamic.32", "Deleted project {0}").replace("{0}", &(path.display()).to_string());*project_path=None;*project_name="Untitled".into();},
+                                    Err(e)=>*status=maker_text("maker.dynamic.21", "Delete failed: {0}").replace("{0}", &(e).to_string()),
                                 }
                                 *delete_project_confirm=false;
                             }
@@ -2981,7 +2981,7 @@ impl MakerUi {
                 ui.horizontal_wrapped(|ui|{
                     ui.label(format!("{}.smprj",project_name));ui.separator();
                     ui.label("Batch 07 · field traversal + anchored parameter editor");ui.separator();
-                    ui.label(format!("{} nodes / {} connections",graph.nodes.len(),graph.connections.len()));ui.separator();
+                    ui.label(maker_text("maker.dynamic.35", "Nodes: {0} / Connections: {1}").replace("{0}", &(graph.nodes.len()).to_string()).replace("{1}", &(graph.connections.len()).to_string()));ui.separator();
                     ui.monospace(format!("Zoom: {:.0}%", *canvas_zoom * 100.0))
                         .on_hover_text("Current Node Graph viewport zoom (100% = actual graph scale)");
                     ui.separator();
@@ -3156,7 +3156,7 @@ impl MakerUi {
                     let header_response=header_response.on_hover_ui(|ui|{
                         ui.set_max_width(350.0);
                         ui.strong(&display);
-                        ui.label(format!("{} module{}",category_count,if category_count==1 {""}else{"s"}));
+                        ui.label(maker_text("maker.dynamic.36", "Modules: {0}").replace("{0}", &(category_count).to_string()));
                         ui.separator();
                         ui.label(maker_category_description(category));
                     });
@@ -3365,10 +3365,10 @@ impl MakerUi {
                                             *pending_clipboard=Some(source);
                                             *pending_clipboard_is_glsl=true;
                                             *last_glsl_curator=curator.clone();
-                                            *status="Copying active project GLSL to clipboard".into();
+                                            *status=maker_text("maker.dynamic.14", "Copying active project GLSL to clipboard");
                                             close_export=true;
                                         }
-                                        Err(e)=>*status=format!("GLSL generation failed: {e}"),
+                                        Err(e)=>*status=maker_text("maker.dynamic.22", "GLSL generation failed: {0}").replace("{0}", &(e).to_string()),
                                     }
                                 }else{
                                 let name=filename.trim();
@@ -3379,7 +3379,7 @@ impl MakerUi {
                                     && std::path::Path::new(name).extension().and_then(|v|v.to_str())==Some(export_format.extension());
                                 let path=std::path::PathBuf::from(dir).join(name);
                                 if dir.is_empty() {
-                                    *status="Export directory cannot be empty".into();
+                                    *status=maker_text("maker.dynamic.13", "Export directory cannot be empty");
                                 }else if !valid_name {
                                     *status=format!("Export filename must be a .{} filename without directory separators",export_format.extension());
                                 }else if path.exists() && !*confirm_overwrite {
@@ -3393,11 +3393,11 @@ impl MakerUi {
                                                 std::fs::write(&path,source.as_bytes()).map_err(|e|e.to_string())
                                             })();
                                             match result {
-                                                Ok(())=>{*last_glsl_curator=curator.clone();*status=format!("Exported GLSL to {}",path.display());close_export=true;},
-                                                Err(e)=>*status=format!("GLSL export failed: {e}"),
+                                                Ok(())=>{*last_glsl_curator=curator.clone();*status=maker_text("maker.dynamic.34", "Exported GLSL to {0}").replace("{0}", &(path.display()).to_string());close_export=true;},
+                                                Err(e)=>*status=maker_text("maker.dynamic.23", "GLSL export failed: {0}").replace("{0}", &(e).to_string()),
                                             }
                                         }
-                                        Err(e)=>*status=format!("GLSL generation failed: {e}"),
+                                        Err(e)=>*status=maker_text("maker.dynamic.22", "GLSL generation failed: {0}").replace("{0}", &(e).to_string()),
                                     }
                                 }
                             }
@@ -3636,7 +3636,7 @@ impl MakerUi {
                                 match maker_load_project(&path){
                                     Ok(loaded)=>{
                                         requested_open_project=Some((path.clone(),loaded));
-                                        *status=format!("Opening recent project {}",path.display());
+                                        *status=maker_text("maker.dynamic.33", "Opening recent project {0}").replace("{0}", &(path.display()).to_string());
                                         match maker_record_recent_project(&path){
                                             Ok(updated)=>*recent_projects=updated,
                                             Err(e)=>*status=format!("Opened project, but recent history update failed: {e}"),
@@ -3655,10 +3655,10 @@ impl MakerUi {
                                     *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
                                     *thumbnail_workspace=false;
                                     *thumbnail_hash=None;
-                                    *status=format!("Saved project {}",path.display());
+                                    *status=maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &(path.display()).to_string());
                                     if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                                 },
-                                Err(e)=>{if *after_save_action==Some("close_all") {*close_all_running=false;} *after_save_action=None;*status=format!("Save failed: {e}")},
+                                Err(e)=>{if *after_save_action==Some("close_all") {*close_all_running=false;} *after_save_action=None;*status=maker_text("maker.dynamic.19", "Save failed: {0}").replace("{0}", &(e).to_string())},
                             }
                         }else{*project_dialog=Some(MakerProjectBrowser::open(true,None,thumbnail_hash.as_deref().unwrap_or(project_name)));}
                     }
@@ -3680,7 +3680,7 @@ impl MakerUi {
                         routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
                         candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;
                         *candidate_base=None;candidate_undo.clear();*candidate_selected=None;
-                        *status="Graph cleared; Output Color retained".into();
+                        *status=maker_text("maker.dynamic.6", "Graph cleared; Output Color retained");
                     }
                     Some("remove_orphans")=>{
                         let previous=graph.clone();
@@ -3711,7 +3711,7 @@ impl MakerUi {
                             *candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;
                             *candidate_selected=None;
                             *pending=None;*dragging_wire=None;
-                            *status="Restored removed orphan modules; thumbnails retained".into();
+                            *status=maker_text("maker.dynamic.7", "Restored removed orphan modules; thumbnails retained");
                         }
                         orphan_redo.push(before);
                     }
@@ -3721,7 +3721,7 @@ impl MakerUi {
                             routes.clear();routing_undo.clear();routing_redo.clear();
                             *orphan_restore_pending=false;*candidate_epoch=candidate_epoch.wrapping_add(1);
                             candidate_jobs.clear();*connection_search=None;*candidate_selected=None;
-                            *pending=None;*dragging_wire=None;*status="Reapplied orphan removal".into();
+                            *pending=None;*dragging_wire=None;*status=maker_text("maker.dynamic.8", "Reapplied orphan removal");
                         }
                     }
                     Some("optimize")=>optimize_requested=true,
@@ -3734,14 +3734,14 @@ impl MakerUi {
                         if let Some((previous,old_routes))=routing_undo.pop(){
                             routing_redo.push((graph.clone(),routes.clone()));
                             *graph=previous;*routes=old_routes;graph.revision+=1;
-                            *status="Restored previous routing layout".into();
+                            *status=maker_text("maker.dynamic.9", "Restored previous routing layout");
                         }
                     }
                     Some("redo_routing")=>{
                         if let Some((next,next_routes))=routing_redo.pop(){
                             routing_undo.push((graph.clone(),routes.clone()));
                             *graph=next;*routes=next_routes;graph.revision+=1;
-                            *status="Reapplied routing layout".into();
+                            *status=maker_text("maker.dynamic.10", "Reapplied routing layout");
                         }
                     }
                     _=>{}
@@ -3864,7 +3864,7 @@ impl MakerUi {
                         }
                         ui.add(egui::ProgressBar::new(batch_progress as f32 / batch_size as f32)
                             .show_percentage()
-                            .text(format!("Current discovery batch {}: {} / {} states",batch_number,batch_progress,batch_size)));
+                            .text(maker_text("maker.dynamic.37", "Discovery batch {0}: {1} / {2} states").replace("{0}", &(batch_number).to_string()).replace("{1}", &(batch_progress).to_string()).replace("{2}", &(batch_size).to_string())));
                         ui.small(format!("Stage: {} · raw={} · validated={} · rejected={} · duplicates={} · CPU workers={}",
                             search.stage.name(),search.raw.len(),search.qualified.len(),search.incomplete,search.duplicates,search.workers));
                         if let Some(error)=&search.discovery_error {ui.colored_label(egui::Color32::RED,error);}
@@ -3895,7 +3895,7 @@ impl MakerUi {
                     if *candidate_evaluated>0 || !candidate_jobs.is_empty(){
                         let total=(*candidate_evaluated+candidate_jobs.len()).max(1);
                         ui.add(egui::ProgressBar::new(*candidate_evaluated as f32/total as f32)
-                            .text(format!("Evaluated: {} · rejected: {} · retained: {}",*candidate_evaluated,*candidate_rejections,candidates.len())));
+                            .text(maker_text("maker.dynamic.38", "Evaluated: {0} · rejected: {1} · retained: {2}").replace("{0}", &(*candidate_evaluated).to_string()).replace("{1}", &(*candidate_rejections).to_string()).replace("{2}", &(candidates.len()).to_string())));
                         ui.small(format!("GLSL-capable: {} / {} · rejected: {} uniform · {} GLSL · {} render",*candidate_glsl_capable,*max_candidates,*candidate_uniform,*candidate_glsl_errors,*candidate_render_errors));
                     }
                     if !candidate_notice.is_empty(){ui.small(candidate_notice.as_str());}
@@ -4016,7 +4016,7 @@ impl MakerUi {
                                             Ok(())=>requested_candidate_tab=Some(proposed),
                                             Err(error)=>*status=format!("Cannot open thumbnail: {error}"),
                                         }
-                                    } else {*status="Discovery snapshot missing".into();}
+                                    } else {*status=maker_text("maker.dynamic.12", "Discovery snapshot missing");}
                                 }
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x=5.0;
@@ -4383,7 +4383,7 @@ impl MakerUi {
                                             if let Some((from, from_port)) = pending.take() {
                                                 match graph.connect(from,from_port,id,row) {
                                                     Ok(()) => *status = format!("Connected #{from}:{from_port} to #{id}:{row}"),
-                                                    Err(e) => *status = format!("Connection rejected: {e}"),
+                                                    Err(e) => *status = maker_text("maker.dynamic.24", "Connection rejected: {0}").replace("{0}", &(e).to_string()),
                                                 }
                                             } else {
                                                 graph.disconnect_input(id,row);
@@ -4414,7 +4414,7 @@ impl MakerUi {
                                             let active = *pending == Some((id,output_index));
                                             *pending = if active {None} else {Some((id,output_index))};
                                             *selected = Some(id);
-                                            *status = if active {"Connection cancelled".into()} else {format!("Select a {} input",ty)};
+                                            *status = if active {maker_text("maker.dynamic.11", "Connection cancelled")} else {format!("Select a {} input",ty)};
                                         }
                                     }
                                 }
@@ -4559,7 +4559,7 @@ impl MakerUi {
                             }
                             *selected = Some(to);
                         } else {
-                            *status = "Wire drag cancelled (release over an input port)".into();
+                            *status = maker_text("maker.dynamic.18", "Wire drag cancelled (release over an input port)");
                         }
                         *dragging_wire = None;
                     }
