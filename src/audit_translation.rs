@@ -211,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v36-developer-diagnostics-and-language-recovery");
+    println!("[TRANSLATION AUDIT] Auditor revision: v40-isolated-wallpaper-protocol-helpers");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -1533,6 +1533,41 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+// Mask only the message literal at a known logging call. Preserve line numbers
+// and leave adjacent expressions and other arguments available to the source scan.
+fn mask_log_messages(path: &Path, source: &str) -> String {
+    static DIRECT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static WRAPPER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let message = r#"\s*(?:&?\s*format(?:_args)?!\(\s*|&?\s*)(?P<message>"(?:[^"\\]|\\.)*")\s*(?:[,\)])"#;
+    let direct = DIRECT.get_or_init(|| regex::Regex::new(&format!(
+        r"\b(?:(?:crate::)?logger::(?:information|warning|error|debug|trace)\(\s*&?(?:logfile|log_path|log_file|crate::locate_paths::runtime_log_path\(\))\s*,|crate::maker::operational_log\(){message}"
+    )).expect("valid direct logging pattern"));
+    let mut spans = Vec::new();
+    for capture in direct.captures_iter(source) {
+        spans.push(capture.name("message").unwrap().range());
+    }
+    if ["control_wallpaper.rs", "control_windowshader.rs", "manage_shader.rs"]
+        .iter().any(|name| path.ends_with(*name))
+    {
+        let wrapper = WRAPPER.get_or_init(|| regex::Regex::new(&format!(
+            r"\blog_(?:information|warning|error|debug)\({message}"
+        )).expect("valid logging wrapper pattern"));
+        for capture in wrapper.captures_iter(source) {
+            spans.push(capture.name("message").unwrap().range());
+        }
+    }
+    spans.sort_unstable_by_key(|span| span.start);
+    spans.dedup();
+    let mut masked = source.to_owned();
+    for span in spans.into_iter().rev() {
+        let blank = source[span.clone()].bytes()
+            .map(|byte| if byte == b'\n' { '\n' } else { ' ' })
+            .collect::<String>();
+        masked.replace_range(span, &blank);
+    }
+    masked
+}
+
 fn scan_file(
     path: &Path,
     text: &str,
@@ -1541,21 +1576,66 @@ fn scan_file(
     suppressed_count: &mut usize,
     findings: &mut Vec<Finding>,
 ) {
-    // These modules are entered only by explicit developer test commands.
-    if path.ends_with("test_lyric_translation.rs") || path.ends_with("test_kde_wallpaper.rs") {
+    // These modules, including the v004 reader used by schema reconstruction,
+    // are reached only through explicit developer commands.
+    if [
+        "test_lyric_translation.rs", "test_kde_wallpaper.rs",
+        "test_lyrics.rs", "test_render_benchmark.rs", "test_schema_reconstruction.rs",
+        "test_mate_lock.rs",
+    ].iter().any(|name| path.ends_with(*name))
+        || path.ends_with("database_migration/read_schema_v004.rs")
+    {
         return;
     }
     let mut in_block_comment = false;
     let is_maker_ui = path.ends_with("maker_ui.rs");
     let mut log_only_state_writer = false;
     let is_wallpaper_control = path.ends_with("control_wallpaper.rs");
+    // These entry points require the isolated protocol test runtime.
+    const WALLPAPER_PROTOCOL_HELPERS: &[&str] = &[
+        "publish_isolated_handoff_journal",
+        "publish_isolated_release_authorization",
+        "verify_isolated_renderer_release",
+        "verify_isolated_native_node_ledger",
+        "verify_isolated_closed_native_node_census",
+        "verify_isolated_native_node_snapshot",
+        "verify_isolated_retirement_preparation",
+        "publish_isolated_retirement_preparation",
+        "verify_isolated_renderer_retirement_preparation",
+        "publish_isolated_retirement_commit",
+        "retire_isolated_handoff_markers",
+        "verify_isolated_renderer_retirement_committed",
+        "verify_isolated_latch_release_authorization",
+        "publish_isolated_latch_release_authorization",
+        "verify_isolated_renderer_latch_release_authorization",
+        "verify_isolated_latch_transition",
+        "publish_test_native_grant",
+    ];
     let mut in_wallpaper_protocol_test = false;
-    let lines = text.lines().collect::<Vec<_>>();
+    let is_libdecor = path.ends_with("test_libdecor.rs");
+    let mut in_libdecor_test = false;
+    let masked = mask_log_messages(path, text);
+    let lines = masked.lines().collect::<Vec<_>>();
 
     for (idx, raw) in lines.iter().enumerate() {
-        if is_wallpaper_control && raw.starts_with("pub(crate) fn run_protocol_tests()") {
-            // This explicit developer command emits diagnostic output in an isolated runtime.
-            in_wallpaper_protocol_test = true;
+        if is_wallpaper_control {
+            let declaration = raw.strip_prefix("pub(crate) ").unwrap_or(*raw);
+            if let Some((name, _)) = declaration.strip_prefix("fn ").and_then(|item| item.split_once('(')) {
+                if name == "run_protocol_tests" || WALLPAPER_PROTOCOL_HELPERS.contains(&name) {
+                    in_wallpaper_protocol_test = true;
+                }
+            }
+        }
+        if is_libdecor && (raw.starts_with("pub(crate) fn run()")
+            || raw.starts_with("pub(crate) fn run_bridge()"))
+        {
+            in_libdecor_test = true;
+        }
+        if in_libdecor_test {
+            if *raw == "}" {
+                in_libdecor_test = false;
+            }
+            continue;
         }
         if in_wallpaper_protocol_test {
             if *raw == "}" {
@@ -1883,7 +1963,13 @@ fn intentionally_invariant(
 
 
     if path.ends_with("main.rs")
-        && t == "[WALLPAPER PROTOCOL TEST] FAILED: {error}"
+        && matches!(t,
+            "[WALLPAPER PROTOCOL TEST] FAILED: {error}"
+            | "[KDE WALLPAPER TEST] FAILED: {error}"
+            | "[LIBDECOR TEST] FAILED: {error}"
+            | "[LIBDECOR BRIDGE TEST] FAILED: {error}"
+            | "[LYRIC TRANSLATION TEST] FAILED: {}"
+        )
         && line.starts_with("eprintln!(")
     {
         return true;
