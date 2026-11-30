@@ -6515,10 +6515,10 @@ fn draw_policies_tab(
     pending_playlist_add_policy: &mut Option<PendingPlaylistAddPolicy>,
 ) {
     ui.horizontal(|ui| {
-        if ui.button("Manage Policies").clicked() {
+        if ui.button(crate::manage_localization::runtime_text("editor.status.manage_policies")).clicked() {
             *manage_requested = true;
         }
-        if ui.button("Add to Playlist").clicked() {
+        if ui.button(crate::manage_localization::runtime_text("editor.add_to_playlist_2")).clicked() {
             // Only checked policies in the current QBE result may transfer.
             let visible_ids: std::collections::HashSet<i64> = policy_rows.iter()
                 .filter(|row| qbe_policy_ids.as_ref()
@@ -7684,14 +7684,14 @@ fn draw_manage_assignments_modal(
     let mut apply = false;
     const SHADER_WIDTH: f32 = 290.0;
     const TARGET_WIDTH: f32 = 132.0;
-    egui::Window::new("Manage Shader Policies")
+    egui::Window::new(crate::manage_localization::runtime_text("editor.policy_assignments.title"))
         .id(egui::Id::new("manage_shader_policies_modal"))
         .collapsible(false).resizable(true).default_width(900.0).min_width(850.0)
         .show(context, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Filter filenames:");
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.filter"));
                 ui.text_edit_singleline(filter);
-                ui.checkbox(missing_only, "Only shaders with no policies");
+                ui.checkbox(missing_only, crate::manage_localization::runtime_text("editor.policy_assignments.missing_only"));
             });
             ui.separator();
             egui::ScrollArea::vertical().max_height(390.0).show(ui, |ui| {
@@ -7699,13 +7699,13 @@ fn draw_manage_assignments_modal(
                     .num_columns(5).spacing([12.0, 5.0]).striped(true).show(ui, |ui| {
                         ui.allocate_ui_with_layout(egui::vec2(SHADER_WIDTH, 22.0),
                             egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new("Shader").strong());
+                                ui.label(egui::RichText::new(crate::manage_localization::runtime_text("import.object_type.shader")).strong());
                             });
-                        for (index, title) in ["Screensaver", "Wallpaper", "Windowshader", "Unassigned"].iter().enumerate() {
+                        for (index, title) in [crate::manage_localization::runtime_text("target.screensaver"), crate::manage_localization::runtime_text("target.wallpaper"), crate::manage_localization::runtime_text("target.windowshader"), crate::manage_localization::runtime_text("target.unassigned")].into_iter().enumerate() {
                             let mut all_selected = rows.iter().all(|row| row.selected[index]);
                             ui.allocate_ui_with_layout(egui::vec2(TARGET_WIDTH, 22.0),
                                 egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                    if ui.checkbox(&mut all_selected, *title).changed() {
+                                    if ui.checkbox(&mut all_selected, title).changed() {
                                         for row in rows.iter_mut() { row.set_target(index, all_selected); }
                                     }
                                 });
@@ -7718,13 +7718,13 @@ fn draw_manage_assignments_modal(
                             ui.allocate_ui_with_layout(egui::vec2(SHADER_WIDTH, 22.0),
                                 egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                     if row.has_no_policies {
-                                        ui.label(egui::RichText::new(format!("{}  [New — No Policies]", row.filename))
+                                        ui.label(egui::RichText::new(editor_runtime_text_with_values("editor.policy_assignments.new_filename", &[row.filename.clone()]))
                                             .strong().color(egui::Color32::from_rgb(255, 190, 75)))
-                                            .on_hover_text("New shader: no existing policies");
+                                            .on_hover_text(crate::manage_localization::runtime_text("editor.policy_assignments.new_tooltip"));
                                     } else if row.existing[3] {
                                         ui.label(egui::RichText::new(&row.filename)
                                             .strong().color(egui::Color32::from_rgb(128, 0, 128)))
-                                            .on_hover_text("Shader has an existing Unassigned policy");
+                                            .on_hover_text(crate::manage_localization::runtime_text("editor.policy_assignments.unassigned_tooltip"));
                                     } else {
                                         ui.label(&row.filename).on_hover_text(&row.filename);
                                     }
@@ -7744,13 +7744,13 @@ fn draw_manage_assignments_modal(
             });
             let counts = crate::assign_shader_policies::assignment_change_counts(rows);
             ui.separator();
-            ui.label(format!("Staged changes: {} policies added, {} policies deleted.",
-                counts.additions(), counts.deletions()));
+            ui.label(editor_runtime_text_with_values("editor.policy_assignments.staged",
+                &[counts.additions().to_string(), counts.deletions().to_string()]));
             ui.horizontal(|ui| {
-                if ui.add_enabled(counts.has_changes(), egui::Button::new("Review Changes…")).clicked() {
+                if ui.add_enabled(counts.has_changes(), egui::Button::new(crate::manage_localization::runtime_text("editor.policy_assignments.review"))).clicked() {
                     review = true;
                 }
-                if ui.button("Cancel / Close").clicked() { cancel = true; }
+                if ui.button(crate::manage_localization::runtime_text("editor.policy_assignments.cancel_close")).clicked() { cancel = true; }
             });
         });
     if cancel { *confirmation_open = false; }
@@ -7758,36 +7758,36 @@ fn draw_manage_assignments_modal(
     if *confirmation_open && !cancel {
         let mut back = false;
         let mut discard = false;
-        egui::Window::new("Confirm Shader Policy Changes")
+        egui::Window::new(crate::manage_localization::runtime_text("editor.policy_assignments.confirm_title"))
             .id(egui::Id::new("manage_shader_policies_confirmation"))
             .collapsible(false).resizable(false).default_width(530.0)
             .show(context, |ui| {
                 let counts = crate::assign_shader_policies::assignment_change_counts(rows);
-                ui.label("Review the number of policy records that would be affected:");
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.review_counts"));
                 ui.add_space(8.0);
                 egui::Grid::new("policy_change_confirmation_counts")
                     .num_columns(3).spacing([24.0, 7.0]).striped(true).show(ui, |ui| {
-                        ui.strong("Policy Target"); ui.strong("Added"); ui.strong("Deleted"); ui.end_row();
-                        for (i, name) in ["Screensaver", "Wallpaper", "Windowshader", "Unassigned"].iter().enumerate() {
-                            ui.label(*name);
+                        ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.target")); ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.added")); ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.deleted")); ui.end_row();
+                        for (i, name) in [crate::manage_localization::runtime_text("target.screensaver"), crate::manage_localization::runtime_text("target.wallpaper"), crate::manage_localization::runtime_text("target.windowshader"), crate::manage_localization::runtime_text("target.unassigned")].into_iter().enumerate() {
+                            ui.label(name);
                             ui.label(counts.added[i].to_string());
                             ui.label(counts.deleted[i].to_string());
                             ui.end_row();
                         }
-                        ui.strong("Total");
+                        ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.total"));
                         ui.strong(counts.additions().to_string());
                         ui.strong(counts.deletions().to_string());
                         ui.end_row();
                     });
                 ui.add_space(10.0);
-                ui.label("Before any changes, Screenshaver must create and verify a full backup.");
-                ui.label("Deleted policies permanently lose their settings, playlist memberships, and runtime assignments. A full restore remains available.");
-                ui.label("Physical shader files will not be deleted.");
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.backup_required"));
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.deletion_warning"));
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.files_preserved"));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Back to Selection").clicked() { back = true; }
-                    if ui.add_enabled(counts.has_changes(), egui::Button::new("Confirm and Apply")).clicked() { apply = true; }
-                    if ui.button("Cancel / Close").clicked() { discard = true; }
+                    if ui.button(crate::manage_localization::runtime_text("editor.policy_assignments.back")).clicked() { back = true; }
+                    if ui.add_enabled(counts.has_changes(), egui::Button::new(crate::manage_localization::runtime_text("editor.policy_assignments.apply"))).clicked() { apply = true; }
+                    if ui.button(crate::manage_localization::runtime_text("editor.policy_assignments.cancel_close")).clicked() { discard = true; }
                 });
             });
         if back { *confirmation_open = false; }
@@ -10018,7 +10018,7 @@ fn draw_playlist_add_policy_modal(
     let mut cancel = false;
     // The selection is stored independently of the visible filtered rows.
     // Existing memberships remain checked and cannot be removed here.
-    egui::Window::new(if add.playlist_id.is_some() { "Add Policies to Playlist" } else { "New Playlist" })
+    egui::Window::new(if add.playlist_id.is_some() { crate::manage_localization::runtime_text("editor.playlist_assignment.title") } else { crate::manage_localization::runtime_text("editor.playlist_assignment.new") })
         .id(egui::Id::new("editor_add_policy_to_playlist"))
         .order(egui::Order::Foreground)
         .collapsible(false)
@@ -10030,9 +10030,9 @@ fn draw_playlist_add_policy_modal(
             if add.choose_destination {
                 let mut create_new = add.playlist_id.is_none();
                 ui.horizontal(|ui| {
-                    ui.label("Destination:");
-                    ui.radio_value(&mut create_new, true, "New Playlist");
-                    ui.radio_value(&mut create_new, false, "Existing Playlist");
+                    ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.destination"));
+                    ui.radio_value(&mut create_new, true, crate::manage_localization::runtime_text("editor.playlist_assignment.new"));
+                    ui.radio_value(&mut create_new, false, crate::manage_localization::runtime_text("editor.playlist_assignment.existing"));
                 });
                 if create_new && add.playlist_id.is_some() {
                     add.playlist_id = None;
@@ -10056,8 +10056,8 @@ fn draw_playlist_add_policy_modal(
                             let previous_id = add.playlist_id;
                             egui::ComboBox::from_id_source("playlist_add_destination")
                                 .selected_text(if add.playlist_id.is_some() {
-                                    add.playlist_name.as_str()
-                                } else { "Select a playlist" })
+                                    add.playlist_name.clone()
+                                } else { crate::manage_localization::runtime_text("editor.playlist_assignment.select") })
                                 .show_ui(ui, |ui| {
                                     for playlist in &playlists {
                                         if ui.selectable_value(&mut add.playlist_id,
@@ -10090,7 +10090,7 @@ fn draw_playlist_add_policy_modal(
                 ui.separator();
             }
             ui.horizontal(|ui| {
-                ui.label("Playlist Name:");
+                ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.name"));
                 if add.playlist_id.is_some() {
                     ui.add_enabled(false, egui::TextEdit::singleline(&mut add.playlist_name).desired_width(360.0));
                 } else if ui.add(egui::TextEdit::singleline(&mut add.playlist_name).desired_width(360.0)).changed() {
@@ -10099,15 +10099,15 @@ fn draw_playlist_add_policy_modal(
             });
             if add.playlist_id.is_none() {
                 ui.horizontal(|ui| {
-                    ui.label("Description (optional):");
+                    ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.description"));
                     ui.text_edit_singleline(&mut add.description);
                 });
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label("Filter policy names / shader filenames:");
+                ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.filter"));
                 ui.text_edit_singleline(&mut add.filter);
-                ui.checkbox(&mut add.available_only, "Only policies not in playlist");
+                ui.checkbox(&mut add.available_only, crate::manage_localization::runtime_text("editor.playlist_assignment.not_in_playlist"));
             });
             let filter_lower = add.filter.to_lowercase();
             let visible: Vec<&PolicyDisplayRow> = policy_rows.iter().filter(|row| {
@@ -10122,7 +10122,7 @@ fn draw_playlist_add_policy_modal(
             let all_checked = !eligible.is_empty()
                 && eligible.iter().all(|id| add.selected_ids.contains(id));
             ui.separator();
-            ui.label(format!("Showing {} of {} policies", visible.len(), policy_rows.len()));
+            ui.label(editor_runtime_text_with_values("editor.playlist_assignment.showing", &[visible.len().to_string(), policy_rows.len().to_string()]));
             ui.separator();
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 egui::Grid::new("playlist_add_policies_grid")
@@ -10130,14 +10130,14 @@ fn draw_playlist_add_policy_modal(
                         let mut select_all = all_checked;
                         if ui.add_enabled(!eligible.is_empty(),
                             egui::Checkbox::new(&mut select_all, ""))
-                            .on_hover_text("Select or clear all available policies matching the current filter")
+                            .on_hover_text(crate::manage_localization::runtime_text("editor.playlist_assignment.toggle_visible"))
                             .changed() {
                             for id in &eligible {
                                 if select_all { add.selected_ids.insert(*id); }
                                 else { add.selected_ids.remove(id); }
                             }
                         }
-                        ui.strong("Policy / Shader"); ui.strong("Target"); ui.end_row();
+                        ui.strong(crate::manage_localization::runtime_text("editor.playlist_assignment.policy_shader")); ui.strong("Target"); ui.end_row();
                         for row in &visible {
                             let existing = add.existing_ids.contains(&row.policy_id);
                             let mut checked = add.selected_ids.contains(&row.policy_id);
@@ -10147,16 +10147,16 @@ fn draw_playlist_add_policy_modal(
                                 else { add.selected_ids.remove(&row.policy_id); }
                             }
                             let label = if existing {
-                                format!("{} — {}  [Already in playlist]", row.policy_key, row.filename)
+                                editor_runtime_text_with_values("editor.playlist_assignment.already_member", &[row.policy_key.to_string(), row.filename.to_string()])
                             } else {
                                 format!("{} — {}", row.policy_key, row.filename)
                             };
                             ui.label(label).on_hover_text(&row.full_path);
                             ui.label(match row.policy_target {
-                                PolicyTarget::Screensaver => "Screensaver",
-                                PolicyTarget::Wallpaper => "Wallpaper",
-                                PolicyTarget::Windowshader => "Windowshader",
-                                PolicyTarget::Unassigned => "Unassigned",
+                                PolicyTarget::Screensaver => crate::manage_localization::runtime_text("target.screensaver"),
+                                PolicyTarget::Wallpaper => crate::manage_localization::runtime_text("target.wallpaper"),
+                                PolicyTarget::Windowshader => crate::manage_localization::runtime_text("target.windowshader"),
+                                PolicyTarget::Unassigned => crate::manage_localization::runtime_text("target.unassigned"),
                             });
                             ui.end_row();
                         }
@@ -10164,18 +10164,17 @@ fn draw_playlist_add_policy_modal(
             });
             let pending = add.selected_ids.difference(&add.existing_ids).count();
             ui.separator();
-            ui.label(format!("{} existing members; {} new policies selected",
-                add.existing_ids.len(), pending));
+            ui.label(editor_runtime_text_with_values("editor.playlist_assignment.member_counts", &[add.existing_ids.len().to_string(), pending.to_string()]));
             if !add.validation_message.is_empty() {
                 ui.colored_label(egui::Color32::LIGHT_RED, &add.validation_message);
             }
             ui.horizontal(|ui| {
                 let creating = add.playlist_id.is_none();
                 let enabled = if creating { !add.playlist_name.trim().is_empty() } else { pending > 0 };
-                let button_text = if creating { "Create New Playlist" } else { "Add Selected Policies" };
+                let button_text = if creating { crate::manage_localization::runtime_text("editor.playlist_assignment.create") } else { crate::manage_localization::runtime_text("editor.playlist_assignment.apply") };
                 if ui.add_enabled(enabled, egui::Button::new(button_text))
                     .clicked() { apply = true; }
-                if ui.button("Cancel").clicked() { cancel = true; }
+                if ui.button(crate::manage_localization::runtime_text("common.cancel")).clicked() { cancel = true; }
             });
         });
 
@@ -10189,8 +10188,7 @@ fn draw_playlist_add_policy_modal(
             match crate::manage_playlists::add_policies(playlist_id, &policy_ids) {
                 Ok(result) => {
                     if let Some(id) = policy_ids.last() { *selected_playlist_policy_id = Some(*id); }
-                    *status_message = format!("Added {} policies to playlist ({} already present).",
-                        result.added, result.skipped_existing);
+                    *status_message = editor_runtime_text_with_values("editor.playlist_assignment.added", &[result.added.to_string(), result.skipped_existing.to_string()]);
                     *pending_add = None;
                 }
                 Err(error) => { add.validation_message = error; }
@@ -10203,8 +10201,7 @@ fn draw_playlist_add_policy_modal(
                 Ok(playlist_id) => {
                     *selected_playlist_id = Some(playlist_id);
                     *selected_playlist_policy_id = policy_ids.last().copied();
-                    *status_message = format!("Created playlist '{}' with {} policies.",
-                        add.playlist_name.trim(), policy_ids.len());
+                    *status_message = editor_runtime_text_with_values("editor.playlist_assignment.created", &[add.playlist_name.trim().to_owned(), policy_ids.len().to_string()]);
                     *pending_add = None;
                 }
                 Err(error) => { add.validation_message = error; }

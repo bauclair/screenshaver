@@ -211,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v31-maker-state-log-classification");
+    println!("[TRANSLATION AUDIT] Auditor revision: v36-developer-diagnostics-and-language-recovery");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -1541,12 +1541,28 @@ fn scan_file(
     suppressed_count: &mut usize,
     findings: &mut Vec<Finding>,
 ) {
+    // These modules are entered only by explicit developer test commands.
+    if path.ends_with("test_lyric_translation.rs") || path.ends_with("test_kde_wallpaper.rs") {
+        return;
+    }
     let mut in_block_comment = false;
     let is_maker_ui = path.ends_with("maker_ui.rs");
     let mut log_only_state_writer = false;
+    let is_wallpaper_control = path.ends_with("control_wallpaper.rs");
+    let mut in_wallpaper_protocol_test = false;
     let lines = text.lines().collect::<Vec<_>>();
 
     for (idx, raw) in lines.iter().enumerate() {
+        if is_wallpaper_control && raw.starts_with("pub(crate) fn run_protocol_tests()") {
+            // This explicit developer command emits diagnostic output in an isolated runtime.
+            in_wallpaper_protocol_test = true;
+        }
+        if in_wallpaper_protocol_test {
+            if *raw == "}" {
+                in_wallpaper_protocol_test = false;
+            }
+            continue;
+        }
         let mut line = raw.trim();
         if in_block_comment {
             if let Some(position) = line.find("*/") {
@@ -1856,6 +1872,56 @@ fn intentionally_invariant(
     direct_presentation: bool,
 ) -> bool {
     let t = s.trim();
+
+    if path.ends_with("editor_layout.rs")
+        && ((line.contains("on_hover_text(") && matches!(t, "🌐 EN" | "Language / Langue / Idioma"))
+            || (line.starts_with("eprintln!(") && t.starts_with("[{diagnostic} FONT] "))
+            || (line.contains("let name = format!(") && t == "screenshaver-fallback-{}"))
+    {
+        return true;
+    }
+
+
+    if path.ends_with("main.rs")
+        && t == "[WALLPAPER PROTOCOL TEST] FAILED: {error}"
+        && line.starts_with("eprintln!(")
+    {
+        return true;
+    }
+
+
+    if path.ends_with("maker_ui.rs") {
+        // Match both the literal and its use to keep other presentation text auditable.
+        let internal = match t {
+            "Discovery base retained" => line.contains(".expect("),
+            "initialize Maker modules" => line.contains("maker_library::initialize().expect("),
+            "maker_candidate_{}" => line.contains(".load_texture(format!("),
+            "smprj.tmp.{}" => line.contains(".with_extension("),
+            "third-party" => line.contains("library_expanded.insert("),
+            "save" => line.contains("pending_menu_command=Some("),
+            "choice" => line.starts_with(r#""choice"=>"#) || line.contains("ComboBox::from_id_salt("),
+            "color3" => line.starts_with(r#""color3"=>"#),
+            "maker.metadata.{}.{}" => line.contains("module.id, field"),
+            "description" | "uses" | "notes" => line.contains("maker_module_text(module,"),
+            r"\n" | r"\n{}" => line.contains(".join(") || line.contains("format!("),
+            "VmRSS:" => line.contains(r#"line.starts_with("VmRSS:")"#),
+            "Maker CPU qualification worker panicked" => line.contains("handle.join().expect("),
+            "{}: input={} output={} wall={:.3}s cpu={:.3}s peak_observed_rss={} KiB workers={}" =>
+                line.contains("let line=format!("),
+            "{}.smprj" => line.contains("format!("),
+            "Untitled" => line.contains(r#"*project_name="Untitled".into()"#)
+                || line.contains(r#"project_name.as_str() == "Untitled""#),
+            "Module source unavailable" => line.contains("let source = library.source("),
+            "{name} #{id}: {cost} (x{count})" | "{k:?}: {error}" | "{next:.2}" =>
+                line.contains("format!("),
+            "Screenshaver Maker" => true, // Product name.
+            _ => false,
+        };
+        if internal {
+            return true;
+        }
+    }
+
 
     if line.contains("include_str!") || line.contains("include_bytes!") {
         return true;

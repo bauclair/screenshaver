@@ -181,18 +181,18 @@ fn maker_record_recent_project(path:&std::path::Path)->Result<Vec<std::path::Pat
     recent.retain(|other|other!=&path);
     recent.insert(0,path);
     recent.truncate(MAKER_RECENT_PROJECT_LIMIT);
-    let state=maker_state_path().ok_or("HOME is not set")?;
-    let parent=state.parent().ok_or("Invalid Maker state path")?;
+    let state=maker_state_path().ok_or_else(|| maker_text("maker.audit.recent_home", "HOME is not set"))?;
+    let parent=state.parent().ok_or_else(|| maker_text("maker.audit.recent_state_path", "Invalid Maker state path"))?;
     std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
     let mut root=match std::fs::read_to_string(&state){
         Ok(contents)=>serde_json::from_str::<serde_json::Value>(&contents)
-            .map_err(|e|format!("Maker state JSON is invalid; not overwriting: {e}"))?,
+            .map_err(|e|maker_text("maker.audit.recent_state_json", "Maker state JSON is invalid; not overwriting: {0}").replace("{0}", &e.to_string()))?,
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>serde_json::json!({}),
         Err(e)=>return Err(e.to_string()),
     };
-    let object=root.as_object_mut().ok_or("Maker state JSON root is not an object")?;
+    let object=root.as_object_mut().ok_or_else(|| maker_text("maker.audit.recent_state_root", "Maker state JSON root is not an object"))?;
     let maker=object.entry("maker").or_insert_with(||serde_json::json!({}));
-    let maker=maker.as_object_mut().ok_or("Maker state 'maker' is not an object")?;
+    let maker=maker.as_object_mut().ok_or_else(|| maker_text("maker.audit.recent_state_maker", "Maker state 'maker' is not an object"))?;
     maker.insert("recent_projects".into(),serde_json::json!(recent));
     let bytes=serde_json::to_vec_pretty(&root).map_err(|e|e.to_string())?;
     use std::io::Write;
@@ -205,7 +205,7 @@ fn maker_record_recent_project(path:&std::path::Path)->Result<Vec<std::path::Pat
             Err(e)=>return Err(e.to_string()),
         }
     }
-    let (temp_path,mut file)=temporary.ok_or("Unable to allocate Maker state temporary file")?;
+    let (temp_path,mut file)=temporary.ok_or_else(|| maker_text("maker.audit.recent_temp_file", "Unable to allocate Maker state temporary file"))?;
     let result=(||->Result<(),String>{
         file.write_all(&bytes).map_err(|e|e.to_string())?;
         file.sync_all().map_err(|e|e.to_string())?;
@@ -1037,19 +1037,19 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
     fn visit(graph:&Graph,id:NodeId,seen:&mut std::collections::HashSet<NodeId>,
         active:&mut std::collections::HashSet<NodeId>,order:&mut Vec<NodeId>)->Result<(),String>{
         if seen.contains(&id){return Ok(())}
-        if !active.insert(id){return Err("Rendering deferred: cyclic safety dependency".into())}
-        if graph.node(id).is_none(){return Err("Rendering deferred: missing safety dependency".into())}
+        if !active.insert(id){return Err(maker_text("maker.audit.safety_cycle", "Rendering deferred: cyclic safety dependency"))}
+        if graph.node(id).is_none(){return Err(maker_text("maker.audit.safety_dependency", "Rendering deferred: missing safety dependency"))}
         for c in graph.connections.iter().filter(|c|c.to==id){visit(graph,c.from,seen,active,order)?;}
         active.remove(&id);seen.insert(id);order.push(id);Ok(())
     }
-    let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or("Missing output")?.id;
+    let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| maker_text("maker.audit.safety_output", "Missing output"))?.id;
     let mut order=Vec::new();
     visit(graph,out,&mut std::collections::HashSet::new(),&mut std::collections::HashSet::new(),&mut order)?;
     let mut profiles=HashMap::new();
     let mut amplified=false;
     for &id in &order {
-        let n=graph.node(id).ok_or("Missing safety dependency")?;
-        let profile=node_safety_profile(n).ok_or_else(||format!("Rendering deferred: unknown safety profile for {} (node {})",n.display_name(),id))?;
+        let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
+        let profile=node_safety_profile(n).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -1079,7 +1079,7 @@ const MAX_FRAME_WORK:u64=500_000_000;
 // official modules. Discovery and callable graphs retain the original ceiling.
 pub(crate) fn adaptive_preview_work(graph:&Graph)->Result<(u64,u64),String>{
     graph.validate_renderable()?;
-    if graph_source_cost(graph)>MAX_COMPILE_COST{return Err("Rendering deferred: source complexity budget".into())}
+    if graph_source_cost(graph)>MAX_COMPILE_COST{return Err(maker_text("maker.audit.source_budget", "Rendering deferred: source complexity budget"))}
     let (work,_)=safety_work_mode(graph,true)?;
     let reachable=graph.output_reachable_ids();
     let ordinary=graph.nodes.iter().filter(|n|reachable.contains(&n.id)).all(|n|
@@ -1096,8 +1096,8 @@ pub(crate) fn rendering_admission_with_limit(graph:&Graph,w:i32,h:i32,limit:u64)
 }
 fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Result<(),String>{
     graph.validate_renderable()?;
-    if w<=0 || h<=0{return Err("Preview dimensions unavailable".into())}
-    if graph_source_cost(graph)>MAX_COMPILE_COST{return Err("Rendering deferred: source complexity budget".into())}
+    if w<=0 || h<=0{return Err(maker_text("maker.audit.preview_dimensions", "Preview dimensions unavailable"))}
+    if graph_source_cost(graph)>MAX_COMPILE_COST{return Err(maker_text("maker.audit.source_budget", "Rendering deferred: source complexity budget"))}
     let (work,details)=safety_work_mode(graph,live)?;
     let frame=work.saturating_mul(w as u64).saturating_mul(h as u64);
     if frame>limit{
@@ -1105,7 +1105,7 @@ fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Resul
             let name=graph.node(*id).map(|n|n.display_name()).unwrap_or("Unknown");
             format!("{name} #{id}: {cost} (x{count})")
         }).collect::<Vec<_>>().join("; ");
-        return Err(format!("Rendering deferred: estimated frame work {frame} exceeds {limit} ({w}x{h}; {work} units/pixel); top contributors: {breakdown}; reduce complexity or preview size"))
+        return Err(maker_text("maker.audit.preview_frame_budget", "Rendering deferred: estimated frame work {0} exceeds {1} ({2}x{3}; {4} units/pixel); top contributors: {5}; reduce complexity or preview size").replace("{0}", &frame.to_string()).replace("{1}", &limit.to_string()).replace("{2}", &w.to_string()).replace("{3}", &h.to_string()).replace("{4}", &work.to_string()).replace("{5}", &breakdown))
     }
     Ok(())
 }
@@ -1113,14 +1113,14 @@ fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Resul
 pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
     rendering_admission(graph,192,108)?;
     graph.validate_renderable()?;
-    if graph.output_reachable_ids().iter().any(|id| graph.node(*id).is_some_and(|n| n.definition().category.eq_ignore_ascii_case("Test"))) { return Err("Test modules are excluded from shader candidate enumeration".into()); }
+    if graph.output_reachable_ids().iter().any(|id| graph.node(*id).is_some_and(|n| n.definition().category.eq_ignore_ascii_case("Test"))) { return Err(maker_text("maker.audit.discovery_test_module", "Test modules are excluded from shader candidate enumeration")); }
     let source_cost=graph_source_cost(graph);
     if source_cost>MAX_COMPILE_COST {
-        return Err(format!("Source complexity deferred: estimated cost {source_cost} exceeds {MAX_COMPILE_COST}"));
+        return Err(maker_text("maker.audit.discovery_source_budget", "Source complexity deferred: estimated cost {0} exceeds {1}").replace("{0}", &source_cost.to_string()).replace("{1}", &MAX_COMPILE_COST.to_string()));
     }
     let runtime_work=graph_compile_cost(graph);
     if runtime_work>MAX_ESTIMATED_RUNTIME_WORK {
-        return Err(format!("Runtime complexity deferred: estimated work {runtime_work} exceeds {MAX_ESTIMATED_RUNTIME_WORK}"));
+        return Err(maker_text("maker.audit.discovery_runtime_budget", "Runtime complexity deferred: estimated work {0} exceeds {1}").replace("{0}", &runtime_work.to_string()).replace("{1}", &MAX_ESTIMATED_RUNTIME_WORK.to_string()));
     }
     Ok(())
 }
@@ -1142,6 +1142,16 @@ const CPU_STAGE_BATCH:usize=256;
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum DiscoveryStage {Feasibility,Enumerate,Validate,Deduplicate,Qualify,Ready}
 impl DiscoveryStage {
+    fn display_name(self) -> String {
+        match self {
+            Self::Feasibility => maker_text("maker.audit.stage_feasibility", "0 Connection feasibility"),
+            Self::Enumerate => maker_text("maker.audit.stage_enumerate", "1 Enumeration"),
+            Self::Validate => maker_text("maker.audit.stage_validate", "2 Structural validation"),
+            Self::Deduplicate => maker_text("maker.audit.stage_deduplicate", "3 Deduplication"),
+            Self::Qualify => maker_text("maker.audit.stage_qualify", "4 Static qualification"),
+            Self::Ready => maker_text("maker.audit.stage_ready", "CPU stages complete"),
+        }
+    }
     fn name(self)->&'static str {match self {Self::Feasibility=>"0 Connection feasibility",Self::Enumerate=>"1 Enumeration",Self::Validate=>"2 Structural validation",Self::Deduplicate=>"3 Deduplication",Self::Qualify=>"4 Static qualification",Self::Ready=>"CPU stages complete"}}
 }
 fn discovery_cpu_seconds()->f64 {
@@ -1537,7 +1547,8 @@ impl ConnectionSearch {
         let cpu=(discovery_cpu_seconds()-self.cpu_started).max(0.0);
         let line=format!("{}: input={} output={} wall={:.3}s cpu={:.3}s peak_observed_rss={} KiB workers={}",
             self.stage.name(),input,output,wall,cpu,self.peak_rss_kib,self.workers);
-        crate::maker::operational_log(format_args!("[MAKER DISCOVERY STAGE] {line}"));self.reports.push(line);
+        crate::maker::operational_log(format_args!("[MAKER DISCOVERY STAGE] {line}"));
+        self.reports.push(maker_text("maker.audit.stage_report", "{0}: input={1} output={2} wall={3}s cpu={4}s peak_observed_rss={5} KiB workers={6}").replace("{0}", &self.stage.display_name()).replace("{1}", &input.to_string()).replace("{2}", &output.to_string()).replace("{3}", &format!("{wall:.3}")).replace("{4}", &format!("{cpu:.3}")).replace("{5}", &self.peak_rss_kib.to_string()).replace("{6}", &self.workers.to_string()));
         self.stage=next;self.cursor=0;self.started=Instant::now();
         self.cpu_started=discovery_cpu_seconds();self.peak_rss_kib=discovery_rss_kib();
     }
@@ -1607,7 +1618,7 @@ impl ConnectionSearch {
                 if let Some(enumerator)=self.canonical.as_ref(){
                     self.duplicates=0;
                     if let Err(error)=enumerator.save(){
-                        self.discovery_error=Some(format!("Cannot persist discovery checkpoint: {error}"));
+                        self.discovery_error=Some(maker_text("maker.audit.checkpoint_write", "Cannot persist discovery checkpoint: {0}").replace("{0}", &error.to_string()));
                         exhausted=true;
                     }
                 }
@@ -1704,7 +1715,7 @@ impl ConnectionSearch {
                     // Reverse push order because next_candidate_job() pops from the end.
                     for &index in chosen.iter().rev(){
                         let graph=self.raw[index].materialize(base);
-                        let name=format!("Connections: {} wires",graph.connections.len());
+                        let name=maker_text("maker.audit.wire_count_title", "Connections: {0} wires").replace("{0}", &graph.connections.len().to_string());
                         self.selected_jobs.push(CandidateJob{graph,name,
                             source_revision,connection_candidate:true});
                     }
@@ -2331,11 +2342,11 @@ impl MakerUi {
         );
         // Reuse the exact embedded Control Center logo and preserve its aspect ratio.
         let branding_image = image::load_from_memory(MAKER_BRANDING_IMAGE)
-            .map_err(|error| format!("Unable to decode Screenshaver branding image: {error}"))?
+            .map_err(|error| maker_text("maker.audit.branding_decode", "Unable to decode Screenshaver branding image: {0}").replace("{0}", &error.to_string()))?
             .to_rgba8();
         let (branding_width, branding_height) = branding_image.dimensions();
         if branding_width == 0 || branding_height == 0 {
-            return Err("Screenshaver branding image has invalid dimensions".into());
+            return Err(maker_text("maker.audit.branding_dimensions", "Screenshaver branding image has invalid dimensions"));
         }
         let branding_aspect_ratio = branding_width as f32 / branding_height as f32;
         let branding_texture = context.load_texture(
@@ -2461,7 +2472,7 @@ impl MakerUi {
     }
     fn reconstructed_candidate(&self,index:usize)->Result<Graph,String>{
         let base=self.candidate_base.as_ref().ok_or("Discovery snapshot missing")?;
-        let candidate=self.candidates.get(index).ok_or("Candidate no longer retained")?;
+        let candidate=self.candidates.get(index).ok_or_else(|| maker_text("maker.audit.candidate_gone", "Candidate no longer retained"))?;
         let mut graph=base.clone();
         if candidate.connection_candidate {
             graph.connections.clear();
@@ -2987,8 +2998,13 @@ impl MakerUi {
             }
             egui::TopBottomPanel::bottom("maker_footer").show(ctx,|ui|{
                 ui.horizontal_wrapped(|ui|{
-                    ui.label(format!("{}.smprj",project_name));ui.separator();
-                    ui.label("Batch 07 · field traversal + anchored parameter editor");ui.separator();
+                    let display_name = if project_path.is_none() && project_name.as_str() == "Untitled" {
+                        maker_text("maker.audit.untitled_project", "Untitled")
+                    } else {
+                        project_name.to_string()
+                    };
+                    ui.label(format!("{}.smprj",display_name));ui.separator();
+                    ui.label(maker_text("maker.audit.footer_batch", "Batch 07 · field traversal + anchored parameter editor"));ui.separator();
                     ui.label(maker_text("maker.dynamic.35", "Nodes: {0} / Connections: {1}").replace("{0}", &(graph.nodes.len()).to_string()).replace("{1}", &(graph.connections.len()).to_string()));ui.separator();
                     ui.monospace(maker_text("maker.audit.zoom", "Zoom: {0}%").replace("{0}", &format!("{:.0}", *canvas_zoom * 100.0)))
                         .on_hover_text(maker_text("maker.interface4.1", "Current Node Graph viewport zoom (100% = actual graph scale)"));
@@ -3208,10 +3224,7 @@ impl MakerUi {
                                 egui::vec2(pinpoint_column_width, ui.spacing().interact_size.y),
                                 egui::Sense::click(),
                             );
-                            let check = check.on_hover_text(format!(
-                                "Locate {} in graph ({} instance{})",
-                                module.name, occurrences.len(), if occurrences.len()==1 {""} else {"s"}
-                            ));
+                            let check = check.on_hover_text(maker_text("maker.audit.locate_module", "Locate {0} in graph (instances: {1})").replace("{0}", &module.name).replace("{1}", &occurrences.len().to_string()));
                             let side = 16.0_f32.min(indicator_rect.width()).min(indicator_rect.height());
                             let square = egui::Rect::from_center_size(
                                 indicator_rect.center(), egui::vec2(side, side),
@@ -3240,8 +3253,7 @@ impl MakerUi {
                                 *pinpoint_target = Some(target);
                                 *pinpoint_pulse = Some((target, Instant::now()));
                                 *selected = Some(target);
-                                *status = format!("Located {} #{} ({} instance{})",
-                                    module.name, target, occurrences.len(), if occurrences.len()==1 {""} else {"s"});
+                                *status = maker_text("maker.audit.located_module", "Located {0} #{1} (instances: {2})").replace("{0}", &module.name).replace("{1}", &target.to_string()).replace("{2}", &occurrences.len().to_string());
                             }
                         }
                         // Reuse the node-header palette so library and graph match.
@@ -3547,7 +3559,7 @@ impl MakerUi {
                     }
                     // Fixed left-hand slot: never participates in horizontal scrolling.
                     if let Some(index) = thumbnail_tab_index {
-                        if ui.selectable_label(index == active_tab_index, "Thumbnail").clicked() {
+                        if ui.selectable_label(index == active_tab_index, maker_text("maker.audit.thumbnail_tab", "Thumbnail")).clicked() {
                             requested_tab = Some(index);
                             ui.memory_mut(|memory| memory.request_focus(rail_focus_id));
                         }
@@ -3705,7 +3717,7 @@ impl MakerUi {
                             *orphan_restore_pending=true;
                             *candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;
                             *candidate_selected=None;
-                            *status=format!("Removed {} orphan module{}; thumbnails retained (click to restore)",removed.len(),if removed.len()==1{""}else{"s"});
+                            *status=maker_text("maker.audit.removed_orphans", "Orphan modules removed: {0}. Thumbnails retained (click to restore).").replace("{0}", &removed.len().to_string());
                         }
                         orphan_redo.clear();
                     }
@@ -3823,7 +3835,7 @@ impl MakerUi {
                         });
                     if *candidate_sort==6 {
                         let scored=candidates.iter().filter(|c|c.motion.is_some() || c.motion_failed).count();
-                        ui.small(format!("Motion analyzed: {scored} / {} retained (one candidate per frame)",candidates.len()));
+                        ui.small(maker_text("maker.audit.motion_progress", "Motion analyzed: {0} / {1} retained (one candidate per frame)").replace("{0}", &scored.to_string()).replace("{1}", &candidates.len().to_string()));
                     }
                     if !maker_discovery::randomized_mode() {
                         if ui.button(maker_text("maker.ui.c8b0bf3e4f02", "Reset Enumeration")).on_hover_text(maker_text("maker.ui.21c71f11d8a9", "Reset only the checkpoint for the selected minimum/maximum wire range. Other ranges and retained thumbnails are preserved.")).clicked(){
@@ -3877,8 +3889,7 @@ impl MakerUi {
                         ui.add(egui::ProgressBar::new(batch_progress as f32 / batch_size as f32)
                             .show_percentage()
                             .text(maker_text("maker.dynamic.37", "Discovery batch {0}: {1} / {2} states").replace("{0}", &(batch_number).to_string()).replace("{1}", &(batch_progress).to_string()).replace("{2}", &(batch_size).to_string())));
-                        ui.small(format!("Stage: {} · raw={} · validated={} · rejected={} · duplicates={} · CPU workers={}",
-                            search.stage.name(),search.raw.len(),search.qualified.len(),search.incomplete,search.duplicates,search.workers));
+                        ui.small(maker_text("maker.audit.discovery_stage", "Stage: {0} · raw={1} · validated={2} · rejected={3} · duplicates={4} · CPU workers={5}").replace("{0}", &search.stage.display_name()).replace("{1}", &search.raw.len().to_string()).replace("{2}", &search.qualified.len().to_string()).replace("{3}", &search.incomplete.to_string()).replace("{4}", &search.duplicates.to_string()).replace("{5}", &search.workers.to_string()));
                         if let Some(error)=&search.discovery_error {ui.colored_label(egui::Color32::RED,error);}
                         for report in &search.reports {ui.small(report);}
                     }
@@ -3895,10 +3906,7 @@ impl MakerUi {
                             }
 
                             ui.small(maker_text("maker.interface4.21", "CPU discovery complete: {0} selected graphs (raw storage ceiling: {1}). No GLSL generated.").replace("{0}", &(search.generated).to_string()).replace("{1}", &(MAX_RAW_GRAPHS).to_string()));
-                            ui.small(format!("Qualified: {} · deferred for complexity: {} · source score: {}..{} · runtime estimate: {}..{}",
-                                search.generated,search.deferred_complexity,
-                                if search.min_source_cost==u64::MAX {0}else{search.min_source_cost},search.max_source_cost,
-                                if search.min_runtime_cost==u64::MAX {0}else{search.min_runtime_cost},search.max_runtime_cost));
+                            ui.small(maker_text("maker.audit.discovery_qualified", "Qualified: {0} · deferred for complexity: {1} · source score: {2}..{3} · runtime estimate: {4}..{5}").replace("{0}", &search.generated.to_string()).replace("{1}", &search.deferred_complexity.to_string()).replace("{2}", &(if search.min_source_cost==u64::MAX {0}else{search.min_source_cost}).to_string()).replace("{3}", &search.max_source_cost.to_string()).replace("{4}", &(if search.min_runtime_cost==u64::MAX {0}else{search.min_runtime_cost}).to_string()).replace("{5}", &search.max_runtime_cost.to_string()));
                             if search.generated==0 {
                                 ui.colored_label(egui::Color32::YELLOW,maker_text("maker.interface4.13", "No candidates passed the source-size and runtime-risk guards; GPU evaluation is unavailable for this batch."));
                             }
@@ -3908,7 +3916,7 @@ impl MakerUi {
                         let total=(*candidate_evaluated+candidate_jobs.len()).max(1);
                         ui.add(egui::ProgressBar::new(*candidate_evaluated as f32/total as f32)
                             .text(maker_text("maker.dynamic.38", "Evaluated: {0} · rejected: {1} · retained: {2}").replace("{0}", &(*candidate_evaluated).to_string()).replace("{1}", &(*candidate_rejections).to_string()).replace("{2}", &(candidates.len()).to_string())));
-                        ui.small(format!("GLSL-capable: {} / {} · rejected: {} uniform · {} GLSL · {} render",*candidate_glsl_capable,*max_candidates,*candidate_uniform,*candidate_glsl_errors,*candidate_render_errors));
+                        ui.small(maker_text("maker.audit.discovery_glsl_rejections", "GLSL-capable: {0} / {1} · rejected: {2} uniform · {3} GLSL · {4} render").replace("{0}", &candidate_glsl_capable.to_string()).replace("{1}", &max_candidates.to_string()).replace("{2}", &candidate_uniform.to_string()).replace("{3}", &candidate_glsl_errors.to_string()).replace("{4}", &candidate_render_errors.to_string()));
                     }
                     if !candidate_notice.is_empty(){ui.small(candidate_notice.as_str());}
                     ui.label(maker_text("maker.interface4.20", "Visible: {0} · pending: {1}").replace("{0}", &(candidates.len()).to_string()).replace("{1}", &(candidate_jobs.len()).to_string()));
@@ -4058,7 +4066,7 @@ impl MakerUi {
                                     ui.small(if candidate.uses_callable_field {maker_text("maker.audit.callable_connected", "Callable field: connected")} else {maker_text("maker.audit.callable_none", "Callable field: none")});
                                 } else if *candidate_sort!=5 {
                                     ui.small(format!("{}: {:.1}%",match *candidate_sort {
-                                        1=>"Complexity",2=>"Contrast",3=>"Entropy",4=>"Vibrancy",_=>"Visual interest",
+                                        1=>maker_text("maker.audit.score_complexity", "Complexity"),2=>maker_text("maker.audit.score_contrast", "Contrast"),3=>maker_text("maker.audit.score_entropy", "Entropy"),4=>maker_text("maker.audit.score_vibrancy", "Vibrancy"),_=>maker_text("maker.ui.3973b56e8918", "Visual Interest"),
                                     },candidate_score(candidate,*candidate_sort)*100.0));
                                 }
                                 ui.horizontal(|ui|{
@@ -4746,7 +4754,7 @@ impl MakerUi {
                                         Ok(path)=>{repaired.insert(k,path);},
                                         Err(error)=>failures.push(format!("{k:?}: {error}")),
                                     },
-                                    None=>failures.push(format!("{k:?}: port geometry missing")),
+                                    None=>failures.push(maker_text("maker.audit.routing_port_geometry", "{0}: port geometry missing").replace("{0}", &format!("{k:?}"))),
                                 }
                             }
                             // Retain a previously computed path only for the same
@@ -4763,8 +4771,7 @@ impl MakerUi {
                             let visible=repaired.len();
                             *routes=repaired;
                             if !failures.is_empty() {
-                                *status=format!("Routing: {visible}/{} wires visible; {} failed. First: {}. Lane routing: {}",
-                                    graph.connections.len(),failures.len(),failures[0],separation_error);
+                                *status=maker_text("maker.audit.routing_summary", "Routing: {0}/{1} wires visible; {2} failed. First: {3}. Lane routing: {4}").replace("{0}", &visible.to_string()).replace("{1}", &graph.connections.len().to_string()).replace("{2}", &failures.len().to_string()).replace("{3}", &failures[0]).replace("{4}", &separation_error.to_string());
                             }
                         }
                     }
@@ -5037,7 +5044,7 @@ impl MakerUi {
                                 if code_wheel != egui::Vec2::ZERO {
                                     ui.scroll_with_delta(code_wheel);
                                 }
-                                ui.add(egui::Label::new(egui::RichText::new(source).monospace()).selectable(true));
+                                ui.add(egui::Label::new(egui::RichText::new(library.source(&module_id).map(str::to_owned).unwrap_or_else(|| maker_text("maker.audit.module_source_unavailable", "Module source unavailable"))).monospace()).selectable(true));
                             });
                         ui.separator();
                         ui.horizontal(|ui| {
@@ -5153,7 +5160,7 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 selected=selected.min(p.options.len().saturating_sub(1));
                 ui.label(&p.name);
                 egui::ComboBox::from_id_salt((node.id,&p.id,"choice"))
-                    .selected_text(p.options.get(selected).map(String::as_str).unwrap_or("Select"))
+                    .selected_text(p.options.get(selected).cloned().unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
                     .show_ui(ui,|ui|{
                         for (index,label) in p.options.iter().enumerate(){
                             ui.selectable_value(&mut selected,index,label);

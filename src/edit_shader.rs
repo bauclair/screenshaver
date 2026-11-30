@@ -1328,7 +1328,7 @@ fn run_empty_session_impl_with_assignments(
                 if editor_output.manage_assignments_open_requested {
                     match crate::assign_shader_policies::load_managed_assignments() {
                         Ok(rows) => edit_window.begin_manage_assignments(rows),
-                        Err(error) => edit_window.set_status_message(format!("Unable to load shader assignments: {error}")),
+                        Err(error) => edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error)),
                     }
                 }
                 if let Some(rows) = editor_output.manage_assignments_create_requested.as_ref() {
@@ -1338,14 +1338,14 @@ fn run_empty_session_impl_with_assignments(
                                 Ok(reloaded) => {
                                     config = reloaded.config;
                                     policy_display_rows = build_policy_display_rows(&config);
-                                    edit_window.set_status_message(format!("Shader policies updated: {} added, {} deleted. Verified backup: {}", counts.additions(), counts.deletions(), archive.display()));
+                                    edit_window.set_status_message(localized_edit!("editor.status.policies_updated", counts.additions(), counts.deletions(), archive.display()));
                                 }
-                                Err(error) => edit_window.set_status_message(format!("Policy changes committed ({} added, {} deleted); verified backup: {}. Refresh failed: {error}", counts.additions(), counts.deletions(), archive.display())),
+                                Err(error) => edit_window.set_status_message(localized_edit!("editor.status.policies_refresh_failed", counts.additions(), counts.deletions(), archive.display(), error)),
                             }
                         }
                         Err(error) => {
                             edit_window.begin_manage_assignments(rows.clone());
-                            edit_window.set_status_message(format!("Shader policy changes were not applied: {error}"));
+                            edit_window.set_status_message(localized_edit!("editor.status.policies_not_applied", error));
                         }
                     }
                 }
@@ -2747,8 +2747,7 @@ fn run_paths(
                     // Wallpaper availability slots. Do not silently map
                     // Windowshader to Wallpaper.
                     return Err(
-                        "Windowshader policy editing is not yet supported by this editor session"
-                            .to_string()
+                        localized_edit!("editor.status.windowshader_unsupported")
                     );
                 }
 
@@ -2914,7 +2913,7 @@ fn run_paths(
 
             let startup_status =
             match initial_editor_target {
-                Some(crate::editor_layout::PolicyTarget::Windowshader) => { "Windowshader policy selected; using Windowshader target settings.".to_string() },
+                Some(crate::editor_layout::PolicyTarget::Windowshader) => { localized_edit!("editor.status.windowshader_selected") },
 
                 Some(
                     crate::editor_layout::PolicyTarget::Wallpaper
@@ -3565,7 +3564,7 @@ fn run_paths(
                 if editor_output.manage_assignments_open_requested {
                     match crate::assign_shader_policies::load_managed_assignments() {
                         Ok(rows) => edit_window.begin_manage_assignments(rows),
-                        Err(error) => edit_window.set_status_message(format!("Unable to load shader assignments: {error}")),
+                        Err(error) => edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error)),
                     }
                 }
                 if let Some(rows) = editor_output.manage_assignments_create_requested.as_ref() {
@@ -3575,14 +3574,14 @@ fn run_paths(
                                 Ok(reloaded) => {
                                     config = reloaded.config;
                                     policy_display_rows = build_policy_display_rows(&config);
-                                    edit_window.set_status_message(format!("Shader policies updated: {} added, {} deleted. Verified backup: {}", counts.additions(), counts.deletions(), archive.display()));
+                                    edit_window.set_status_message(localized_edit!("editor.status.policies_updated", counts.additions(), counts.deletions(), archive.display()));
                                 }
-                                Err(error) => edit_window.set_status_message(format!("Policy changes committed ({} added, {} deleted); verified backup: {}. Refresh failed: {error}", counts.additions(), counts.deletions(), archive.display())),
+                                Err(error) => edit_window.set_status_message(localized_edit!("editor.status.policies_refresh_failed", counts.additions(), counts.deletions(), archive.display(), error)),
                             }
                         }
                         Err(error) => {
                             edit_window.begin_manage_assignments(rows.clone());
-                            edit_window.set_status_message(format!("Shader policy changes were not applied: {error}"));
+                            edit_window.set_status_message(localized_edit!("editor.status.policies_not_applied", error));
                         }
                     }
                 }
@@ -4780,7 +4779,7 @@ process_export_destination_browse_request(
                 if editor_output.manage_assignments_open_requested {
                     match crate::assign_shader_policies::load_managed_assignments() {
                         Ok(rows) => edit_window.begin_manage_assignments(rows),
-                        Err(error) => edit_window.set_status_message(format!("Unable to load shader assignments: {error}")),
+                        Err(error) => edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error)),
                     }
                 }
                 if let Some(rows) = editor_output.manage_assignments_create_requested.as_ref() {
@@ -4790,14 +4789,14 @@ process_export_destination_browse_request(
                                 Ok(reloaded) => {
                                     config = reloaded.config;
                                     policy_display_rows = build_policy_display_rows(&config);
-                                    edit_window.set_status_message(format!("Shader policies updated: {} added, {} deleted. Verified backup: {}", counts.additions(), counts.deletions(), archive.display()));
+                                    edit_window.set_status_message(localized_edit!("editor.status.policies_updated", counts.additions(), counts.deletions(), archive.display()));
                                 }
-                                Err(error) => edit_window.set_status_message(format!("Policy changes committed ({} added, {} deleted); verified backup: {}. Refresh failed: {error}", counts.additions(), counts.deletions(), archive.display())),
+                                Err(error) => edit_window.set_status_message(localized_edit!("editor.status.policies_refresh_failed", counts.additions(), counts.deletions(), archive.display(), error)),
                             }
                         }
                         Err(error) => {
                             edit_window.begin_manage_assignments(rows.clone());
-                            edit_window.set_status_message(format!("Shader policy changes were not applied: {error}"));
+                            edit_window.set_status_message(localized_edit!("editor.status.policies_not_applied", error));
                         }
                     }
                 }
@@ -5608,7 +5607,7 @@ process_export_destination_browse_request(
 
                                                                     let load_status =
                                                                     match new_editor_target {
-                                                                        Some(crate::editor_layout::PolicyTarget::Windowshader) => { "Windowshader policy selected; using Windowshader target settings.".to_string() },
+                                                                        Some(crate::editor_layout::PolicyTarget::Windowshader) => { localized_edit!("editor.status.windowshader_selected") },
 
                                                                         Some(
                                                                             crate::editor_layout::PolicyTarget::Wallpaper
@@ -6170,7 +6169,7 @@ process_export_destination_browse_request(
                                                                             }
 
                                                                             crate::editor_layout::PolicyTarget::Windowshader => {
-                                                                                "Windowshader policy editing is not available in this editing session.".to_string()
+                                                                                localized_edit!("editor.status.windowshader_unavailable")
                                                                             }
 
                                                                             crate::editor_layout::PolicyTarget::Unassigned => {
@@ -10764,8 +10763,8 @@ fn load_control_center_state() -> ControlCenterState {
 fn save_control_center_state(state: &ControlCenterState) -> Result<(), String> {
     let updated = serde_json::to_value(state).map_err(|error| error.to_string())?;
     crate::manage_runtime_state::update_state(|root| {
-        let destination = root.as_object_mut().ok_or("Runtime state root is not an object")?;
-        let source = updated.as_object().ok_or("Control Center state is not an object")?;
+        let destination = root.as_object_mut().ok_or_else(|| localized_edit!("editor.status.runtime_root"))?;
+        let source = updated.as_object().ok_or_else(|| localized_edit!("editor.status.control_state"))?;
         // Never replace Ordered-mode continuity with a stale Control Center snapshot.
         for key in ["recent_shaders", "policy_list", "window"] {
             if let Some(value) = source.get(key) {
@@ -11282,7 +11281,7 @@ fn save_control_configuration(
         ("Windowshader", control.windowshader_enabled, &control.windowshader_display, control.windowshader_single_policy_id),
     ] {
         if enabled && display == "single" && !policy_id.is_some_and(|id| id > 0) {
-            return Err(format!("{} Single mode requires a selected Shader Policy", target));
+            return Err(localized_edit!("editor.status.single_mode_policy", crate::manage_localization::runtime_text(match target { "Screensaver" => "target.screensaver", "Wallpaper" => "target.wallpaper", _ => "target.windowshader" })));
         }
     }
 
