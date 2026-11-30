@@ -135,14 +135,14 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
 
     let keys_path = src.join("localization_catalog/keys.rs");
     let locale_path = locale_module_path(&src, &locale)?;
-    let english = parse_key_catalog(&keys_path)?;
+    let english = parse_catalog(&keys_path, None)?;
     let translated = if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
         english
             .iter()
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<BTreeMap<_, _>>()
     } else {
-        parse_translation_catalog(&locale_path)?
+        parse_catalog(&locale_path, Some(&locale))?
     };
 
     let missing = english
@@ -150,13 +150,6 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         .filter(|key| !translated.contains_key(*key) && !locale_invariant_key(key))
         .cloned()
         .collect::<Vec<_>>();
-
-    let catalog_findings =
-        if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
-            Vec::new()
-        } else {
-            mixed_language_catalog_findings(&english, &translated)
-        };
 
     let source_inventory = source_inventory(&src)?;
     let active_graph = active_rust_files(&root, &src)?;
@@ -198,6 +191,15 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         }
         let text = fs::read_to_string(path)
             .map_err(|e| format!("Unable to read '{}': {}", path.display(), e))?;
+        let text = if path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("maker")) {
+            audit_maker_lookups(path, &text, &english, &mut findings);
+            maker_lookup_pattern().replace_all(&text, |capture: &regex::Captures<'_>| {
+                // Keep the line count stable for other literals on or after the same line.
+                capture[0].chars().map(|ch| if ch == '\n' { '\n' } else { ' ' }).collect::<String>()
+            }).into_owned()
+        } else {
+            text
+        };
         scan_file(
             path,
             &text,
@@ -209,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v28-localized-restore-parameter-precision");
+    println!("[TRANSLATION AUDIT] Auditor revision: v31-maker-state-log-classification");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -238,6 +240,12 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         }
     }
 
+    let (maker_defects, module_names) = audit_maker(&src, &locale, &english, &translated)?;
+    let catalog_findings = if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
+        Vec::new()
+    } else {
+        mixed_language_catalog_findings(&english, &translated, &module_names)
+    };
     println!("\nHIGH-CONFIDENCE MIXED-LANGUAGE REVIEW");
     if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
         println!("    not applicable to the English fallback catalog");
@@ -272,7 +280,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         .iter()
         .filter(|finding| finding.severity == Severity::Review)
         .count();
-    let actionable = actionable_source + missing.len();
+    let actionable = actionable_source + missing.len() + maker_defects;
 
     println!("\nDETERMINISTIC SUMMARY");
     let scanned_files = if requested_module_is_orphaned { 0 } else { files.len() };
@@ -285,6 +293,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     println!("    Definite source defects:   {}", actionable_source);
     println!("    Non-actionable review:     {}", review);
     println!("    Missing translations:      {}", missing.len());
+    println!("    Maker catalog defects:      {}", maker_defects);
     println!("    High-confidence mixed:     {}", catalog_findings.len());
     println!("    Actionable findings:       {}", actionable);
     println!(
@@ -628,54 +637,201 @@ fn locale_module_path(src: &Path, locale: &str) -> Result<PathBuf, String> {
     }
 }
 
-fn parse_key_catalog(path: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("Unable to read '{}': {}", path.display(), e))?;
-    let mut out = BTreeMap::new();
-    let mut key: Option<String> = None;
-    for line in text.lines() {
-        let t = line.trim();
-        if let Some(v) = field_string(t, "key:") {
-            key = Some(v);
-        }
-        if let Some(v) = field_string(t, "english_text:") {
-            if let Some(k) = key.take() {
-                out.insert(k, v);
-            }
-        }
-    }
-    if out.is_empty() {
-        Err(format!("No translation keys parsed from '{}'.", path.display()))
-    } else {
-        Ok(out)
+const QUOTED: &str = r#""(?:[^"\\]|\\.)*""#;
+const MAKER_METADATA_PREFIX: &str = "maker.metadata.";
+
+fn maker_lookup_pattern() -> regex::Regex {
+    regex::Regex::new(&format!(r"\bmaker_text\(\s*({QUOTED})\s*,\s*({QUOTED})\s*\)")).unwrap()
+}
+
+fn audit_maker_lookups(path: &Path, source: &str, english: &BTreeMap<String, String>, findings: &mut Vec<Finding>) {
+    for lookup in maker_lookup_pattern().captures_iter(source) {
+        let (Ok(key), Ok(fallback)) = (
+            serde_json::from_str::<String>(&lookup[1]),
+            serde_json::from_str::<String>(&lookup[2]),
+        ) else { continue };
+        let issue = match english.get(&key) {
+            None => "no canonical catalog key",
+            Some(original) if original != &fallback => "English fallback differs from catalog",
+            _ => continue,
+        };
+        findings.push(Finding {
+            severity: Severity::Actionable,
+            path: path.to_path_buf(),
+            line: source[..lookup.get(0).unwrap().start()].bytes().filter(|&byte| byte == b'\n').count() + 1,
+            text: format!("{key}: {issue}"),
+        });
     }
 }
 
-fn parse_translation_catalog(path: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("Unable to read '{}': {}", path.display(), e))?;
-    let mut out = BTreeMap::new();
-    let mut key: Option<String> = None;
-
-    for line in text.lines() {
-        let t = line.trim();
-
-        if let Some(value) = field_string(t, "key:") {
-            key = Some(value);
+fn parse_catalog(path: &Path, locale: Option<&str>) -> Result<BTreeMap<String, String>, String> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("Unable to read '{}': {error}", path.display()))?;
+    let record_type = if locale.is_some() { "FactoryTranslation" } else { "FactoryTranslationKey" };
+    let start = regex::Regex::new(&format!(r"(?m)^\s*{record_type}\s*\{{")).unwrap();
+    let fields = if locale.is_some() {
+        format!(r"locale:\s*(?P<locale>{QUOTED}),\s*key:\s*(?P<key>{QUOTED}),\s*translated_text:\s*(?P<value>{QUOTED})")
+    } else {
+        format!(r"key:\s*(?P<key>{QUOTED}),\s*english_text:\s*(?P<value>{QUOTED}),\s*translator_context:\s*{QUOTED}")
+    };
+    let record = regex::Regex::new(&format!(r"^\s*{fields}\s*,?\s*\}},")).unwrap();
+    let mut entries = BTreeMap::new();
+    for marker in start.find_iter(&source) {
+        let line = source[..marker.end()].lines().count();
+        let error = |detail: &str| format!("{}:{line}: {detail}", path.display());
+        let fields = record.captures(&source[marker.end()..])
+            .ok_or_else(|| error("malformed catalog record or string literal"))?;
+        let decode = |value: &str| {
+            serde_json::from_str::<String>(value)
+                .map_err(|cause| error(&format!("malformed catalog string escape: {cause}")))
+        };
+        if let Some(locale) = locale {
+            let actual = decode(&fields["locale"])?;
+            if !actual.eq_ignore_ascii_case(locale) {
+                return Err(error(&format!("expected locale {locale}, found {actual}")));
+            }
         }
+        let key = decode(&fields["key"])?;
+        let value = decode(&fields["value"])?;
+        if entries.insert(key.clone(), value).is_some() {
+            return Err(error(&format!("duplicate catalog key {key}")));
+        }
+    }
+    if entries.is_empty() {
+        return Err(format!("No catalog entries parsed from '{}'.", path.display()));
+    }
+    Ok(entries)
+}
 
-        if let Some(value) = field_string(t, "translated_text:") {
-            if let Some(current_key) = key.take() {
-                out.insert(current_key, value);
+fn maker_placeholder_signature(text: &str) -> Result<BTreeMap<&str, usize>, ()> {
+    let mut tokens = BTreeMap::new();
+    let mut text = text;
+    while let Some(index) = text.find(['{', '}']) {
+        let (brace, remaining) = text[index..].split_at(1);
+        if let Some(tail) = remaining.strip_prefix(brace) {
+            text = tail;
+        } else if brace == "{" {
+            let (name, tail) = remaining.split_once('}').ok_or(())?;
+            if !name.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_') {
+                return Err(());
+            }
+            *tokens.entry(name).or_insert(0) += 1;
+            text = tail;
+        } else {
+            return Err(());
+        }
+    }
+    Ok(tokens)
+}
+
+fn audit_maker(
+    src: &Path,
+    locale: &str,
+    english: &BTreeMap<String, String>,
+    translated: &BTreeMap<String, String>,
+) -> Result<(usize, BTreeSet<String>), String> {
+    let library_path = src.join("maker_library.rs");
+    let library = fs::read_to_string(&library_path)
+        .map_err(|error| format!("Unable to read '{}': {error}", library_path.display()))?;
+    let includes = regex::Regex::new(
+        r#"include_str!\(\s*"(\.\./assets/maker/modules/[^"]+\.smmod)"\s*\)"#,
+    ).unwrap();
+    let mut ids = BTreeSet::new();
+    let mut module_names = BTreeSet::new();
+    let mut invariant = BTreeSet::new();
+    let mut metadata = BTreeMap::new();
+    let mut defects = Vec::new();
+    for line in library.lines().filter(|line| !line.trim_start().starts_with("//")) {
+        for include in includes.captures_iter(line) {
+            let path = src.join(&include[1]);
+            let data = fs::read_to_string(&path)
+                .map_err(|error| format!("Unable to read '{}': {error}", path.display()))?;
+            let module = match crate::maker_module::Module::parse(&data, crate::maker_module::Trust::Official) {
+                Ok(module) => module,
+                Err(error) => {
+                    defects.push(format!("{}: invalid official module: {error}", path.display()));
+                    continue;
+                }
+            };
+            if !ids.insert(module.id.clone()) {
+                defects.push(format!("{}: duplicate official module ID {}", path.display(), module.id));
+                continue;
+            }
+            module_names.insert(module.name.clone());
+            invariant.extend([module.name, module.created_by]);
+            invariant.extend(module.attributed_to);
+            invariant.extend(module.inputs.into_iter().map(|port| port.name));
+            invariant.extend(module.outputs.into_iter().map(|port| port.name));
+            invariant.extend(module.parameters.into_iter().map(|parameter| parameter.name));
+            for (field, value) in [
+                ("description", module.description), ("uses", module.uses), ("notes", module.notes),
+            ] {
+                if !value.is_empty() {
+                    metadata.insert(format!("{MAKER_METADATA_PREFIX}{}.{field}", module.id), value);
+                }
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Err(format!("No official Maker modules found in '{}'.", library_path.display()));
+    }
+    for (key, value) in &metadata {
+        match english.get(key) {
+            None => defects.push(format!("{key}: missing canonical metadata key")),
+            Some(english) if english != value => defects.push(format!("{key}: English text differs from module definition")),
+            _ => {}
+        }
+    }
+    for key in english.keys().chain(translated.keys()).collect::<BTreeSet<_>>() {
+        if key.starts_with(MAKER_METADATA_PREFIX) && !metadata.contains_key(key) {
+            defects.push(format!("{key}: orphan metadata key"));
+        } else if key.starts_with("maker.") && !english.contains_key(key) {
+            defects.push(format!("{key}: locale key has no canonical English entry"));
+        }
+    }
+
+    let mut unchanged = Vec::new();
+    let maker_keys = english.keys().filter(|key| key.starts_with("maker."));
+    for key in maker_keys.chain(metadata.keys().filter(|key| !english.contains_key(*key))) {
+        let Some(original) = metadata.get(key).or_else(|| english.get(key)) else { continue };
+        let signature = maker_placeholder_signature(original);
+        if signature.is_err() {
+            defects.push(format!("{key}: malformed English placeholder"));
+        }
+        if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
+            continue;
+        }
+        match translated.get(key) {
+            None if !english.contains_key(key) => defects.push(format!("{key}: missing {locale} translation")),
+            None => {} // The general catalog audit reports this missing entry.
+            Some(value) if value.trim().is_empty() => defects.push(format!("{key}: blank {locale} translation")),
+            Some(value) => {
+                let translated_signature = maker_placeholder_signature(value);
+                if translated_signature.is_err() || (signature.is_ok() && signature != translated_signature) {
+                    defects.push(format!("{key}: malformed or mismatched {locale} placeholders"));
+                }
+                if value.trim() == original.trim() && !invariant.contains(original.trim()) {
+                    unchanged.push(key);
+                }
             }
         }
     }
 
-    if out.is_empty() {
-        Err(format!("No translations parsed from '{}'.", path.display()))
-    } else {
-        Ok(out)
+    println!("\nMAKER CATALOG AUDIT");
+    println!("    Official modules: {}", ids.len());
+    println!("    Nonempty official metadata fields: {}", metadata.len());
+    println!("    Technical names and creator attribution retain their original spelling.");
+    println!("    Third-party metadata is outside factory catalog coverage.");
+    for defect in &defects {
+        println!("    DEFECT: {defect}");
     }
+    for key in unchanged {
+        println!("    REVIEW: {key}: {locale} text is identical to English");
+    }
+    println!("    UI qualification: verify English, Spanish and French in Maker.");
+    println!("    Exercise category/workspace tooltips, parameters, metadata and project/discovery status.");
+    println!("    Inspect clipping and missing glyphs at the intended window sizes and display scaling.");
+    Ok((defects.len(), module_names))
 }
 
 fn online_catalog_audit(
@@ -1009,7 +1165,13 @@ fn google_reference_translation(
 fn mixed_language_catalog_findings(
     english: &BTreeMap<String, String>,
     translated: &BTreeMap<String, String>,
+    module_names: &BTreeSet<String>,
 ) -> Vec<CatalogFinding> {
+    const MODULE_MARKER: &str = "screenshavermodulemarker";
+    let mut names = module_names.iter().filter(|name| !name.is_empty()).collect::<Vec<_>>();
+    names.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let names = names.into_iter().map(|name| regex::escape(name)).collect::<Vec<_>>().join("|");
+    let protected = regex::Regex::new(&format!(r"\b(?:{names})\b")).expect("escaped Maker module names");
     let mut findings = Vec::new();
 
     for (key, english_text) in english {
@@ -1021,8 +1183,11 @@ fn mixed_language_catalog_findings(
             continue;
         };
 
-        let english_words = prose_words(english_text);
-        let translated_words = prose_words(translated_text);
+        // Keep a marker so words on opposite sides of a module name cannot form a new phrase.
+        let english_prose = protected.replace_all(english_text, MODULE_MARKER);
+        let translated_prose = protected.replace_all(translated_text, MODULE_MARKER);
+        let english_words = prose_words(&english_prose);
+        let translated_words = prose_words(&translated_prose);
 
         if english_words.is_empty() || translated_words.is_empty() {
             continue;
@@ -1063,7 +1228,7 @@ fn mixed_language_catalog_findings(
             for i in 0..=english_lower.len() - width {
                 let candidate = &english_lower[i..i + width];
 
-                if candidate
+                if candidate.iter().any(|word| word == MODULE_MARKER) || candidate
                     .iter()
                     .all(|word| permitted_cross_locale_word(word))
                 {
@@ -1354,13 +1519,6 @@ fn permitted_cross_locale_word(word: &str) -> bool {
     )
 }
 
-fn field_string(line: &str, prefix: &str) -> Option<String> {
-    let rest = line.strip_prefix(prefix)?.trim();
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.rfind('"')?;
-    Some(rest[..end].replace("\\\"", "\"").replace("\\n", "\n"))
-}
-
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     for entry in fs::read_dir(dir)
         .map_err(|e| format!("Unable to read '{}': {}", dir.display(), e))?
@@ -1384,6 +1542,8 @@ fn scan_file(
     findings: &mut Vec<Finding>,
 ) {
     let mut in_block_comment = false;
+    let is_maker_ui = path.ends_with("maker_ui.rs");
+    let mut log_only_state_writer = false;
     let lines = text.lines().collect::<Vec<_>>();
 
     for (idx, raw) in lines.iter().enumerate() {
@@ -1403,11 +1563,29 @@ fn scan_file(
         if line.starts_with("//") {
             continue;
         }
+        if is_maker_ui {
+            if *raw == "}" {
+                log_only_state_writer = false;
+            }
+            // Both callers send these state-write errors directly to the operational log.
+            if raw.starts_with("fn maker_save_preview_height(")
+                || raw.starts_with("fn maker_save_discovery_settings(")
+            {
+                log_only_state_writer = true;
+            }
+        }
         if contains_localization_call(line) {
             continue;
         }
 
         for literal in string_literals(line) {
+            if is_maker_ui && (log_only_state_writer
+                || (literal.starts_with("[MAKER ")
+                    && line.contains("crate::maker::operational_log(format_args!(")))
+            {
+                *suppressed_count += 1;
+                continue;
+            }
             // Single-word UI labels such as "Description" are still presentation text, but
             // candidate admission must remain tied closely to the literal itself.  A broad
             // nearby-UI window admits localization keys, widget IDs, format-only strings, and

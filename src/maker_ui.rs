@@ -1560,7 +1560,7 @@ impl ConnectionSearch {
                         self.transition(DiscoveryStage::Enumerate,input,output);
                     }
                     Err(error)=>{
-                        self.discovery_error=Some(format!("Unable to start canonical enumeration: {error}. Use Reset Enumeration to discard an incompatible checkpoint."));
+                        self.discovery_error=Some(maker_text("maker.audit.enum_start_failed", "Unable to start canonical enumeration: {0}. Use Reset Enumeration to discard an incompatible checkpoint.").replace("{0}", &error.to_string()));
                         self.transition(DiscoveryStage::Ready,input,0);
                     }
                 }
@@ -1573,13 +1573,13 @@ impl ConnectionSearch {
                     && batch<128 && Instant::now()<deadline {
                     let next=match self.canonical.as_mut() {
                         Some(enumerator)=>enumerator.next_edges(),
-                        None=>Err("Canonical enumerator is missing".into()),
+                        None=>Err(maker_text("maker.audit.enum_missing", "Canonical enumerator is missing")),
                     };
                     let edges=match next {
                         Ok(Some(edges))=>edges,
                         Ok(None)=>{exhausted=true;break},
                         Err(error)=>{
-                            self.discovery_error=Some(format!("Canonical enumeration stopped: {error}"));
+                            self.discovery_error=Some(maker_text("maker.audit.enum_stopped", "Canonical enumeration stopped: {0}").replace("{0}", &error.to_string()));
                             exhausted=true;break;
                         }
                     };
@@ -1720,10 +1720,10 @@ impl ConnectionSearch {
 
 
 fn apply_connection_candidate(graph:&mut Graph,candidate:&Candidate,base:&Graph)->Result<(),String>{
-    if graph.nodes.len()!=base.nodes.len() {return Err("Modules changed; rediscover connections".into())}
+    if graph.nodes.len()!=base.nodes.len() {return Err(maker_text("maker.audit.modules_changed", "Modules changed; rediscover connections"))}
     for node in &graph.nodes {
         if base.node(node.id).is_none_or(|original|original.module_id!=node.module_id){
-            return Err("Modules changed; rediscover connections".into())
+            return Err(maker_text("maker.audit.modules_changed", "Modules changed; rediscover connections"))
         }
     }
     let mut proposed=graph.clone();
@@ -1736,10 +1736,10 @@ fn apply_connection_candidate(graph:&mut Graph,candidate:&Candidate,base:&Graph)
 }
 
 fn apply_candidate(graph:&mut Graph,candidate:&Candidate)->Result<(),String>{
-    if graph.nodes.len()!=candidate.parameters.len(){return Err("Candidate graph no longer matches project".into())}
-    if graph.connections!=candidate.connections{return Err("Project connections changed; regenerate candidates".into())}
+    if graph.nodes.len()!=candidate.parameters.len(){return Err(maker_text("maker.audit.candidate_graph", "Candidate graph no longer matches project"))}
+    if graph.connections!=candidate.connections{return Err(maker_text("maker.audit.connections_changed", "Project connections changed; regenerate candidates"))}
     for node in &graph.nodes {
-        if !candidate.parameters.contains_key(&node.id) || candidate.modules.get(&node.id)!=Some(&node.module_id){return Err("Project modules changed; regenerate candidates".into())}
+        if !candidate.parameters.contains_key(&node.id) || candidate.modules.get(&node.id)!=Some(&node.module_id){return Err(maker_text("maker.audit.project_modules_changed", "Project modules changed; regenerate candidates"))}
     }
     for node in &mut graph.nodes {
         let mut next=candidate.parameters[&node.id].clone();
@@ -1763,12 +1763,12 @@ fn maker_projects_dir()->Result<std::path::PathBuf,String>{
 fn maker_project_path(path:&std::path::Path)->Result<std::path::PathBuf,String>{
     let name=path.file_name().and_then(|n|n.to_str()).ok_or("Enter a project filename")?;
     if name.is_empty() || name=="." || name==".." || name.chars().any(|c|c.is_control()) {
-        return Err("Invalid project filename".into());
+        return Err(maker_text("maker.audit.invalid_project_filename", "Invalid project filename"));
     }
     let mut result=path.to_path_buf();
     if result.extension().is_none(){result.set_extension("smprj");}
     if result.extension().and_then(|s|s.to_str())!=Some("smprj") {
-        return Err("Maker projects must use the .smprj extension".into());
+        return Err(maker_text("maker.audit.project_extension", "Maker projects must use the .smprj extension"));
     }
     Ok(result)
 }
@@ -1793,14 +1793,14 @@ impl MakerProjectBrowser {
     fn change_directory(&mut self,path:std::path::PathBuf){
         match std::fs::canonicalize(&path){
             Ok(p) if p.is_dir()=>{self.directory=p;self.overwrite=None;self.error=None;},
-            Ok(_)=>self.error=Some("Not a directory".into()),
+            Ok(_)=>self.error=Some(maker_text("maker.audit.not_directory", "Not a directory")),
             Err(e)=>self.error=Some(maker_text("maker.dynamic.26", "Cannot open directory: {0}").replace("{0}", &(e).to_string())),
         }
     }
     fn selected_path(&self)->Result<std::path::PathBuf,String>{
         let name=self.filename.trim();
         if name.is_empty() || name=="." || name==".." || name.contains('/') || name.contains('\\') {
-            return Err("Enter a filename without path separators".into());
+            return Err(maker_text("maker.audit.filename_separators", "Enter a filename without path separators"));
         }
         maker_project_path(&self.directory.join(name))
     }
@@ -1809,7 +1809,7 @@ impl MakerProjectBrowser {
 fn maker_save_project(graph:&Graph,path:&std::path::Path)->Result<(),String>{
     use std::io::Write;
     let path=maker_project_path(path)?;
-    let dir=path.parent().ok_or("Invalid projects directory")?;
+    let dir=path.parent().ok_or_else(|| maker_text("maker.audit.bad_project_directory", "Invalid projects directory"))?;
     std::fs::create_dir_all(dir).map_err(|e|e.to_string())?;
     let data=serde_json::to_vec_pretty(&serde_json::json!({
         "format":"screenshaver-maker-project", "version":1,
@@ -1831,7 +1831,7 @@ fn maker_load_project(path:&std::path::Path)->Result<Graph,String>{
     let bytes=std::fs::read(&path).map_err(|e|e.to_string())?;
     let value:serde_json::Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
     if value["format"].as_str()!=Some("screenshaver-maker-project") || value["version"].as_u64()!=Some(1){
-        return Err("Unsupported Maker project format or version".into());
+        return Err(maker_text("maker.audit.unsupported_project", "Unsupported Maker project format or version"));
     }
     let wire=&value["graph"];
     let mut graph=crate::maker::graph_from_wire(wire)?;
@@ -2296,9 +2296,9 @@ impl MakerUi {
         self.saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&self.graph));
         self.preview_active=true;
         let unresolved:Vec<_>=self.graph.nodes.iter().filter(|n|n.unresolved()).collect();
-        self.status=if unresolved.is_empty(){format!("Opened project {}",self.project_name)}else{
+        self.status=if unresolved.is_empty(){maker_text("maker.audit.opened", "Opened project {0}").replace("{0}", &(self.project_name).to_string())}else{
             let invalid=unresolved.iter().filter(|n|n.invalid_reason.is_some()).count();
-            format!("Project opened with {} unresolved modules (Missing {}, Invalid {})",unresolved.len(),unresolved.len()-invalid,invalid)
+            maker_text("maker.audit.opened_unresolved", "Project opened with {0} unresolved modules (Missing {1}, Invalid {2})").replace("{0}", &(unresolved.len()).to_string()).replace("{1}", &(unresolved.len()-invalid).to_string()).replace("{2}", &(invalid).to_string())
         };
     }
     pub fn with_candidate_epoch<R>(&mut self,epoch:u64,f:impl FnOnce(&mut Self)->R)->Option<R>{
@@ -2346,7 +2346,7 @@ impl MakerUi {
         );
         Ok(Self{inactive_tabs:Vec::new(),close_all_running:false,active_tab:0,project_tab_scroll_x:0.0,project_open:true,next_tab_epoch:1,context,painter,events:Vec::new(),pointer:egui::Pos2::ZERO,
             modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,
-            status:"Click an output port, then a compatible input port".into(),menu_icon,branding_texture,branding_aspect_ratio,open:true,
+            status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],routing_undo:Vec::new(),routing_redo:Vec::new(),candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
@@ -2358,11 +2358,11 @@ impl MakerUi {
         let (index,save)=self.pending_glsl_export.take()?;
         let graph=match self.reconstructed_candidate(index) {
             Ok(graph)=>graph,
-            Err(error)=>{self.candidate_notice=format!("Candidate reconstruction failed: {error}");return None;}
+            Err(error)=>{self.candidate_notice=maker_text("maker.audit.candidate_reconstruction", "Candidate reconstruction failed: {0}").replace("{0}", &error.to_string());return None;}
         };
         match crate::maker_compiler::fragment_source(&graph) {
             Ok(source)=>Some((source,save)),
-            Err(error)=>{self.candidate_notice=format!("GLSL generation failed: {error}");None}
+            Err(error)=>{self.candidate_notice=maker_text("maker.dynamic.22", "GLSL generation failed: {0}").replace("{0}", &error.to_string());None}
         }
     }
     pub fn glsl_export_result(&mut self,message:String){self.candidate_notice=message;}
@@ -2488,7 +2488,7 @@ impl MakerUi {
         let name=self.candidates.get(index)?.name.clone();
         match self.reconstructed_candidate(index){
             Ok(graph)=>Some((index,graph,name)),
-            Err(error)=>{self.analysis=Some(CandidateAnalysis{name,lines:vec![format!("Graph reconstruction failed: {error}")]});None}
+            Err(error)=>{self.analysis=Some(CandidateAnalysis{name,lines:vec![maker_text("maker.audit.graph_reconstruction", "Graph reconstruction failed: {0}").replace("{0}", &error.to_string())]});None}
         }
     }
     pub fn receive_analysis(&mut self,index:usize,analysis:CandidateAnalysis){
@@ -2662,14 +2662,22 @@ impl MakerUi {
                     self.candidate_notice=maker_text("maker.dynamic.39", "GLSL target reached: {0} / {1} capable; thumbnails retained: {2}").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string()).replace("{2}", &(self.candidates.len()).to_string());
                     crate::maker::operational_log(format_args!("[MAKER DISCOVERY TARGET] reached capable={} retained={}",self.candidate_glsl_capable,self.candidates.len()));
                 } else if search.examined<search.max_enumerations {
-                    self.candidate_notice=format!("{} after {} GLSL-capable candidates",if maker_discovery::randomized_mode(){"Randomized sampling reached retry limit"}else{"Canonical enumeration exhausted"},self.candidate_glsl_capable);
+                    self.candidate_notice=if maker_discovery::randomized_mode() {
+                        maker_text("maker.audit.retry_limit", "Randomized sampling reached retry limit after {0} GLSL-capable candidates").replace("{0}", &(self.candidate_glsl_capable).to_string())
+                    } else {
+                        maker_text("maker.audit.canonical_exhausted", "Canonical enumeration exhausted after {0} GLSL-capable candidates").replace("{0}", &(self.candidate_glsl_capable).to_string())
+                    };
                     crate::maker::operational_log(format_args!("[MAKER DISCOVERY TARGET] exhausted capable={}",self.candidate_glsl_capable));
                 } else if search.generated==0 && (search.examined==0 || maker_discovery::randomized_mode()) {
-                    self.candidate_notice="Discovery stopped: no progress in last batch".into();
+                    self.candidate_notice=maker_text("maker.audit.no_progress", "Discovery stopped: no progress in last batch");
                 } else if maker_discovery::randomized_mode() && std::env::var_os("SCREENSHAVER_MAKER_DISCOVERY_SEED").is_some(){
-                    self.candidate_notice="Fixed-seed randomized batch complete".into();
+                    self.candidate_notice=maker_text("maker.audit.fixed_seed_complete", "Fixed-seed randomized batch complete");
                 } else if let Some(base)=self.candidate_base.as_ref(){
-                    self.candidate_notice=format!("GLSL-capable: {} / {}; {}",self.candidate_glsl_capable,self.max_candidates,if maker_discovery::randomized_mode(){"starting fresh randomized batch"}else{"resuming canonical checkpoint"});
+                    self.candidate_notice=if maker_discovery::randomized_mode() {
+                        maker_text("maker.audit.resume_random", "GLSL-capable: {0} / {1}; starting fresh randomized batch").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string())
+                    } else {
+                        maker_text("maker.audit.resume_canonical", "GLSL-capable: {0} / {1}; resuming canonical checkpoint").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string())
+                    };
                     self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections);
                 }
             }
@@ -2810,8 +2818,8 @@ impl MakerUi {
                             *analysis_request=None;
                             *analysis=None;
                             match maker_discovery::ProductionEnumeration::reset_checkpoint_for_range(*min_wire_connections,*max_wire_connections){
-                                Ok(())=>*candidate_notice=format!("Enumeration reset for {}–{} wire connections. Click Start Discovery to begin again; other checkpoints and thumbnails are preserved.", *min_wire_connections,*max_wire_connections),
-                                Err(error)=>*candidate_notice=format!("Enumeration reset failed: {error}"),
+                                Ok(())=>*candidate_notice=maker_text("maker.audit.reset_complete", "Enumeration reset for {0}–{1} wire connections. Click Start Discovery to begin again; other checkpoints and thumbnails are preserved.").replace("{0}", &(*min_wire_connections).to_string()).replace("{1}", &(*max_wire_connections).to_string()),
+                                Err(error)=>*candidate_notice=maker_text("maker.audit.reset_failed", "Enumeration reset failed: {0}").replace("{0}", &(error).to_string()),
                             }
                             *reset_enumeration_confirm=false;
                         }
@@ -2821,7 +2829,7 @@ impl MakerUi {
             if let Some(browser)=project_dialog.as_mut() {
                 let mut close=false;
                 let mut completed:Option<(std::path::PathBuf,Option<Graph>)>=None;
-                egui::Window::new(if browser.save{"Save Maker Project"}else{"Open Maker Project"})
+                egui::Window::new(if browser.save{maker_text("maker.audit.save_dialog", "Save Maker Project")}else{maker_text("maker.audit.open_dialog", "Open Maker Project")})
                     .id(egui::Id::new("maker_project_file_browser"))
                     // The Inspector and scrollbar widgets intentionally use Foreground
                     // layers to prevent node hit-test interception. The project browser
@@ -2851,7 +2859,7 @@ impl MakerUi {
                             Ok(entries)=>{
                                 egui::ScrollArea::vertical().max_height(310.0).show(ui,|ui|{
                                     for (name,is_dir) in entries {
-                                        let label=if is_dir{format!("[Folder] {name}")}else{name.clone()};
+                                        let label=if is_dir{maker_text("maker.audit.folder_label", "[Folder] {0}").replace("{0}", &name)}else{name.clone()};
                                         let selected=!is_dir && browser.filename==name;
                                         let response=ui.selectable_label(selected,label);
                                         if response.clicked(){
@@ -2877,7 +2885,7 @@ impl MakerUi {
                             ui.add(egui::TextEdit::singleline(&mut browser.filename).desired_width(400.0));
                         });
                         if let Some(path)=browser.overwrite.clone(){
-                            ui.colored_label(egui::Color32::YELLOW,format!("Overwrite existing project {}?",path.display()));
+                            ui.colored_label(egui::Color32::YELLOW,maker_text("maker.audit.overwrite", "Overwrite existing project {0}?").replace("{0}", &(path.display()).to_string()));
                             ui.horizontal(|ui|{
                                 if ui.button(maker_text("maker.ui.421c37653ead", "Confirm Overwrite")).clicked(){
                                     match maker_save_project(graph,&path){
@@ -2932,7 +2940,7 @@ impl MakerUi {
                     if was_open {
                         match maker_record_recent_project(&path){
                             Ok(updated)=>*recent_projects=updated,
-                            Err(e)=>*status=format!("Opened project {}, but recent-project history could not be saved: {e}",path.display()),
+                            Err(e)=>*status=maker_text("maker.audit.recent_history_failed", "Opened project {0}, but recent-project history could not be saved: {1}").replace("{0}", &(path.display()).to_string()).replace("{1}", &(e).to_string()),
                         }
                     }
                     if !was_open {*project_path=Some(path);}
@@ -2982,7 +2990,7 @@ impl MakerUi {
                     ui.label(format!("{}.smprj",project_name));ui.separator();
                     ui.label("Batch 07 · field traversal + anchored parameter editor");ui.separator();
                     ui.label(maker_text("maker.dynamic.35", "Nodes: {0} / Connections: {1}").replace("{0}", &(graph.nodes.len()).to_string()).replace("{1}", &(graph.connections.len()).to_string()));ui.separator();
-                    ui.monospace(format!("Zoom: {:.0}%", *canvas_zoom * 100.0))
+                    ui.monospace(maker_text("maker.audit.zoom", "Zoom: {0}%").replace("{0}", &format!("{:.0}", *canvas_zoom * 100.0)))
                         .on_hover_text(maker_text("maker.interface4.1", "Current Node Graph viewport zoom (100% = actual graph scale)"));
                     ui.separator();
                     // Graph coordinates use logical graph pixels: they are stable
@@ -2990,19 +2998,19 @@ impl MakerUi {
                     // is reported only while it is inside the graph canvas.
                     if canvas_rect.is_positive() && canvas_rect.contains(pointer_position) {
                         let graph_position=(pointer_position-canvas_rect.min-*canvas_pan)/ *canvas_zoom;
-                        ui.monospace(format!("Cursor X: {:.0}  Y: {:.0} px",graph_position.x,graph_position.y));
+                        ui.monospace(maker_text("maker.audit.cursor_position", "Cursor X: {0}  Y: {1} px").replace("{0}", &format!("{:.0}",graph_position.x)).replace("{1}", &format!("{:.0}",graph_position.y)));
                     } else {
-                        ui.monospace("Cursor X: —  Y: — px");
+                        ui.monospace(maker_text("maker.audit.cursor_absent", "Cursor X: —  Y: — px"));
                     }
                     ui.separator();
                     // Workspace extents, not the bounding box of placed nodes:
                     // users can scroll into empty space and extend these limits.
                     let graph_width=(workspace_max[0]-workspace_min[0]).max(0.0);
                     let graph_height=(workspace_max[1]-workspace_min[1]).max(0.0);
-                    ui.monospace(format!("Graph X: {:.0}  Y: {:.0} px",graph_width,graph_height))
+                    ui.monospace(maker_text("maker.audit.graph_dimensions", "Graph X: {0}  Y: {1} px").replace("{0}", &format!("{:.0}",graph_width)).replace("{1}", &format!("{:.0}",graph_height)))
                         .on_hover_text(maker_text("maker.interface4.2", "Current expandable graph workspace width × height in logical graph pixels; expands as you navigate"));
                     ui.separator();
-                    if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,format!("GLSL: {}",e));}
+                    if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.audit.preview_glsl", "GLSL: {0}").replace("{0}", &e.to_string()));}
                     else if let Some(warning)=resolution_warning{ui.colored_label(egui::Color32::from_rgb(255,190,70),warning);}
                     else{ui.label(status.as_str());}
                 });
@@ -3041,7 +3049,7 @@ impl MakerUi {
                     routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
                     candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;*candidate_base=None;
                     candidate_undo.clear();*candidate_selected=None;candidate_notice.clear();
-                    *status=format!("Added {added} modules without connections");
+                    *status=maker_text("maker.audit.added_bulk", "Added {0} modules without connections").replace("{0}", &added.to_string());
                     }
                 });
                 // Search is a temporary view: category expansion state is never changed
@@ -3243,9 +3251,9 @@ impl MakerUi {
                         ).on_hover_ui(|ui| {
                             ui.set_max_width(350.0);
                             if is_unresolved {
-                                ui.strong(format!("{} (unknown)",module.name));
-                                ui.label(format!("Module ID: {}",module.id));
-                                ui.colored_label(egui::Color32::LIGHT_RED,"Module definition missing or invalid; saved graph data retained");
+                                ui.strong(maker_text("maker.audit.unknown_module", "{0} (unknown)").replace("{0}", &module.name));
+                                ui.label(maker_text("maker.audit.module_id", "Module ID: {0}").replace("{0}", &module.id));
+                                ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.audit.missing_module", "Module definition missing or invalid; saved graph data retained"));
                             }else{module_library_tooltip(ui, module);}
                         });
                         ui.painter().text(
@@ -3258,7 +3266,7 @@ impl MakerUi {
                     if add_response.clicked() && !is_unresolved{
                         let count=graph.nodes.len();
                         match graph.add(&module.id,[80.0+(count%3) as f32*45.0,180.0+(count%4) as f32*42.0]){
-                            Ok(id)=>{*selected=Some(id);*status=format!("Added {} #{}",module.name,id);},
+                            Ok(id)=>{*selected=Some(id);*status=maker_text("maker.audit.module_added", "Added {0} #{1}").replace("{0}", &module.name).replace("{1}", &id.to_string());},
                             Err(e)=>*status=e,
                         }
                     }
@@ -3278,11 +3286,11 @@ impl MakerUi {
                     routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
                     candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;*candidate_base=None;
                     candidate_undo.clear();*candidate_selected=None;candidate_notice.clear();
-                    *status=format!("Added {added} {display} modules without connections");
+                    *status=maker_text("maker.audit.added_category", "Added {0} {1} modules without connections").replace("{0}", &added.to_string()).replace("{1}", &display);
                 }
                     }); // category scroll area
                 ui.separator();ui.small(maker_text("maker.interface4.6", "Drag from an output port to a compatible input, or click output then input. Outputs support fan-out; each input has one source."));
-                if let Some((id,port))=*pending{ui.label(format!("Source: node #{id}, port {port}"));if ui.button(maker_text("maker.ui.404cc165561c", "Cancel connection")).clicked(){*pending=None;*dragging_wire=None;}}
+                if let Some((id,port))=*pending{ui.label(maker_text("maker.audit.connection_source", "Source: node #{0}, port {1}").replace("{0}", &id.to_string()).replace("{1}", &port.to_string()));if ui.button(maker_text("maker.ui.404cc165561c", "Cancel connection")).clicked(){*pending=None;*dragging_wire=None;}}
             });
             if let Some(action)=*unsaved_action {
                 egui::Window::new(maker_text("maker.ui.40a5f2e34ddb", "Unsaved Project Changes"))
@@ -3355,7 +3363,7 @@ impl MakerUi {
                         ui.add(egui::TextEdit::singleline(curator).desired_width(410.0));
                         ui.label(maker_text("maker.ui.736051260a19", "Optional composition attribution."));
                         if *confirm_overwrite {
-                            ui.colored_label(egui::Color32::YELLOW,"File exists. Replace it?");
+                            ui.colored_label(egui::Color32::YELLOW,maker_text("maker.audit.replace_file", "File exists. Replace it?"));
                         }
                         ui.horizontal(|ui|{
                             if ui.button(if *clipboard {maker_text("maker.ui.901b77e56d66", "Copy GLSL")} else if *confirm_overwrite {maker_text("maker.ui.421c37653ead", "Confirm Overwrite")} else {maker_text("maker.ui.3664895579f0", "Export")}).clicked(){
@@ -3381,14 +3389,14 @@ impl MakerUi {
                                 if dir.is_empty() {
                                     *status=maker_text("maker.dynamic.13", "Export directory cannot be empty");
                                 }else if !valid_name {
-                                    *status=format!("Export filename must be a .{} filename without directory separators",export_format.extension());
+                                    *status=maker_text("maker.audit.export_filename", "Export filename must be a .{0} filename without directory separators").replace("{0}", &export_format.extension());
                                 }else if path.exists() && !*confirm_overwrite {
                                     *confirm_overwrite=true;
                                 }else{
                                     match crate::maker_compiler::fragment_source_for_export(graph,curator,*export_format){
                                         Ok(source)=>{
                                             let result=(||->Result<(),String>{
-                                                let parent=path.parent().ok_or("Invalid export directory")?;
+                                                let parent=path.parent().ok_or_else(|| maker_text("maker.audit.bad_export_directory", "Invalid export directory"))?;
                                                 std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
                                                 std::fs::write(&path,source.as_bytes()).map_err(|e|e.to_string())
                                             })();
@@ -3436,10 +3444,10 @@ impl MakerUi {
                     ui.add_space(4.0);
                     ui.menu_button(maker_text("maker.ui.50009ce1da4d", "File"), |ui| {
                         for (label, action, enabled) in [
-                            ("New Project    Ctrl+N", "new", true),
-                            ("Open Project    Ctrl+O", "open", true),
+                            (maker_text("maker.ui.1ca4aa68cfa5", "New Project    Ctrl+N"), "new", true),
+                            (maker_text("maker.ui.4f0b83a3d94d", "Open Project    Ctrl+O"), "open", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(maker_menu_text(label))).clicked() {
+                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                                 command=Some(action);ui.close_menu();
                             }
                         }
@@ -3454,42 +3462,42 @@ impl MakerUi {
                             }
                         });
                         for (label, action, enabled) in [
-                            ("Save Project    Ctrl+S", "save", true),
-                            ("Save Project As    Ctrl+Shift+S", "save_as", true),
-                            ("Close Project    Ctrl+C", "close", has_active_project),
-                            ("Close All Projects    Ctrl+Shift+C", "close_all", has_active_project),
-                            ("Delete Project    Ctrl+Shift+D", "delete", project_path.is_some()),
-                            ("Export GLSL File    Ctrl+X", "export_glsl", true),
-                            ("Export GLSL Code    Ctrl+Shift+X", "export_glsl_clipboard", true),
-                            ("Exit    Ctrl+Q", "exit", true),
+                            (maker_text("maker.ui.2379ba387695", "Save Project    Ctrl+S"), "save", true),
+                            (maker_text("maker.ui.306b7af8bbad", "Save Project As    Ctrl+Shift+S"), "save_as", true),
+                            (maker_text("maker.ui.68a403d673cc", "Close Project    Ctrl+C"), "close", has_active_project),
+                            (maker_text("maker.ui.4178c18a6717", "Close All Projects    Ctrl+Shift+C"), "close_all", has_active_project),
+                            (maker_text("maker.ui.989f61110446", "Delete Project    Ctrl+Shift+D"), "delete", project_path.is_some()),
+                            (maker_text("maker.ui.9f4fb64396bd", "Export GLSL File    Ctrl+X"), "export_glsl", true),
+                            (maker_text("maker.ui.40527b02838b", "Export GLSL Code    Ctrl+Shift+X"), "export_glsl_clipboard", true),
+                            (maker_text("maker.ui.783e4b239d4d", "Exit    Ctrl+Q"), "exit", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(maker_menu_text(label))).clicked() {
+                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                                 command = Some(action); ui.close_menu();
                             }
                         }
                     });
                     ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
                         for (label, action, enabled) in [
-                            ("Remove Orphan Modules    Ctrl+>", "remove_orphans", !graph.orphan_ids().is_empty()),
-                            ("Undo Remove", "undo_remove", !orphan_undo.is_empty()),
-                            ("Redo Remove", "redo_remove", !orphan_redo.is_empty()),
-                            ("Optimize Routing    Ctrl+<", "optimize", true),
-                            ("Undo Routing", "undo_routing", !routing_undo.is_empty()),
-                            ("Redo Routing", "redo_routing", !routing_redo.is_empty()),
-                            ("Center Graph", "center", true),
-                            ("Clear Graph", "clear", true),
+                            (maker_text("maker.ui.f991560c865e", "Remove Orphan Modules    Ctrl+>"), "remove_orphans", !graph.orphan_ids().is_empty()),
+                            (maker_text("maker.ui.995d94a6cc6a", "Undo Remove"), "undo_remove", !orphan_undo.is_empty()),
+                            (maker_text("maker.ui.f4dd4abf7ae7", "Redo Remove"), "redo_remove", !orphan_redo.is_empty()),
+                            (maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"), "optimize", true),
+                            (maker_text("maker.ui.6fbe242c5247", "Undo Routing"), "undo_routing", !routing_undo.is_empty()),
+                            (maker_text("maker.ui.4a6602f5cb2b", "Redo Routing"), "redo_routing", !routing_redo.is_empty()),
+                            (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
+                            (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(maker_menu_text(label))).clicked() {
+                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                                 command = Some(action); ui.close_menu();
                             }
                         }
                     });
                     ui.menu_button(maker_text("maker.ui.ea93d6a262ec", "Tools"), |ui| {
                         for (label, action) in [
-                            ("Start Screenshaver", "start_screenshaver"),
-                            ("Open Effects Manager", "open_control_center"),
+                            (maker_text("maker.ui.d4e9a8e12111", "Start Screenshaver"), "start_screenshaver"),
+                            (maker_text("maker.ui.5149b043ada2", "Open Effects Manager"), "open_control_center"),
                         ] {
-                            if ui.button(maker_menu_text(label)).clicked() {
+                            if ui.button(label).clicked() {
                                 command = Some(action);
                                 ui.close_menu();
                             }
@@ -3497,12 +3505,12 @@ impl MakerUi {
                     });
                     ui.menu_button(maker_text("maker.ui.dcc839a4015c", "View"), |ui| {
                         for (label, action) in [
-                            ("Zoom In    Ctrl++", "zoom_in"),
-                            ("Zoom Out    Ctrl+-", "zoom_out"),
-                            ("Reset Zoom (100%)    Ctrl+0", "zoom_reset"),
-                            ("Zoom to Fit    Ctrl+Shift+F", "zoom_fit"),
+                            (maker_text("maker.ui.5878b56b18ae", "Zoom In    Ctrl++"), "zoom_in"),
+                            (maker_text("maker.ui.66b2e2df3f0a", "Zoom Out    Ctrl+-"), "zoom_out"),
+                            (maker_text("maker.ui.8e6e2216382b", "Reset Zoom (100%)    Ctrl+0"), "zoom_reset"),
+                            (maker_text("maker.ui.bdfd3e23ab5c", "Zoom to Fit    Ctrl+Shift+F"), "zoom_fit"),
                         ] {
-                            if ui.button(maker_menu_text(label)).clicked() {
+                            if ui.button(label).clicked() {
                                 command = Some(action); ui.close_menu();
                             }
                         }
@@ -3639,10 +3647,10 @@ impl MakerUi {
                                         *status=maker_text("maker.dynamic.33", "Opening recent project {0}").replace("{0}", &(path.display()).to_string());
                                         match maker_record_recent_project(&path){
                                             Ok(updated)=>*recent_projects=updated,
-                                            Err(e)=>*status=format!("Opened project, but recent history update failed: {e}"),
+                                            Err(e)=>*status=maker_text("maker.audit.recent_history_update", "Opened project, but recent history update failed: {0}").replace("{0}", &e.to_string()),
                                         }
                                     }
-                                    Err(e)=>*status=format!("Unable to open recent project {}: {e}",path.display()),
+                                    Err(e)=>*status=maker_text("maker.audit.open_recent_failed", "Unable to open recent project {0}: {1}").replace("{0}", &path.display().to_string()).replace("{1}", &e.to_string()),
                                 }
                             }
                         }
@@ -3838,7 +3846,7 @@ impl MakerUi {
                     }).inner;
                     if discovery_clicked && discovery_active {
                         *connection_search=None;*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();
-                        *candidate_notice="Discovery cancelled; completed thumbnails preserved".into();
+                        *candidate_notice=maker_text("maker.audit.discovery_cancelled", "Discovery cancelled; completed thumbnails preserved");
                     } else if discovery_clicked {
                         candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*analysis_request=None;*analysis=None;*candidate_selected=None;
                         *candidate_base=Some(graph.clone());
@@ -3848,7 +3856,11 @@ impl MakerUi {
                             }
                             maker_discovery::set_production_wire_limit(*max_wire_connections);
                             *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections);
-                            *candidate_notice=if maker_discovery::randomized_mode(){"Randomized discovery (CPU only); exploring fresh composition branches..."}else{"Canonical discovery (CPU only); compatible checkpoint resumes automatically..."}.into();
+                            *candidate_notice=if maker_discovery::randomized_mode() {
+                                maker_text("maker.audit.discovery_start_random", "Randomized discovery (CPU only); exploring fresh composition branches...")
+                            } else {
+                                maker_text("maker.audit.discovery_start_canonical", "Canonical discovery (CPU only); compatible checkpoint resumes automatically...")
+                            };
                     }
                     if let Some(search)=connection_search.as_ref(){
                         // The canonical checkpoint count is cumulative, while the
@@ -4012,7 +4024,7 @@ impl MakerUi {
                                         };
                                         match result {
                                             Ok(())=>requested_candidate_tab=Some(proposed),
-                                            Err(error)=>*status=format!("Cannot open thumbnail: {error}"),
+                                            Err(error)=>*status=maker_text("maker.audit.open_thumbnail_failed", "Cannot open thumbnail: {0}").replace("{0}", &error.to_string()),
                                         }
                                     } else {*status=maker_text("maker.dynamic.12", "Discovery snapshot missing");}
                                 }
@@ -4028,22 +4040,22 @@ impl MakerUi {
                                 });
                                 if candidate.connection_candidate && *candidate_sort!=6 {
                                     ui.small(match candidate.motion {
-                                        Some(score) if score<0.003=>"Temporal: static / near-static".to_owned(),
-                                        Some(score)=>format!("Temporal: animated ({:.1}%)",score*100.0),
-                                        None if candidate.motion_failed=>"Temporal: unavailable".to_owned(),
-                                        None=>"Temporal: pending".to_owned(),
+                                        Some(score) if score<0.003=>maker_text("maker.audit.temporal_static", "Temporal: static / near-static"),
+                                        Some(score)=>maker_text("maker.audit.temporal_animated", "Temporal: animated ({0}%)").replace("{0}", &format!("{:.1}",score*100.0)),
+                                        None if candidate.motion_failed=>maker_text("maker.audit.temporal_unavailable", "Temporal: unavailable"),
+                                        None=>maker_text("maker.audit.temporal_pending", "Temporal: pending"),
                                     });
                                 }
                                 if *candidate_sort==6 {
                                     ui.small(match candidate.motion {
-                                        Some(score)=>format!("Motion activity: {:.1}%",score*100.0),
-                                        None if candidate.motion_failed=>"Motion activity: unavailable".to_owned(),
-                                        None=>"Motion activity: pending".to_owned(),
+                                        Some(score)=>maker_text("maker.audit.motion_activity", "Motion activity: {0}%").replace("{0}", &format!("{:.1}",score*100.0)),
+                                        None if candidate.motion_failed=>maker_text("maker.audit.motion_unavailable", "Motion activity: unavailable"),
+                                        None=>maker_text("maker.audit.motion_pending", "Motion activity: pending"),
                                     });
                                 } else if *candidate_sort==7 {
                                     ui.small(maker_text("maker.detail.wires", "Wire connections: {0}").replace("{0}", &candidate.connections.len().to_string()));
                                 } else if *candidate_sort==8 {
-                                    ui.small(if candidate.uses_callable_field {"Callable field: connected"} else {"Callable field: none"});
+                                    ui.small(if candidate.uses_callable_field {maker_text("maker.audit.callable_connected", "Callable field: connected")} else {maker_text("maker.audit.callable_none", "Callable field: none")});
                                 } else if *candidate_sort!=5 {
                                     ui.small(format!("{}: {:.1}%",match *candidate_sort {
                                         1=>"Complexity",2=>"Contrast",3=>"Entropy",4=>"Vibrancy",_=>"Visual interest",
@@ -4278,7 +4290,7 @@ impl MakerUi {
                                 ui.set_min_width(node_width);
                                 ui.set_max_width(node_width);
                                 let header_color = if is_unresolved {egui::Color32::from_rgb(85,85,85)}else{node_header_color(module)};
-                                let title = if is_unresolved{format!("{} (unknown) #{}",unresolved_display_name.as_deref().unwrap_or(&module.name),id)}
+                                let title = if is_unresolved{maker_text("maker.audit.unknown_module_title", "{0} (unknown) #{1}").replace("{0}", &unresolved_display_name.as_deref().unwrap_or(&module.name)).replace("{1}", &id.to_string())}
                                     else{format!("{} #{}",module.name.as_str(),id)};
                                 let (header_rect, header_response) = ui.allocate_exact_size(
                                     egui::vec2(node_width, header_height), egui::Sense::click_and_drag(),
@@ -4380,12 +4392,12 @@ impl MakerUi {
                                         if response.clicked() && dragging_wire.is_none() {
                                             if let Some((from, from_port)) = pending.take() {
                                                 match graph.connect(from,from_port,id,row) {
-                                                    Ok(()) => *status = format!("Connected #{from}:{from_port} to #{id}:{row}"),
+                                                    Ok(()) => *status = maker_text("maker.audit.wire_connected", "Connected #{0}:{1} to #{2}:{3}").replace("{0}", &from.to_string()).replace("{1}", &from_port.to_string()).replace("{2}", &id.to_string()).replace("{3}", &row.to_string()),
                                                     Err(e) => *status = maker_text("maker.dynamic.24", "Connection rejected: {0}").replace("{0}", &(e).to_string()),
                                                 }
                                             } else {
                                                 graph.disconnect_input(id,row);
-                                                *status = format!("Disconnected input #{id}:{row}");
+                                                *status = maker_text("maker.audit.input_disconnected", "Disconnected input #{0}:{1}").replace("{0}", &id.to_string()).replace("{1}", &row.to_string());
                                             }
                                             *selected = Some(id);
                                         }
@@ -4405,7 +4417,7 @@ impl MakerUi {
                                             *dragging_wire = Some((id,output_index));
                                             *pending = None;
                                             *selected = Some(id);
-                                            *status = format!("Drag {} output to a compatible input",ty);
+                                            *status = maker_text("maker.audit.drag_output", "Drag {0} output to a compatible input").replace("{0}", &ty.to_string());
                                         }
                                         if response.clicked() {
                                             let active = *pending == Some((id,output_index));
@@ -4531,7 +4543,7 @@ impl MakerUi {
                             if *parameter_popup == Some(id) { *parameter_popup = None; }
                             *pending = None;
                             *dragging_wire = None;
-                            *status = format!("Removed module #{id}");
+                            *status = maker_text("maker.audit.module_removed", "Removed module #{0}").replace("{0}", &id.to_string());
                         }
                         Err(error) => *status = error,
                     }
@@ -4551,8 +4563,8 @@ impl MakerUi {
                         });
                         if let Some((to, to_port)) = target {
                             match graph.connect(from, from_port, to, to_port) {
-                                Ok(()) => *status = format!("Connected #{from}:{from_port} → #{to}:{to_port}"),
-                                Err(error) => *status = format!("Connection rejected: {error}"),
+                                Ok(()) => *status = maker_text("maker.audit.wire_connected_arrow", "Connected #{0}:{1} → #{2}:{3}").replace("{0}", &from.to_string()).replace("{1}", &from_port.to_string()).replace("{2}", &to.to_string()).replace("{3}", &to_port.to_string()),
+                                Err(error) => *status = maker_text("maker.dynamic.24", "Connection rejected: {0}").replace("{0}", &error.to_string()),
                             }
                             *selected = Some(to);
                         } else {
@@ -4705,9 +4717,9 @@ impl MakerUi {
                         let cy=(margin+(bounds_max[1]-bounds_min[1])*0.5);
                         *canvas_pan=egui::vec2(canvas.width()*0.5-cx* *canvas_zoom,
                             canvas.height()*0.5-cy* *canvas_zoom);
-                        *status="Optimized routing and fitted graph workspace to its contents (Undo available)".into();
+                        *status=maker_text("maker.audit.routing_fitted", "Optimized routing and fitted graph workspace to its contents (Undo available)");
                     } else {
-                        *status=format!("Routing unchanged: no valid candidate ({rejected} tested)");
+                        *status=maker_text("maker.audit.routing_no_candidate", "Routing unchanged: no valid candidate ({0} tested)").replace("{0}", &rejected.to_string());
                     }
                 } else {
                     // Repair only geometry when modules are moved or wired. Never
@@ -4950,8 +4962,7 @@ impl MakerUi {
                                 egui::Frame::window(ui.style()).show(ui, |ui| {
                                     ui.set_width(width - 24.0);
                                     ui.horizontal(|ui| {
-                                        ui.strong(format!("{} #{} — Parameters",
-                                            graph.node(id).unwrap().definition().name, id));
+                                        ui.strong(maker_text("maker.audit.module_parameters", "{0} #{1} — Parameters").replace("{0}", &graph.node(id).unwrap().definition().name).replace("{1}", &id.to_string()));
                                         if ui.button("✕").on_hover_text(maker_text("maker.ui.b550a1a42934", "Close parameter editor")).clicked() {
                                             *parameter_popup = None;
                                         }
@@ -4996,7 +5007,7 @@ impl MakerUi {
                     });
                 let mut window_open = true;
                 let mut close_button = false;
-                egui::Window::new(format!("Examine Module Code — {module_name}"))
+                egui::Window::new(maker_text("maker.audit.examine_module_title", "Examine Module Code — {0}").replace("{0}", &module_name))
                     .id(egui::Id::new("maker_examine_module_code"))
                     .order(egui::Order::Foreground)
                     .open(&mut window_open)
@@ -5005,7 +5016,7 @@ impl MakerUi {
                     .movable(true)
                     .default_size(egui::vec2(780.0, 570.0))
                     .show(ctx, |ui| {
-                        ui.label(format!("Module ID: {module_id}"));
+                        ui.label(maker_text("maker.audit.module_id", "Module ID: {0}").replace("{0}", &module_id));
                         ui.separator();
                         // The modal shield and the graph's SDL wheel handler
                         // can otherwise keep this ScrollArea from receiving wheel
@@ -5037,7 +5048,7 @@ impl MakerUi {
                                 *pending_clipboard=Some(source.to_owned());
                                 *pending_clipboard_is_glsl=false;
                                 *pending_clipboard_is_module=true;
-                                *status="Copying module JSON to system clipboard".into();
+                                *status=maker_text("maker.audit.copying_module_json", "Copying module JSON to system clipboard");
                             }
                             if ui.button(maker_text("maker.ui.7d9eb7acb13e", "Close")).clicked() { close_button = true; }
                         });
@@ -5274,8 +5285,8 @@ fn bridge_crossings(index:usize,path:&[egui::Pos2],all:&[(Vec<egui::Pos2>,egui::
 /// Explain the port contract and the exact validation outcome for the selected source.
 fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     pending: Option<(NodeId, usize)>, dragging: Option<(NodeId, usize)>) -> String {
-    let Some(node) = graph.node(to) else { return "Destination node missing".into() };
-    let Some(port) = node.definition().inputs.get(to_port) else { return "Input port missing".into() };
+    let Some(node) = graph.node(to) else { return maker_text("maker.audit.missing_destination", "Destination node missing") };
+    let Some(port) = node.definition().inputs.get(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
     let name=&port.name;let ty=&port.ty;
     let occupied = graph.input_connection(to, to_port).is_some();
     let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", &(name).to_string()).replace("{1}", &(ty).to_string());
@@ -5633,32 +5644,3 @@ fn maker_text(key: &str, english: &str) -> String {
     if text == format!("[{key}]") || text.is_empty() { english.to_owned() } else { text }
 }
 
-fn maker_menu_text(label: &str) -> String {
-    match label {
-        "New Project    Ctrl+N" => maker_text("maker.ui.1ca4aa68cfa5", "New Project    Ctrl+N"),
-        "Open Project    Ctrl+O" => maker_text("maker.ui.4f0b83a3d94d", "Open Project    Ctrl+O"),
-        "Save Project    Ctrl+S" => maker_text("maker.ui.2379ba387695", "Save Project    Ctrl+S"),
-        "Save Project As    Ctrl+Shift+S" => maker_text("maker.ui.306b7af8bbad", "Save Project As    Ctrl+Shift+S"),
-        "Close Project    Ctrl+C" => maker_text("maker.ui.68a403d673cc", "Close Project    Ctrl+C"),
-        "Close All Projects    Ctrl+Shift+C" => maker_text("maker.ui.4178c18a6717", "Close All Projects    Ctrl+Shift+C"),
-        "Delete Project    Ctrl+Shift+D" => maker_text("maker.ui.989f61110446", "Delete Project    Ctrl+Shift+D"),
-        "Export GLSL File    Ctrl+X" => maker_text("maker.ui.9f4fb64396bd", "Export GLSL File    Ctrl+X"),
-        "Export GLSL Code    Ctrl+Shift+X" => maker_text("maker.ui.40527b02838b", "Export GLSL Code    Ctrl+Shift+X"),
-        "Exit    Ctrl+Q" => maker_text("maker.ui.783e4b239d4d", "Exit    Ctrl+Q"),
-        "Remove Orphan Modules    Ctrl+>" => maker_text("maker.ui.f991560c865e", "Remove Orphan Modules    Ctrl+>"),
-        "Undo Remove" => maker_text("maker.ui.995d94a6cc6a", "Undo Remove"),
-        "Redo Remove" => maker_text("maker.ui.f4dd4abf7ae7", "Redo Remove"),
-        "Optimize Routing    Ctrl+<" => maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"),
-        "Undo Routing" => maker_text("maker.ui.6fbe242c5247", "Undo Routing"),
-        "Redo Routing" => maker_text("maker.ui.4a6602f5cb2b", "Redo Routing"),
-        "Center Graph" => maker_text("maker.ui.d677edf2fbd8", "Center Graph"),
-        "Clear Graph" => maker_text("maker.ui.13ff8507f37b", "Clear Graph"),
-        "Start Screenshaver" => maker_text("maker.ui.d4e9a8e12111", "Start Screenshaver"),
-        "Open Effects Manager" => maker_text("maker.ui.5149b043ada2", "Open Effects Manager"),
-        "Zoom In    Ctrl++" => maker_text("maker.ui.5878b56b18ae", "Zoom In    Ctrl++"),
-        "Zoom Out    Ctrl+-" => maker_text("maker.ui.66b2e2df3f0a", "Zoom Out    Ctrl+-"),
-        "Reset Zoom (100%)    Ctrl+0" => maker_text("maker.ui.8e6e2216382b", "Reset Zoom (100%)    Ctrl+0"),
-        "Zoom to Fit    Ctrl+Shift+F" => maker_text("maker.ui.bdfd3e23ab5c", "Zoom to Fit    Ctrl+Shift+F"),
-        _ => label.to_owned(),
-    }
-}
