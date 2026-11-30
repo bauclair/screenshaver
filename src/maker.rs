@@ -105,17 +105,18 @@ fn port_from_wire(v:&serde_json::Value)->Option<crate::maker_module::Port>{
 }
 pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
     use std::collections::HashMap;
-    let nodes=v["nodes"].as_array().ok_or("Missing nodes")?;
-    let connections=v["connections"].as_array().ok_or("Missing connections")?;
+    use crate::manage_localization::runtime_text_or_factory_english;
+    let nodes=v["nodes"].as_array().ok_or_else(|| runtime_text_or_factory_english("maker.graph.nodes_missing"))?;
+    let connections=v["connections"].as_array().ok_or_else(|| runtime_text_or_factory_english("maker.graph.connections_missing"))?;
     let mut graph=Graph::blank();
     let terminal_saved=nodes.iter().find(|n|n["module_id"]=="screenshaver.output.color")
-        .and_then(|n|n["id"].as_u64()).ok_or("Missing output terminal")?;
+        .and_then(|n|n["id"].as_u64()).ok_or_else(|| runtime_text_or_factory_english("maker.graph.output_missing"))?;
     graph.set_terminal_saved_id(terminal_saved)?;
     let terminal=terminal_saved;
     let mut ids=HashMap::new();
     for n in nodes {
-        let id=n["id"].as_u64().ok_or("Invalid node ID")?;
-        let module=n["module_id"].as_str().ok_or("Invalid module ID")?;
+        let id=n["id"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.node_id_invalid"))?;
+        let module=n["module_id"].as_str().ok_or_else(|| runtime_text_or_factory_english("maker.graph.module_id_invalid"))?;
         let pos=[n["pos"][0].as_f64().unwrap_or(0.0) as f32,n["pos"][1].as_f64().unwrap_or(0.0) as f32];
         let definition=crate::maker_library::get().module(module);
         let saved_inputs=n["saved_inputs"].as_array().map(|a|a.iter().filter_map(port_from_wire).collect::<Vec<_>>()).unwrap_or_default();
@@ -153,8 +154,8 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
                 saved_outputs:if invalid_reason.is_none(){definition.map(|d|d.outputs.clone()).unwrap_or(saved_outputs)}else{saved_outputs},invalid_reason};
             graph.restore_saved_node(node)?
         };
-        if ids.insert(id,new_id).is_some(){return Err("Duplicate node ID".into())}
-        let node=graph.node_mut(new_id).ok_or("Missing reconstructed node")?;
+        if ids.insert(id,new_id).is_some(){return Err(runtime_text_or_factory_english("maker.graph.node_id_duplicate"))}
+        let node=graph.node_mut(new_id).ok_or_else(|| runtime_text_or_factory_english("maker.graph.restored_node_missing"))?;
         node.pos=pos;
         node.expanded=n["expanded"].as_bool().unwrap_or(true);
         if let Some(name)=n["module_name"].as_str(){node.module_name=name.into();}
@@ -168,11 +169,11 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
         }
     }
     for c in connections {
-        let from=*ids.get(&c["from"].as_u64().ok_or("Invalid source")?).ok_or("Missing source")?;
-        let to=*ids.get(&c["to"].as_u64().ok_or("Invalid destination")?).ok_or("Missing destination")?;
+        let from=*ids.get(&c["from"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_invalid"))?).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_missing"))?;
+        let to=*ids.get(&c["to"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.destination_invalid"))?).ok_or_else(|| runtime_text_or_factory_english("maker.graph.destination_missing"))?;
         graph.restore_connection(crate::maker_graph::Connection{from,
-            from_port:usize::try_from(c["from_port"].as_u64().ok_or("Invalid source port")?).map_err(|_|"Source port overflow")?,
-            to,to_port:usize::try_from(c["to_port"].as_u64().ok_or("Invalid target port")?).map_err(|_|"Target port overflow")?})?;
+            from_port:usize::try_from(c["from_port"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_port_invalid"))?).map_err(|_| runtime_text_or_factory_english("maker.graph.source_port_overflow"))?,
+            to,to_port:usize::try_from(c["to_port"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_port_invalid"))?).map_err(|_| runtime_text_or_factory_english("maker.graph.target_port_overflow"))?})?;
     }
     graph.revision=v["revision"].as_u64().unwrap_or(graph.revision);
     graph.validate()?;
@@ -322,7 +323,7 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
                 let reply=match request {
                     WorkerRequest::Candidate{epoch,job}=>{
                         let result=if let Some(error)=response["glsl_error"].as_str(){Err(WorkerError::Glsl(error.into()))}
-                        else if let Some(error)=response["error"].as_str(){Err(WorkerError::Render(error.into()))}
+                        else if let Some(error)=response["error"].as_str(){Err(WorkerError::Render(crate::maker_preview::localize_candidate_frame_error(error)))}
                         else if response["uniform"].as_bool()==Some(true){Ok(None)}
                         else {let values=response["pixels"].as_array().ok_or("Missing thumbnail pixels")?;
                             let pixels=values.iter().map(|v|v.as_u64().and_then(|n|u8::try_from(n).ok()).ok_or("Invalid pixel"))
@@ -332,7 +333,7 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
                         WorkerReply::Candidate{epoch,job,result}
                     }
                     WorkerRequest::Motion{epoch,index,..}=>WorkerReply::Motion{epoch,index,
-                        result:response["score"].as_f64().map(|x|x as f32).ok_or_else(||response["error"].as_str().unwrap_or("Missing motion score").to_owned())},
+                        result:response["score"].as_f64().map(|x|x as f32).ok_or_else(||crate::maker_preview::localize_candidate_frame_error(response["error"].as_str().unwrap_or("Missing motion score")))},
                     WorkerRequest::Analysis{epoch,index,name,..}=>WorkerReply::Analysis{epoch,index,
                         result: CandidateAnalysis {
                             name,

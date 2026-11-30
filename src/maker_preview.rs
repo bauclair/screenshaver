@@ -46,19 +46,33 @@ impl CandidateAnalysisLine {
     }
 
     pub(crate) fn localized(&self) -> String {
-        let parameters = self.parameters.iter()
-            .map(|(name, value)| (name.as_str(), value.as_str()))
+        let localized_error = self.parameters.iter().find_map(|(name, value)| {
+            (name == "error" && matches!(value.as_str(), WORKER_FRAME_LIMIT | CANDIDATE_FRAMEBUFFER))
+                .then(|| crate::manage_localization::runtime_text_or_factory_english(value))
+        });
+        let parameters = self.parameters.iter().map(|(name, value)| {
+            let value = if name == "error" {
+                localized_error.as_deref().unwrap_or(value.as_str())
+            } else {
+                value.as_str()
+            };
+            (name.as_str(), value)
+        })
             .collect::<Vec<_>>();
-        let template = runtime_text(&self.key);
-        let fallback = format!("[{}]", self.key);
-        let template = if template == fallback {
-            crate::database_factory::FACTORY_TRANSLATION_KEYS.iter()
-                .find(|entry| entry.key == self.key.as_str())
-                .map_or(template.as_str(), |entry| entry.english_text)
-        } else {
-            template.as_str()
-        };
-        crate::manage_localization::format_named_parameters(template, &parameters)
+        let template = crate::manage_localization::runtime_text_or_factory_english(&self.key);
+        crate::manage_localization::format_named_parameters(&template, &parameters)
+    }
+}
+
+const WORKER_FRAME_LIMIT: &str = "maker.preview.frame_limit";
+
+const CANDIDATE_FRAMEBUFFER: &str = "maker.preview.candidate_framebuffer";
+
+pub(crate) fn localize_candidate_frame_error(error: &str) -> String {
+    match error {
+        WORKER_FRAME_LIMIT | CANDIDATE_FRAMEBUFFER =>
+            crate::manage_localization::runtime_text_or_factory_english(error),
+        _ => error.to_owned(),
     }
 }
 
@@ -366,7 +380,7 @@ impl Preview {
         self.candidate_thumbnail_at_source(graph,time,reject_uniform,w,h,&source)
     }
     fn candidate_thumbnail_at_source(&mut self,graph:&Graph,time:f32,reject_uniform:bool,w:i32,h:i32,frag:&str)->Result<Option<Vec<u8>>,String>{
-        if w>640 || h>360{return Err("Worker frame exceeds temporary 640x360 safety ceiling".into())}
+        if w>640 || h>360{return Err(WORKER_FRAME_LIMIT.into())}
         crate::maker_ui::rendering_admission(graph,w,h)?;
         crate::maker::candidate_complexity_gate(frag)?;
         crate::maker::record_activation("worker","before-compile",graph,frag,w,h,time)?;
@@ -431,7 +445,7 @@ impl Preview {
             if previous_scissor{gl::Enable(gl::SCISSOR_TEST)}else{gl::Disable(gl::SCISSOR_TEST)}
             if previous_depth{gl::Enable(gl::DEPTH_TEST)}else{gl::Disable(gl::DEPTH_TEST)}
             gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteProgram(program);
-            if !complete{return Err("Candidate framebuffer incomplete".into())}
+            if !complete{return Err(CANDIDATE_FRAMEBUFFER.into())}
             // Reject only essentially uniform output. Preserve dark starfields and
             // predominantly bright compositions with sparse visible structure.
             let first=[pixels[0],pixels[1],pixels[2]];
@@ -506,7 +520,8 @@ impl Preview {
                 Err(e) => {
                     failed += 1;
                     lines.push(CandidateAnalysisLine::new("maker.analysis.sample_failed", &[
-                        ("size", format!("{w}×{h}")), ("time", format!("{time:.1}")), ("error", e),
+                        ("size", format!("{w}×{h}")), ("time", format!("{time:.1}")),
+                        ("error", e),
                     ]));
                 }
             }

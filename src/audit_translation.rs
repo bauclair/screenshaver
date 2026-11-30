@@ -211,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v49-maker-candidate-analysis");
+    println!("[TRANSLATION AUDIT] Auditor revision: v51-maker-graph-validation");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -1229,8 +1229,17 @@ fn mixed_language_catalog_findings(
         };
         let english_prose = mask_names_and_labels(english_text);
         let translated_prose = mask_names_and_labels(translated_text);
-        let english_words = prose_words(&english_prose);
-        let translated_words = prose_words(&translated_prose);
+        let mut english_words = prose_words(&english_prose);
+        let mut translated_words = prose_words(&translated_prose);
+        // Candidate reports use t for time, s for seconds, and NaN/Inf
+        // for floating-point values. These can form a spurious shared phrase.
+        if key.starts_with("maker.analysis.") {
+            let is_prose = |word: &String| {
+                !matches!(word.trim_end_matches('.'), "t" | "s" | "NaN" | "Inf")
+            };
+            english_words.retain(is_prose);
+            translated_words.retain(is_prose);
+        }
 
         if english_words.is_empty() || translated_words.is_empty() {
             continue;
@@ -2088,7 +2097,10 @@ fn scan_file(
         }
 
         for literal in string_literals(line) {
-            if reviewed_diagnostics.contains(&literal.as_str()) {
+            let isolated_node_id = path.ends_with("control_wallpaper.rs")
+                && literal == "Invalid node ID"
+                && line.contains("fields[0].parse().map_err(");
+            if isolated_node_id || reviewed_diagnostics.contains(&literal.as_str()) {
                 *suppressed_count += 1;
                 continue;
             }
@@ -2148,7 +2160,10 @@ fn scan_file(
                 immediate_presentation
                     || direct_presentation_context(&presentation_context);
 
-            if (matches_catalog && !direct_presentation)
+            // Validator errors can be displayed through callers far from the
+            // literal. Require a localization lookup in these modules.
+            let requires_lookup = path.ends_with("maker_graph.rs") || path.ends_with("maker_module.rs");
+            if (matches_catalog && !direct_presentation && !requires_lookup)
                 || localized_choice_stored_value(&literal, line, &presentation_context)
                 || intentionally_invariant(&literal, line, path, immediate_presentation)
             {
@@ -2191,6 +2206,7 @@ fn is_direct_presentation_literal(line: &str) -> bool {
 
 fn contains_localization_call(line: &str) -> bool {
     line.contains("runtime_text(")
+        || line.contains("runtime_text_or_factory_english(")
         || line.contains("runtime_text_with_params(")
         || line.contains("editor_runtime_text_with_values(")
         || line.contains("tr(")

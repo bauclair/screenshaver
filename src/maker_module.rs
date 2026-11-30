@@ -30,7 +30,7 @@ impl Module {
     let v:Value=serde_json::from_str(src).map_err(|e|e.to_string())?;
     if v.get("schema_version").and_then(Value::as_u64)!=Some(1){return Err("Unsupported schema_version".into())}
     let id=required(&v,"id")?.to_string();
-    if !id.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='.'||c=='_'||c=='-') || !id.contains('.') {return Err("Invalid module ID".into())}
+    if !id.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='.'||c=='_'||c=='-') || !id.contains('.') {return Err(crate::manage_localization::runtime_text_or_factory_english("maker.graph.module_id_invalid"))}
     if trust==Trust::Community && (id=="screenshaver"||id.starts_with("screenshaver.")){return Err("Reserved Screenshaver module namespace".into())}
     let color=required(&v,"header_color")?;
     if color.len()!=7||!color.starts_with('#'){return Err("header_color must be #RRGGBB".into())}

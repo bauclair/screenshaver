@@ -118,6 +118,19 @@ pub fn swap_runtime_catalog(catalog: HashMap<String, String>) -> HashMap<String,
     std::mem::replace(&mut *guard, catalog)
 }
 
+/// Resolve Maker text even in the render worker, which has no runtime catalog.
+pub(crate) fn runtime_text_or_factory_english(key: &str) -> String {
+    let text = runtime_text(key);
+    if text == format!("[{key}]") {
+        if let Some(entry) = crate::database_factory::FACTORY_TRANSLATION_KEYS.iter()
+            .find(|entry| entry.key == key)
+        {
+            return entry.english_text.to_owned();
+        }
+    }
+    text
+}
+
 pub fn runtime_text(key: &str) -> String {
     RUNTIME_TEXT.get().and_then(|lock| {
         lock.read().unwrap_or_else(|e| e.into_inner()).get(key).cloned()

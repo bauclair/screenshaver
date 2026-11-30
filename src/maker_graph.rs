@@ -2,6 +2,7 @@
 use std::collections::{HashMap,HashSet};
 use serde_json::Value;
 use crate::maker_library;
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 pub type NodeId=u64;
 #[derive(Clone,Debug)]
 pub struct Node {pub id:NodeId,pub module_id:String,pub module_name:String,pub pos:[f32;2],pub expanded:bool,pub parameters:HashMap<String,Value>,
@@ -39,7 +40,7 @@ impl Node {
 }
 impl Node {
  fn new(id:NodeId,module_id:&str,pos:[f32;2])->Result<Self,String>{
-  let m=maker_library::get().module(module_id).ok_or_else(||format!("Unknown module: {module_id}"))?;
+  let m=maker_library::get().module(module_id).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.graph.unknown_module_named"), &[("module", module_id)]))?;
   Ok(Self{id,module_id:module_id.into(),module_name:m.name.clone(),pos,expanded:true,parameters:m.parameters.iter().map(|p|(p.id.clone(),p.default.clone())).collect(),extra:serde_json::Map::new(),saved_inputs:m.inputs.clone(),saved_outputs:m.outputs.clone(),invalid_reason:None})
  }
  pub fn resolved_definition(&self)->Option<&'static crate::maker_module::Module>{
@@ -71,8 +72,8 @@ impl Graph {
   g.connect(uv,0,noise,0).unwrap();g.connect(noise,0,palette,0).unwrap();g.connect(palette,0,output,0).unwrap();g
  }
  pub fn add(&mut self,module_id:&str,pos:[f32;2])->Result<NodeId,String>{
-  let def=maker_library::get().module(module_id).ok_or("Unknown module")?;
-  if def.terminal && self.nodes.iter().any(|n|n.module_id=="screenshaver.output.color"){return Err("Only one output terminal is allowed".into())}
+  let def=maker_library::get().module(module_id).ok_or_else(|| runtime_text_or_factory_english("maker.graph.unknown_module"))?;
+  if def.terminal && self.nodes.iter().any(|n|n.module_id=="screenshaver.output.color"){return Err(runtime_text_or_factory_english("maker.graph.only_one_output"))}
   let id=self.next_id;let node=Node::new(id,module_id,pos)?;self.next_id+=1;self.nodes.push(node);self.revision+=1;Ok(id)
  }
   /// IDs of nonterminal modules that cannot contribute to Output Color.
@@ -124,15 +125,15 @@ impl Graph {
   pub fn validate_renderable(&self)->Result<(),String>{
    self.validate()?;
    let reachable=self.output_reachable_ids();
-   let output=self.nodes.iter().find(|n|n.module_id=="screenshaver.output.color").ok_or("Missing output")?;
+   let output=self.nodes.iter().find(|n|n.module_id=="screenshaver.output.color").ok_or_else(|| runtime_text_or_factory_english("maker.graph.missing_output"))?;
    if let Some(node)=self.nodes.iter().find(|n|reachable.contains(&n.id)&&n.unresolved()){
-    return Err(format!("Unresolved module on output path: {} ({})",node.display_name(),node.module_id));
+    return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.unresolved_output_path"), &[("name", node.display_name()), ("id", &node.module_id)]));
    }
-   if self.input_connection(output.id,0).is_none(){return Err("Output Color is not connected".into())}
+   if self.input_connection(output.id,0).is_none(){return Err(runtime_text_or_factory_english("maker.graph.output_unconnected"))}
    for node in self.nodes.iter().filter(|n|reachable.contains(&n.id)){
     for (port,input) in node.definition().inputs.iter().enumerate(){
      if self.input_required(node.id,port) && self.input_connection(node.id,port).is_none(){
-      return Err(format!("{} requires connected input {}",node.definition().name,input.name));
+      return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.required_input"), &[("module", &node.definition().name), ("input", &input.name)]));
      }
     }
    }
@@ -141,21 +142,21 @@ impl Graph {
  pub fn node(&self,id:NodeId)->Option<&Node>{self.nodes.iter().find(|n|n.id==id)}
  pub fn node_mut(&mut self,id:NodeId)->Option<&mut Node>{self.nodes.iter_mut().find(|n|n.id==id)}
  pub fn remove(&mut self,id:NodeId)->Result<(),String>{
-  let n=self.node(id).ok_or("Node not found")?;
-  if n.module_id=="screenshaver.output.color"{return Err("Output Color is required".into())}
+  let n=self.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.graph.node_not_found"))?;
+  if n.module_id=="screenshaver.output.color"{return Err(runtime_text_or_factory_english("maker.graph.output_required"))}
   self.nodes.retain(|n|n.id!=id);self.connections.retain(|c|c.from!=id&&c.to!=id);self.revision+=1;Ok(())
  }
   pub fn input_connection(&self,id:NodeId,port:usize)->Option<Connection>{self.connections.iter().copied().find(|c|c.to==id&&c.to_port==port)}
  pub fn disconnect_input(&mut self,id:NodeId,port:usize){let n=self.connections.len();self.connections.retain(|c|!(c.to==id&&c.to_port==port));if n!=self.connections.len(){self.revision+=1}}
  pub fn check_connection(&self,from:NodeId,from_port:usize,to:NodeId,to_port:usize)->Result<(),String>{
-  if from==to{return Err("A node cannot connect to itself".into())}
-  let source=self.node(from).ok_or("Source node missing")?;let target=self.node(to).ok_or("Target node missing")?;
-   if source.unresolved()||target.unresolved(){return Err("Cannot create connections to unresolved modules".into())}
+  if from==to{return Err(runtime_text_or_factory_english("maker.graph.self_connect"))}
+  let source=self.node(from).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_node_missing"))?;let target=self.node(to).ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_node_missing"))?;
+   if source.unresolved()||target.unresolved(){return Err(runtime_text_or_factory_english("maker.graph.unresolved_connection"))}
    let a=source.definition();let b=target.definition();
-   let ap=source.output_port(from_port).ok_or("Source port missing")?;let bp=target.input_port(to_port).ok_or("Target port missing")?;
-  if a.id=="screenshaver.test.universal_test" && ap.id=="preview_color" && !b.terminal {return Err("Preview Color connects only to Output Color".into())}
-  if ap.ty!=bp.ty{return Err(format!("{} output '{}' ({}) cannot connect to {} input '{}' ({}): incompatible types",a.name,ap.name,ap.ty,b.name,bp.name,bp.ty))}
-  if self.connection_would_cycle(from,to){return Err("Connection would create a circular dependency".into())}
+   let ap=source.output_port(from_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_port_missing"))?;let bp=target.input_port(to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_port_missing"))?;
+  if a.id=="screenshaver.test.universal_test" && ap.id=="preview_color" && !b.terminal {return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
+  if ap.ty!=bp.ty{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.incompatible_types"), &[("source", &a.name), ("output", &ap.name), ("source_type", &ap.ty), ("target", &b.name), ("input", &bp.name), ("target_type", &bp.ty)]))}
+  if self.connection_would_cycle(from,to){return Err(runtime_text_or_factory_english("maker.graph.circular_dependency"))}
   Ok(())
  }
  pub fn connect(&mut self,from:NodeId,from_port:usize,to:NodeId,to_port:usize)->Result<(),String>{
@@ -173,45 +174,45 @@ impl Graph {
  /// Loading validation preserves legacy wires involving unresolved modules.
  /// Normal connection creation remains strict, and the compiler checks the output path.
  pub fn validate(&self)->Result<(),String>{
-  if self.nodes.iter().filter(|n|n.module_id=="screenshaver.output.color").count()!=1{return Err("Exactly one output terminal required".into())}
+  if self.nodes.iter().filter(|n|n.module_id=="screenshaver.output.color").count()!=1{return Err(runtime_text_or_factory_english("maker.graph.exactly_one_output"))}
   let mut ids=HashSet::new();
-  for node in &self.nodes{if !ids.insert(node.id){return Err("Duplicate node ID".into())}}
+  for node in &self.nodes{if !ids.insert(node.id){return Err(runtime_text_or_factory_english("maker.graph.node_id_duplicate"))}}
   let mut dest=HashSet::new();
   for c in &self.connections{
-   let source=self.node(c.from).ok_or("Dangling source")?;
-   let target=self.node(c.to).ok_or("Dangling target")?;
-   if c.from==c.to{return Err("Self connection".into())}
-   if !dest.insert((c.to,c.to_port)){return Err("Multiple sources for an input".into())}
+   let source=self.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.graph.dangling_source"))?;
+   let target=self.node(c.to).ok_or_else(|| runtime_text_or_factory_english("maker.graph.dangling_target"))?;
+   if c.from==c.to{return Err(runtime_text_or_factory_english("maker.graph.self_connection"))}
+   if !dest.insert((c.to,c.to_port)){return Err(runtime_text_or_factory_english("maker.graph.multiple_sources"))}
    if source.unresolved()||target.unresolved(){continue}
    let a=source.definition();let b=target.definition();
-   let at=source.output_port(c.from_port).ok_or("Bad output port")?;
-   let bt=target.input_port(c.to_port).ok_or("Bad input port")?;
-   if a.id=="screenshaver.test.universal_test" && at.id=="preview_color" && !b.terminal{return Err("Preview Color connects only to Output Color".into())}
-   if at.ty!=bt.ty{return Err("Invalid connection types".into())}
+   let at=source.output_port(c.from_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.bad_output_port"))?;
+   let bt=target.input_port(c.to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.bad_input_port"))?;
+   if a.id=="screenshaver.test.universal_test" && at.id=="preview_color" && !b.terminal{return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
+   if at.ty!=bt.ty{return Err(runtime_text_or_factory_english("maker.graph.invalid_types"))}
   }
-  for n in &self.nodes{if self.connections.iter().filter(|c|c.from==n.id).any(|c|self.reaches(c.to,n.id,&mut HashSet::new())){return Err("Cycle detected".into())}}
+  for n in &self.nodes{if self.connections.iter().filter(|c|c.from==n.id).any(|c|self.reaches(c.to,n.id,&mut HashSet::new())){return Err(runtime_text_or_factory_english("maker.graph.cycle"))}}
   Ok(())
  }
  /// Restore saved wiring without treating unresolved ports as new connections.
  pub fn restore_connection(&mut self,c:Connection)->Result<(),String>{
-  if self.node(c.from).is_none()||self.node(c.to).is_none(){return Err("Dangling saved connection".into())}
+  if self.node(c.from).is_none()||self.node(c.to).is_none(){return Err(runtime_text_or_factory_english("maker.graph.dangling_saved_connection"))}
   if self.node(c.from).is_some_and(|n|n.unresolved())||self.node(c.to).is_some_and(|n|n.unresolved()){
-   if self.connections.iter().any(|x|x.to==c.to&&x.to_port==c.to_port){return Err("Duplicate saved input connection".into())}
+   if self.connections.iter().any(|x|x.to==c.to&&x.to_port==c.to_port){return Err(runtime_text_or_factory_english("maker.graph.duplicate_saved_input"))}
    self.connections.push(c);self.revision=self.revision.wrapping_add(1);Ok(())
   }else{self.connect(c.from,c.from_port,c.to,c.to_port)}
  }
  pub fn set_terminal_saved_id(&mut self,id:NodeId)->Result<(),String>{
-  if id==u64::MAX{return Err("Node ID overflow".into())}
-  let terminal=self.nodes.iter_mut().find(|n|n.module_id=="screenshaver.output.color").ok_or("Missing output terminal")?;
+  if id==u64::MAX{return Err(runtime_text_or_factory_english("maker.graph.node_id_overflow"))}
+  let terminal=self.nodes.iter_mut().find(|n|n.module_id=="screenshaver.output.color").ok_or_else(|| runtime_text_or_factory_english("maker.graph.output_missing"))?;
   terminal.id=id;self.next_id=id+1;Ok(())
  }
  /// Insert a saved node with its original identity and fields.
  pub fn restore_saved_node(&mut self,mut node:Node)->Result<NodeId,String>{
-  if self.nodes.iter().any(|n|n.id==node.id){return Err("Duplicate node ID".into())}
-  if node.module_id=="screenshaver.output.color"{return Err("Output Color cannot be unresolved".into())}
+  if self.nodes.iter().any(|n|n.id==node.id){return Err(runtime_text_or_factory_english("maker.graph.node_id_duplicate"))}
+  if node.module_id=="screenshaver.output.color"{return Err(runtime_text_or_factory_english("maker.graph.unresolved_output"))}
   let id=node.id;
   if node.module_name.is_empty(){node.module_name=node.module_id.clone()}
-  self.next_id=self.next_id.max(id.checked_add(1).ok_or("Node ID overflow")?);
+  self.next_id=self.next_id.max(id.checked_add(1).ok_or_else(|| runtime_text_or_factory_english("maker.graph.node_id_overflow"))?);
   self.nodes.push(node);self.revision=self.revision.wrapping_add(1);Ok(id)
  }
 }
