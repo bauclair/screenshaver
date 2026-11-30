@@ -371,8 +371,8 @@ unsafe fn paint_menu(
         windowshader_status,
     );
     let edit_label = crate::manage_localization::runtime_text("tray.menu.edit");
-    let edit_wallpaper_label = "Edit current wallpaper".to_string();
-    let edit_windowshader_label = "Edit current windowshader".to_string();
+    let edit_wallpaper_label = crate::manage_localization::runtime_text("tray.menu.edit_wallpaper");
+    let edit_windowshader_label = crate::manage_localization::runtime_text("tray.menu.edit_windowshader");
     let maker_label = "Maker".to_string();
     let restart_label = crate::manage_localization::runtime_text("tray.menu.restart");
     let stop_label = crate::manage_localization::runtime_text("tray.menu.stop");

@@ -334,8 +334,14 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
                     WorkerRequest::Motion{epoch,index,..}=>WorkerReply::Motion{epoch,index,
                         result:response["score"].as_f64().map(|x|x as f32).ok_or_else(||response["error"].as_str().unwrap_or("Missing motion score").to_owned())},
                     WorkerRequest::Analysis{epoch,index,name,..}=>WorkerReply::Analysis{epoch,index,
-                        result:CandidateAnalysis{name,lines:response["lines"].as_array().ok_or("Missing analysis lines")?
-                            .iter().filter_map(|x|x.as_str().map(str::to_owned)).collect()}},
+                        result: CandidateAnalysis {
+                            name,
+                            lines: serde_json::from_value::<Vec<crate::maker_preview::CandidateAnalysisLine>>(
+                                response["lines"].clone(),
+                            ).map_err(|error| error.to_string())?.iter()
+                                .map(crate::maker_preview::CandidateAnalysisLine::localized)
+                                .collect(),
+                        }},
                 };
                 if replies_tx.send(reply).is_err(){break}
             }
@@ -398,12 +404,11 @@ pub fn run_candidate_worker()->Result<(),String>{
                     }
                 }}},
                 "motion"=>Ok(serde_json::json!({"score":preview.motion_activity(&graph)?})),
-                "analysis"=>{let report=preview.analyze_candidate(&graph,
-                    request["name"].as_str().unwrap_or("Candidate").to_owned(),
+                "analysis"=>{let lines=preview.analyze_candidate(&graph,
                     (request["width"].as_i64().unwrap_or(192) as i32,
                      request["height"].as_i64().unwrap_or(108) as i32),
                     request["time"].as_f64().unwrap_or(0.0) as f32);
-                    Ok(serde_json::json!({"lines":report.lines}))},
+                    Ok(serde_json::json!({"lines":lines}))},
                 _=>Err("Unknown worker request".into()),
             }
         })();
@@ -426,6 +431,7 @@ pub fn run_for_transition(owner:&crate::application_coordinator::Owner)->Result<
 }
 
 fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result<bool,String>{
+    use crate::manage_localization::{runtime_text, runtime_text_with_params};
     operational_log(format_args!("[MAKER] startup version={} desktop={:?}",env!("CARGO_PKG_VERSION"),std::env::var("XDG_CURRENT_DESKTOP")));
     if std::env::var("SCREENSHAVER_MAKER_DISCOVERY_TEST").ok().as_deref()==Some("1"){
         crate::maker_library::initialize()?;
@@ -434,7 +440,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
     initialize_maker_localization();
     let sdl=sdl2::init()?;let video=sdl.video()?;
     {let a=video.gl_attr();a.set_context_profile(GLProfile::Core);a.set_context_version(3,3);a.set_double_buffer(true);}
-    let window=video.window("Screenshaver Maker — graph prototype",1440,850).position_centered().resizable().opengl().build().map_err(|e|e.to_string())?;
+    let window=video.window(&runtime_text("maker.window.title"),1440,850).position_centered().resizable().opengl().build().map_err(|e|e.to_string())?;
     let _gl_context=window.gl_create_context()?;
     let _=video.gl_set_swap_interval(sdl2::video::SwapInterval::VSync);
     gl::load_with(|s|video.gl_get_proc_address(s) as *const _);
@@ -544,8 +550,8 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
                                 crate::maker::operational_log(format_args!("[MAKER WORKER] abandoning interrupted request without replay"));
                                 match request {
                                     WorkerRequest::Candidate{epoch,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.candidate_rejected_render());},
-                                    WorkerRequest::Motion{epoch,index,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.receive_motion_score(index,Err("Worker resource limit or timeout exceeded".into())));},
-                                    WorkerRequest::Analysis{epoch,index,name,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.receive_analysis(index,CandidateAnalysis{name,lines:vec!["Worker resource limit or timeout exceeded".into()]}));},
+                                    WorkerRequest::Motion{epoch,index,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.receive_motion_score(index,Err(runtime_text("maker.status.worker_limit"))));},
+                                    WorkerRequest::Analysis{epoch,index,name,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.receive_analysis(index,CandidateAnalysis{name,lines:vec![runtime_text("maker.status.worker_limit")]}));},
                                     _=>{}
                                 }
                             }
@@ -643,8 +649,8 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
                                 .map_err(|error| error.to_string())
                         });
                     match result {
-                        Ok(()) => ui.tools_status("Screenshaver launch requested".into()),
-                        Err(error) => ui.tools_status(format!("Unable to start Screenshaver: {error}")),
+                        Ok(()) => ui.tools_status(runtime_text("maker.status.launch_requested")),
+                        Err(error) => ui.tools_status(runtime_text_with_params("maker.status.launch_failed", &[("error", &error)])),
                     }
                 }
                 "open_control_center" => {
@@ -652,7 +658,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
                         pending_control_switch = true;
                         ui.request_application_close();
                     } else {
-                        ui.tools_status("Effects Manager switching requires coordinated Maker startup (--maker)".into());
+                        ui.tools_status(runtime_text("maker.status.switch_requires_coordinator"));
                     }
                 }
                 _ => {}
@@ -669,16 +675,16 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
             if save {
                 let fingerprint=source.bytes().fold(14695981039346656037u64,|h,b|(h^b as u64).wrapping_mul(1099511628211));
                 let result=(||->Result<std::path::PathBuf,String>{
-                    let home=std::env::var_os("HOME").ok_or("HOME is not set")?;
+                    let home=std::env::var_os("HOME").ok_or_else(|| runtime_text("maker.status.home_unset"))?;
                     let dir=std::path::PathBuf::from(home).join(".config/screenshaver/shaders");
                     std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
                     let path=dir.join(format!("maker_candidate_{fingerprint:016x}.glsl"));
                     std::fs::write(&path,source.as_bytes()).map_err(|e|e.to_string())?;
                     Ok(path)
                 })();
-                ui.glsl_export_result(match result {Ok(path)=>format!("GLSL saved: {}",path.display()),Err(e)=>format!("Save GLSL failed: {e}")});
+                ui.glsl_export_result(match result {Ok(path)=>runtime_text_with_params("maker.status.glsl_saved", &[("path", &path.display().to_string())]),Err(e)=>runtime_text_with_params("maker.status.glsl_save_failed", &[("error", &e)])});
             } else {
-                ui.glsl_export_result(match clipboard.set_clipboard_text(&source){Ok(())=>"Candidate GLSL copied to system clipboard".into(),Err(e)=>format!("Copy GLSL failed: {e}")});
+                ui.glsl_export_result(match clipboard.set_clipboard_text(&source){Ok(())=>runtime_text("maker.status.glsl_copied"),Err(e)=>runtime_text_with_params("maker.status.glsl_copy_failed", &[("error", &e)])});
             }
         }
         if let Some(report)=ui.take_clipboard_request(){

@@ -6,6 +6,7 @@ const LIVE_FRAME_INTERVAL:Duration=Duration::from_nanos(33_333_334);
 use std::sync::atomic::{AtomicU64,Ordering};
 static THUMBNAIL_ID: AtomicU64=AtomicU64::new(0);
 use crate::maker_graph::Graph;
+use crate::manage_localization::{runtime_text, runtime_text_with_params};
 const VERT:&str="#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));\nvoid main(){gl_Position=vec4(p[gl_VertexID],0,1);}";
 // Runtime policy, not a hardware profile. Initial draws retain the old budget.
 const INITIAL_WORK:u64=500_000_000;
@@ -28,16 +29,49 @@ fn bounded_size(target:(i32,i32),work:u64,limit:u64,scale:f64)->(i32,i32){
     let factor=scale.min(1.0).min((limit as f64/(work.max(1) as f64*pixels)).sqrt());
     ((target.0 as f64*factor).floor().max(1.0) as i32,(target.1 as f64*factor).floor().max(1.0) as i32)
 }
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct CandidateAnalysisLine {
+    key: String,
+    parameters: Vec<(String, String)>,
+}
+
+impl CandidateAnalysisLine {
+    fn new(key: &str, parameters: &[(&str, String)]) -> Self {
+        Self {
+            key: key.to_owned(),
+            parameters: parameters.iter().map(|(name, value)| {
+                ((*name).to_owned(), value.clone())
+            }).collect(),
+        }
+    }
+
+    pub(crate) fn localized(&self) -> String {
+        let parameters = self.parameters.iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect::<Vec<_>>();
+        let template = runtime_text(&self.key);
+        let fallback = format!("[{}]", self.key);
+        let template = if template == fallback {
+            crate::database_factory::FACTORY_TRANSLATION_KEYS.iter()
+                .find(|entry| entry.key == self.key.as_str())
+                .map_or(template.as_str(), |entry| entry.english_text)
+        } else {
+            template.as_str()
+        };
+        crate::manage_localization::format_named_parameters(template, &parameters)
+    }
+}
+
 struct Adaptive { key:serde_json::Value, target:(i32,i32), hardware:(i32,i32), work:u64, limit:u64, size:(i32,i32), low:u8, reduced:bool, reported_limit:bool }
 impl Adaptive {
     fn observe(&mut self,ms:f64)->Result<(),String>{
-        if ms>33.333{return Err(format!("GPU draw exceeded 33.333 ms ({ms:.2} ms)"))}
+        if ms>33.333{return Err(runtime_text_with_params("maker.preview.status.draw_limit", &[("ms", &format!("{ms:.2}"))]))}
         let old=self.size;
         let scale=self.size.0 as f64/self.target.0 as f64;
         if ms>8.0 {
             self.low=0;self.reduced=true;
             let next=bounded_size(self.target,self.work,self.limit,scale*0.75);
-            if next==old || next.0<self.target.0.min(32) || next.1<self.target.1.min(32){return Err("GPU workload excessive at minimum preview resolution".into())}
+            if next==old || next.0<self.target.0.min(32) || next.1<self.target.1.min(32){return Err(runtime_text("maker.preview.status.minimum_workload"))}
             self.size=next;
         }else if ms < (if self.reduced {2.0} else {4.0}) {
             self.low=self.low.saturating_add(1);
@@ -98,10 +132,10 @@ impl Preview {
             trace::mark("live fence poll begin",false);
             let status=gl::ClientWaitSync(self.fence,0,0);
             trace::mark(&format!("live fence poll returned {status}"),false);
-            if status==gl::WAIT_FAILED{self.suspend("GPU completion fence failed");return}
+            if status==gl::WAIT_FAILED{self.suspend(&runtime_text("maker.preview.status.fence_failed"));return}
             if status!=gl::ALREADY_SIGNALED && status!=gl::CONDITION_SATISFIED{
                 if gap>100 || self.poll_started.is_none(){self.poll_started=Some(now);}
-                if self.poll_started.is_some_and(|p|p.elapsed().as_millis()>250){self.suspend("GPU fence remained pending during 250 ms of active polling");}
+                if self.poll_started.is_some_and(|p|p.elapsed().as_millis()>250){self.suspend(&runtime_text("maker.preview.status.fence_pending"));}
                 return
             }
             let mut available=0;
@@ -110,7 +144,7 @@ impl Preview {
             trace::mark(&format!("live query availability returned {available}"),false);
             if available==0{
                 if gap>100 || self.poll_started.is_none(){self.poll_started=Some(now);}
-                if self.poll_started.is_some_and(|p|p.elapsed().as_millis()>250){self.suspend("GPU timer result unavailable during active polling");}
+                if self.poll_started.is_some_and(|p|p.elapsed().as_millis()>250){self.suspend(&runtime_text("maker.preview.status.timer_pending"));}
                 return
             }
             trace::mark("live query result begin",false);
@@ -119,7 +153,7 @@ impl Preview {
             gl::DeleteSync(self.fence);self.fence=std::ptr::null();self.ready=true;self.poll_started=None;
             let ms=ns as f64/1_000_000.0;
             trace::mark(&format!("live completion gpu_ms={ms:.3}"),self.first_pending);
-            if ms>250.0{self.suspend(&format!("Measured GPU draw exceeded 250 ms ({ms:.2} ms)"));return}
+            if ms>250.0{self.suspend(&runtime_text_with_params("maker.preview.status.measured_draw_limit", &[("ms", &format!("{ms:.2}"))]));return}
             if let Some(a)=self.adaptive.as_mut(){
                 if let Err(e)=a.observe(ms){self.suspend(&e);return}
             }
@@ -177,7 +211,7 @@ impl Preview {
                 if native_preview_enabled(){limit=u64::MAX;}
                 let initial=if native_preview_enabled(){hardware}else{bounded_size((pw,ph),work,INITIAL_WORK,1.0)};
                 let size=(initial.0.min(hardware.0),initial.1.min(hardware.1));
-                if size.0<pw.min(32) || size.1<ph.min(32){self.error=Some("Rendering deferred: workload exceeds minimum preview resolution".into());return}
+                if size.0<pw.min(32) || size.1<ph.min(32){self.error=Some(runtime_text("maker.preview.status.deferred"));return}
                 if let Err(e)=crate::maker_ui::rendering_admission_with_limit(graph,size.0,size.1,if native_preview_enabled(){limit}else{INITIAL_WORK}){self.error=Some(e);return}
                 crate::maker::operational_log(format_args!("[MAKER ADAPTIVE] initial={}x{} target={}x{} work_per_pixel={work} limit={limit}",size.0,size.1,pw,ph));
                 self.adaptive=Some(Adaptive{key,target:(pw,ph),hardware,work,limit,size,low:0,reduced:false,reported_limit:false});
@@ -200,7 +234,7 @@ impl Preview {
                 gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,self.tex,0);
                 let ok=gl::CheckFramebufferStatus(gl::FRAMEBUFFER)==gl::FRAMEBUFFER_COMPLETE;
                 gl::BindFramebuffer(gl::FRAMEBUFFER,0);gl::BindTexture(gl::TEXTURE_2D,0);
-                if !ok{self.suspend("Preview framebuffer incomplete");return}
+                if !ok{self.suspend(&runtime_text("maker.preview.status.framebuffer"));return}
                 self.size=(rw,rh);trace::mark("live framebuffer end",true);
             }
             if self.ready{
@@ -209,9 +243,9 @@ impl Preview {
                 gl::BindFramebuffer(gl::READ_FRAMEBUFFER,0);
             }
             if self.query==0{
-                if !gl::GenQueries::is_loaded() || !gl::BeginQuery::is_loaded() || !gl::EndQuery::is_loaded() || !gl::GetQueryObjectiv::is_loaded() || !gl::GetQueryObjectui64v::is_loaded() || !gl::DeleteQueries::is_loaded(){self.suspend("GPU timer queries unavailable");return}
+                if !gl::GenQueries::is_loaded() || !gl::BeginQuery::is_loaded() || !gl::EndQuery::is_loaded() || !gl::GetQueryObjectiv::is_loaded() || !gl::GetQueryObjectui64v::is_loaded() || !gl::DeleteQueries::is_loaded(){self.suspend(&runtime_text("maker.preview.status.timers_unavailable"));return}
                 gl::GenQueries(1,&mut self.query);
-                if self.query==0{self.suspend("Unable to allocate GPU timer query");return}
+                if self.query==0{self.suspend(&runtime_text("maker.preview.status.timer_allocation"));return}
             }
             if self.first_draw{
                 if let Err(e)=crate::maker::record_activation("live","before-first-draw",graph,&self.source,rw,rh,t){self.suspend(&e);return}
@@ -252,18 +286,24 @@ impl Preview {
             self.fence=gl::FenceSync(gl::SYNC_GPU_COMMANDS_COMPLETE,0);gl::Flush();
             trace::mark("live fence/flush returned",false);
             gl::BindVertexArray(0);gl::UseProgram(0);gl::BindFramebuffer(gl::FRAMEBUFFER,0);gl::Viewport(0,0,w,h);
-            if self.fence.is_null(){self.suspend("Unable to create GPU completion fence");}
+            if self.fence.is_null(){self.suspend(&runtime_text("maker.preview.status.fence_creation"));}
         }
     }
     pub fn resolution_warning(&self)->Option<String>{
         let a=self.adaptive.as_ref()?;
         if self.suspended || !self.admitted || self.size.0<=0 || self.size.1<=0 || self.size==a.target{return None}
-        let reason=if self.size==a.hardware && a.hardware!=a.target {"hardware dimension limit"}else if a.reduced {"GPU performance"}else if !native_preview_enabled(){"adaptive workload budget"}else{"adaptive recovery"};
-        Some(format!("Preview resolution reduced: {} × {} of {} × {} — {reason}",self.size.0,self.size.1,a.target.0,a.target.1))
+        let reason=if self.size==a.hardware && a.hardware!=a.target {runtime_text("maker.preview.status.hardware_limit")}else if a.reduced {runtime_text("maker.preview.status.performance")}else if !native_preview_enabled(){runtime_text("maker.preview.status.work_budget")}else{runtime_text("maker.preview.status.recovery")};
+        Some(runtime_text_with_params("maker.preview.status.resolution", &[
+            ("width", &self.size.0.to_string()),
+            ("height", &self.size.1.to_string()),
+            ("target_width", &a.target.0.to_string()),
+            ("target_height", &a.target.1.to_string()),
+            ("reason", &reason),
+        ]))
     }
     fn suspend(&mut self,reason:&str){
         trace::mark(&format!("live suspended: {reason}"),true);
-        self.suspended=true;self.error=Some(format!("Preview suspended: {reason}. Restart Maker to re-enable rendering."));
+        self.suspended=true;self.error=Some(runtime_text_with_params("maker.preview.status.suspended", &[("reason", reason)]));
         crate::maker::operational_log(format_args!("[MAKER SAFETY] {reason}; live preview suspended"));
     }
     /// Render a candidate without changing the live preview program or framebuffer.
@@ -414,16 +454,21 @@ impl Preview {
         }
     }
     /// Diagnostic-only offscreen checks; never changes the live preview program.
-    pub fn analyze_candidate(&mut self,graph:&Graph,name:String,live_size:(i32,i32),live_time:f32)->crate::maker_ui::CandidateAnalysis{
+    pub(crate) fn analyze_candidate(
+        &mut self, graph: &Graph, live_size: (i32, i32), live_time: f32,
+    ) -> Vec<CandidateAnalysisLine> {
         let mut lines=Vec::new();
         match crate::maker_compiler::fragment_source(graph){
             Ok(source)=>{
                 let fingerprint=source.bytes().fold(14695981039346656037u64,|h,b|(h^b as u64).wrapping_mul(1099511628211));
-                lines.push(format!("GLSL generated: {} bytes; fingerprint {:016x}",source.len(),fingerprint));
+                lines.push(CandidateAnalysisLine::new("maker.analysis.generated", &[
+                    ("bytes", source.len().to_string()),
+                    ("fingerprint", format!("{fingerprint:016x}")),
+                ]));
             }
             Err(e)=>{
-                lines.push(format!("GLSL generation FAILED: {e}"));
-                return crate::maker_ui::CandidateAnalysis{name,lines};
+                lines.push(CandidateAnalysisLine::new("maker.analysis.generation_failed", &[("error", e)]));
+                return lines;
             }
         }
         let tests=[(192,108,0.0f32),(192,108,2.0),(192,108,5.0),(192,108,10.0),(192,108,30.0),
@@ -445,16 +490,34 @@ impl Preview {
                     let contrast=(sum_sq/count.max(1) as f64-mean*mean).max(0.0).sqrt();
                     let is_blank=max.saturating_sub(min)<8 || (mean<2.0 && contrast<2.0);
                     if is_blank {blank+=1;}
-                    lines.push(format!("{}x{} at t={:.1}s: brightness {:.1}/255, contrast {:.1}, range {}..{} — {}",w,h,time,mean,contrast,min,max,if is_blank{"NEAR-UNIFORM"}else{"visible variation"}));
+                    let key = if is_blank { "maker.analysis.sample_uniform" } else { "maker.analysis.sample_variation" };
+                    lines.push(CandidateAnalysisLine::new(key, &[
+                        ("size", format!("{w}×{h}")), ("time", format!("{time:.1}")),
+                        ("brightness", format!("{mean:.1}")), ("contrast", format!("{contrast:.1}")),
+                        ("range", format!("{min}..{max}")),
+                    ]));
                 }
-                Ok(None)=>{failed+=1;lines.push(format!("{}x{} at t={time:.1}s: no frame",w,h));}
-                Err(e)=>{failed+=1;lines.push(format!("{}x{} at t={time:.1}s: FAILED: {e}",w,h));}
+                Ok(None) => {
+                    failed += 1;
+                    lines.push(CandidateAnalysisLine::new("maker.analysis.sample_empty", &[
+                        ("size", format!("{w}×{h}")), ("time", format!("{time:.1}")),
+                    ]));
+                }
+                Err(e) => {
+                    failed += 1;
+                    lines.push(CandidateAnalysisLine::new("maker.analysis.sample_failed", &[
+                        ("size", format!("{w}×{h}")), ("time", format!("{time:.1}")), ("error", e),
+                    ]));
+                }
             }
         }
-        lines.push(format!("Summary: {blank} near-uniform frames, {failed} render failures across {} samples",tests.len()));
-        lines.push("This checks offscreen rendering, not the displayed live-preview pixels or GPU NaN/Inf values.".into());
-        lines.push("If all samples are healthy but the live preview is blank, inspect preview compilation, viewport, uniform and graph-application state.".into());
-        crate::maker_ui::CandidateAnalysis{name,lines}
+        lines.push(CandidateAnalysisLine::new("maker.analysis.summary", &[
+            ("blank", blank.to_string()), ("failed", failed.to_string()),
+            ("samples", tests.len().to_string()),
+        ]));
+        lines.push(CandidateAnalysisLine::new("maker.analysis.scope", &[]));
+        lines.push(CandidateAnalysisLine::new("maker.analysis.next_steps", &[]));
+        lines
     }
     pub fn destroy(&mut self){unsafe{if self.query!=0{gl::DeleteQueries(1,&self.query);}if !self.fence.is_null(){gl::DeleteSync(self.fence);}gl::DeleteFramebuffers(1,&self.fbo);gl::DeleteTextures(1,&self.tex);gl::DeleteVertexArrays(1,&self.vao);if self.program!=0{gl::DeleteProgram(self.program)}}}
 }

@@ -211,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v40-isolated-wallpaper-protocol-helpers");
+    println!("[TRANSLATION AUDIT] Auditor revision: v49-maker-candidate-analysis");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -240,11 +240,11 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         }
     }
 
-    let (maker_defects, module_names) = audit_maker(&src, &locale, &english, &translated)?;
+    let (maker_defects, module_names, module_labels) = audit_maker(&src, &locale, &english, &translated)?;
     let catalog_findings = if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
         Vec::new()
     } else {
-        mixed_language_catalog_findings(&english, &translated, &module_names)
+        mixed_language_catalog_findings(&english, &translated, &module_names, &module_labels)
     };
     println!("\nHIGH-CONFIDENCE MIXED-LANGUAGE REVIEW");
     if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
@@ -724,12 +724,14 @@ fn maker_placeholder_signature(text: &str) -> Result<BTreeMap<&str, usize>, ()> 
     Ok(tokens)
 }
 
+type MakerModuleLabels = BTreeMap<String, BTreeSet<String>>;
+
 fn audit_maker(
     src: &Path,
     locale: &str,
     english: &BTreeMap<String, String>,
     translated: &BTreeMap<String, String>,
-) -> Result<(usize, BTreeSet<String>), String> {
+) -> Result<(usize, BTreeSet<String>, MakerModuleLabels), String> {
     let library_path = src.join("maker_library.rs");
     let library = fs::read_to_string(&library_path)
         .map_err(|error| format!("Unable to read '{}': {error}", library_path.display()))?;
@@ -738,6 +740,7 @@ fn audit_maker(
     ).unwrap();
     let mut ids = BTreeSet::new();
     let mut module_names = BTreeSet::new();
+    let mut module_labels = MakerModuleLabels::new();
     let mut invariant = BTreeSet::new();
     let mut metadata = BTreeMap::new();
     let mut defects = Vec::new();
@@ -760,9 +763,16 @@ fn audit_maker(
             module_names.insert(module.name.clone());
             invariant.extend([module.name, module.created_by]);
             invariant.extend(module.attributed_to);
-            invariant.extend(module.inputs.into_iter().map(|port| port.name));
-            invariant.extend(module.outputs.into_iter().map(|port| port.name));
-            invariant.extend(module.parameters.into_iter().map(|parameter| parameter.name));
+            let labels = module.inputs.into_iter().map(|port| port.name)
+                .chain(module.outputs.into_iter().map(|port| port.name))
+                .chain(module.parameters.iter().map(|parameter| parameter.name.clone()))
+                .collect::<BTreeSet<_>>();
+            invariant.extend(labels.iter().cloned());
+            let mut labels = labels;
+            labels.extend(module.parameters.into_iter()
+                .filter(|parameter| parameter.ty == "choice")
+                .flat_map(|parameter| parameter.options));
+            module_labels.insert(module.id.clone(), labels);
             for (field, value) in [
                 ("description", module.description), ("uses", module.uses), ("notes", module.notes),
             ] {
@@ -831,7 +841,7 @@ fn audit_maker(
     println!("    UI qualification: verify English, Spanish and French in Maker.");
     println!("    Exercise category/workspace tooltips, parameters, metadata and project/discovery status.");
     println!("    Inspect clipping and missing glyphs at the intended window sizes and display scaling.");
-    Ok((defects.len(), module_names))
+    Ok((defects.len(), module_names, module_labels))
 }
 
 fn online_catalog_audit(
@@ -1166,6 +1176,7 @@ fn mixed_language_catalog_findings(
     english: &BTreeMap<String, String>,
     translated: &BTreeMap<String, String>,
     module_names: &BTreeSet<String>,
+    module_labels: &MakerModuleLabels,
 ) -> Vec<CatalogFinding> {
     const MODULE_MARKER: &str = "screenshavermodulemarker";
     let mut names = module_names.iter().filter(|name| !name.is_empty()).collect::<Vec<_>>();
@@ -1173,6 +1184,7 @@ fn mixed_language_catalog_findings(
     let names = names.into_iter().map(|name| regex::escape(name)).collect::<Vec<_>>().join("|");
     let protected = regex::Regex::new(&format!(r"\b(?:{names})\b")).expect("escaped Maker module names");
     let mut findings = Vec::new();
+    let mut label_patterns = BTreeMap::new();
 
     for (key, english_text) in english {
         if locale_invariant_key(key) {
@@ -1184,8 +1196,39 @@ fn mixed_language_catalog_findings(
         };
 
         // Keep a marker so words on opposite sides of a module name cannot form a new phrase.
-        let english_prose = protected.replace_all(english_text, MODULE_MARKER);
-        let translated_prose = protected.replace_all(translated_text, MODULE_MARKER);
+        let module = key.strip_prefix(MAKER_METADATA_PREFIX)
+            .and_then(|suffix| suffix.rsplit_once('.'))
+            .and_then(|(id, _)| module_labels.get_key_value(id));
+        let labels = if let Some((id, labels)) = module {
+            label_patterns.entry(id).or_insert_with(|| {
+                // Match the spelling shown in Maker. Single-word labels
+                // can also be ordinary prose and remain in the review.
+                let mut labels = labels.iter()
+                    .filter(|label| label.split_whitespace().count() > 1)
+                    .collect::<Vec<_>>();
+                labels.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+                let alternatives = labels.into_iter()
+                    .map(|label| regex::escape(label))
+                    .collect::<Vec<_>>().join("|");
+                (!alternatives.is_empty()).then(|| {
+                    regex::Regex::new(&format!(r"\b(?:{alternatives})\b"))
+                        .expect("escaped Maker module labels")
+                })
+            }).as_ref()
+        } else {
+            None
+        };
+        // Protect complete module names before matching shorter labels that
+        // might also appear inside those names.
+        let mask_names_and_labels = |text: &str| -> String {
+            let prose = protected.replace_all(text, MODULE_MARKER);
+            match labels {
+                Some(labels) => labels.replace_all(&prose, MODULE_MARKER).into_owned(),
+                None => prose.into_owned(),
+            }
+        };
+        let english_prose = mask_names_and_labels(english_text);
+        let translated_prose = mask_names_and_labels(translated_text);
         let english_words = prose_words(&english_prose);
         let translated_words = prose_words(&translated_prose);
 
@@ -1412,6 +1455,7 @@ fn structural_token(token: &str) -> bool {
         "sha-256"
             | "utf-8"
             | "rrggbb"
+            | "ms"
             | "mm"
             | "dd"
             | "yyyy"
@@ -1556,6 +1600,62 @@ fn mask_log_messages(path: &Path, source: &str) -> String {
             spans.push(capture.name("message").unwrap().range());
         }
     }
+    // These console messages report renderer operation and diagnostics. Keep
+    // normal command output and other console messages in the source audit.
+    let console_prefixes: &[&str] = match path.file_name().and_then(|name| name.to_str()) {
+        Some("kde_producer_supervisor.rs") => &["[KDE GEOMETRY] "],
+        Some("maker_discovery.rs") => &[
+            "[MAKER ICE] ", "[MAKER CANONICAL DIAGNOSTIC] ", "[MAKER DISCOVERY] module catalog changed;",
+            "[MAKER CANONICAL EXHAUSTIVE] ", "[MAKER CANONICAL QUALIFICATION] ",
+            "[MAKER CANONICAL LIMIT] ", "[MAKER CANONICAL TEST] ",
+        ],
+        Some("manage_wallpaper_kde.rs") => &["[KDE WALLPAPER SETTLE] ", "[KDE WALLPAPER] "],
+        Some("manage_windowshader_gnome.rs") => &["[GNOME GEOMETRY] "],
+        Some("render_frame_engine.rs" | "render_lock_screen_kde.rs") => &["[KDE INIT DIAG] "],
+        Some("test_libdecor.rs") => &[
+            "[LIBDECOR LYRICS INPUT] ", "[LIBDECOR POLICY REPLACE] ", "[LIBDECOR REPLACE] ",
+            "[LIBDECOR SHADER] ", "[LIBDECOR RENDERER] ", "[LIBDECOR POSTPROCESS] ",
+            "[LIBDECOR LYRICS] ",
+        ],
+        Some("wallpaper_backend.rs") => &["[PLASMA WALLPAPER OBSERVATION] "],
+        Some("wayland_render_core.rs") => &[
+            "Wallpaper performance changed:", "    Target FPS:", "    Average FPS:",
+            "    State:", "All wallpaper outputs have been disconnected.",
+            "Wayland wallpaper rendering paused.", "Wallpaper shader texture preparation failed;",
+            "Wallpaper shader compilation failed;", "Wallpaper shader selection failed;",
+            "    Shader:", "    Error:",
+        ],
+        Some("wayland_windowshader.rs") => &[
+            "[WINDOWSHADER] ", "[LIBDECOR PAUSE] ", "[LIBDECOR ROTATION] ",
+            "[LIBDECOR POLICY TEST] ", "[LIBDECOR FPS] ", "[GNOME GEOMETRY] ",
+            "[LIBDECOR KWIN] ", "[LIBDECOR GEOMETRY] ", "[LIBDECOR WINDOWSHADER] ",
+            "[WINDOWSHADER_BACKEND] ", "All wallpaper outputs have been disconnected.",
+            "Wayland wallpaper rendering paused.",
+        ],
+        Some("windowshader_backend.rs") => &[
+            "Wayland Windowshader capabilities available:", "    wl_compositor:",
+            "    xdg_wm_base:", "    Outputs detected:", "Selected native [WAYLAND]",
+            "Native Wayland Windowshader backend unavailable:", "Selected native [X11]",
+        ],
+        Some("x11_windowshader.rs") => &[
+            "X11 wallpaper capabilities are available:", "    Display:", "    Screen:",
+            "    Default depth:", "    Root window:",
+        ],
+        _ => &[],
+    };
+    if !console_prefixes.is_empty() {
+        static CONSOLE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let console = CONSOLE.get_or_init(|| regex::Regex::new(&format!(
+            r"\b(?:e?println!|log_windowshader_backend_selection)\({message}"
+        )).expect("valid renderer console pattern"));
+        for capture in console.captures_iter(source) {
+            let literal = capture.name("message").unwrap();
+            let content = literal.as_str().trim_start_matches('"');
+            if console_prefixes.iter().any(|prefix| content.starts_with(*prefix)) {
+                spans.push(literal.range());
+            }
+        }
+    }
     spans.sort_unstable_by_key(|span| span.start);
     spans.dedup();
     let mut masked = source.to_owned();
@@ -1568,6 +1668,265 @@ fn mask_log_messages(path: &Path, source: &str) -> String {
     masked
 }
 
+// Exact diagnostic literals reviewed at their native backend, bridge, or
+// socket call sites. Keep the window titles and future prose in the audit.
+fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
+    match path.file_name().and_then(|name| name.to_str()) {
+        Some("application_coordinator.rs") => &[
+            r#"ACTIVATE CONTROL"#,
+            r#"ACTIVATE MAKER"#,
+            r#"ACTIVATE SCRENSHAVER"#,
+            r#"SWITCH CONTROL"#,
+            r#"SWITCH MAKER"#,
+            r#"SWITCH MAKER EXTRA"#,
+            r#"switch maker"#,
+            r#"{verb} {}\n"#,
+        ],
+        // These messages come from the isolated protocol harness checkpoints.
+        Some("manage_wallpaper_runtime.rs") => &[
+            "Blocked renderer unexpectedly exited pause checkpoint",
+            "Handshake changed renderer ownership/presentation state",
+            "Latch transition pause identity mismatch",
+            "Latch transition requires isolated wallpaper runtime",
+            "Latch verification changed blocked renderer state",
+            "Latch verification requires isolated wallpaper runtime",
+            "Release verification changed blocked renderer state",
+            "Release verification requires isolated wallpaper runtime",
+            "Renderer did not complete isolated latch transition",
+            "Renderer handshake test requires isolated wallpaper runtime",
+            "Renderer is not in a verified blocked pause state",
+            "Renderer is not in blocked pre-transition state",
+            "Renderer is not in verified blocked state",
+            "Renderer pause identity mismatch",
+            "Renderer pause token mismatch",
+            "Renderer pause token mutex poisoned",
+            "Renderer state changed during isolated latch transition",
+            "Retirement completion requires isolated wallpaper runtime",
+            "Retirement verification changed blocked renderer state",
+            "Retirement verification changed renderer ownership state",
+            "Retirement verification requires isolated wallpaper runtime",
+            "Simulated confirmation requires isolated wallpaper runtime",
+            "Simulated frame transaction identity mismatch",
+            "Test pause-token mutex poisoned",
+        ],
+        // GPU trace stages go to the operational trace.
+        Some("maker_preview.rs") => &[
+            "GL link begin",
+            "GL link returned",
+            "live compile/link begin",
+            "live compile/link end",
+            "live completion gpu_ms={ms:.3}",
+            "live draw begin {rw}x{rh} t={t:.6}",
+            "live draw returned",
+            "live fence poll begin",
+            "live fence poll returned {status}",
+            "live fence/flush begin",
+            "live fence/flush returned",
+            "live framebuffer begin {rw}x{rh}",
+            "live framebuffer end",
+            "live query availability begin",
+            "live query availability returned {available}",
+            "live query result begin",
+            "live query result returned",
+            "live suspended: {reason}",
+            "worker draw begin {W}x{H}",
+            "worker draw returned; readback begin",
+            "worker readback returned",
+        ],
+        Some("manage_runtime_mate.rs") => &[
+            r#"Another live MATE runtime owner exists"#,
+            r#"Cannot create {}: {e}"#,
+            r#"Cannot determine effective UID"#,
+            r#"Current process not found"#,
+            r#"HOME missing"#,
+            r#"Invalid MATE ownership marker version"#,
+            r#"Invalid MATE recovery snapshot"#,
+            r#"Invalid process stat"#,
+            r#"MATE gsettings get {key}: {}"#,
+            r#"MATE gsettings set {key}: {}"#,
+            r#"MATE theme activation refused: native_screensaver={}, trusted_presenter={}, registered_theme={}"#,
+            r#"MATE {key} readback mismatch: expected {expected}, got {actual}"#,
+            r#"Malformed MATE ownership marker"#,
+            r#"Malformed MATE recovery snapshot"#,
+            r#"Missing owner PID"#,
+            r#"Missing owner start time"#,
+            r#"Missing parent directory"#,
+            r#"Missing process start time"#,
+            r#"Missing saved MATE mode"#,
+            r#"Missing saved MATE themes"#,
+            r#"Refusing to overwrite existing {}"#,
+            r#"Uid:"#,
+            r#"Unexpected multiline MATE settings"#,
+            r#"{VERSION}\n{}\n{}\n"#,
+            r#"{e}; recovery pending: {r}"#,
+            r#"{}.tmp"#,
+        ],
+        Some("test_libdecor.rs") => &[
+            r#"#version 330 core\nin vec2 uv; uniform float phase; out vec4 frag_color; void main(){frag_color=vec4(uv.x,uv.y,0.4+0.3*sin(phase),1.0);}"#,
+            r#"#version 330 core\nlayout(location=0) in vec2 position; out vec2 uv; void main(){uv=position*0.5+0.5;gl_Position=vec4(position,0.0,1.0);}"#,
+            r#"Could not prepare replacement {name}"#,
+            r#"Diagnostic GL renderer already initialized"#,
+            r#"GL symbol name"#,
+            r#"Native policy replacement already in progress"#,
+            r#"Native post-processing initialization failed: {error}"#,
+            r#"Native replacement requires a database policy ID"#,
+            r#"Native replacement requires a managed shader filename"#,
+            r#"Native windowshader selection already installed on this thread"#,
+            r#"No active shader to replace"#,
+            r#"Null replacement shader name"#,
+            r#"OpenGL error applying ISF inputs: 0x{input_error:04x}"#,
+            r#"Policy {policy_id} shader {shader_name} failed preparation; previous policy retained"#,
+            r#"Replacement must be a managed shader filename"#,
+            r#"Rust GL resource initialization failed"#,
+            r#"Shader rejected: {reason:?}: {message:?}"#,
+            r#"Specify a managed shader filename, without a directory"#,
+            r#"Texture configuration GL error: 0x{texture_error:04x}"#,
+            r#"Texture preparation failed: {error}"#,
+            r#"diagnostic fallback"#,
+        ],
+        Some("wayland_render_core.rs") => &[
+            r#"    Animation speed: {:.3}x"#,
+            r#"    Configure serial: {}"#,
+            r#"    Connector: {}"#,
+            r#"    EGL version: {}.{}"#,
+            r#"    FPS: {}"#,
+            r#"    Height: {}"#,
+            r#"    Interval: {} seconds"#,
+            r#"    OpenGL context: 3.3 core"#,
+            r#"    Registry name: {}"#,
+            r#"    Remaining targets: {}"#,
+            r#"    Rendered targets: {}"#,
+            r#"    Shutdown reason: {}"#,
+            r#"    Width: {}"#,
+            r#"<not advertised>"#,
+            r#"Frame execution requested without successful preparation"#,
+            r#"Frame executor returned an unexpected authorization result"#,
+            r#"Frame executor returned non-execution during execution"#,
+            r#"Frame executor returned non-preparation during preparation"#,
+            r#"Frame preparation completed without an active shader snapshot"#,
+            r#"Frame preparation requested while a prepared frame is pending"#,
+            r#"Native EGL mirror wallpaper renderer stopped:"#,
+            r#"No post-processing pipeline exists for wallpaper target {}"#,
+            r#"Screenshaver shutdown requested"#,
+            r#"Unable to prepare textures for wallpaper shader '{}': {}"#,
+            r#"Unable to reload Wayland active wallpaper policy; keeping the previous settings: {}"#,
+            r#"Unable to reload Wayland active wallpaper texture policy; keeping the previous settings: {}"#,
+            r#"Unsupported frame-session command"#,
+            r#"Wallpaper must not request Windowshader authorization"#,
+            r#"Wallpaper must not request Windowshader frame authorization"#,
+            r#"Wallpaper output {} disappeared, but its native target was not found"#,
+            r#"Wallpaper preparation has no snapshot storage"#,
+            r#"Wallpaper preparation requested from Windowshader pipeline"#,
+            r#"Wallpaper requires a frame-loop driver"#,
+            r#"Wallpaper resize height exceeds the EGL window range"#,
+            r#"Wallpaper resize width exceeds the EGL window range"#,
+            r#"Wallpaper session requires snapshot storage"#,
+            r#"Wallpaper shader changed:"#,
+            r#"Wallpaper target removed:"#,
+            r#"Wallpaper target {} has an invalid height: {}"#,
+            r#"Wallpaper target {} has an invalid post-processing height: {}"#,
+            r#"Wallpaper target {} has an invalid post-processing width: {}"#,
+            r#"Wallpaper target {} has an invalid width: {}"#,
+            r#"Wayland active wallpaper policy reloaded."#,
+            r#"Wayland wallpaper rendering resumed."#,
+            r#"Wayland wallpaper target resized:"#,
+            r#"Windowshader authorization requires a new prepared frame"#,
+            r#"Windowshader controller exists only in Windowed mode"#,
+            r#"Windowshader controller missing during preparation"#,
+            r#"Windowshader execution lacked an authorization handoff"#,
+            r#"Windowshader execution lacked compositor authorization"#,
+            r#"Windowshader execution requested without compositor authorization"#,
+            r#"Windowshader frame was authorized more than once"#,
+            r#"Windowshader preparation requested from Wallpaper pipeline"#,
+            r#"all wallpaper outputs disconnected"#,
+            r#"compositor closed a layer surface"#,
+            r#"eglDestroySurface while removing a wallpaper target"#,
+            r#"eglMakeCurrent after removing a wallpaper target"#,
+            r#"eglMakeCurrent before removing wallpaper post-processing resources"#,
+            r#"eglMakeCurrent before switching wallpaper shaders"#,
+            r#"eglMakeCurrent while removing a wallpaper target"#,
+        ],
+        Some("wayland_windowshader.rs") => &[
+            r#"    Configure serial: {}"#,
+            r#"    Height: {}"#,
+            r#"    Placement: compositor-managed"#,
+            r#"    Width: {}"#,
+            r#"    Window role: xdg_toplevel"#,
+            r#"Missing wl_compositor"#,
+            r#"Missing xdg_wm_base"#,
+            r#"Native libdecor windowshader rendering failed (code {status})"#,
+            r#"Null FPS callback pointer"#,
+            r#"Null policy controller"#,
+            r#"Refusing to assign an XDG role to a libdecor-owned surface"#,
+            r#"Resolved FPS outside native 1..240 range"#,
+            r#"The Wayland compositor did not advertise wl_compositor"#,
+            r#"The Wayland compositor did not advertise xdg_wm_base"#,
+            r#"The compositor closed the Windowed wallpaper before configuring it"#,
+            r#"The compositor did not configure the Windowed wallpaper"#,
+            r#"Unable to connect Windowshader to Wayland compositor: {e}"#,
+            r#"Unable to connect to the Wayland compositor: {}"#,
+            r#"Unable to create wl_egl_window for Windowed wallpaper: {}"#,
+            r#"Unable to read Wayland compositor capabilities for Windowed wallpaper: {}"#,
+            r#"Unable to read Windowshader Wayland capabilities: {e}"#,
+            r#"Unable to receive Windowed wallpaper configure events: {}"#,
+            r#"Unable to send Windowed wallpaper cleanup requests: {}"#,
+            r#"Unable to send Windowed wallpaper surface requests: {}"#,
+            r#"Unknown windowshader decoration backend {value:?}; expected xdg or libdecor"#,
+            r#"Unsupported libdecor bridge ABI: {}"#,
+            r#"Wayland Windowed wallpaper configured successfully:"#,
+            r#"Windowed wallpaper surface state was not created"#,
+            r#"Windowshader decoration backend setting is not valid UTF-8"#,
+            r#"Windowshader decoration dispatch owner mismatch"#,
+            r#"Windowshader decoration role created out of sequence"#,
+            r#"Windowshader rendering started before decoration role creation"#,
+            r#"libdecor requested, but the libdecor-bridge feature is disabled"#,
+            r#"libdecor requires a verified single-owner Wayland event bridge before activation"#,
+            r#"libdecor windowshader role is not implemented in this build"#,
+            r#"libdecor-bridge feature is disabled"#,
+            r#"seq={} age_ms={} swap_completed={} flushed={}"#,
+            r#"target={} missing_pending_record"#,
+            r#"target={} seq={} age_ms={} swap_completed={} flushed={}"#,
+        ],
+        Some("x11_windowshader.rs") => &[
+            r#"    Current geometry: {}x{}"#,
+            r#"    GLSL version: "#,
+            r#"    Renderer: "#,
+            r#"    Vendor: "#,
+            r#"    Version: "#,
+            r#"Applying desktop window hints..."#,
+            r#"Applying normal Windowshader window properties..."#,
+            r#"Cannot create an X11 wallpaper window with a null display."#,
+            r#"Closed X11 wallpaper window."#,
+            r#"Created native X11 wallpaper window {} and GLX drawable {} ({}x{})"#,
+            r#"Creating GLXWindow drawable..."#,
+            r#"Creating colormap for the GLX-compatible visual..."#,
+            r#"Creating native X11 wallpaper window..."#,
+            r#"Entering continuous X11 wallpaper render loop..."#,
+            r#"GLX context became current, but required OpenGL functions could not be loaded."#,
+            r#"Interning EWMH atoms..."#,
+            r#"Invalid atom name: {name}"#,
+            r#"Leaving continuous X11 wallpaper render loop..."#,
+            r#"Loaded required OpenGL functions."#,
+            r#"Loading OpenGL functions through GLX..."#,
+            r#"OpenGL context information:"#,
+            r#"Presented first continuous X11 wallpaper frame."#,
+            r#"Probing native X11 wallpaper capabilities..."#,
+            r#"Unable to create an X11 colormap for the GLX visual."#,
+            r#"Unable to create native X11 wallpaper window with the GLX visual."#,
+            r#"Unable to reload X11 active wallpaper policy; keeping the previous settings: {}"#,
+            r#"Unable to resolve X11 atom '{:?}'"#,
+            r#"X11 Windowshader backend requires Windowed display format"#,
+            r#"X11 active wallpaper policy reloaded."#,
+            r#"X11 wallpaper rendering paused."#,
+            r#"X11 wallpaper rendering resumed."#,
+            r#"[WINDOWSHADER] Unable to query X11 Windowshader position for persistence."#,
+            r#"[WINDOWSHADER] Unable to save X11 window geometry: {}"#,
+            r#"glXCreateWindow() failed."#,
+        ],
+        _ => &[],
+    }
+}
+
 fn scan_file(
     path: &Path,
     text: &str,
@@ -1576,6 +1935,12 @@ fn scan_file(
     suppressed_count: &mut usize,
     findings: &mut Vec<Finding>,
 ) {
+    // The KDE wallpaper worker sends errors from these modules to the operational log.
+    if ["kde_producer_supervisor.rs", "kde_presenter_ack.rs", "manage_wallpaper_kde.rs"]
+        .iter().any(|name| path.ends_with(*name))
+    {
+        return;
+    }
     // These modules, including the v004 reader used by schema reconstruction,
     // are reached only through explicit developer commands.
     if [
@@ -1611,18 +1976,66 @@ fn scan_file(
         "verify_isolated_latch_transition",
         "publish_test_native_grant",
     ];
-    let mut in_wallpaper_protocol_test = false;
+    // Application callers send these recovery details to the wallpaper log.
+    // The two protocol verifiers are called only by the isolated harness.
+    const WALLPAPER_DIAGNOSTIC_HELPERS: &[&str] = &[
+        "verify_legacy_reauthorization_evidence",
+        "acknowledge_reauthorization_while_paused",
+        "assess_legacy_reauthorization",
+        "verify_reauthorization_pair",
+        "inspect_native_activation",
+        "assess_native_activation",
+        "inspect_native_presentations",
+        "correlate_presentation_inventory",
+        "require_preflight_candidate",
+        "classify_native_handoff_preflight",
+        "assess_abandoned_handoff",
+        "legacy_frame_gate",
+        "verify_native_revocation",
+        "publish_native_grant_locked",
+        "resume_and_wait_for_frame_verified",
+        "withdraw_abandoned_native_grant",
+        "replace_native_generation",
+        "verify_abandoned_legacy_pause",
+        "assess_production_handoff_recovery",
+        "verify_native_scene_retirement_observation",
+        "verify_release_authorization",
+    ];
+    let mut in_wallpaper_diagnostics = false;
+    let is_windowshader_control = path.ends_with("control_windowshader.rs");
+    let is_wallpaper_runtime = path.ends_with("manage_wallpaper_runtime.rs");
+    // The producer thread logs startup errors and separately publishes tray state.
+    const WALLPAPER_RUNTIME_DIAGNOSTIC_HELPERS: &[&str] = &[
+        "run_kde_plasma_wallpaper", "verify_live_plasma_presenter", "is_same_user_plasmashell",
+    ];
     let is_libdecor = path.ends_with("test_libdecor.rs");
     let mut in_libdecor_test = false;
+    let reviewed_diagnostics = reviewed_runtime_diagnostics(path);
     let masked = mask_log_messages(path, text);
     let lines = masked.lines().collect::<Vec<_>>();
 
     for (idx, raw) in lines.iter().enumerate() {
-        if is_wallpaper_control {
+        // Native ownership transactions are reported by the coordinator. The
+        // editor's separate WallpaperPauseGuard still feeds UI errors.
+        if is_wallpaper_control && matches!(*raw,
+            "impl LegacyWallpaperPauseLease {"
+            | "impl NativeHandoffPreparation {"
+            | "impl NativeGrantedTransaction {"
+        ) {
+            in_wallpaper_diagnostics = true;
+        }
+        if is_wallpaper_control || is_windowshader_control || is_wallpaper_runtime {
             let declaration = raw.strip_prefix("pub(crate) ").unwrap_or(*raw);
             if let Some((name, _)) = declaration.strip_prefix("fn ").and_then(|item| item.split_once('(')) {
-                if name == "run_protocol_tests" || WALLPAPER_PROTOCOL_HELPERS.contains(&name) {
-                    in_wallpaper_protocol_test = true;
+                let isolated_test = (is_wallpaper_control || is_windowshader_control)
+                    && name == "run_protocol_tests";
+                let wallpaper_control_diagnostic = is_wallpaper_control
+                    && (WALLPAPER_PROTOCOL_HELPERS.contains(&name)
+                        || WALLPAPER_DIAGNOSTIC_HELPERS.contains(&name));
+                let wallpaper_runtime_diagnostic = is_wallpaper_runtime
+                    && WALLPAPER_RUNTIME_DIAGNOSTIC_HELPERS.contains(&name);
+                if isolated_test || wallpaper_control_diagnostic || wallpaper_runtime_diagnostic {
+                    in_wallpaper_diagnostics = true;
                 }
             }
         }
@@ -1637,9 +2050,9 @@ fn scan_file(
             }
             continue;
         }
-        if in_wallpaper_protocol_test {
+        if in_wallpaper_diagnostics {
             if *raw == "}" {
-                in_wallpaper_protocol_test = false;
+                in_wallpaper_diagnostics = false;
             }
             continue;
         }
@@ -1675,6 +2088,10 @@ fn scan_file(
         }
 
         for literal in string_literals(line) {
+            if reviewed_diagnostics.contains(&literal.as_str()) {
+                *suppressed_count += 1;
+                continue;
+            }
             if is_maker_ui && (log_only_state_writer
                 || (literal.starts_with("[MAKER ")
                     && line.contains("crate::maker::operational_log(format_args!(")))
@@ -6207,5 +6624,52 @@ fn print_findings(title: &str, findings: &[Finding], severity: Severity) {
             finding.line,
             finding.text
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maker_label_references_are_scoped_to_their_module() {
+        let label_key = "maker.metadata.example.first.notes".to_owned();
+        let prose_key = "maker.metadata.example.first.uses".to_owned();
+        let other_key = "maker.metadata.example.second.notes".to_owned();
+        let english = BTreeMap::from([
+            (label_key.clone(), "State Index selects the current step.".to_owned()),
+            (prose_key.clone(), "State Index selects the current step.".to_owned()),
+            (other_key.clone(), "State Index selects the current step.".to_owned()),
+        ]);
+        let translated = BTreeMap::from([
+            (label_key, "State Index sélectionne l’étape active.".to_owned()),
+            (prose_key.clone(), "State Index : selects the current step.".to_owned()),
+            (other_key.clone(), "State Index sélectionne l’étape active.".to_owned()),
+        ]);
+        let labels = BTreeMap::from([(
+            "example.first".to_owned(),
+            BTreeSet::from(["State Index".to_owned()]),
+        )]);
+        let findings = mixed_language_catalog_findings(
+            &english, &translated, &BTreeSet::from(["Example Name".to_owned()]), &labels,
+        );
+        assert_eq!(findings.iter().map(|finding| &finding.key).collect::<Vec<_>>(),
+            vec![&prose_key, &other_key]);
+    }
+
+    #[test]
+    fn complete_module_name_survives_an_overlapping_label() {
+        let id = "screenshaver.coordinates.complex_plane_transformation_3d";
+        let key = format!("maker.metadata.{id}.description");
+        let name = "Complex Plane Transformation 3D".to_owned();
+        let english = BTreeMap::from([(key.clone(), name.clone())]);
+        let translated = BTreeMap::from([(key, "Transformation 3D du plan complexe".to_owned())]);
+        let labels = BTreeMap::from([(
+            id.to_owned(),
+            BTreeSet::from(["Complex Plane".to_owned()]),
+        )]);
+        assert!(mixed_language_catalog_findings(
+            &english, &translated, &BTreeSet::from([name]), &labels,
+        ).is_empty());
     }
 }

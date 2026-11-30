@@ -156,7 +156,7 @@ pub fn runtime_text_with_params(
 /// Literal braces may be written as `{{` and `}}`. A placeholder is replaced
 /// only when its exact name is present in `parameters`; otherwise the original
 /// `{name}` text is preserved as a visible development diagnostic.
-fn format_named_parameters(
+pub(crate) fn format_named_parameters(
     template: &str,
     parameters: &[(&str, &str)],
 ) -> String {

@@ -2471,7 +2471,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "import.exec.unresolved_conflicts",
-        translated_text: "La detección de conflictos durante la ejecución encontró {count} conflicto(s) sin resolver:\\n\\n{details}\\n\\nNo se realizaron cambios de importación.",
+        translated_text: "La detección de conflictos durante la ejecución encontró {count} conflicto(s) sin resolver:\n\n{details}\n\nNo se realizaron cambios de importación.",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -2496,7 +2496,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "import.exec.unresolved_dependencies",
-        translated_text: "La validación de dependencias durante la ejecución encontró {count} referencia(s) de dependencia sin resolver:\\n\\n{details}\\n\\nNo se realizaron cambios de importación.",
+        translated_text: "La validación de dependencias durante la ejecución encontró {count} referencia(s) de dependencia sin resolver:\n\n{details}\n\nNo se realizaron cambios de importación.",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -3856,12 +3856,12 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "assign_shader_policies.assignment_message.singular",
-        translated_text: "Screenshaver encontró {count} sombreador en la carpeta de sombreadores administrados que aún no tiene una política.\\n\\nElija cómo se debe crear una política para este sombreador.\\n\\nLas políticas sin asignar no se pueden renderizar hasta que su Destino de política se cambie a Protector de pantalla o Fondo de pantalla.",
+        translated_text: "Screenshaver encontró {count} sombreador en la carpeta de sombreadores administrados que aún no tiene una política.\n\nElija cómo se debe crear una política para este sombreador.\n\nLas políticas sin asignar no se pueden renderizar hasta que su Destino de política se cambie a Protector de pantalla o Fondo de pantalla.",
     },
     FactoryTranslation {
         locale: "es-US",
         key: "assign_shader_policies.assignment_message.plural",
-        translated_text: "Screenshaver encontró {count} sombreadores en la carpeta de sombreadores administrados que aún no tienen una política.\\n\\nElija cómo se deben crear las políticas para estos sombreadores.\\n\\nLas políticas sin asignar no se pueden renderizar hasta que su Destino de política se cambie a Protector de pantalla o Fondo de pantalla.",
+        translated_text: "Screenshaver encontró {count} sombreadores en la carpeta de sombreadores administrados que aún no tienen una política.\n\nElija cómo se deben crear las políticas para estos sombreadores.\n\nLas políticas sin asignar no se pueden renderizar hasta que su Destino de política se cambie a Protector de pantalla o Fondo de pantalla.",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -4490,7 +4490,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "editor.shader_file_cannot_be_accessed",
-        translated_text: "No se puede acceder al archivo del shader:\\\n{value1}",
+        translated_text: "No se puede acceder al archivo del shader:\n{value1}",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -4500,7 +4500,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "editor.shader_cannot_be_rendered_status_reason_see_screenshaver_log_for",
-        translated_text: "El shader no se puede renderizar.\\\nEstado: {value1}\\\nMotivo: {value2}\\\nConsulte screenshaver.log para obtener más detalles.",
+        translated_text: "El shader no se puede renderizar.\nEstado: {value1}\nMotivo: {value2}\nConsulte screenshaver.log para obtener más detalles.",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -4515,7 +4515,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "editor.shader_is_accessible_and_validated",
-        translated_text: "El shader es accesible y está validado:\\\n{value1}",
+        translated_text: "El shader es accesible y está validado:\n{value1}",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -4715,7 +4715,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "editor.policy_name_shader_path_shader_added_policy_created_policy_modified",
-        translated_text: "Nombre de política: {value1}\\\nShader: {value2}\\\nRuta: {value3}\\\nShader agregado: {value4}\\\nPolítica creada: {value5}\\\nPolítica modificada: {value6}",
+        translated_text: "Nombre de política: {value1}\nShader: {value2}\nRuta: {value3}\nShader agregado: {value4}\nPolítica creada: {value5}\nPolítica modificada: {value6}",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -4945,7 +4945,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "editor.playlist_created_playlist_modified",
-        translated_text: "Lista de reproducción creada: {value1}\\\nLista de reproducción modificada: {value2}",
+        translated_text: "Lista de reproducción creada: {value1}\nLista de reproducción modificada: {value2}",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -5000,7 +5000,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation {
         locale: "es-US",
         key: "editor.policy_name_shader_path",
-        translated_text: "Nombre de política: {value1}\\\nShader: {value2}\\\nRuta: {value3}",
+        translated_text: "Nombre de política: {value1}\nShader: {value2}\nRuta: {value3}",
     },
     FactoryTranslation {
         locale: "es-US",
@@ -7726,8 +7726,8 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "maker.audit.temporal_animated", translated_text: "Comportamiento temporal: animado ({0}%)" },
     FactoryTranslation { locale: "es-US", key: "maker.audit.motion_activity", translated_text: "Actividad de movimiento: {0}%" },
     FactoryTranslation { locale: "es-US", key: "maker.audit.zoom", translated_text: "Zoom: {0}%" },
-    FactoryTranslation { locale: "es-US", key: "maker.audit.cursor_position", translated_text: "Cursor X: {0}  Y: {1} px" },
-    FactoryTranslation { locale: "es-US", key: "maker.audit.cursor_absent", translated_text: "Cursor X: —  Y: — px" },
+    FactoryTranslation { locale: "es-US", key: "maker.audit.cursor_position", translated_text: "Posición del cursor X: {0}  Y: {1} px" },
+    FactoryTranslation { locale: "es-US", key: "maker.audit.cursor_absent", translated_text: "Posición del cursor X: —  Y: — px" },
     FactoryTranslation { locale: "es-US", key: "maker.audit.graph_dimensions", translated_text: "Grafo X: {0}  Y: {1} px" },
     FactoryTranslation { locale: "es-US", key: "maker.audit.added_bulk", translated_text: "Se agregaron {0} módulos sin conexiones" },
     FactoryTranslation { locale: "es-US", key: "maker.audit.added_category", translated_text: "Se agregaron {0} módulos de {1} sin conexiones" },
@@ -7856,4 +7856,42 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "editor.status.control_state", translated_text: "El estado del centro de control debe ser un objeto" },
     FactoryTranslation { locale: "es-US", key: "editor.status.single_mode_policy", translated_text: "{value1}: el modo único requiere seleccionar una política de shader" },
     FactoryTranslation { locale: "es-US", key: "editor.status.manage_policies", translated_text: "Administrar políticas" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.worker_limit", translated_text: "El proceso auxiliar superó el límite de recursos o de tiempo" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.launch_requested", translated_text: "Se solicitó iniciar Screenshaver" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.launch_failed", translated_text: "No se pudo iniciar Screenshaver: {error}" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.switch_requires_coordinator", translated_text: "Para cambiar al Administrador de efectos, inicie Maker en modo coordinado (--maker)" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.glsl_saved", translated_text: "GLSL guardado en: {path}" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.glsl_save_failed", translated_text: "No se pudo guardar el GLSL: {error}" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.glsl_copied", translated_text: "Se copió el GLSL del candidato al portapapeles del sistema" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.glsl_copy_failed", translated_text: "No se pudo copiar el GLSL: {error}" },
+    FactoryTranslation { locale: "es-US", key: "maker.status.home_unset", translated_text: "La variable HOME no está definida" },
+    FactoryTranslation { locale: "es-US", key: "maker.window.title", translated_text: "Screenshaver Maker — prototipo del grafo" },
+    FactoryTranslation { locale: "es-US", key: "tray.menu.edit_wallpaper", translated_text: "Editar el fondo de pantalla actual" },
+    FactoryTranslation { locale: "es-US", key: "tray.menu.edit_windowshader", translated_text: "Editar el shader de ventana actual" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.draw_limit", translated_text: "El dibujo en la GPU superó los 33.333 ms ({ms} ms)" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.minimum_workload", translated_text: "La carga de la GPU es excesiva incluso con la resolución mínima de la vista previa" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.fence_failed", translated_text: "Falló la barrera de sincronización de la GPU" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.fence_pending", translated_text: "La barrera de la GPU siguió pendiente tras 250 ms de comprobaciones activas" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.timer_pending", translated_text: "El resultado del temporizador de la GPU no estuvo disponible durante las comprobaciones activas" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.measured_draw_limit", translated_text: "El tiempo de dibujo medido en la GPU superó los 250 ms ({ms} ms)" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.deferred", translated_text: "Renderizado aplazado: la carga es excesiva incluso con la resolución mínima de la vista previa" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.framebuffer", translated_text: "Búfer de fotogramas de la vista previa incompleto" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.timers_unavailable", translated_text: "Las consultas de tiempo de la GPU no están disponibles" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.timer_allocation", translated_text: "No se pudo asignar una consulta de tiempo de la GPU" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.fence_creation", translated_text: "No se pudo crear la barrera de sincronización de la GPU" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.hardware_limit", translated_text: "límite de dimensiones del hardware" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.performance", translated_text: "rendimiento de la GPU" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.work_budget", translated_text: "límite de carga adaptativo" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.recovery", translated_text: "recuperación adaptativa" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.resolution", translated_text: "Resolución de vista previa reducida: {width} × {height} de {target_width} × {target_height} — {reason}" },
+    FactoryTranslation { locale: "es-US", key: "maker.preview.status.suspended", translated_text: "Vista previa suspendida: {reason}. Reinicie Maker para reactivar el renderizado." },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.generated", translated_text: "GLSL generado: {bytes} bytes; huella {fingerprint}" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.generation_failed", translated_text: "No se pudo generar el GLSL: {error}" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.sample_uniform", translated_text: "{size} en t={time} s: brillo {brightness}/255, contraste {contrast}, intervalo {range} — casi uniforme" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.sample_variation", translated_text: "{size} en t={time} s: brillo {brightness}/255, contraste {contrast}, intervalo {range} — variación visible" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.sample_empty", translated_text: "{size} en t={time} s: no se obtuvo ningún fotograma" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.sample_failed", translated_text: "{size} en t={time} s: falló el renderizado: {error}" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.summary", translated_text: "Resumen: {blank} fotogramas casi uniformes y {failed} fallos de renderizado en {samples} muestras" },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.scope", translated_text: "Esta comprobación examina el renderizado fuera de pantalla. No comprueba los píxeles de la vista previa en directo ni los valores NaN/Inf de la GPU." },
+    FactoryTranslation { locale: "es-US", key: "maker.analysis.next_steps", translated_text: "Si todas las muestras son correctas pero la vista previa en directo está vacía, revise la compilación de la vista previa, el área de visualización, las variables uniformes y el estado de aplicación del grafo." },
 ];
