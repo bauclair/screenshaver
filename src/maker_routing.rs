@@ -43,10 +43,10 @@ pub fn route(start:[f32;2],end:[f32;2],boxes:&[(NodeId,Box2)],from:NodeId,to:Nod
  // stubs make the connection unambiguous and force perpendicular entry/exit.
  const PREFERRED_STUB:f32=24.0;
  const MIN_STUB:f32=4.0;
- let source=boxes.iter().find(|(id,_)|*id==from).ok_or("Missing source module rectangle")?.1;
- let target=boxes.iter().find(|(id,_)|*id==to).ok_or("Missing destination module rectangle")?.1;
+ let source=boxes.iter().find(|(id,_)|*id==from).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_source_module_rectangle"))?.1;
+ let target=boxes.iter().find(|(id,_)|*id==to).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_destination_module_rectangle"))?.1;
  if (start[0]-source.max[0]).abs()>2.0 || (end[0]-target.min[0]).abs()>2.0 {
-  return Err("Connector center is not aligned with its module sidewall".into());
+  return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.connector_center_is_not_aligned_with_its_module_sidewall"));
  }
  // Use the longest unobstructed stub up to the preferred length. Nodes in
  // the initial demo are closer together than two fixed 24-point stubs permit.
@@ -60,8 +60,8 @@ pub fn route(start:[f32;2],end:[f32;2],boxes:&[(NodeId,Box2)],from:NodeId,to:Nod
   }
   None
  };
- let exit=stub(start,1.0,from).ok_or("Insufficient horizontal clearance at source connector")?;
- let entry=stub(end,-1.0,to).ok_or("Insufficient horizontal clearance at destination connector")?;
+ let exit=stub(start,1.0,from).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.insufficient_horizontal_clearance_at_source_connector"))?;
+ let entry=stub(end,-1.0,to).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.insufficient_horizontal_clearance_at_destination_connector"))?;
  let core=route_core(exit,entry,boxes,from,to,&[],8.0)?;
  let mut result=Vec::with_capacity(core.len()+2);
  result.push(start);result.extend(core);result.push(end);
@@ -81,7 +81,7 @@ fn route_core(start:[f32;2],end:[f32;2],boxes:&[(NodeId,Box2)],from:NodeId,to:No
  }
  xs.sort_by(f32::total_cmp);xs.dedup_by(|a,b|(*a-*b).abs()<0.05);
  ys.sort_by(f32::total_cmp);ys.dedup_by(|a,b|(*a-*b).abs()<0.05);
- let w=xs.len();let h=ys.len();if w*h>25000{return Err("Routing grid exceeds safety limit".into())}
+ let w=xs.len();let h=ys.len();if w*h>25000{return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.routing_grid_exceeds_safety_limit"))}
  let at=|p:[f32;2]| -> usize {let x=xs.iter().position(|x|(*x-p[0]).abs()<0.05).unwrap();let y=ys.iter().position(|y|(*y-p[1]).abs()<0.05).unwrap();y*w+x};
  let src=at(start);let dst=at(end);let count=w*h*3;
  let mut best=vec![i64::MAX;count];let mut prev=vec![None;count];let mut heap=BinaryHeap::new();
@@ -116,7 +116,7 @@ fn route_core(start:[f32;2],end:[f32;2],boxes:&[(NodeId,Box2)],from:NodeId,to:No
    if cost<best[state2]{best[state2]=cost;prev[state2]=Some(state);heap.push(Queue{cost,index:ni,dir});}
   }
  }
- let mut state=goal.ok_or_else(||format!("No unobstructed route from node {from} to {to}"))?;
+ let mut state=goal.ok_or_else(||crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("maker.routing.no_unobstructed_route"), &[("from", &from.to_string()), ("to", &to.to_string())]))?;
  let mut path=Vec::new();loop {let i=state/3;path.push([xs[i%w],ys[i/w]]);if let Some(p)=prev[state]{state=p}else{break}}
  path.reverse();
  // Remove collinear intermediate points, retaining endpoints.
@@ -137,12 +137,12 @@ pub fn route_all_separated(graph:&Graph,ports:&BTreeMap<ConnectionKey,PortPair>,
  connections.sort_by_key(|c|key(c));
  for c in connections {
   let k=key(c);
-  let pair=ports.get(&k).ok_or("Missing port geometry")?;
+  let pair=ports.get(&k).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_port_geometry"))?;
   // Keep the existing mandatory connector stub policy.
-  let source=boxes.iter().find(|(id,_)|*id==c.from).ok_or("Missing source rectangle")?.1;
-  let target=boxes.iter().find(|(id,_)|*id==c.to).ok_or("Missing target rectangle")?.1;
+  let source=boxes.iter().find(|(id,_)|*id==c.from).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_source_rectangle"))?.1;
+  let target=boxes.iter().find(|(id,_)|*id==c.to).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_target_rectangle"))?.1;
   if (pair.from[0]-source.max[0]).abs()>2.0 || (pair.to[0]-target.min[0]).abs()>2.0 {
-   return Err("Connector center is not aligned with its module sidewall".into());
+   return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.connector_center_is_not_aligned_with_its_module_sidewall"));
   }
   let stub=|port:[f32;2],sign:f32,owner:NodeId| -> Option<[f32;2]> {
    let mut length=24.0;
@@ -153,8 +153,8 @@ pub fn route_all_separated(graph:&Graph,ports:&BTreeMap<ConnectionKey,PortPair>,
    }
    None
   };
-  let exit=stub(pair.from,1.0,c.from).ok_or("Insufficient source connector clearance")?;
-  let entry=stub(pair.to,-1.0,c.to).ok_or("Insufficient target connector clearance")?;
+  let exit=stub(pair.from,1.0,c.from).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.insufficient_source_connector_clearance"))?;
+  let entry=stub(pair.to,-1.0,c.to).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.insufficient_target_connector_clearance"))?;
   let core=match route_core(exit,entry,boxes,c.from,c.to,&occupied,gap) {
    Ok(core)=>core,
    Err(_)=>{
@@ -180,27 +180,27 @@ pub fn route_all_separated(graph:&Graph,ports:&BTreeMap<ConnectionKey,PortPair>,
 }
 
 pub fn route_all(graph:&Graph,ports:&BTreeMap<ConnectionKey,PortPair>,boxes:&[(NodeId,Box2)])->Result<Routes,String>{
- let mut routes=Routes::new();for c in &graph.connections {let k=key(c);let pair=ports.get(&k).ok_or("Missing port geometry")?;routes.insert(k,route(pair.from,pair.to,boxes,c.from,c.to)?);}
+ let mut routes=Routes::new();for c in &graph.connections {let k=key(c);let pair=ports.get(&k).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_port_geometry"))?;routes.insert(k,route(pair.from,pair.to,boxes,c.from,c.to)?);}
  validate(graph,&routes,boxes)?;Ok(routes)
 }
 pub fn validate(graph:&Graph,routes:&Routes,boxes:&[(NodeId,Box2)])->Result<(),String>{
  graph.validate()?;
- for (i,&(_,a)) in boxes.iter().enumerate(){for &(_,b) in boxes.iter().skip(i+1){if a.overlaps(b){return Err("Overlapping module rectangles".into())}}}
- for c in &graph.connections {let path=routes.get(&key(c)).ok_or("Missing connection route")?;
-  if path.len()<4{return Err("Incomplete connector stubs".into())}
+ for (i,&(_,a)) in boxes.iter().enumerate(){for &(_,b) in boxes.iter().skip(i+1){if a.overlaps(b){return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.overlapping_module_rectangles"))}}}
+ for c in &graph.connections {let path=routes.get(&key(c)).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_connection_route"))?;
+  if path.len()<4{return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.incomplete_connector_stubs"))}
   let first=path[0];let second=path[1];let last=path[path.len()-1];let before=path[path.len()-2];
   if (first[1]-second[1]).abs()>0.05 || second[0]<first[0]+3.95
     || (last[1]-before[1]).abs()>0.05 || last[0]<before[0]+3.95 {
-   return Err("Route violates perpendicular connector entry/exit".into());
+   return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.route_violates_perpendicular_connector_entry_exit"));
   }
-  let src=boxes.iter().find(|(id,_)|*id==c.from).ok_or("Missing source module")?.1;
-  let dst=boxes.iter().find(|(id,_)|*id==c.to).ok_or("Missing destination module")?.1;
+  let src=boxes.iter().find(|(id,_)|*id==c.from).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_source_module"))?.1;
+  let dst=boxes.iter().find(|(id,_)|*id==c.to).ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.routing.missing_destination_module"))?.1;
   if first[0]>src.max[0]+2.0 || last[0]<dst.min[0]-2.0 {
-   return Err("Route endpoint is not on its connector sidewall".into());
+   return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.route_endpoint_is_not_on_its_connector_sidewall"));
   }
   for (i,p) in path.windows(2).enumerate(){
    let allow=if i==0 {Some(c.from)} else if i==path.len()-2 {Some(c.to)} else {None};
-   if !clear_segment(p[0],p[1],boxes,allow){return Err("Connection intersects module".into())}
+   if !clear_segment(p[0],p[1],boxes,allow){return Err(crate::manage_localization::runtime_text_or_factory_english("maker.routing.connection_intersects_module"))}
   }
  }
  Ok(())

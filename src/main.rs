@@ -14,6 +14,7 @@ mod maker_ui;
 mod maker_preview;
 mod maker_graph;
 mod maker_compiler;
+mod maker_watermark;
 mod maker_module;
 mod maker_library;
 mod maker_routing;

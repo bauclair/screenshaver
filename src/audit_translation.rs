@@ -211,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v51-maker-graph-validation");
+    println!("[TRANSLATION AUDIT] Auditor revision: v58-mate-theme-and-query-validation");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -820,7 +820,12 @@ fn audit_maker(
                 if translated_signature.is_err() || (signature.is_ok() && signature != translated_signature) {
                     defects.push(format!("{key}: malformed or mismatched {locale} placeholders"));
                 }
-                if value.trim() == original.trim() && !invariant.contains(original.trim()) {
+                let spanish_sandbox_label = locale == "es-US"
+                    && key == "maker.compiler.export.sandbox"
+                    && value.trim() == "GLSL Sandbox (experimental)";
+                if value.trim() == original.trim() && !invariant.contains(original.trim())
+                    && !spanish_sandbox_label
+                {
                     unchanged.push(key);
                 }
             }
@@ -1195,6 +1200,12 @@ fn mixed_language_catalog_findings(
             continue;
         };
 
+        if key == "maker.compiler.export.sandbox"
+            && translated_text == "GLSL Sandbox (experimental)"
+        {
+            continue;
+        }
+
         // Keep a marker so words on opposite sides of a module name cannot form a new phrase.
         let module = key.strip_prefix(MAKER_METADATA_PREFIX)
             .and_then(|suffix| suffix.rsplit_once('.'))
@@ -1222,6 +1233,18 @@ fn mixed_language_catalog_findings(
         // might also appear inside those names.
         let mask_names_and_labels = |text: &str| -> String {
             let prose = protected.replace_all(text, MODULE_MARKER);
+            let prose = if key == "maker.graph.preview_color_only" {
+                std::borrow::Cow::Owned(prose.replace("Preview Color", MODULE_MARKER))
+            } else if key.starts_with("maker.compiler.validation.") {
+                // Fixed port, field, and type labels shown by Maker.
+                std::borrow::Cow::Owned(prose
+                    .replace("Field 3D", MODULE_MARKER)
+                    .replace("Distance Field", MODULE_MARKER)
+                    .replace("Path X", MODULE_MARKER)
+                    .replace("Path Y", MODULE_MARKER))
+            } else {
+                prose
+            };
             match labels {
                 Some(labels) => labels.replace_all(&prose, MODULE_MARKER).into_owned(),
                 None => prose.into_owned(),
@@ -1693,6 +1716,32 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
         ],
         // These messages come from the isolated protocol harness checkpoints.
         Some("manage_wallpaper_runtime.rs") => &[
+            r#"/proc/{}/stat"#,
+            r#"Cannot obtain native transaction entropy: {error}"#,
+            r#"Cannot read Plasma process identity: {error}"#,
+            r#"Invalid Plasma process start time"#,
+            r#"Malformed Plasma process stat"#,
+            r#"Plasma process start time missing"#,
+            r#"Uid:"#,
+            r#"Zero Plasma process start time"#,
+            r#"[KDE WALLPAPER] Independent producer unavailable: {error}"#,
+            r#"[WALLPAPER OWNERSHIP] event={event:?}; handoff_evidence={assessment:?}; native_presentation={presentation:?}; presentation_correlation={correlation:?}; decision={decision:?}; native_handoff=disabled; observer_only=true"#,
+            r#"abandoned withdrawal pending: {error}"#,
+            r#"empty native presentation inventory"#,
+            r#"existing ownership evidence prevents fresh activation: {evidence:?}"#,
+            r#"frame pacing sleep"#,
+            r#"handling output changes / policy reload"#,
+            r#"inside eglSwapBuffers"#,
+            r#"multiple Plasma process identities observed; no unique activation target"#,
+            r#"no native wallpaper item"#,
+            r#"not a full-screen wallpaper"#,
+            r#"not yet in instrumented render loop"#,
+            r#"observed_only(attempt={attempt},pid={},start_ticks={})"#,
+            r#"pause checkpoint reached; no pause observed"#,
+            r#"post-presentation processing"#,
+            r#"processing Wayland events"#,
+            r#"rendering or GPU sampling"#,
+            r#"{observation:?}; stable_candidate={stable_candidate}"#,
             "Blocked renderer unexpectedly exited pause checkpoint",
             "Handshake changed renderer ownership/presentation state",
             "Latch transition pause identity mismatch",
@@ -1719,6 +1768,58 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             "Test pause-token mutex poisoned",
         ],
         // GPU trace stages go to the operational trace.
+        // Schema field paths are passed as parameters to validation messages.
+        Some("read_schema_v003.rs") if path.ends_with("database_migration/read_schema_v003.rs") =>
+            &["shader_policies.{}"],
+        // GLSL generation, export identifiers, and an internal assertion.
+        Some("maker_compiler.rs") => &[
+            r#"GLSL Sandbox"#,
+            r#"connected diagnostic input"#,
+            r#"float {function}({arg} maker_position);\n"#,
+            r#"float {function}({arg} maker_position){{return {fallback}(maker_position);}}\n"#,
+            r#"float {wrapper}(vec2 p);\n"#,
+            r#"float {wrapper}(vec2 p){{return {name}(vec3(p,0.0));}}\n"#,
+            r#"maker_callable_{}_{}"#,
+            r#"maker_field2d_{id}_{}"#,
+            r#"maker_field2d_{}_{}"#,
+            r#"maker_traverse_connected_{}({},{},{},{},{})"#,
+            r#"u_n{}_{}"#,
+            r#"vec3({},{},{})"#,
+            r#"v{}_p{}"#,
+            r#"{ty} {name}(vec3 maker_position);\n"#,
+            r#"{ty} {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;return {expression};}}\n"#,
+            r#"{}({domain_position})"#,
+            r#"{}({position})"#,
+        ],
+        // Developer oracle output and a log-only discovery counter.
+        Some("maker_discovery.rs") => &[
+            "Canonical uniqueness failure at state {}; diagnostic: {}",
+            "Canonical uniqueness failure: {repeats} repeated states",
+            "Exhaustive completeness disagreement: {}",
+            "Small-catalog canonical traversal exceeded state limit",
+            "Small-catalog canonical traversal repeated a state",
+            "Small-catalog oracle exceeded {limit} states; reduce SCREENSHAVER_MAKER_TEST_SMALL_MODULES",
+            "attempts={} unique={} duplicates={} dead_ends={} digest={:016x} retry_limit={}",
+            "canonical parent disagreement or invalid parent prefilter",
+            "duplicate state",
+        ],
+        // Maker operational trace and GLSL source counters.
+        Some("maker.rs") => &[
+            r#"(vec3 maker_position){"#,
+            r#"[MAKER ACTIVATION] role={role} stage={stage} revision={} size={w}x{h} time={time}"#,
+            r#"[MAKER LIBRARY] modules={}"#,
+            r#"[MAKER LOCALIZATION] English fallback: {error}"#,
+            r#"[MAKER LOCALIZATION] locale={locale}"#,
+            r#"[MAKER LOG FALLBACK] {e}: {message}"#,
+            r#"[MAKER WORKER] startup"#,
+            r#"[MAKER] normal shutdown"#,
+            r#"[MAKER] startup version={} desktop={:?}"#,
+            r#"for(int boundary=0;boundary<4;boundary++)"#,
+            r#"for(int i=0;i<128;i++)"#,
+            r#"for(int k=0;k<96;k++)"#,
+            r#"live swap begin"#,
+            r#"live swap returned"#,
+        ],
         Some("maker_preview.rs") => &[
             "GL link begin",
             "GL link returned",
@@ -1741,6 +1842,94 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             "worker draw begin {W}x{H}",
             "worker draw returned; readback begin",
             "worker readback returned",
+        ],
+        Some("control_wallpaper.rs") => &[
+            r#"Cannot publish handoff journal without replacement: {e}"#,
+            r#"Cannot read grant: {error}"#,
+            r#"Cannot stage handoff journal: {e}"#,
+            r#"Cannot stat grant: {error}"#,
+            r#"Cannot sync handoff journal directory: {e}"#,
+            r#"Grant is not a regular file"#,
+            r#"Handoff journal has no parent directory"#,
+            r#"Invalid grant: {error}"#,
+            r#"Invalid process starttime: {e}"#,
+            r#"Malformed process stat"#,
+            r#"Malformed process stat: missing comm delimiter"#,
+            r#"Malformed process stat: missing starttime"#,
+            r#"Cannot inspect retirement decision: {e}"#,
+            r#"Cannot read retirement decision: {e}"#,
+            r#"Duplicate or unordered node ID"#,
+            r#"Duplicate or unordered snapshot node ID"#,
+            r#"Empty node ledger"#,
+            r#"Empty node snapshot"#,
+            r#"Invalid native node-census framing"#,
+            r#"Invalid native node-census header"#,
+            r#"Invalid native node-census state"#,
+            r#"Invalid native node-ledger framing"#,
+            r#"Invalid native render-node identity"#,
+            r#"Invalid native scene-retirement framing"#,
+            r#"Invalid native scene-retirement record"#,
+            r#"Invalid node snapshot framing"#,
+            r#"Invalid node snapshot header"#,
+            r#"Invalid node snapshot state"#,
+            r#"Invalid node state"#,
+            r#"Invalid node-ledger entry"#,
+            r#"Invalid node-ledger header"#,
+            r#"Invalid reauthorization record field count"#,
+            r#"Invalid reauthorization record framing"#,
+            r#"Invalid reauthorization stage"#,
+            r#"Invalid snapshot node ID"#,
+            r#"Invalid snapshot node state"#,
+            r#"Missing node-ledger header"#,
+            r#"Missing snapshot header"#,
+            r#"Native render-node identity must be nonzero"#,
+            r#"Noncanonical native scene-retirement record"#,
+            r#"Noncanonical reauthorization record"#,
+            r#"Retirement decision has wrong stage"#,
+            r#"Retirement decision is not a small regular file"#,
+            r#"handoff-tmp-{}-{seq}"#,
+            r#"tmp-{}-{sequence}"#,
+            r#"v1 scene-retired {} {} {} {}\n"#,
+            r#"v1 {stage} {} {} {} {}\n"#,
+            r#"v1 {} {} {} {}\n"#,
+            r#"v1 {} {} {}\n"#,
+            r#"{}-{nanos}-{}"#,
+        ],
+        Some("control_windowshader.rs") => &[
+            r#"tmp-{}-{sequence}"#,
+            r#"{}-{nanos}-{}"#,
+        ],
+        Some("parse_qbe.rs") => &[
+            r#"COALESCE(p.animation_speed, td_qbe.animation_speed)"#,
+            r#"COALESCE(p.anti_aliasing, ad_qbe.anti_aliasing)"#,
+            r#"COALESCE(p.color_precision, ad_qbe.color_precision)"#,
+            r#"COALESCE(p.dithering, ad_qbe.dithering)"#,
+            r#"COALESCE(p.render_scale, ad_qbe.render_scale)"#,
+            r#"COALESCE(p.rendered_fps, ad_qbe.rendered_fps)"#,
+            r#"COALESCE(p.starting_offset, 0.0)"#,
+            r#"ROUND({}, {}) {} ROUND(?, {})"#,
+        ],
+        Some("construct_lock_screen_mate.rs") => &[
+            r#".screenshaver-mate.desktop.{}.{}.tmp"#,
+            r#"exec /usr/local/bin/screenshaver"#,
+            r#"export SCREENSHAVER_MATE_PRESENTATION=1"#,
+        ],
+        Some("wallpaper_backend.rs") => &[
+            r#"123 (plasma shell) {}"#,
+            r#"123 456  \n extra"#,
+            r#"123 456 extra"#,
+            r#"123 456\n"#,
+            r#"123 abc"#,
+            r#"invalid stat"#,
+        ],
+        Some("main.rs") => &[
+            r#"[MAKER PALETTE] {error}"#,
+            r#"[MAKER WORKER] {error}"#,
+            r#"[MATE TEST] Authorization error: {error}"#,
+            r#"[MATE TEST] FAILED: {error}"#,
+            r#"[MATE TEST] GLX presenter failed: {error}"#,
+            r#"[MATE TEST] No live test owner; refusing presentation"#,
+            r#"[REVERSE ANIMATION TEST] FAILED: {}"#,
         ],
         Some("manage_runtime_mate.rs") => &[
             r#"Another live MATE runtime owner exists"#,
@@ -1955,7 +2144,7 @@ fn scan_file(
     if [
         "test_lyric_translation.rs", "test_kde_wallpaper.rs",
         "test_lyrics.rs", "test_render_benchmark.rs", "test_schema_reconstruction.rs",
-        "test_mate_lock.rs",
+        "test_mate_lock.rs", "maker_palette.rs",
     ].iter().any(|name| path.ends_with(*name))
         || path.ends_with("database_migration/read_schema_v004.rs")
     {

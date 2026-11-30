@@ -1,4 +1,5 @@
 //! Graph-to-GLSL compiler. Module code comes from validated JSON definitions.
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 use crate::maker_graph::{Graph,NodeId};
 use std::collections::{HashMap,HashSet};
 /// Restrict untrusted module metadata to a single safe GLSL comment line.
@@ -11,11 +12,18 @@ pub enum ExportFormat { Native, Shadertoy, Sandbox, Isf }
 impl ExportFormat {
  pub const ALL: [Self;4] = [Self::Native, Self::Shadertoy, Self::Sandbox, Self::Isf];
  pub fn identifier(self)-> &'static str { match self { Self::Native=>"Native", Self::Shadertoy=>"Shadertoy", Self::Sandbox=>"GLSL Sandbox", Self::Isf=>"ISF" } }
- pub fn label(self)-> &'static str { match self { Self::Native=>"Screenshaver / Native GLSL", Self::Shadertoy=>"Shadertoy", Self::Sandbox=>"GLSL Sandbox (experimental)", Self::Isf=>"ISF 2.0 (fixed parameters)" } }
+ pub fn label(self) -> String {
+ match self {
+  Self::Native => runtime_text_or_factory_english("maker.compiler.export.native"),
+  Self::Sandbox => runtime_text_or_factory_english("maker.compiler.export.sandbox"),
+  Self::Isf => runtime_text_or_factory_english("maker.compiler.export.isf"),
+  Self::Shadertoy => "Shadertoy".to_owned(),
+ }
+ }
  pub fn extension(self)-> &'static str { if self==Self::Isf {"fs"} else {"glsl"} }
 }
 pub fn fragment_source(graph:&Graph)->Result<String,String>{
- fragment_source_impl(graph, "", None)
+ fragment_source_impl(graph, "", None, false)
 }
 
 /// Standalone native GLSL for Effects Manager, with the current project values.
@@ -24,22 +32,27 @@ pub fn fragment_source_with_curator(graph:&Graph, curator:&str)->Result<String,S
 }
 
 pub fn fragment_source_for_export(graph:&Graph, curator:&str, format:ExportFormat)->Result<String,String>{
- fragment_source_impl(graph, curator, Some(format))
+ fragment_source_impl(graph, curator, Some(format), false)
+}
+
+/// File exports alone include the self-contained Maker watermark.
+pub fn fragment_source_for_file_export(graph:&Graph, curator:&str, format:ExportFormat)->Result<String,String>{
+ fragment_source_impl(graph, curator, Some(format), true)
 }
 
 // Match the preview's f32 uniform upload, including its zero fallback for
 // parameters absent from older projects. Reject non-finite export literals.
 fn export_float(value:Option<&serde_json::Value>)->Result<String,String>{
  let number=value.and_then(|v|v.as_f64()).unwrap_or(0.0) as f32;
- if !number.is_finite(){return Err("Non-finite Maker parameter cannot be exported".into())}
+ if !number.is_finite(){return Err(runtime_text_or_factory_english("maker.compiler.validation.non_finite_maker_parameter_cannot_be_exported"))}
  Ok(format!("{:e}",number))
 }
 
-fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>)->Result<String,String>{
+fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool)->Result<String,String>{
  let production=format.is_some();
  graph.validate_renderable()?;
  let reachable=graph.output_reachable_ids();
- let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or("Missing output")?;
+ let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| runtime_text_or_factory_english("maker.graph.missing_output"))?;
  // Keep #version first; include each contributing module instance and the terminal.
  let mut src=String::new();
  match format {
@@ -48,6 +61,7 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>)
   _=>{}
  }
  src.push_str("/*\n * Created using Screenshaver Maker\n");
+ if production {src.push_str(" * Download Screenshaver at https://github.com/bauclair/screenshaver\n");}
  if let Some(target)=format {src.push_str(&format!(" * GLSL_format: {}\n",target.identifier()));}
  let curator=attribution_text(curator).replace(['\u{2028}','\u{2029}'], " ");
  if !curator.trim().is_empty(){
@@ -132,50 +146,50 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      if let Some(c)=graph.input_connection(n.id,0){callable.require(c.from,c.from_port,"float")?;}
     }
     "screenshaver.fields.temporal_frequency_layering_3d" => {
-     let c=graph.input_connection(n.id,0).ok_or("Temporal Frequency Layering 3D requires a connected scalar field")?;
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_scalar_field"), &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
     }
      "screenshaver.fields.repeated_ring_accumulation" => {
       for index in 0..2 {
-       let c=graph.input_connection(n.id,index).ok_or("Repeated Ring Accumulation requires connected Path X and Path Y fields")?;
-       let source=graph.node(c.from).ok_or("Repeated ring path source missing")?;
-       let (scalar,dimension)=source.callable_spec().ok_or("Repeated ring path must be a position-dependent scalar field")?;
-       if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err("Repeated Ring Accumulation requires Field 3D callable outputs".into())}
+       let c=graph.input_connection(n.id,index).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.ring_paths"))?;
+       let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_source_missing"))?;
+       let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_a_position_dependent_scalar_field"))?;
+       if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.ring_fields"))}
        callable.require(c.from,scalar,"float")?;
       }
      }
     "screenshaver.fields.volume_density_ray_integrator" => {
-     let c=graph.input_connection(n.id,0).ok_or("Volume Density Ray Integrator requires a connected density field")?;
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"), &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
     }
     "screenshaver.fields.sdf_raymarch" => {
-     let c=graph.input_connection(n.id,0).ok_or("SDF Ray March requires a connected distance field")?;
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"), &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
      if let Some(c)=graph.input_connection(n.id,1){callable.require(c.from,c.from_port,"vec2")?;}
     }
      "screenshaver.lighting.secondary_sdf_reflection_trace" => {
-      let c=graph.input_connection(n.id,0).ok_or("Secondary SDF Reflection Trace requires a connected 3D distance field")?;
-      let source=graph.node(c.from).ok_or("Secondary reflection field source missing")?;
-      let (scalar,dimension)=source.callable_spec().ok_or("Secondary reflection requires a position-dependent scalar SDF")?;
-      if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err("Secondary reflection requires a field3d callable output".into())}
+      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_3d_distance_field"), &[("module", &n.definition().name)]))?;
+      let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_field_source_missing"))?;
+      let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_position_dependent_scalar_sdf"))?;
+      if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_field3d_callable_output"))}
       callable.require(c.from,scalar,"float")?;
      }
     "screenshaver.lighting.layered_refractive_boundary_traversal" => {
-     let c=graph.input_connection(n.id,0).ok_or("Layered Refractive Boundary Traversal requires a connected Distance Field")?;
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Distance Field")]))?;
      // The field3d disc is synthesized after the declared scalar outputs.
-     let source=graph.node(c.from).ok_or("Layered Refractive Boundary Traversal field source missing")?;
-     let (scalar,dimension)=source.callable_spec().ok_or("Layered Refractive Boundary Traversal requires a position-dependent scalar SDF")?;
+     let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_source"))?;
+     let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_scalar"))?;
      if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){
-      return Err("Layered Refractive Boundary Traversal requires a field3d callable output".into());
+      return Err(runtime_text_or_factory_english("maker.compiler.validation.layered_field"));
      }
      callable.require(c.from,scalar,"float")?;
-     let c=graph.input_connection(n.id,1).ok_or("Layered Refractive Boundary Traversal requires a connected Background")?;
+     let c=graph.input_connection(n.id,1).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Background")]))?;
      callable.require(c.from,c.from_port,"vec3")?;
     }
     "screenshaver.lighting.refractive_surface" => {
-     let c=graph.input_connection(n.id,0).ok_or("Refractive Surface Sampling requires a connected Distance Field")?;
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Distance Field")]))?;
      callable.require(c.from,c.from_port,"float")?;
-     let c=graph.input_connection(n.id,1).ok_or("Refractive Surface Sampling requires a connected Background")?;
+     let c=graph.input_connection(n.id,1).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Background")]))?;
      callable.require(c.from,c.from_port,"vec3")?;
     }
     _=>{}
@@ -187,16 +201,16 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      if input.ty=="field2d"||input.ty=="field3d" {
       let Some(c)=graph.input_connection(n.id,port) else {
        if n.module_id=="screenshaver.test.universal_test" {continue}
-       return Err(format!("{} requires {}",n.definition().name,input.name));
+       return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.required_input"), &[("module", &n.definition().name), ("input", &input.name)]));
       };
-      let source=graph.node(c.from).ok_or("Missing callable source")?;
-      let port=source.output_port(c.from_port).ok_or("Callable source port missing")?;
-      if port.ty!=input.ty{return Err("Callable field dimension or output mismatch".into())}
+      let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_callable_source"))?;
+      let port=source.output_port(c.from_port).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_port_missing"))?;
+      if port.ty!=input.ty{return Err(runtime_text_or_factory_english("maker.compiler.validation.callable_field_dimension_or_output_mismatch"))}
       if source.module_id=="screenshaver.test.universal_test" && (port.id=="producer2d" || port.id=="producer3d") {
        callable.require(c.from,c.from_port,&port.ty)?;
       }else{
-       let (scalar,dimension)=source.callable_spec().ok_or("Callable source is not position-dependent")?;
-       if dimension!=input.ty || c.from_port!=source.definition().outputs.len(){return Err("Callable field dimension or output mismatch".into())}
+       let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_is_not_position_dependent"))?;
+       if dimension!=input.ty || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.callable_field_dimension_or_output_mismatch"))}
        callable.require(c.from,scalar,"float")?;
       }
      }
@@ -245,7 +259,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
  // Generate per-node field resampling for temporal frequency layering.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.fields.temporal_frequency_layering_3d" {
-   let c=graph.input_connection(n.id,0).ok_or("Temporal Frequency Layering 3D requires a connected scalar field")?;
+   let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_scalar_field"), &[("module", &n.definition().name)]))?;
    let field=callable.reference(c.from,c.from_port,"sample_position","float")?;
    let id=n.id;
    src.push_str(&format!(r#"
@@ -273,11 +287,11 @@ float maker_temporal_layers_{id}(vec3 position,float layers,float spatialScale,f
   // Independent bounded traversal of a connected, position-dependent scalar field.
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
    if n.module_id=="screenshaver.fields.adaptive_procedural_ray_traversal" {
-    let c=graph.input_connection(n.id,0).ok_or("Adaptive Procedural Ray Traversal requires a connected Field 3D")?;
-    let source=graph.node(c.from).ok_or("Adaptive traversal field source missing")?;
-    let (scalar,dimension)=source.callable_spec().ok_or("Adaptive traversal requires a position-dependent scalar Field 3D")?;
+    let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Field 3D")]))?;
+    let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.adaptive_traversal_field_source_missing"))?;
+    let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.adaptive_traversal_requires_a_position_dependent_scalar_field_3d"))?;
     if dimension!="field3d" || c.from_port!=source.definition().outputs.len() {
-     return Err("Adaptive traversal requires a Field 3D callable output".into());
+     return Err(runtime_text_or_factory_english("maker.compiler.validation.adaptive_traversal_requires_a_field_3d_callable_output"));
     }
     let field=callable.reference(c.from,scalar,"sample_position","float")?;
     let id=n.id;
@@ -316,10 +330,10 @@ void maker_adaptive_traverse_{id}(vec3 origin,vec3 direction,out float intensity
   if n.module_id=="screenshaver.fields.repeated_ring_accumulation" {
    let mut fields=Vec::new();
    for index in 0..2 {
-    let c=graph.input_connection(n.id,index).ok_or("Repeated Ring Accumulation requires Path X and Path Y")?;
-    let source=graph.node(c.from).ok_or("Repeated ring path source missing")?;
-    let (scalar,dimension)=source.callable_spec().ok_or("Repeated ring path must be a callable scalar field")?;
-    if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err("Repeated ring path must be Field 3D".into())}
+    let c=graph.input_connection(n.id,index).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.ring_paths_required"))?;
+    let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_source_missing"))?;
+    let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_a_callable_scalar_field"))?;
+    if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_field_3d"))}
     fields.push(callable.reference(c.from,scalar,"sample_position","float")?);
    }
    let id=n.id;
@@ -356,7 +370,7 @@ void maker_repeated_rings_{id}(vec2 uv,vec3 camera,out vec3 color,out float inte
  // Generate a bounded Beer-Lambert volume integrator for each connected density field.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.fields.volume_density_ray_integrator" {
-   let c=graph.input_connection(n.id,0).ok_or("Volume Density Ray Integrator requires a connected density field")?;
+   let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"), &[("module", &n.definition().name)]))?;
    let field=callable.reference(c.from,c.from_port,"sample_position","float")?;
    let id=n.id;
    src.push_str(&format!(r#"
@@ -385,7 +399,7 @@ vec4 maker_volume_integrate_{id}(vec3 origin,vec3 direction,vec3 emission,float 
  // Generate an independent signed-distance ray marcher for each SDF node.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.fields.sdf_raymarch" {
-   let c=graph.input_connection(n.id,0).ok_or("SDF Ray March requires a connected distance field")?;
+   let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"), &[("module", &n.definition().name)]))?;
    let field=callable.reference(c.from,c.from_port,"sample_position","float")?;
    let camera=if let Some(c)=graph.input_connection(n.id,1){callable.reference(c.from,c.from_port,"vec3(0.0,0.0,camera_z)","vec2")?}else{"vec2(0.0)".into()};
    let id=n.id;
@@ -450,12 +464,12 @@ vec3 maker_sdf_render_{id}(vec2 uv,float speed,float maxDistance,float epsilon,f
  // Bounded single-path optical traversal: only emitted for an active optical node.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
-   let field_conn=graph.input_connection(n.id,0).ok_or("Layered Refractive Boundary Traversal requires a connected Distance Field")?;
-   let bg_conn=graph.input_connection(n.id,1).ok_or("Layered Refractive Boundary Traversal requires a connected Background")?;
-   let source=graph.node(field_conn.from).ok_or("Layered Refractive Boundary Traversal field source missing")?;
-   let (scalar,dimension)=source.callable_spec().ok_or("Layered Refractive Boundary Traversal requires a position-dependent scalar SDF")?;
+   let field_conn=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Distance Field")]))?;
+   let bg_conn=graph.input_connection(n.id,1).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Background")]))?;
+   let source=graph.node(field_conn.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_source"))?;
+   let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_scalar"))?;
    if dimension!="field3d" || field_conn.from_port!=source.definition().outputs.len(){
-    return Err("Layered Refractive Boundary Traversal requires a field3d callable output".into());
+    return Err(runtime_text_or_factory_english("maker.compiler.validation.layered_field"));
    }
    let field=callable.reference(field_conn.from,scalar,"sample_position","float")?;
    let background=callable.reference(bg_conn.from,bg_conn.from_port,"sample_direction","vec3")?;
@@ -529,8 +543,8 @@ vec3 maker_layer_render_{id}(vec2 uv){{
  // Optical sampling: evaluate the connected background at the actual ray direction.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.lighting.refractive_surface" {
-   let field_conn=graph.input_connection(n.id,0).ok_or("Refractive Surface Sampling requires a connected Distance Field")?;
-   let bg_conn=graph.input_connection(n.id,1).ok_or("Refractive Surface Sampling requires a connected Background")?;
+   let field_conn=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Distance Field")]))?;
+   let bg_conn=graph.input_connection(n.id,1).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Background")]))?;
    let field=callable.reference(field_conn.from,field_conn.from_port,"sample_position","float")?;
    let background=callable.reference(bg_conn.from,bg_conn.from_port,"sample_direction","vec3")?;
    let id=n.id;
@@ -567,10 +581,10 @@ vec3 maker_optical_render_{id}(vec2 uv){{
  // One bounded, nonrecursive reflected SDF traversal per reachable reflection node.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.lighting.secondary_sdf_reflection_trace" {
-   let c=graph.input_connection(n.id,0).ok_or("Secondary reflection requires connected Distance Field")?;
-   let source=graph.node(c.from).ok_or("Secondary reflection source missing")?;
-   let (scalar,dimension)=source.callable_spec().ok_or("Secondary reflection requires callable SDF")?;
-   if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err("Secondary reflection requires a field3d callable output".into())}
+   let c=graph.input_connection(n.id,0).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_connected_distance_field"))?;
+   let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_source_missing"))?;
+   let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_callable_sdf"))?;
+   if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_field3d_callable_output"))}
    let field=callable.reference(c.from,scalar,"sample_position","float")?;
    let id=n.id;
    src.push_str(&format!(r#"
@@ -605,6 +619,7 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
 "#));
   }
  }
+ if watermark {src.push_str(&crate::maker_watermark::helpers());}
  if format==Some(ExportFormat::Shadertoy){
   src.push_str("void mainImage(out vec4 fragColor, in vec2 fragCoord){\n  vec2 maker_uv=(fragCoord-u_viewport_origin-0.5*u_resolution)/max(u_resolution.y,1.0);\n");
  }else{
@@ -614,6 +629,7 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
   let c=graph.input_connection(out.id,0).unwrap();emit(graph,c.from,&reachable,&mut emitted,&mut src)?;
   src.push_str(&format!("  fragColor=vec4(clamp(v{}_p{},0.0,1.0),1.0);\n",c.from,c.from_port));
  }else{src.push_str("  fragColor=vec4(0.015,0.02,0.04,1.0);\n")}
+ if watermark {src.push_str(crate::maker_watermark::composite(format.expect("file export format")));}
  src.push_str("}\n");Ok(src)
 }
 fn substitute(template:&str,bindings:&std::collections::HashMap<String,String>)->Result<String,String>{
@@ -622,9 +638,9 @@ fn substitute(template:&str,bindings:&std::collections::HashMap<String,String>)-
   if ch=='{'{
    let mut key=String::new();let mut closed=false;
    for c in chars.by_ref(){if c=='}'{closed=true;break}key.push(c)}
-   if !closed{return Err("Unclosed GLSL placeholder".into())}
+   if !closed{return Err(runtime_text_or_factory_english("maker.compiler.validation.unclosed_glsl_placeholder"))}
    result.push_str(bindings.get(&key).ok_or_else(||format!("Unknown GLSL placeholder: {key}"))?);
-  }else if ch=='}'{return Err("Unexpected GLSL closing brace".into())}
+  }else if ch=='}'{return Err(runtime_text_or_factory_english("maker.compiler.validation.unexpected_glsl_closing_brace"))}
   else{result.push(ch)}
  }
  Ok(result)
@@ -656,8 +672,8 @@ fn universal_preview_expression(graph:&Graph,id:NodeId)->String {
 }
 fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String)->Result<(),String>{
  if emitted.contains(&id){return Ok(())}
- let node=graph.node(id).ok_or("Missing upstream node")?;let m=node.definition();
- if m.terminal{return Err("Output cannot be an upstream source".into())}
+ let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
+ if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_cannot_be_an_upstream_source"))}
  for port in 0..m.inputs.len(){if m.inputs[port].ty.starts_with("field") || (m.id=="screenshaver.fields.traversal" && port==0){continue}if let Some(c)=graph.input_connection(id,port){emit(graph,c.from,reachable,emitted,src)?}}
  let mut vars=std::collections::HashMap::new();
  for (port,p) in m.inputs.iter().enumerate(){
@@ -667,12 +683,12 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
       vars.insert(p.id.clone(),p.default.clone());
       continue;
      }
-     return Err(format!("{} requires callable input {}",m.name,p.name));
+     return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.requires_callable"), &[("module", &m.name), ("input", &p.name)]));
     };
     if p.ty=="field2d" {format!("maker_field2d_{}_{}",c.from,c.from_port)}
-    else {format!("maker_callable_{}_{}",c.from,if graph.node(c.from).is_some_and(|n|n.module_id=="screenshaver.test.universal_test") {c.from_port} else {graph.node(c.from).and_then(|n|n.callable_spec()).ok_or("Invalid callable source")?.0})}
+    else {format!("maker_callable_{}_{}",c.from,if graph.node(c.from).is_some_and(|n|n.module_id=="screenshaver.test.universal_test") {c.from_port} else {graph.node(c.from).and_then(|n|n.callable_spec()).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.invalid_callable_source"))?.0})}
    } else {graph.input_connection(id,port).map(|c|format!("v{}_p{}",c.from,c.from_port)).unwrap_or_else(||p.default.clone())};
-  if expression.is_empty(){return Err(format!("Missing input default for {}:{}",m.id,p.id))}
+  if expression.is_empty(){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.missing_default"), &[("module", &m.id), ("input", &p.id)]))}
   vars.insert(p.id.clone(),expression);
  }
  for p in &m.parameters{vars.insert(p.id.clone(),format!("u_n{}_{}",id,p.id));}
@@ -797,18 +813,18 @@ impl<'a> CallableGenerator<'a> {
  fn new(graph:&'a Graph)->Self { Self {graph,definitions:Vec::new(),signatures:Vec::new(),generated:HashSet::new(),active:HashSet::new()} }
  fn name(id:NodeId,port:usize)->String {format!("maker_callable_{id}_{port}")}
  fn reference(&self,id:NodeId,port:usize,position:&str,expected:&str)->Result<String,String>{
-  let n=self.graph.node(id).ok_or("Callable source missing")?;
-  let ty=&n.definition().outputs.get(port).ok_or("Callable output missing")?.ty;
-  if ty!=expected{return Err(format!("Callable source requires {expected}, got {ty}"))}
-  if !self.generated.contains(&(id,port)){return Err(format!("Callable source not generated: {id}:{port}"))}
+  let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
+  let ty=&n.definition().outputs.get(port).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_output_missing"))?.ty;
+  if ty!=expected{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.expected_type"), &[("expected", expected), ("actual", &ty)]))}
+  if !self.generated.contains(&(id,port)){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.source_not_generated"), &[("id", &id.to_string()), ("port", &port.to_string())]))}
   Ok(format!("{}({position})",Self::name(id,port)))
  }
  fn require(&mut self,id:NodeId,port:usize,expected:&str)->Result<(),String>{
-  let n=self.graph.node(id).ok_or("Callable source missing")?;
+  let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
   let m=n.definition();
-  let ty=m.outputs.get(port).ok_or("Callable output missing")?.ty.clone();
+  let ty=m.outputs.get(port).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_output_missing"))?.ty.clone();
   if m.id=="screenshaver.test.universal_test" && (ty=="field2d" || ty=="field3d") {
-   if ty!=expected{return Err(format!("Callable source requires {expected}, got {ty}"))}
+   if ty!=expected{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.expected_type"), &[("expected", expected), ("actual", &ty)]))}
    if self.generated.insert((id,port)) {
     let function=if ty=="field2d" {format!("maker_field2d_{id}_{port}")}else{Self::name(id,port)};
     let arg=if ty=="field2d" {"vec2"}else{"vec3"};
@@ -818,11 +834,11 @@ impl<'a> CallableGenerator<'a> {
    }
    return Ok(())
   }
-  if ty!=expected{return Err(format!("Callable source requires {expected}, got {ty}"))}
+  if ty!=expected{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.expected_type"), &[("expected", expected), ("actual", &ty)]))}
   if self.generated.contains(&(id,port)){return Ok(())}
-  if !self.active.insert((id,port)){return Err("Callable field cycle".into())}
+  if !self.active.insert((id,port)){return Err(runtime_text_or_factory_english("maker.compiler.validation.callable_field_cycle"))}
   let result=(||->Result<String,String>{
-   if m.terminal{return Err("Output terminal cannot be sampled".into())}
+   if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_terminal_cannot_be_sampled"))}
    let mut vars=HashMap::new();
    let position="maker_position";
    let domain_position=if m.id=="screenshaver.geometry.domain_repeat_3d" {
@@ -835,7 +851,7 @@ impl<'a> CallableGenerator<'a> {
    for (index,input) in m.inputs.iter().enumerate(){
     let is_domain=(m.id=="screenshaver.geometry.domain_repeat_3d" || m.id=="screenshaver.geometry.domain_fold_3d" || m.id=="screenshaver.geometry.rotation_3d") && input.id=="field";
     let value=if is_domain {
-     let c=self.graph.input_connection(id,index).ok_or_else(||format!("{} requires a connected field",m.name))?;
+     let c=self.graph.input_connection(id,index).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"), &[("module", &m.name)]))?;
      self.require(c.from,c.from_port,&input.ty)?;
      format!("{}({domain_position})",Self::name(c.from,c.from_port))
     }else if input.semantic_role=="position3d" && input.ty=="vec3" && self.graph.input_connection(id,index).is_none(){position.to_owned()}
@@ -847,7 +863,7 @@ impl<'a> CallableGenerator<'a> {
      self.require(c.from,c.from_port,&input.ty)?;
      format!("{}({position})",Self::name(c.from,c.from_port))
     }else{input.default.clone()};
-    if value.is_empty(){return Err(format!("Missing callable input {}:{}",m.id,input.id))}
+    if value.is_empty(){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.missing_callable"), &[("module", &m.id), ("input", &input.id)]))}
     vars.insert(input.id.clone(),value);
    }
    for parameter in &m.parameters{vars.insert(parameter.id.clone(),format!("u_n{}_{}",id,parameter.id));}

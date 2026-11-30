@@ -1,6 +1,7 @@
 //! Cross-process wallpaper pause/resume coordination.
 //! A transaction lock serializes requesters; acknowledgment files echo the
 //! current request token. Never treat an unverified acknowledgment as success.
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -1458,15 +1459,15 @@ impl WallpaperPauseGuard {
     pub fn acquire() -> Result<Self, String> {
         let lock_path = required_path(TRANSACTION_LOCK_FILE)?;
         let lock = OpenOptions::new().read(true).write(true).create(true)
-            .open(&lock_path).map_err(|e| format!("Cannot open wallpaper transaction lock: {e}"))?;
-        lock.try_lock_exclusive().map_err(|e| format!("Wallpaper pause transaction already owned: {e}"))?;
+            .open(&lock_path).map_err(|e| format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.lock_open"), &[("error", &e.to_string())]))?;
+        lock.try_lock_exclusive().map_err(|e| format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.lock_owned"), &[("error", &e.to_string())]))?;
         // A new legacy pause transaction must not start while a native grant
         // is outstanding. Inspect under the same transaction lock used by
         // the coordinator; uncertainty is a hard failure, not permission.
         match native_grant_presence() {
             Ok(false) => {},
-            Ok(true) => return Err("Cannot acquire legacy pause: native ownership grant exists".into()),
-            Err(error) => return Err(format!("Cannot acquire legacy pause: {error}")),
+            Ok(true) => return Err(runtime_text_or_factory_english("wallpaper.pause.native_grant")),
+            Err(error) => return Err(format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.acquire_error"), &[("error", &error.to_string())])),
         }
         // A crashed coordinator can leave a pause request behind after its
         // advisory lock has been released. Never overwrite that request:
@@ -1476,17 +1477,15 @@ impl WallpaperPauseGuard {
         // Do not start a new transaction over it.
         match read_handoff_journal() {
             Ok(None) => {},
-            Ok(Some(_)) => return Err("Cannot acquire legacy pause: handoff journal remains".into()),
-            Err(error) => return Err(format!("Cannot acquire legacy pause: {error}")),
+            Ok(Some(_)) => return Err(runtime_text_or_factory_english("wallpaper.pause.journal_remains")),
+            Err(error) => return Err(format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.acquire_error"), &[("error", &error.to_string())])),
         }
         match read_marker(PAUSE_REQUEST_FILE) {
             Ok(None) => {},
             Ok(Some(_)) => return Err(
-                "Cannot acquire legacy pause: unresolved prior pause transaction".into()
+                runtime_text_or_factory_english("wallpaper.pause.prior_unresolved")
             ),
-            Err(error) => return Err(format!(
-                "Cannot acquire legacy pause: cannot inspect prior transaction: {error}"
-            )),
+            Err(error) => return Err(format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.prior_inspect"), &[("error", &error.to_string())])),
         }
         let token = request_pause()?;
         Ok(Self { token, _transaction_lock: Some(lock) })
@@ -2822,7 +2821,7 @@ fn request_pause() -> Result<Option<String>, String> {
     let _ = remove_if_matching(PAUSE_REQUEST_FILE, &token)?;
     if let Err(error) = acknowledged { return Err(error); }
     if !runtime_is_active()? { return Ok(None); }
-    let message = format!("Timed out after {} ms waiting for matching wallpaper pause acknowledgment; refusing competing renderer", CONTROL_WAIT.as_millis());
+    let message = format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.timeout"), &[("timeout", &CONTROL_WAIT.as_millis().to_string())]);
     log_warning(&message);
     Err(message)
 }
@@ -2947,7 +2946,7 @@ fn read_marker(name: &str) -> Result<Option<String>, String> {
     match fs::read_to_string(&path) {
         Ok(contents) => Ok(Some(contents.trim().to_owned())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("Cannot read {}: {error}", path.display())),
+        Err(error) => Err(format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.marker_read"), &[("path", &path.display().to_string()), ("error", &error.to_string())])),
     }
 }
 
@@ -3087,10 +3086,7 @@ fn resolve_runtime_directory() -> Result<PathBuf, String> {
     }
 
     Err(
-        format!(
-            "Unable to locate a usable wallpaper control runtime directory; checked XDG_RUNTIME_DIR and {}",
-            fallback.display(),
-        )
+        format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.runtime_directory"), &[("path", &fallback.display().to_string())])
     )
 }
 

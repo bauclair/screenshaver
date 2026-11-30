@@ -1,4 +1,5 @@
 //! Data-only Maker module definitions. Trust is assigned by the loader, never JSON.
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 use serde_json::Value;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -14,66 +15,66 @@ pub struct Module {
     pub inputs:Vec<Port>, pub outputs:Vec<Port>, pub parameters:Vec<Parameter>,
     pub glsl:String, pub glsl_outputs:Vec<String>, pub helpers:String, pub terminal:bool, pub trust:Trust,
 }
-fn required<'a>(v:&'a Value,key:&str)->Result<&'a str,String>{v.get(key).and_then(Value::as_str).filter(|s|!s.trim().is_empty()).ok_or_else(||format!("Missing or empty '{key}'"))}
+fn required<'a>(v:&'a Value,key:&str)->Result<&'a str,String>{v.get(key).and_then(Value::as_str).filter(|s|!s.trim().is_empty()).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.field_missing"), &[("field", key)]))}
 fn ports(v:&Value,key:&str)->Result<Vec<Port>,String>{
-    let list=v.get(key).and_then(Value::as_array).ok_or_else(||format!("Missing {key} array"))?;
+    let list=v.get(key).and_then(Value::as_array).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.array_missing"), &[("field", key)]))?;
     list.iter().map(|p|{
         let ty=required(p,"type")?.to_string();
-        if !matches!(ty.as_str(),"float"|"vec2"|"vec3"|"field2d"|"field3d"){return Err(format!("Unsupported port type: {ty}"))}
+        if !matches!(ty.as_str(),"float"|"vec2"|"vec3"|"field2d"|"field3d"){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.port_type"), &[("type", &ty)]))}
         let semantic_role=p.get("semantic_role").and_then(Value::as_str).unwrap_or("");
-        if !matches!(semantic_role,""|"uv"|"position2d"|"offset2d"|"direction2d"|"position3d"|"direction3d"|"normal3d"|"color"|"distance"|"time"|"angle"|"mask"|"intensity"|"curvature"|"occlusion") {return Err(format!("Unsupported semantic_role: {semantic_role}"))}
+        if !matches!(semantic_role,""|"uv"|"position2d"|"offset2d"|"direction2d"|"position3d"|"direction3d"|"normal3d"|"color"|"distance"|"time"|"angle"|"mask"|"intensity"|"curvature"|"occlusion") {return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.semantic_role"), &[("role", semantic_role)]))}
         Ok(Port{id:required(p,"id")?.into(),name:required(p,"name")?.into(),ty,default:p.get("default").and_then(Value::as_str).unwrap_or("").into(),semantic_role:semantic_role.into()})
     }).collect()
 }
 impl Module {
  pub fn parse(src:&str,trust:Trust)->Result<Self,String>{
     let v:Value=serde_json::from_str(src).map_err(|e|e.to_string())?;
-    if v.get("schema_version").and_then(Value::as_u64)!=Some(1){return Err("Unsupported schema_version".into())}
+    if v.get("schema_version").and_then(Value::as_u64)!=Some(1){return Err(runtime_text_or_factory_english("maker.module.validation.schema"))}
     let id=required(&v,"id")?.to_string();
     if !id.chars().all(|c|c.is_ascii_lowercase()||c.is_ascii_digit()||c=='.'||c=='_'||c=='-') || !id.contains('.') {return Err(crate::manage_localization::runtime_text_or_factory_english("maker.graph.module_id_invalid"))}
-    if trust==Trust::Community && (id=="screenshaver"||id.starts_with("screenshaver.")){return Err("Reserved Screenshaver module namespace".into())}
+    if trust==Trust::Community && (id=="screenshaver"||id.starts_with("screenshaver.")){return Err(runtime_text_or_factory_english("maker.module.validation.reserved_id"))}
     let color=required(&v,"header_color")?;
-    if color.len()!=7||!color.starts_with('#'){return Err("header_color must be #RRGGBB".into())}
-    let rgb=|i|u8::from_str_radix(&color[i..i+2],16).map_err(|_|"Invalid header_color".to_string());
+    if color.len()!=7||!color.starts_with('#'){return Err(runtime_text_or_factory_english("maker.module.validation.header_format"))}
+    let rgb=|i|u8::from_str_radix(&color[i..i+2],16).map_err(|_|runtime_text_or_factory_english("maker.module.validation.header_value"));
     let inputs=ports(&v,"inputs")?;let outputs=ports(&v,"outputs")?;
-     if outputs.iter().any(|p|p.ty.starts_with("field")) && id!="screenshaver.test.universal_test" {return Err("Callable outputs are exposed by Maker, not declared in module JSON".into())}
-     if id=="screenshaver.test.universal_test" && outputs.iter().filter(|p|p.ty.starts_with("field")).any(|p|!matches!((p.id.as_str(),p.ty.as_str()),("producer2d","field2d")|("producer3d","field3d"))){return Err("Unsupported Universal Test callable producer".into())}
+     if outputs.iter().any(|p|p.ty.starts_with("field")) && id!="screenshaver.test.universal_test" {return Err(runtime_text_or_factory_english("maker.module.validation.callable_outputs"))}
+     if id=="screenshaver.test.universal_test" && outputs.iter().filter(|p|p.ty.starts_with("field")).any(|p|!matches!((p.id.as_str(),p.ty.as_str()),("producer2d","field2d")|("producer3d","field3d"))){return Err(runtime_text_or_factory_english("maker.module.validation.universal_producer"))}
     let valid_ident=|s:&str|{let mut chars=s.chars();chars.next().is_some_and(|c|c.is_ascii_alphabetic()||c=='_')&&chars.all(|c|c.is_ascii_alphanumeric()||c=='_')};
-    if inputs.iter().chain(outputs.iter()).any(|p|!valid_ident(&p.id)){return Err("Invalid port identifier".into())}
+    if inputs.iter().chain(outputs.iter()).any(|p|!valid_ident(&p.id)){return Err(runtime_text_or_factory_english("maker.module.validation.port_identifier"))}
     let mut parameters=Vec::new();
-    for p in v.get("parameters").and_then(Value::as_array).ok_or("Missing parameters array")?{
+    for p in v.get("parameters").and_then(Value::as_array).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.parameters_missing"))?{
         let ty=required(p,"type")?.to_string();
-        if !matches!(ty.as_str(),"float"|"color3"|"choice"){return Err(format!("Unsupported parameter type: {ty}"))}
-        let default=p.get("default").ok_or("Missing parameter default")?.clone();
-        if (ty=="float"||ty=="choice") && default.as_f64().is_none(){return Err("Float default must be numeric".into())}
-        if ty=="color3" && !default.as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_f64().is_some())){return Err("color3 default must be RGB array".into())}
+        if !matches!(ty.as_str(),"float"|"color3"|"choice"){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.parameter_type"), &[("type", &ty)]))}
+        let default=p.get("default").ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.default_missing"))?.clone();
+        if (ty=="float"||ty=="choice") && default.as_f64().is_none(){return Err(runtime_text_or_factory_english("maker.module.validation.numeric_default"))}
+        if ty=="color3" && !default.as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_f64().is_some())){return Err(runtime_text_or_factory_english("maker.module.validation.rgb_default"))}
         let min=p.get("min").and_then(Value::as_f64).unwrap_or(0.0) as f32;
         let max=p.get("max").and_then(Value::as_f64).unwrap_or(1.0) as f32;
-        if min>max{return Err("Parameter min exceeds max".into())}
+        if min>max{return Err(runtime_text_or_factory_english("maker.module.validation.bounds"))}
         let options=if ty=="choice" {
-            let a=p.get("options").and_then(Value::as_array).ok_or("Choice parameter requires options")?;
-            if a.len()<2 || a.len()>16 || a.iter().any(|v|v.as_str().is_none_or(|s|s.trim().is_empty())) {return Err("Choice parameter needs 2-16 nonempty labels".into())}
+            let a=p.get("options").and_then(Value::as_array).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.options_missing"))?;
+            if a.len()<2 || a.len()>16 || a.iter().any(|v|v.as_str().is_none_or(|s|s.trim().is_empty())) {return Err(runtime_text_or_factory_english("maker.module.validation.options_count"))}
             let index=default.as_f64().unwrap_or(-1.0);
-            if index.fract()!=0.0 || index<0.0 || index>=a.len() as f64 {return Err("Choice default index out of range".into())}
+            if index.fract()!=0.0 || index<0.0 || index>=a.len() as f64 {return Err(runtime_text_or_factory_english("maker.module.validation.choice_index"))}
             a.iter().map(|v|v.as_str().unwrap().to_owned()).collect()
         } else {Vec::new()};
         let param_id=required(p,"id")?;
-        if !valid_ident(param_id){return Err("Invalid parameter identifier".into())}
+        if !valid_ident(param_id){return Err(runtime_text_or_factory_english("maker.module.validation.parameter_identifier"))}
         parameters.push(Parameter{id:param_id.into(),name:required(p,"name")?.into(),ty,default,min,max,options});
     }
     let unique=|items:Vec<&str>|{let mut s=std::collections::HashSet::new();items.into_iter().all(|x|s.insert(x.to_owned()))};
-    if !unique(inputs.iter().map(|p|p.id.as_str()).collect())||!unique(outputs.iter().map(|p|p.id.as_str()).collect())||!unique(parameters.iter().map(|p|p.id.as_str()).collect()){return Err("Duplicate port/parameter identifier".into())}
+    if !unique(inputs.iter().map(|p|p.id.as_str()).collect())||!unique(outputs.iter().map(|p|p.id.as_str()).collect())||!unique(parameters.iter().map(|p|p.id.as_str()).collect()){return Err(runtime_text_or_factory_english("maker.module.validation.duplicate_identifier"))}
     let terminal=v.get("terminal").and_then(Value::as_bool).unwrap_or(false);
-    if terminal && (!outputs.is_empty()||inputs.len()!=1||inputs[0].ty!="vec3"){return Err("Terminal must have one vec3 input and no outputs".into())}
-    if !terminal && (outputs.is_empty() || outputs.len()>(if id=="screenshaver.test.universal_test" {10}else{8})){return Err("Nonterminal module output count exceeds supported limit".into())}
-     if inputs.len()>8{return Err("Modules support up to 8 inputs".into())}
+    if terminal && (!outputs.is_empty()||inputs.len()!=1||inputs[0].ty!="vec3"){return Err(runtime_text_or_factory_english("maker.module.validation.terminal_ports"))}
+    if !terminal && (outputs.is_empty() || outputs.len()>(if id=="screenshaver.test.universal_test" {10}else{8})){return Err(runtime_text_or_factory_english("maker.module.validation.output_count"))}
+     if inputs.len()>8{return Err(runtime_text_or_factory_english("maker.module.validation.input_count"))}
      let glsl_outputs=if terminal {Vec::new()} else if outputs.len()==1 {vec![required(&v,"glsl")?.to_string()]} else {
-         let expressions=v.get("glsl_outputs").and_then(Value::as_object).ok_or("Multiple outputs require glsl_outputs object")?;
-         outputs.iter().map(|port|expressions.get(&port.id).and_then(Value::as_str).filter(|s|!s.trim().is_empty()).map(str::to_owned).ok_or_else(||format!("Missing GLSL for output {}",port.id))).collect::<Result<Vec<_>,_>>()?
+         let expressions=v.get("glsl_outputs").and_then(Value::as_object).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.output_object"))?;
+         outputs.iter().map(|port|expressions.get(&port.id).and_then(Value::as_str).filter(|s|!s.trim().is_empty()).map(str::to_owned).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.output_glsl"), &[("port", &port.id)]))).collect::<Result<Vec<_>,_>>()?
      };
     let glsl=if terminal {required(&v,"glsl")?.to_string()} else {glsl_outputs[0].clone()};
-    if src.len()>131072{return Err("Module definition exceeds 128 KiB".into())}
-    if glsl_outputs.iter().chain(std::iter::once(&glsl)).any(|s|s.contains("#version")||s.contains("#include")||s.contains("void main")) {return Err("GLSL module may not redefine shader entry point".into())}
+    if src.len()>131072{return Err(runtime_text_or_factory_english("maker.module.validation.definition_size"))}
+    if glsl_outputs.iter().chain(std::iter::once(&glsl)).any(|s|s.contains("#version")||s.contains("#include")||s.contains("void main")) {return Err(runtime_text_or_factory_english("maker.module.validation.shader_entry"))}
     Ok(Self{id,name:required(&v,"name")?.into(),category:required(&v,"category")?.into(),created_by:required(&v,"created_by")?.into(),
         creator_email:match v.get("creator_email") {
             None | Some(Value::Null) => None,
@@ -81,33 +82,33 @@ impl Module {
             Some(Value::String(email)) => {
                 let email=email.trim();
                 if email.len()>254 || email.chars().any(|c|c.is_control()||c.is_whitespace()) || email.contains("*/") {
-                    return Err("Field 'creator_email' must be a single email address".into());
+                    return Err(runtime_text_or_factory_english("maker.module.validation.creator_single_email"));
                 }
-                let (local,domain)=email.split_once('@').ok_or("Field 'creator_email' must contain @")?;
+                let (local,domain)=email.split_once('@').ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.creator_email_at"))?;
                 if local.is_empty() || domain.is_empty() || domain.contains('@') {
-                    return Err("Field 'creator_email' must be a single email address".into());
+                    return Err(runtime_text_or_factory_english("maker.module.validation.creator_single_email"));
                 }
                 Some(email.to_owned())
             },
-            Some(_) => return Err("Field 'creator_email' must be a string".into()),
+            Some(_) => return Err(runtime_text_or_factory_english("maker.module.validation.creator_email_string")),
         },
         attributed_to:match v.get("attributed_to") {
             None | Some(Value::Null) => Vec::new(),
             // Accept earlier multiline definitions for backward compatibility.
             Some(Value::String(text)) => text.lines().map(str::trim).filter(|s|!s.is_empty()).map(str::to_owned).collect(),
             Some(Value::Array(entries)) => entries.iter().map(|entry| {
-                let name=entry.as_str().ok_or("Field 'attributed_to' must contain only strings")?;
+                let name=entry.as_str().ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.attribution_item"))?;
                 if name.trim().is_empty() || name.contains('\n') || name.contains('\r') {
-                    return Err("Each 'attributed_to' entry must be a nonempty single line".into());
+                    return Err(runtime_text_or_factory_english("maker.module.validation.attribution_line"));
                 }
                 Ok(name.to_owned())
             }).collect::<Result<Vec<_>,String>>()?,
-            Some(_) => return Err("Field 'attributed_to' must be an array of strings".into()),
+            Some(_) => return Err(runtime_text_or_factory_english("maker.module.validation.attribution_array")),
         },
         description:required(&v,"description")?.into(),uses:required(&v,"uses")?.into(),notes:match v.get("notes") {
             None | Some(Value::Null) => String::new(),
             Some(Value::String(text)) => text.clone(),
-            Some(_) => return Err("Field 'notes' must be a string".into()),
+            Some(_) => return Err(runtime_text_or_factory_english("maker.module.validation.notes_string")),
         },
         header_color:[rgb(1)?,rgb(3)?,rgb(5)?],inputs,outputs,parameters,glsl,glsl_outputs,
         helpers:v.get("helpers").and_then(Value::as_str).unwrap_or("").into(),terminal,trust})

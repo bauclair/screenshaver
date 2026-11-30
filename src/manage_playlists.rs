@@ -170,15 +170,15 @@ pub fn create_playlist_with_policies(
     let name_key = playlist_name_key(&playlist_name)?;
     let description = normalized_description(description);
     let mut connection = crate::open_database::open()
-        .map_err(|error| format!("Unable to open database for playlist creation: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_open_database_for_playlist_creation_error"), &[("error", &error.to_string())]))?;
     let transaction = connection.transaction()
-        .map_err(|error| format!("Unable to begin playlist creation: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_begin_playlist_creation_error"), &[("error", &error.to_string())]))?;
     ensure_playlist_name_available(&transaction, &name_key, None)?;
     let mut seen = HashSet::new();
     for &policy_id in policy_ids {
         require_positive_id("Policy", policy_id)?;
         if !seen.insert(policy_id) {
-            return Err(format!("Policy ID {} was selected more than once", policy_id));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.policy_id_id_was_selected_more_than_once"), &[("id", &policy_id.to_string())]));
         }
         ensure_policy_exists(&transaction, policy_id)?;
     }
@@ -186,15 +186,15 @@ pub fn create_playlist_with_policies(
         "INSERT INTO playlists (playlist_created_at, playlist_modified_at, playlist_name, playlist_name_key, description)
          VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?1, ?2, ?3)",
         params![playlist_name, name_key, description],
-    ).map_err(|error| format!("Unable to create playlist: {}", error))?;
+    ).map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_create_playlist_error"), &[("error", &error.to_string())]))?;
     let playlist_id = transaction.last_insert_rowid();
     for (index, &policy_id) in policy_ids.iter().enumerate() {
         transaction.execute(
             "INSERT INTO playlist_members (playlist_id, policy_id, position) VALUES (?1, ?2, ?3)",
             params![playlist_id, policy_id, index as i64 + 1],
-        ).map_err(|error| format!("Unable to add initial policy {}: {}", policy_id, error))?;
+        ).map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_add_initial_policy_id_error"), &[("id", &policy_id.to_string()), ("error", &error.to_string())]))?;
     }
-    transaction.commit().map_err(|error| format!("Unable to commit new playlist: {}", error))?;
+    transaction.commit().map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_commit_new_playlist_error"), &[("error", &error.to_string())]))?;
     Ok(playlist_id)
 }
 
@@ -376,7 +376,7 @@ pub fn delete_playlist(
 
 
     let transaction = connection.transaction()
-        .map_err(|e| format!("Unable to begin playlist-delete transaction: {}", e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_begin_playlist_delete_transaction_error"), &[("error", &e.to_string())]))?;
 
     let deleted =
         transaction
@@ -406,7 +406,7 @@ pub fn delete_playlist(
         ),
     )?;
     log_runtime_fallback_repairs(&transaction)?;
-    transaction.commit().map_err(|e| format!("Unable to commit playlist deletion: {}", e))?;
+    transaction.commit().map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.unable_to_commit_playlist_deletion_error"), &[("error", &e.to_string())]))?;
     Ok(())
 }
 

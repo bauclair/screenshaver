@@ -2,6 +2,7 @@
 //! Each rooted graph has one canonical parent: delete the greatest removable edge.
 //! Shared production/test structural discovery; GPU work remains separate.
 use super::*;
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 use std::collections::{HashSet,BTreeMap,VecDeque};
 use std::time::{Duration,Instant};
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ fn catalog_graph(scale:usize)->Result<Graph,String>{
     let mut graph=Graph::blank();
     let mut ids:Vec<String>=maker_library::get().modules.values().filter(|m|!m.terminal).map(|m|m.id.clone()).collect();
     ids.sort();
-    if ids.is_empty(){return Err("Maker module catalog is empty".into())}
+    if ids.is_empty(){return Err(runtime_text_or_factory_english("maker.discovery.validation.maker_module_catalog_is_empty"))}
     for _ in 0..scale {for id in &ids {let n=graph.nodes.len();graph.add(id,[(n%16) as f32*30.0,(n/16) as f32*30.0])?;}}
     Ok(graph)
 }
@@ -199,19 +200,19 @@ impl Explorer {
         Self::new_with_min(base,seed,reference_enabled,prefilter_enabled,1)
     }
     fn new_with_min(base:Graph,seed:u64,reference_enabled:bool,prefilter_enabled:bool,min_depth:usize)->Result<Self,String>{
-        let output=base.nodes.iter().find(|n|n.definition().terminal).ok_or("Missing output node")?.id;
+        let output=base.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.missing_output_node"))?.id;
         let started=Instant::now();
         let feasibility=ConnectionFeasibility::build(&base,output,seed);
         eprintln!("[MAKER ICE] index_build_ms={:.2}",started.elapsed().as_secs_f64()*1000.0);
         Self::new_indexed(base,seed,reference_enabled,prefilter_enabled,min_depth,feasibility)
     }
     fn new_indexed(base:Graph,seed:u64,reference_enabled:bool,prefilter_enabled:bool,min_depth:usize,feasibility:ConnectionFeasibility)->Result<Self,String>{
-        let output=base.nodes.iter().find(|n|n.definition().terminal).ok_or("Missing output node")?.id;
+        let output=base.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.missing_output_node"))?.id;
         let root=Vec::new();
         let choices=candidates(&root,output,&feasibility,seed);
         let cap=wire_limit();
         let max_depth=if cap==0 {feasibility.reachable_input_count()} else {feasibility.reachable_input_count().min(cap)};
-        if min_depth==0 || min_depth>max_depth {return Err(format!("Invalid minimum wire depth {min_depth} for maximum {max_depth}"));}
+        if min_depth==0 || min_depth>max_depth {return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.depth"), &[("min", &min_depth.to_string()), ("max", &max_depth.to_string())]));}
         let mut required=std::collections::HashMap::new();for n in &base.nodes {let ports:Vec<usize>=(0..n.input_count()).filter(|&p|base.input_required(n.id,p)).collect();required.insert(n.id,ports);}
         let base_valid={let mut g=base.clone();g.connections.clear();g.validate().is_ok()};
         Ok(Self{base,output,feasibility,required,base_valid,frames:vec![Frame{edges:root,choices,next:0,threshold:None}],depth_limit:min_depth,min_depth,max_depth,seed,examined:0,valid:0,rejected_parent:0,reference_checks:0,reference_mismatches:0,reference_enabled,prefilter_enabled,prefiltered:0,traversal_digest:0x6a09e667f3bcc909})
@@ -260,7 +261,7 @@ impl Explorer {
                 });
                 let path=diagnostic_file("parent-mismatch",&payload)?;
                 eprintln!("[MAKER CANONICAL DIAGNOSTIC] parent mismatch: {}",path.display());
-                return Err(format!("Canonical parent disagreement; diagnostic: {}",path.display()));
+                return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.parent_disagreement"), &[("path", &path.display().to_string())]));
             }
             }
             if predicted_rejection {self.prefiltered+=1;}
@@ -311,35 +312,35 @@ impl Explorer {
         if v["version"].as_u64()!=Some(17)||v["wire_limit"].as_u64()!=Some(wire_limit() as u64)||v["min_wire_limit"].as_u64()!=Some(min_depth as u64)||v["scale"].as_u64()!=Some(scale as u64)
             ||v["seed"].as_u64()!=Some(seed)||v["catalog"].as_u64()!=Some(catalog_fingerprint(&base))
             ||v["prefilter_enabled"].as_bool()!=Some(prefilter_enabled){
-            return Err("Checkpoint version, catalog, scale or seed mismatch".into())
+            return Err(runtime_text_or_factory_english("maker.discovery.validation.checkpoint_version_catalog_scale_or_seed_mismatch"))
         }
         let mut result=match index {Some(index)=>Self::new_indexed(base,seed,reference_enabled,prefilter_enabled,min_depth,index)?,None=>Self::new_with_min(base,seed,reference_enabled,prefilter_enabled,min_depth)?};
-        result.depth_limit=v["depth_limit"].as_u64().ok_or("Missing depth limit")? as usize;
-        if result.depth_limit<result.min_depth || result.depth_limit>result.max_depth {return Err("Checkpoint depth limit out of bounds".into())}
+        result.depth_limit=v["depth_limit"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "depth_limit")]))? as usize;
+        if result.depth_limit<result.min_depth || result.depth_limit>result.max_depth {return Err(runtime_text_or_factory_english("maker.discovery.validation.checkpoint_depth_limit_out_of_bounds"))}
         result.frames.clear();
-        for item in v["frames"].as_array().ok_or("Missing frames")? {
+        for item in v["frames"].as_array().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "frames")]))? {
             let mut g=result.base.clone();g.connections.clear();
-            for edge in item["edges"].as_array().ok_or("Missing edges")?{
-                let a=edge.as_array().ok_or("Invalid edge")?;
-                if a.len()!=4{return Err("Invalid edge width".into())}
-                let e=(a[0].as_u64().ok_or("Invalid from")?,a[1].as_u64().ok_or("Invalid from port")? as usize,
-                    a[2].as_u64().ok_or("Invalid to")?,a[3].as_u64().ok_or("Invalid to port")? as usize);
+            for edge in item["edges"].as_array().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "edges")]))?{
+                let a=edge.as_array().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_edge"))?;
+                if a.len()!=4{return Err(runtime_text_or_factory_english("maker.discovery.validation.invalid_edge_width"))}
+                let e=(a[0].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_from"))?,a[1].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_from_port"))? as usize,
+                    a[2].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_to"))?,a[3].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_to_port"))? as usize);
                 g.connect(e.0,e.1,e.2,e.3)?;
             }
             let edges=graph_edges(&g);
             let choices=candidates(&edges,result.output,&result.feasibility,seed);
-            let next=item["next"].as_u64().ok_or("Missing cursor")? as usize;
-            if next>choices.len(){return Err("Checkpoint cursor out of bounds".into())}
+            let next=item["next"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "next")]))? as usize;
+            if next>choices.len(){return Err(runtime_text_or_factory_english("maker.discovery.validation.checkpoint_cursor_out_of_bounds"))}
             let threshold=if prefilter_enabled {parent_threshold(&edges,result.output)} else {None};
             result.frames.push(Frame{edges,choices,next,threshold});
         }
-        result.examined=v["examined"].as_u64().ok_or("Missing examined")?;
-        result.valid=v["valid"].as_u64().ok_or("Missing valid")?;
-        result.rejected_parent=v["rejected_parent"].as_u64().ok_or("Missing rejected_parent")?;
-        result.prefiltered=v["prefiltered"].as_u64().ok_or("Missing prefiltered")?;
-        result.traversal_digest=v["traversal_digest"].as_u64().ok_or("Missing traversal_digest")?;
-        result.reference_checks=v["reference_checks"].as_u64().ok_or("Missing reference_checks")?;
-        result.reference_mismatches=v["reference_mismatches"].as_u64().ok_or("Missing reference_mismatches")?;
+        result.examined=v["examined"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "examined")]))?;
+        result.valid=v["valid"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "valid")]))?;
+        result.rejected_parent=v["rejected_parent"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "rejected_parent")]))?;
+        result.prefiltered=v["prefiltered"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "prefiltered")]))?;
+        result.traversal_digest=v["traversal_digest"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "traversal_digest")]))?;
+        result.reference_checks=v["reference_checks"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "reference_checks")]))?;
+        result.reference_mismatches=v["reference_mismatches"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "reference_mismatches")]))?;
         Ok(result)
     }
 }
@@ -363,11 +364,11 @@ pub(super) fn randomized_mode()->bool {
 }
 fn random_seed()->Result<u64,String>{
     if let Ok(value)=std::env::var("SCREENSHAVER_MAKER_DISCOVERY_SEED") {
-        return value.parse().map_err(|_|"Invalid SCREENSHAVER_MAKER_DISCOVERY_SEED (expected u64)".into());
+        return value.parse().map_err(|_|runtime_text_or_factory_english("maker.discovery.validation.invalid_screenshaver_maker_discovery_seed_expected_u64"));
     }
     use std::io::Read;
     let mut bytes=[0u8;8];
-    std::fs::File::open("/dev/urandom").and_then(|mut f|f.read_exact(&mut bytes)).map_err(|e|format!("Discovery entropy unavailable: {e}"))?;
+    std::fs::File::open("/dev/urandom").and_then(|mut f|f.read_exact(&mut bytes)).map_err(|e|format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.entropy"), &[("error", &e.to_string())]))?;
     Ok(u64::from_le_bytes(bytes))
 }
 struct RandomDiscovery {
@@ -440,16 +441,16 @@ impl ProductionEnumeration {
     }
     pub(super) fn reset_checkpoint_for_range(min_wires:usize,max_wires:usize)->Result<(),String>{
         if !(2..=25).contains(&min_wires) || !(3..=25).contains(&max_wires) || min_wires>max_wires {
-            return Err(format!("Invalid wire range: {min_wires}..={max_wires}"));
+            return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.wire_range"), &[("min", &min_wires.to_string()), ("max", &max_wires.to_string())]));
         }
         let path=Self::path(min_wires,max_wires)?;
         match std::fs::remove_file(path){Ok(())=>Ok(()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e.to_string())}
     }
     pub(super) fn open(base:Graph,min_wires:usize,max_wires:usize,index:ConnectionFeasibility)->Result<(Self,bool),String>{
         if !(2..=25).contains(&min_wires) || !(3..=25).contains(&max_wires) || min_wires>max_wires {
-            return Err(format!("Invalid wire range: {min_wires}..={max_wires}"));
+            return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.wire_range"), &[("min", &min_wires.to_string()), ("max", &max_wires.to_string())]));
         }
-        if wire_limit()!=max_wires {return Err("Production wire limit differs from selected maximum".into());}
+        if wire_limit()!=max_wires {return Err(runtime_text_or_factory_english("maker.discovery.validation.production_wire_limit_differs_from_selected_maximum"));}
         let path=Self::path(min_wires,max_wires)?;
         let seed=seed();
         if randomized_mode(){
@@ -465,11 +466,11 @@ impl ProductionEnumeration {
         let mut resumed=false;
         let mut catalog_changed=false;
         if path.exists() {
-            let bytes=std::fs::read(&path).map_err(|e|format!("Cannot read enumeration checkpoint: {e}"))?;
+            let bytes=std::fs::read(&path).map_err(|e|format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_read"), &[("error", &e.to_string())]))?;
             let checkpoint:serde_json::Value=serde_json::from_slice(&bytes)
-                .map_err(|e|format!("Invalid enumeration checkpoint JSON: {e}"))?;
+                .map_err(|e|format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_json"), &[("error", &e.to_string())]))?;
             let stored=checkpoint["catalog"].as_u64()
-                .ok_or("Enumeration checkpoint is missing a valid catalog fingerprint")?;
+                .ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.enumeration_checkpoint_is_missing_a_valid_catalog_fingerprint"))?;
             if stored!=catalog_fingerprint(&base) {
                 // Only the selected wire-limit checkpoint will be overwritten on
                 // the next save. Other wire-limit checkpoints remain untouched.

@@ -3405,7 +3405,7 @@ impl MakerUi {
                                 }else if path.exists() && !*confirm_overwrite {
                                     *confirm_overwrite=true;
                                 }else{
-                                    match crate::maker_compiler::fragment_source_for_export(graph,curator,*export_format){
+                                    match crate::maker_compiler::fragment_source_for_file_export(graph,curator,*export_format){
                                         Ok(source)=>{
                                             let result=(||->Result<(),String>{
                                                 let parent=path.parent().ok_or_else(|| maker_text("maker.audit.bad_export_directory", "Invalid export directory"))?;
