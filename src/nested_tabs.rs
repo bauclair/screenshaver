@@ -356,18 +356,15 @@ pub fn draw_configuration(
                     let target = if configuration.screensaver_enabled
                         && configuration.screensaver_display == "single"
                         && configuration.screensaver_single_policy_id.is_none() {
-                        "Screensaver"
+                        "target.screensaver"
                     } else if configuration.wallpaper_enabled
                         && configuration.wallpaper_display == "single"
                         && configuration.wallpaper_single_policy_id.is_none() {
-                        "Wallpaper"
+                        "target.wallpaper"
                     } else {
-                        "Windowshader"
+                        "target.windowshader"
                     };
-                    *status_message = format!(
-                        "{} is enabled in Single mode. Select a Shader Policy or change its display mode to Random or Ordered.",
-                        target
-                    );
+                    *status_message = crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("config.single_mode.policy_required"), &[("target", &crate::manage_localization::runtime_text_or_factory_english(target))]);
                 } else {
                     *save_requested = true;
                     *status_message =
@@ -1709,7 +1706,7 @@ fn draw_target_page(
             {
                 configuration.windowshader_display = "random".to_string();
                 configuration.windowshader_interval_seconds = 600;
-                *status_message = "Windowshader was set to Random because no Single policy is selected. You can choose Single and select a policy before saving.".to_string();
+                *status_message = crate::manage_localization::runtime_text_or_factory_english("config.windowshader.random_fallback");
             }
 
             ui.add_space(5.0);

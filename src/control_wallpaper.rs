@@ -46,7 +46,7 @@ impl HandoffJournal {
         if self.pause_token.is_empty() || self.pause_token.len() > 128
             || !self.pause_token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
-            return Err("Invalid legacy pause token in handoff journal".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.invalid_legacy_pause_token_in_handoff_journal"));
         }
         Ok(())
     }
@@ -61,13 +61,13 @@ impl HandoffJournal {
         if bytes.len() > 320 || !bytes.is_ascii() || bytes.last() != Some(&b'\n')
             || bytes[..bytes.len().saturating_sub(1)].iter().any(|b| b.is_ascii_control())
         {
-            return Err("Invalid handoff journal framing".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.invalid_handoff_journal_framing"));
         }
         let text = std::str::from_utf8(&bytes[..bytes.len() - 1])
             .map_err(|e| e.to_string())?;
         let fields: Vec<_> = text.split(' ').collect();
         if fields.len() != 5 || fields[0] != "v1" {
-            return Err("Invalid handoff journal version or field count".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.invalid_handoff_journal_version_or_field_count"));
         }
         // Reuse the native wire decoder so both formats enforce the same
         // exact token, PID, and process-start canonicalization.
@@ -77,7 +77,7 @@ impl HandoffJournal {
         let journal = Self { pause_token: fields[1].to_owned(), native };
         journal.validate()?;
         if journal.encode()?.as_bytes() != bytes {
-            return Err("Noncanonical handoff journal".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.noncanonical_handoff_journal"));
         }
         Ok(journal)
     }
@@ -128,11 +128,11 @@ fn read_handoff_journal() -> Result<Option<HandoffJournal>, String> {
     let path = required_path(HANDOFF_JOURNAL_FILE)?;
     match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Cannot inspect handoff journal: {e}")),
+        Err(e) => Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.cannot_inspect_handoff_journal_error"), &[("error", &e.to_string())])),
         Ok(metadata) if !metadata.file_type().is_file() =>
-            Err("Handoff journal is not a regular file".into()),
+            Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.handoff_journal_is_not_a_regular_file")),
         Ok(_) => {
-            let bytes = fs::read(&path).map_err(|e| format!("Cannot read handoff journal: {e}"))?;
+            let bytes = fs::read(&path).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.cannot_read_handoff_journal_error"), &[("error", &e.to_string())]))?;
             HandoffJournal::decode(&bytes).map(Some)
         }
     }
@@ -149,10 +149,10 @@ struct NativeOwnershipRecord {
 impl NativeOwnershipRecord {
     fn validate(&self) -> Result<(), String> {
         if self.token.len() != 32 || !self.token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return Err("Native ownership token must be 32 lowercase hex characters".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.native_ownership_token_must_be_32_lowercase_hex_characters"));
         }
         if self.pid == 0 || self.start_ticks == 0 {
-            return Err("Plasma process identity must be nonzero".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.plasma_process_identity_must_be_nonzero"));
         }
         Ok(())
     }
@@ -164,7 +164,7 @@ impl NativeOwnershipRecord {
 
     fn decode(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > 256 || !bytes.is_ascii() {
-            return Err("Native ownership record exceeds 256 bytes or is not ASCII".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.native_ownership_record_exceeds_256_bytes_or_is_not_ascii"));
         }
         // The C++ Plasma reader requires one canonical, newline-terminated
         // record. Rust must reject the same noncanonical bytes; otherwise a
@@ -172,25 +172,25 @@ impl NativeOwnershipRecord {
         if bytes.last() != Some(&b'\n') || bytes[..bytes.len() - 1]
             .iter().any(|byte| byte.is_ascii_control())
         {
-            return Err("Native ownership record must be one newline-terminated ASCII line".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.native_ownership_record_must_be_one_newline_terminated_ascii_line"));
         }
         let text = std::str::from_utf8(&bytes[..bytes.len() - 1])
             .map_err(|e| e.to_string())?;
         let fields: Vec<_> = text.split(' ').collect();
         if fields.len() != 4 || fields[0] != "v1" {
-            return Err("Invalid native ownership record version or field count".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.invalid_native_ownership_record_version_or_field_count"));
         }
         let canonical_decimal = |value: &str| {
             !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit())
                 && (value == "0" || !value.starts_with('0'))
         };
         if !canonical_decimal(fields[2]) || !canonical_decimal(fields[3]) {
-            return Err("Noncanonical Plasma process identity".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.noncanonical_plasma_process_identity"));
         }
         let record = Self {
             token: fields[1].to_owned(),
-            pid: fields[2].parse().map_err(|_| "Invalid Plasma PID")?,
-            start_ticks: fields[3].parse().map_err(|_| "Invalid Plasma start ticks")?,
+            pid: fields[2].parse().map_err(|_| crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.invalid_plasma_pid"))?,
+            start_ticks: fields[3].parse().map_err(|_| crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.invalid_plasma_start_ticks"))?,
         };
         record.validate()?;
         Ok(record)
@@ -2034,7 +2034,7 @@ pub(crate) fn native_grant_presence() -> Result<bool, String> {
     match fs::symlink_metadata(&path) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(format!("Cannot inspect native grant {}: {error}", path.display())),
+        Err(error) => Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.cannot_inspect_native_grant_path_error"), &[("path", &path.display().to_string()), ("error", &error.to_string())])),
     }
 }
 
@@ -2055,7 +2055,7 @@ fn process_start_ticks(pid: u32) -> Result<Option<u64>, String> {
     let contents = match fs::read_to_string(&path) {
         Ok(value) => value,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("Cannot read {}: {error}", path.display())),
+        Err(error) => return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("wallpaper.ownership.cannot_read_process_state_path_error"), &[("path", &path.display().to_string()), ("error", &error.to_string())])),
     };
     let closing = contents.rfind(')').ok_or("Malformed process stat: missing comm delimiter")?;
     let tail = contents.get(closing + 1..).ok_or("Malformed process stat")?;

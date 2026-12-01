@@ -927,8 +927,8 @@ extern "C" fn windowshader_libdecor_next_policy(userdata: *mut std::ffi::c_void)
                 Some(candidate.source_path.as_path()),
             ),
         )?;
-        let new_title = std::ffi::CString::new(format!("P: {}", candidate.policy_name))
-            .unwrap_or_else(|_| std::ffi::CString::new("P: Windowshader").expect("literal"));
+        let new_title = std::ffi::CString::new(crate::wayland_render_core::windowshader_policy_title(&candidate.policy_name))
+            .unwrap_or_else(|_| std::ffi::CString::new(crate::manage_localization::runtime_text_or_factory_english("windowshader.title.fallback").replace('\0', "")).unwrap_or_default());
         state.active_policy_id = candidate.policy_id;
         state.native_title = new_title;
         state.active_policy_name = candidate.policy_name.clone();
@@ -1072,8 +1072,8 @@ pub fn run_egl_windowed_surface(
                 postprocess_policy: runtime.postprocess_policy.clone(),
                 active_shader_name: active_shader.shader_name.clone(),
                 active_source_path: active_shader.source_path.clone(),
-                native_title: std::ffi::CString::new(format!("P: {}", active_shader.policy_name))
-                    .unwrap_or_else(|_| std::ffi::CString::new("P: Windowshader").expect("literal")),
+                native_title: std::ffi::CString::new(crate::wayland_render_core::windowshader_policy_title(&active_shader.policy_name))
+                    .unwrap_or_else(|_| std::ffi::CString::new(crate::manage_localization::runtime_text_or_factory_english("windowshader.title.fallback").replace('\0', "")).unwrap_or_default()),
                 active_policy_name: active_shader.policy_name.clone(),
                 lyrics_state: runtime.lyrics_state.clone(),
                 title_monitor: if runtime.lyrics_state.is_none() {
@@ -1321,7 +1321,7 @@ pub fn run_egl_windowed_surface(
     // Use the selected policy name rather than the generic application title.
     // Music metadata and subsequent policy rotations will be connected in the
     // next increment; this initial title is set before the first surface commit.
-    xdg_toplevel.set_title(format!("P: {}", active_shader.policy_name));
+    xdg_toplevel.set_title(crate::wayland_render_core::windowshader_policy_title(&active_shader.policy_name));
 
 
     xdg_toplevel.set_app_id(
@@ -1497,8 +1497,7 @@ pub fn run_egl_windowed_surface(
 
             description:
                 Some(
-                    "Windowed wallpaper"
-                        .to_string()
+                    crate::manage_localization::runtime_text_or_factory_english("windowshader.output.description")
                 ),
 
             mode_width:

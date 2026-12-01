@@ -28,12 +28,16 @@ use wayland_client::Proxy;
 
 // Native title formatting is shared by metadata changes and policy rotation.
 // Never hold the lyrics mutex while sending Wayland requests.
+pub(crate) fn windowshader_policy_title(policy_name: &str) -> String {
+    crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("windowshader.title.policy"), &[("policy", policy_name)])
+}
+
 pub(crate) fn windowshader_native_title(
     policy_name: &str,
     shared_lyrics: Option<&crate::manage_lyrics::SharedLyricsState>,
     title_monitor: Option<&crate::manage_lyrics::WindowTitleMusicMonitor>,
 ) -> String {
-    let mut title = format!("P: {}", policy_name);
+    let mut title = windowshader_policy_title(policy_name);
     let metadata = shared_lyrics
         .and_then(|shared| shared.lock().ok())
         .and_then(|state| state.track_metadata.clone());

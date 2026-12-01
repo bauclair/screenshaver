@@ -499,12 +499,12 @@ fn synchronize_lyrics_rows(connection: &Connection) -> Result<(), String> {
         connection.execute(
             "INSERT INTO translation_languages (language_code, english_name, native_name) VALUES (?1, ?2, ?3) ON CONFLICT(language_code) DO UPDATE SET english_name = excluded.english_name, native_name = excluded.native_name WHERE english_name <> excluded.english_name OR native_name <> excluded.native_name",
             params![code, english, native],
-        ).map_err(|e| format!("Unable to synchronize lyrics language {code}: {e}"))?;
+        ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.lyrics.sync.language"), &[("code", code), ("error", &e.to_string())]))?;
         for (provider, provider_code) in [("mymemory", mymemory), ("google", google)] {
             connection.execute(
                 "INSERT INTO translation_provider_languages (language_code, provider_id, provider_language_code) VALUES (?1, ?2, ?3) ON CONFLICT(language_code, provider_id) DO UPDATE SET provider_language_code = excluded.provider_language_code WHERE provider_language_code <> excluded.provider_language_code",
                 params![code, provider, provider_code],
-            ).map_err(|e| format!("Unable to synchronize lyrics mapping {code} for {provider}: {e}"))?;
+            ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.lyrics.sync.mapping"), &[("code", code), ("provider", provider), ("error", &e.to_string())]))?;
         }
     }
     Ok(())

@@ -15,12 +15,12 @@ fn read_from_disk(path: &Path) -> Result<Value, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return Ok(Value::Object(Map::new()));
         }
-        Err(error) => return Err(format!("Cannot read {}: {error}", path.display())),
+        Err(error) => return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.read"), &[("path", &path.display().to_string()), ("error", &error.to_string())])),
     };
     let root: Value = serde_json::from_str(&contents)
-        .map_err(|error| format!("Invalid runtime state {}: {error}", path.display()))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.invalid"), &[("path", &path.display().to_string()), ("error", &error.to_string())]))?;
     if !root.is_object() {
-        return Err(format!("Runtime state {} must contain a JSON object", path.display()));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.object"), &[("path", &path.display().to_string())]));
     }
     Ok(root)
 }
@@ -37,42 +37,42 @@ where
     F: FnOnce(&mut Value) -> Result<(), String>,
 {
     let path = crate::locate_paths::state_path();
-    let parent = path.parent().ok_or_else(|| "Runtime state has no parent directory".to_string())?;
+    let parent = path.parent().ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("runtime.state.parent"))?;
     fs::create_dir_all(parent)
-        .map_err(|error| format!("Cannot create {}: {error}", parent.display()))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.create"), &[("path", &parent.display().to_string()), ("error", &error.to_string())]))?;
     let lock_path = path.with_extension("json.lock");
     let lock = OpenOptions::new().create(true).read(true).write(true).open(&lock_path)
-        .map_err(|error| format!("Cannot open state lock {}: {error}", lock_path.display()))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.lock_open"), &[("path", &lock_path.display().to_string()), ("error", &error.to_string())]))?;
     lock.lock_exclusive()
-        .map_err(|error| format!("Cannot lock {}: {error}", lock_path.display()))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.lock"), &[("path", &lock_path.display().to_string()), ("error", &error.to_string())]))?;
     let result = (|| {
         let mut root = read_from_disk(&path)?;
         update(&mut root)?;
         if !root.is_object() {
-            return Err("Runtime state update produced a non-object root".to_string());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("runtime.state.updated_object"));
         }
         let payload = serde_json::to_vec_pretty(&root)
-            .map_err(|error| format!("Cannot serialize runtime state: {error}"))?;
+            .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.serialize"), &[("error", &error.to_string())]))?;
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let name = format!(".state.json.{}.{}.tmp", std::process::id(), sequence);
         let temp_path = parent.join(name);
         let result = (|| {
             let mut temporary = OpenOptions::new().write(true).create_new(true).open(&temp_path)
-                .map_err(|error| format!("Cannot create {}: {error}", temp_path.display()))?;
+                .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.create"), &[("path", &temp_path.display().to_string()), ("error", &error.to_string())]))?;
             temporary.write_all(&payload)
-                .map_err(|error| format!("Cannot write {}: {error}", temp_path.display()))?;
+                .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.write"), &[("path", &temp_path.display().to_string()), ("error", &error.to_string())]))?;
             temporary.sync_all()
-                .map_err(|error| format!("Cannot sync {}: {error}", temp_path.display()))?;
+                .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.sync"), &[("path", &temp_path.display().to_string()), ("error", &error.to_string())]))?;
             fs::rename(&temp_path, &path)
-                .map_err(|error| format!("Cannot replace {}: {error}", path.display()))?;
+                .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.replace"), &[("path", &path.display().to_string()), ("error", &error.to_string())]))?;
             File::open(parent).and_then(|directory| directory.sync_all())
-                .map_err(|error| format!("Cannot sync state directory {}: {error}", parent.display()))?;
+                .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.sync_directory"), &[("path", &parent.display().to_string()), ("error", &error.to_string())]))?;
             Ok(())
         })();
         if result.is_err() { let _ = fs::remove_file(&temp_path); }
         result
     })();
     let unlock_result = FileExt::unlock(&lock)
-        .map_err(|error| format!("Cannot unlock {}: {error}", lock_path.display()));
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.state.unlock"), &[("path", &lock_path.display().to_string()), ("error", &error.to_string())]));
     result.and(unlock_result)
 }

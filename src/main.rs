@@ -272,13 +272,13 @@ fn main() {
                         }
                         Ok(false) => {}
                         Err(error) => {
-                            eprintln!("Screenshaver Maker: {error}");
+                            eprintln!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.maker.error"), &[("error", &error)]));
                             std::process::exit(1);
                         }
                     }
                 }
                 Err(error) => {
-                    eprintln!("Screenshaver Maker coordination: {error}");
+                    eprintln!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.maker.coordination"), &[("error", &error)]));
                     std::process::exit(1);
                 }
             }
@@ -708,18 +708,18 @@ fn main() {
 
             match crate::construct_lock_screen_mate::configure_user() {
                 Ok(status) => {
-                    println!("MATE Screensaver available: {}", status.mate_screensaver_available);
-                    println!("Trusted MATE presenter installed: {}", status.trusted_presenter_installed);
-                    println!("Screenshaver MATE theme registered: {}", status.saver_desktop_registered);
+                    println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.saver"), &[("value", &status.mate_screensaver_available.to_string())]));
+                    println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.presenter"), &[("value", &status.trusted_presenter_installed.to_string())]));
+                    println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.registration"), &[("value", &status.saver_desktop_registered.to_string())]));
                     if !status.ready_for_runtime() {
-                        eprintln!("MATE theme registration did not verify successfully.");
+                        eprintln!("{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.verify_failed"));
                         std::process::exit(1);
                     }
-                    println!("MATE theme registered; native screensaver selection unchanged.");
-                    println!("Production theme selection is managed by the resident Screenshaver runtime.");
+                    println!("{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.registered"));
+                    println!("{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.managed"));
                 }
                 Err(error) => {
-                    eprintln!("Unable to configure MATE lock-screen theme: {error}");
+                    eprintln!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.configure_failed"), &[("error", &error)]));
                     std::process::exit(1);
                 }
             }
@@ -1141,7 +1141,7 @@ fn main() {
 
     if let crate::parse_arguments::Command::Localization { locale } = &command {
         match crate::language_preferences::set_interface_locale(&database_connection, locale) {
-            Ok(selected) => println!("Interface language saved: {selected}. Restart Screenshaver to apply."),
+            Ok(selected) => println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.language_saved"), &[("selected", &selected)])),
             Err(error) => { eprintln!("{error}"); std::process::exit(1); }
         }
         return;
@@ -1536,7 +1536,7 @@ fn main() {
             active_display_manager.name()
         ));
         if let Err(error) = crate::display_message::show_warning(
-            "GNOME Screen Locking Compatibility", &message
+            &crate::manage_localization::runtime_text_or_factory_english("startup.notice.gnome.title"), &message
         ) {
             crate::logger::warning(&logfile, &format!(
                 "[LOCK] Unable to display GNOME display-manager warning: {}", error
@@ -1584,13 +1584,8 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         let readiness = crate::construct_lock_screen_mate::inspect();
         let reason = match readiness {
             Ok(status) if status.ready_for_runtime() => None,
-            Ok(status) => Some(format!(
-                "MATE shader theme is incomplete: screensaver={}, presenter={}, registration={}",
-                status.mate_screensaver_available,
-                status.trusted_presenter_installed,
-                status.saver_desktop_registered,
-            )),
-            Err(error) => Some(format!("Unable to inspect MATE shader theme: {error}")),
+            Ok(status) => Some(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.theme_incomplete"), &[("screensaver", &status.mate_screensaver_available.to_string()), ("presenter", &status.trusted_presenter_installed.to_string()), ("registration", &status.saver_desktop_registered.to_string())])),
+            Err(error) => Some(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.inspect_failed"), &[("error", &error)])),
         };
         if let Some(reason) = reason {
             mate_lock_unavailable = true;
@@ -1598,11 +1593,9 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
             crate::logger::warning(&logfile, &format!(
                 "[LOCK] MATE locking disabled for this launch: {reason}. Saved configuration unchanged."
             ));
-            let message = format!(
-                "Screenshaver's MATE shader lock integration is not installed or ready.\n\n{reason}\n\nScreen locking is disabled for this Screenshaver launch only. Your screenshaver.toml file is unchanged. Screensaver, wallpaper, and windowshader operation remain available. Use MATE's native screen locking separately if needed."
-            );
+            let message = crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.warning_body"), &[("reason", &reason)]);
             if let Err(error) = crate::display_message::show_warning(
-                "MATE Screen Locking Unavailable", &message,
+                &crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.title"), &message,
             ) {
                 crate::logger::warning(&logfile, &format!(
                     "[LOCK] Unable to display MATE readiness warning: {error}"
@@ -1905,15 +1898,15 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         && !cfg.windowshader_enabled
     {
         eprintln!(
-            "WARNING: Screensaver, wallpaper, and windowshader rendering are all disabled."
+            "{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_renderers")
         );
 
         eprintln!(
-            "Screenshaver has no active rendering functions and will exit."
+            "{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_renderers_exit")
         );
 
         eprintln!(
-            "Run \"screenshaver --effects\" to configure rendering targets."
+            "{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_renderers_help")
         );
 
 
@@ -3134,7 +3127,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                                     active.path, active.policy_id, audio_bands.clone(),
                                 )
                             }
-                            _ => Err("The requested renderer has no active policy to edit.".to_string()),
+                            _ => Err(crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_active_policy")),
                         }
                     };
 

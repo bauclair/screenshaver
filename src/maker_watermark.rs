@@ -29,9 +29,10 @@ vec3 maker_wm_logo(vec2 p) {
 vec3 maker_wm_composite(vec3 base,vec2 pixel) {
     vec2 res=max(u_resolution,vec2(1.0));
     float shortSide=min(res.x,res.y);
-    float size=shortSide*0.05;
-    float margin=shortSide*0.01;
-    vec2 origin=vec2(res.x-margin-size,margin);
+    // Fixed pixel dimensions, reduced only to fit exceptionally tiny viewports.
+    float margin=min(4.0,shortSide*0.125);
+    float size=min(32.0,shortSide-2.0*margin);
+    vec2 origin=vec2(res.x-margin-size,res.y-margin-size);
     vec2 local=(pixel-origin)/size;
     if(all(greaterThanEqual(local,vec2(0.0))) && all(lessThan(local,vec2(1.0)))) {
         return maker_wm_logo(vec2(local.x,1.0-local.y)*1024.0);

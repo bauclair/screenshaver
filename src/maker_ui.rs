@@ -11,6 +11,7 @@ use std::collections::{BTreeMap,HashMap};
 use serde_json::Value;
 use crate::maker_module::{Module, Trust};
 use crate::maker_library;
+use crate::manage_localization::runtime_text_or_factory_english;
 
 const MAKER_BRANDING_IMAGE: &[u8] = include_bytes!("../assets/screenshaver-splash.png");
 
@@ -4379,23 +4380,21 @@ impl MakerUi {
                                     }
                                 }
                                 let rows = inputs.len().max(outputs.len());
-                                let port_color = port_color;
                                 // Port rows share the compact module body width.
                                 let body_width = node_width;
                                 for row in 0..rows {
                                     let (row_rect, _) = ui.allocate_exact_size(
                                         egui::vec2(body_width, 25.0* *canvas_zoom), egui::Sense::hover());
                                     if let Some(port) = inputs.get(row) {
-                                        let name=&port.name;let ty=port.ty.as_str();
+                                        let name = workspace_port_label(is_unresolved, port, row, true);
                                         let center = egui::pos2(row_rect.left(), row_rect.center().y);
                                         let hit = egui::Rect::from_center_size(center, egui::vec2(22.0* *canvas_zoom, 22.0* *canvas_zoom));
                                         let response = ui.interact(hit, ui.id().with((id, "input", row)), egui::Sense::click_and_drag());
                                         input_ports.insert((id,row), center);
                                         input_hit_rects.insert((id,row), hit);
-                                        let _color = port_color(ty);
                                         // Connector disk is painted on this node's own layer after its frame.
                                         ui.painter().text(center + egui::vec2(11.0* *canvas_zoom, 0.0), egui::Align2::LEFT_CENTER,
-                                            name, egui::TextStyle::Small.resolve(ui.style()), ui.visuals().text_color());
+                                            &*name, egui::TextStyle::Small.resolve(ui.style()), ui.visuals().text_color());
                                         let response = response.on_hover_text(port_hint(graph,id,row,*pending,*dragging_wire));
                                         if response.clicked() && dragging_wire.is_none() {
                                             if let Some((from, from_port)) = pending.take() {
@@ -4412,15 +4411,25 @@ impl MakerUi {
                                     }
                                     if let Some(&output_index) = output_order.get(row) {
                                         let port=&outputs[output_index];
-                                        let name=&port.name;let ty=port.ty.as_str();
+                                        let name = if output_index == module.outputs.len() && port.id == "callable_field" {
+                                            let label = if port.ty == "field2d" {
+                                                runtime_text_or_factory_english("maker.workspace.field_2d")
+                                            } else {
+                                                runtime_text_or_factory_english("maker.workspace.field_3d")
+                                            };
+                                            std::borrow::Cow::Owned(label)
+                                        } else {
+                                            workspace_port_label(is_unresolved, port, output_index, false)
+                                        };
+                                        let ty = port.ty.as_str();
                                         let center = egui::pos2(row_rect.right(), row_rect.center().y + output_offset);
                                         let hit = egui::Rect::from_center_size(center, egui::vec2(22.0* *canvas_zoom, 22.0* *canvas_zoom));
                                         let response = ui.interact(hit, ui.id().with((id, "output", output_index)), egui::Sense::click_and_drag());
                                         output_ports.insert((id,output_index),center);
                                         // Connector disk is painted on this node's own layer after its frame.
                                         ui.painter().text(center - egui::vec2(11.0* *canvas_zoom,0.0), egui::Align2::RIGHT_CENTER,
-                                            name, egui::TextStyle::Small.resolve(ui.style()),ui.visuals().text_color());
-                                        let response = response.on_hover_text(maker_text("maker.interface4.24", "{0} output ({1})\nMultiple destinations allowed. Click or drag to an input.").replace("{0}", &(name).to_string()).replace("{1}", &(ty).to_string()));
+                                            &*name, egui::TextStyle::Small.resolve(ui.style()),ui.visuals().text_color());
+                                        let response = response.on_hover_text(maker_text("maker.interface4.24", "{0} output ({1})\nMultiple destinations allowed. Click or drag to an input.").replace("{0}", name.as_ref()).replace("{1}", ty));
                                         if response.drag_started() {
                                             *dragging_wire = Some((id,output_index));
                                             *pending = None;
@@ -4431,7 +4440,7 @@ impl MakerUi {
                                             let active = *pending == Some((id,output_index));
                                             *pending = if active {None} else {Some((id,output_index))};
                                             *selected = Some(id);
-                                            *status = if active {maker_text("maker.dynamic.11", "Connection cancelled")} else {format!("Select a {} input",ty)};
+                                            *status = if active {maker_text("maker.dynamic.11", "Connection cancelled")} else {runtime_text_or_factory_english("maker.workspace.select_input").replace("{type}", ty)};
                                         }
                                     }
                                 }
@@ -5289,19 +5298,40 @@ fn bridge_crossings(index:usize,path:&[egui::Pos2],all:&[(Vec<egui::Pos2>,egui::
     result
 }
 
+// Keep synthetic names from older projects stable on disk and localize them for display.
+fn workspace_port_label(
+    unresolved: bool,
+    port: &crate::maker_module::Port,
+    index: usize,
+    input: bool,
+) -> std::borrow::Cow<'_, str> {
+    let prefix = if input { "saved_input_" } else { "saved_output_" };
+    if unresolved && port.id.strip_prefix(prefix).and_then(|suffix| suffix.parse::<usize>().ok()) == Some(index) {
+        let label = if input {
+            runtime_text_or_factory_english("maker.workspace.recovered_input")
+        } else {
+            runtime_text_or_factory_english("maker.workspace.recovered_output")
+        };
+        std::borrow::Cow::Owned(label.replace("{number}", &(index + 1).to_string()))
+    } else {
+        std::borrow::Cow::Borrowed(port.name.as_str())
+    }
+}
+
 /// Explain the port contract and the exact validation outcome for the selected source.
 fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     pending: Option<(NodeId, usize)>, dragging: Option<(NodeId, usize)>) -> String {
     let Some(node) = graph.node(to) else { return maker_text("maker.audit.missing_destination", "Destination node missing") };
     let Some(port) = node.definition().inputs.get(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
-    let name=&port.name;let ty=&port.ty;
+    let name = workspace_port_label(node.unresolved(), port, to_port, true);
+    let ty = port.ty.as_str();
     let occupied = graph.input_connection(to, to_port).is_some();
-    let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", &(name).to_string()).replace("{1}", &(ty).to_string());
+    let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", name.as_ref()).replace("{1}", ty);
     if occupied { hint.push_str(&maker_text("maker.interface4.25", "\nCurrently connected.")); }
     if let Some((from, from_port)) = dragging.or(pending) {
         match graph.check_connection(from, from_port, to, to_port) {
             Ok(()) => hint.push_str(&maker_text("maker.interface4.26", "\nCompatible: connect here.")),
-            Err(reason) => hint.push_str(&format!("\nCannot connect: {reason}")),
+            Err(reason) => hint.push_str(&runtime_text_or_factory_english("maker.workspace.cannot_connect").replace("{reason}", &reason)),
         }
     } else {
         hint.push_str(&maker_text("maker.interface4.27", "\nClick a source output first; click this input without a source to disconnect."));

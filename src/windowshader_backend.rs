@@ -35,7 +35,7 @@ impl WallpaperBackend for WaylandWindowshaderBackend {
            shader_interval: Option<Duration>, runtime: &WallpaperRuntime,
            running: Arc<AtomicBool>, control: WallpaperRuntimeControl) -> Result<(), String> {
         if runtime.display_format != crate::manage_configuration::WallpaperDisplayFormat::Windowed {
-            return Err("Wayland Windowshader backend requires Windowed display format".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("windowshader.backend.wayland_format"));
         }
         crate::wayland_wallpaper::run_egl_windowed_surface(
             shader_manager, wallpaper_directory, shader_interval, runtime, running, control)
@@ -57,9 +57,7 @@ pub(crate) fn create_backend() -> Result<Box<dyn WallpaperBackend>, String> {
                     println!("Selected native [X11] Windowshader backend");
                     Ok(Box::new(backend))
                 }
-                Err(x11_error) => Err(format!(
-                    "No compatible Windowshader backend is available. Wayland: {wayland_error}. X11: {x11_error}."
-                )),
+                Err(x11_error) => Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("windowshader.backend.none"), &[("wayland_error", &wayland_error.to_string()), ("x11_error", &x11_error.to_string())])),
             }
         }
     }

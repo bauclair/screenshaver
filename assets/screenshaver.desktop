@@ -21,6 +21,10 @@ Exec=screenshaver --start
 Name=Stop Screenshaver
 Exec=screenshaver --stop
 
+[Desktop Action Effects Manager]
+Name=Start Effects Manager
+Exec=screenshaver --effects
+
 [Desktop Action Maker]
 Name=Start Maker
 Exec=screenshaver --maker

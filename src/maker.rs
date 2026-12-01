@@ -142,7 +142,7 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
                 (c["from"].as_u64()==Some(id)&&c["from_port"].as_u64().is_some_and(|p|p as usize>=def.outputs.len()+usize::from(def.outputs.iter().any(|p|p.ty=="float")&&!def.terminal)))||
                 (c["to"].as_u64()==Some(id)&&c["to_port"].as_u64().is_some_and(|p|p as usize>=def.inputs.len()))
             });
-            bad.then(||"Saved connection ports are incompatible with installed module".to_string())
+            bad.then(||crate::manage_localization::runtime_text_or_factory_english("maker.graph.saved_ports_incompatible"))
         });
         let new_id=if module=="screenshaver.output.color"{terminal}else{
             let extra=n.as_object().cloned().unwrap_or_default().into_iter().filter(|(k,_)|
@@ -224,6 +224,13 @@ fn preserve_candidate_source(graph:&Graph, source:&str)->Result<(),String>{
     Ok(())
 }
 
+fn maker_message(key: &str, parameters: &[(&str, &str)]) -> String {
+    crate::manage_localization::format_named_parameters(
+        &crate::manage_localization::runtime_text_or_factory_english(key),
+        parameters,
+    )
+}
+
 // Conservative structural complexity guard. Byte size is not a proxy for
 // compiler work; repeated field sampling and callable fan-out also matter.
 pub(crate) fn candidate_complexity_gate(source:&str)->Result<(),String>{
@@ -234,10 +241,14 @@ pub(crate) fn candidate_complexity_gate(source:&str)->Result<(),String>{
     let layered_marchers=source.matches("for(int boundary=0;boundary<4;boundary++)").count();
     crate::maker::operational_log(format_args!("[MAKER GLSL PREFLIGHT] bytes={} callable_definitions={} loop_sites={} sdf_marchers={} optical_marchers={} layered_marchers={}",
         source.len(),callables,loop_sites,sdf_marchers,optical_marchers,layered_marchers));
-    if source.len()>64*1024 {return Err(format!("GLSL source budget exceeded: {} bytes",source.len()))}
+    if source.len()>64*1024 {return Err(maker_message("maker.preview.source_budget", &[("bytes", &source.len().to_string())]))}
     // Conservative hard ceilings; these are safety budgets, not visual-quality filters.
     if callables>96 || loop_sites>24 || sdf_marchers+optical_marchers+layered_marchers>4 {
-        return Err(format!("GLSL structural safety budget exceeded: {callables} callables, {loop_sites} loops, {} marchers",sdf_marchers+optical_marchers+layered_marchers));
+        return Err(maker_message("maker.preview.structure_budget", &[
+            ("callables", &callables.to_string()),
+            ("loops", &loop_sites.to_string()),
+            ("marchers", &(sdf_marchers + optical_marchers + layered_marchers).to_string()),
+        ]));
     }
     Ok(())
 }
@@ -725,7 +736,7 @@ fn maker_timing(stage:&str,frame:u64,start:Instant){
 // Bounded latest activation record for each rendering role. Written before GL.
 pub(crate) fn record_activation(role:&str,stage:&str,graph:&Graph,source:&str,w:i32,h:i32,time:f32)->Result<(),String>{
     use std::io::Write;
-    let home=std::env::var_os("HOME").ok_or("HOME not set")?;
+    let home=std::env::var_os("HOME").ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("maker.status.home_unset"))?;
     let dir=std::path::PathBuf::from(home).join(".config/screenshaver/maker/diagnostics");
     std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
     let path=dir.join(format!("latest-{role}.json"));

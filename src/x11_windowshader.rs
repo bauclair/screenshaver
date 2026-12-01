@@ -190,7 +190,7 @@ fn windowshader_title(
     lyrics: Option<&crate::manage_lyrics::SharedLyricsState>,
     monitor: Option<&crate::manage_lyrics::WindowTitleMusicMonitor>,
 ) -> String {
-    let mut title = format!("P: {}", policy_name);
+    let mut title = crate::wayland_render_core::windowshader_policy_title(policy_name);
     let metadata = lyrics.and_then(|state| state.lock().ok())
         .and_then(|state| state.track_metadata.clone())
         .or_else(|| monitor.and_then(|monitor| monitor.current_metadata()));
@@ -338,7 +338,7 @@ fn create_windowshader_window(
             diagnostic("Applying normal Windowshader window properties...");
             let normal = intern_atom(display, "_NET_WM_WINDOW_TYPE_NORMAL")?;
             set_atom_property(display, window, wm_type, &[normal]);
-            set_windowshader_title(display, window, "P: Screenshaver Windowshader");
+            set_windowshader_title(display, window, &crate::manage_localization::runtime_text_or_factory_english("windowshader.title.x11_default"));
 
             // When a previous Windowshader position exists, tell the window
             // manager that the restored coordinates are intentional. Without

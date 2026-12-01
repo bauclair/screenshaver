@@ -852,10 +852,7 @@ fn validate_target_defaults(
         != 3
     {
         return Err(
-            format!(
-                "Target-default validation failed: expected exactly 3 rows, found {}",
-                row_count,
-            )
+            crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.default_count"), &[("count", &row_count.to_string())])
         );
     }
 
@@ -1382,17 +1379,17 @@ fn validate_reconstructed_default_policy(
 
 fn validate_runtime_targets(connection: &Connection) -> Result<(), String> {
     let row_count: i64 = connection.query_row("SELECT COUNT(*) FROM runtime_targets", [], |row| row.get(0))
-        .map_err(|error| format!("Unable to count runtime targets: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.runtime_count_read"), &[("error", &error.to_string())]))?;
     if row_count != 3 {
-        return Err(format!("Runtime-target validation failed: expected 3 rows, found {}", row_count));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.runtime_count"), &[("count", &row_count.to_string())]));
     }
     for (target, expected_interval) in [("screensaver", 60_i64), ("wallpaper", 300_i64), ("windowshader", 180_i64)] {
         let actual: (String, Option<i64>, Option<i64>, Option<i64>) = connection.query_row(
             "SELECT display_mode, interval_seconds, single_policy_id, playlist_id FROM runtime_targets WHERE target = ?1",
             [target], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        ).map_err(|error| format!("Unable to validate runtime target '{}': {}", target, error))?;
+        ).map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.runtime_read"), &[("target", &target.to_string()), ("error", &error.to_string())]))?;
         if actual != ("random".to_string(), Some(expected_interval), None, None) {
-            return Err(format!("Runtime-target validation failed: '{}' must initially be Random with interval {} seconds and no selected policy or playlist", target, expected_interval));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.runtime_initial"), &[("target", &target.to_string()), ("interval", &expected_interval.to_string())]));
         }
     }
     Ok(())
@@ -1428,13 +1425,13 @@ fn validate_lyrics_catalog(connection: &Connection) -> Result<(), String> {
             "SELECT COUNT(*) FROM translation_languages WHERE language_code = ?1 AND english_name = ?2 AND native_name = ?3 AND enabled = 1",
             params![code, english, native], |row| row.get(0),
         ).map_err(|e| e.to_string())?;
-        if count != 1 { return Err(format!("Missing factory lyrics language {code}")); }
+        if count != 1 { return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.lyrics_language"), &[("code", &code.to_string())])); }
         for (provider, provider_code) in [("mymemory", mymemory), ("google", google)] {
             let count: i64 = connection.query_row(
                 "SELECT COUNT(*) FROM translation_provider_languages WHERE language_code = ?1 AND provider_id = ?2 AND provider_language_code = ?3",
                 params![code, provider, provider_code], |row| row.get(0),
             ).map_err(|e| e.to_string())?;
-            if count != 1 { return Err(format!("Missing lyrics mapping {code} for {provider}")); }
+            if count != 1 { return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.validation.lyrics_mapping"), &[("code", &code.to_string()), ("provider", &provider.to_string())])); }
         }
     }
     Ok(())

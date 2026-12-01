@@ -5,14 +5,14 @@ pub fn interface_locale(connection: &Connection) -> Result<String, String> {
     connection.query_row(
         "SELECT COALESCE((SELECT locale FROM languages WHERE locale = a.interface_language AND enabled = 1), 'en-US') FROM app_defaults a WHERE defaults_id = 1",
         [], |row| row.get(0),
-    ).map_err(|e| format!("Unable to load interface language: {e}"))
+    ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.unable_to_load_interface_language_error"), &[("error", &e.to_string())]))
 }
 
 pub fn lyrics(connection: &Connection) -> Result<(Option<String>, bool), String> {
     connection.query_row(
         "SELECT (SELECT language_code FROM translation_languages WHERE language_code = a.translate_lyrics AND enabled = 1), show_original_lyrics FROM app_defaults a WHERE defaults_id = 1",
         [], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-    ).map_err(|e| format!("Unable to load lyrics preferences: {e}"))
+    ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.unable_to_load_lyrics_preferences_error"), &[("error", &e.to_string())]))
 }
 
 fn enabled_locales(connection: &Connection) -> Result<Vec<String>, String> {
@@ -24,9 +24,9 @@ fn enabled_locales(connection: &Connection) -> Result<Vec<String>, String> {
 pub fn set_interface_locale(connection: &Connection, requested: &str) -> Result<String, String> {
     let locales = enabled_locales(connection)?;
     let locale = locales.iter().find(|v| v.eq_ignore_ascii_case(requested.trim()))
-        .ok_or_else(|| format!("Unsupported interface locale '{}'. Available: {}", requested, locales.join(", ")))?;
+        .ok_or_else(|| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.unsupported_interface_locale_locale_available_available"), &[("locale", requested), ("available", &locales.join(", "))]))?;
     let count = connection.execute("UPDATE app_defaults SET interface_language = ?1 WHERE defaults_id = 1", [locale.as_str()]).map_err(|e| e.to_string())?;
-    if count != 1 { return Err("Application defaults row missing".into()); }
+    if count != 1 { return Err(crate::manage_localization::runtime_text_or_factory_english("language.preferences.application_defaults_row_missing")); }
     Ok(locale.clone())
 }
 
@@ -85,7 +85,7 @@ pub fn translation_mapping(connection: &Connection, code: &str) -> Result<Transl
          JOIN translation_provider_languages g ON g.language_code = l.language_code AND g.provider_id = 'google'
          WHERE l.language_code = ?1 AND l.enabled = 1",
         [code], |row| Ok(TranslationMapping { mymemory: row.get(0)?, google: row.get(1)? }),
-    ).map_err(|e| format!("No enabled translation mapping for {code}: {e}"))
+    ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.no_enabled_translation_mapping_for_code_error"), &[("code", code), ("error", &e.to_string())]))
 }
 
 /// Enabled lyrics destinations with mappings for both production providers.

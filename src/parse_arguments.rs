@@ -263,7 +263,7 @@ pub fn parse() -> Result<Command, String> {
 
         "--localization" => {
             if args.len() != 2 || args[1].trim().is_empty() {
-                return Err("--localization requires exactly one locale (e.g. en-US)".into());
+                return Err(localization_usage_error());
             }
             Ok(Command::Localization { locale: args[1].trim().to_owned() })
         }
@@ -1120,6 +1120,20 @@ pub fn print_help() {
     );
 }
 
+
+fn localization_usage_error() -> String {
+    const KEY: &str = "cli.localization.locale_required";
+    let localized = (|| -> Option<String> {
+        let connection = rusqlite::Connection::open_with_flags(
+            crate::locate_paths::database_path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ).ok()?;
+        let locale = crate::language_preferences::interface_locale(&connection).ok()?;
+        let catalog = crate::manage_localization::Localization::load(&connection, &locale).ok()?;
+        catalog.text(&connection, KEY).ok().filter(|text| !text.is_empty())
+    })();
+    localized.unwrap_or_else(|| crate::manage_localization::runtime_text_or_factory_english(KEY))
+}
 
 pub fn print_error(
     error: &str,

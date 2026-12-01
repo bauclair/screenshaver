@@ -23,7 +23,7 @@ pub enum Request { Activate(Application), Switch(Application) }
 
 fn paths() -> Result<(PathBuf, PathBuf), String> {
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
-        .ok_or("XDG_RUNTIME_DIR is unavailable")?;
+        .ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("coordination.runtime"))?;
     let dir = PathBuf::from(dir);
     Ok((dir.join("screenshaver-editor.lock"), dir.join("screenshaver-editor.sock")))
 }
@@ -42,7 +42,7 @@ impl Owner {
         match self.requests.try_recv() {
             Ok(request) => Ok(Some(request)),
             Err(mpsc::TryRecvError::Empty) => Ok(None),
-            Err(mpsc::TryRecvError::Disconnected) => Err("Application request listener stopped".into()),
+            Err(mpsc::TryRecvError::Disconnected) => Err(crate::manage_localization::runtime_text_or_factory_english("coordination.listener_stopped")),
         }
     }
 }
@@ -60,17 +60,17 @@ impl Drop for Owner {
 pub fn enter(target: Application) -> Result<Entry, String> {
     let (lock_path, socket_path) = paths()?;
     let lock = OpenOptions::new().create(true).read(true).write(true)
-        .open(&lock_path).map_err(|e| format!("Editor lock open: {e}"))?;
+        .open(&lock_path).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.lock_open"), &[("error", &e.to_string())]))?;
     match lock.try_lock_exclusive() {
         Ok(()) => {
             // Only the lock owner may remove a socket left by a crashed owner.
             match std::fs::remove_file(&socket_path) {
                 Ok(()) => {},
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
-                Err(e) => return Err(format!("Stale editor socket removal: {e}")),
+                Err(e) => return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.socket_remove"), &[("error", &e.to_string())])),
             }
             let listener = UnixListener::bind(&socket_path)
-                .map_err(|e| format!("Editor socket bind: {e}"))?;
+                .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.socket_bind"), &[("error", &e.to_string())]))?;
             listener.set_nonblocking(true).map_err(|e| e.to_string())?;
             let (tx, rx) = mpsc::channel();
             let (stop_tx, stop_rx) = mpsc::channel();
@@ -104,7 +104,7 @@ pub fn enter(target: Application) -> Result<Entry, String> {
                             Err(_) => break,
                         }
                     }
-                }).map_err(|e| format!("Editor listener thread: {e}"))?;
+                }).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.listener_thread"), &[("error", &e.to_string())]))?;
             Ok(Entry::Owner(Owner { _lock: lock, socket: socket_path,
                 stop: stop_tx, listener_thread: Some(thread), requests: rx }))
         }
@@ -118,9 +118,9 @@ pub fn enter(target: Application) -> Result<Entry, String> {
                     Err(e) => { last = e; thread::sleep(Duration::from_millis(20)); }
                 }
             }
-            Err(format!("Editor already owns the lock, but cannot accept activation: {last}"))
+            Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.activation"), &[("error", &last.to_string())]))
         }
-        Err(e) => Err(format!("Editor lock acquisition: {e}")),
+        Err(e) => Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.lock_acquire"), &[("error", &e.to_string())])),
     }
 }
 
@@ -142,7 +142,7 @@ fn forward(socket: &PathBuf, request: Request) -> Result<(), String> {
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
     if reply.trim() == "ACCEPTED" { Ok(()) }
-    else { Err(format!("Editor refused request: {}", reply.trim())) }
+    else { Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("coordination.refused"), &[("error", &reply.trim().to_string())])) }
 }
 
 fn parse_request(line: &str) -> Option<Request> {

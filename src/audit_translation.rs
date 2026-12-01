@@ -211,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v58-mate-theme-and-query-validation");
+    println!("[TRANSLATION AUDIT] Auditor revision: v65-maker-workspace-and-reviewed-diagnostics");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -1235,6 +1235,23 @@ fn mixed_language_catalog_findings(
             let prose = protected.replace_all(text, MODULE_MARKER);
             let prose = if key == "maker.graph.preview_color_only" {
                 std::borrow::Cow::Owned(prose.replace("Preview Color", MODULE_MARKER))
+            } else if let Some(literal) = match key.as_str() {
+                "startup.gdm.instructions.debian" => Some("sudo dpkg-reconfigure gdm3"),
+                "startup.gdm.instructions.suse" => Some("sudo update-alternatives --config default-displaymanager"),
+                "startup.gdm.instructions.systemd" => Some("sudo systemctl enable --force gdm.service"),
+                "startup.gdm.instructions.nixos" => Some("services.displayManager.gdm.enable = true;"),
+                _ => None,
+            } {
+                std::borrow::Cow::Owned(prose.replace(literal, MODULE_MARKER))
+            } else if key == "playlist.validation.invalid_runtime_target" {
+                std::borrow::Cow::Owned(prose.replace("screensaver", MODULE_MARKER)
+                    .replace("wallpaper", MODULE_MARKER).replace("windowshader", MODULE_MARKER))
+            } else if key == "policy.validation.unknown_policy_target_target_supported_targets_screensaver_wallpaper_windowshader_unassigned" {
+                // The list contains stored database target values.
+                std::borrow::Cow::Owned(prose.replace(
+                    "screensaver, wallpaper, windowshader, unassigned",
+                    MODULE_MARKER,
+                ))
             } else if key.starts_with("maker.compiler.validation.") {
                 // Fixed port, field, and type labels shown by Maker.
                 std::borrow::Cow::Owned(prose
@@ -1704,6 +1721,27 @@ fn mask_log_messages(path: &Path, source: &str) -> String {
 // socket call sites. Keep the window titles and future prose in the audit.
 fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
     match path.file_name().and_then(|name| name.to_str()) {
+        Some("mod.rs") if path.ends_with("audio_backend/mod.rs") => &[
+            r#"audio demand IDs exhausted"#,
+        ],
+        Some("maker_graph.rs") => &[
+            // Blank-graph invariant and synthetic field names translated at the workspace display boundary.
+            r#"Output Color must be registered"#,
+            r#"Field 2D"#,
+            r#"Field 3D"#,
+        ],
+        Some("maker_library.rs") => &[
+            // Library initialization invariants and loader details written to the operational log.
+            r#"Maker library must initialize before graph creation"#,
+            r#"Maker library already initialized"#,
+            r#"{path}: duplicate module ID '{}'"#,
+            r#"{path}: {e}"#,
+            r#"{}: {e}"#,
+        ],
+        Some("wayland_wallpaper.rs") => &[
+            // Startup console diagnostic identifies the layer-shell strategy.
+            r#"Sway/Hyprland bottom-layer compatibility"#,
+        ],
         Some("application_coordinator.rs") => &[
             r#"ACTIVATE CONTROL"#,
             r#"ACTIVATE MAKER"#,
@@ -1805,6 +1843,37 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
         ],
         // Maker operational trace and GLSL source counters.
         Some("maker.rs") => &[
+            // Worker startup, IPC and snapshot diagnostics. Synthetic saved port names are localized when rendered.
+            r#"Maker parent already exited"#,
+            r#"PR_SET_PDEATHSIG: {}"#,
+            r#"Maker parent exited during worker startup"#,
+            r#"RLIMIT_AS: {}"#,
+            r#"Candidate worker containment requires Linux"#,
+            r#"Input {}"#,
+            r#"Output {}"#,
+            r#"Candidate worker closed its response pipe"#,
+            r#"Candidate worker response exceeded limit"#,
+            r#"HOME not set"#,
+            r#"Unable to start candidate worker process: {e}"#,
+            r#"Missing worker stdin"#,
+            r#"Missing worker stdout"#,
+            r#"Worker startup failed: {}"#,
+            r#"Candidate worker exited while idle: {status}"#,
+            r#"Candidate request exceeded limit"#,
+            r#"; child exit status: {status}"#,
+            r#"; child status not yet available"#,
+            r#"; child wait error: {e}"#,
+            r#"Missing thumbnail pixels"#,
+            r#"Invalid pixel"#,
+            r#"Incorrect thumbnail size"#,
+            r#"Failed to start Maker IPC thread"#,
+            r#"Screenshaver Maker candidate renderer"#,
+            r#"Oversized candidate request"#,
+            r#"Unknown worker request"#,
+            r#"Expected schema v004, found {version}"#,
+            r#"latest-{role}-{}.tmp"#,
+            r#"unix_ms={now} pid={} {clean}\n"#,
+            r#"{error}{exit_detail}"#,
             r#"(vec3 maker_position){"#,
             r#"[MAKER ACTIVATION] role={role} stage={stage} revision={} size={w}x{h} time={time}"#,
             r#"[MAKER LIBRARY] modules={}"#,
@@ -1821,6 +1890,11 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             r#"live swap returned"#,
         ],
         Some("maker_preview.rs") => &[
+            // Candidate and motion failures are logged before updating the rejection counters.
+            r#"Candidate frame unavailable"#,
+            r#"Motion frame unavailable"#,
+            r#"#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));\nvoid main(){gl_Position=vec4(p[gl_VertexID],0,1);}"#,
+            r#"u_n{}_{}"#,
             "GL link begin",
             "GL link returned",
             "live compile/link begin",
@@ -1915,6 +1989,11 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             r#"export SCREENSHAVER_MATE_PRESENTATION=1"#,
         ],
         Some("wallpaper_backend.rs") => &[
+            r#"Cannot enumerate runtime markers: {error}"#,
+            r#"Cannot inspect {}: {error}"#,
+            r#"Cannot read {}: {error}"#,
+            r#"HOME and XDG_CONFIG_HOME are unset"#,
+            r#"XDG_RUNTIME_DIR is not set"#,
             r#"123 (plasma shell) {}"#,
             r#"123 456  \n extra"#,
             r#"123 456 extra"#,
@@ -1923,6 +2002,31 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             r#"invalid stat"#,
         ],
         Some("main.rs") => &[
+            // The localization command forwards the returned error with no additional text.
+            r#"{error}"#,
+            r#"MATE presentation failed: {error}"#,
+            r#"MATE lock worker panicked"#,
+            r#"Unable to start MATE lock worker: {error}"#,
+            r#"[CONTROL CENTER] Editor coordination: {error}"#,
+            r#"[CONTROL CENTER] Existing editor activation requested (focus pending)"#,
+            r#"[CONTROL CENTER] Unable to enable renderer diagnostic: {error}"#,
+            r#"[GNOME] Screenshaver Shell extension active for this session."#,
+            r#"[GNOME] Shell extension activation unavailable; GNOME integration may be limited: {}"#,
+            r#"[LOCK] MATE shader presentation unavailable: {error}"#,
+            r#"[LOCK] {message}"#,
+            r#"[LOCK] {}"#,
+            r#"[MAIN] Active display manager = {}"#,
+            r#"[MAIN] RUNTIME FALLBACK ERROR: {}"#,
+            r#"[MAIN] Unable to enable renderer diagnostic: {error}"#,
+            r#"[MAKER] Cannot locate executable for Effects Manager: {error}"#,
+            r#"[MAKER] Effects Manager launch failed: {error}"#,
+            r#"[POLICIES] Startup assignment dialog failed: {error}"#,
+            r#"Authorization DENIED: no live owner"#,
+            r#"Authorization ERROR: {error}"#,
+            r#"Authorization PASS; invoking X11/GLX presenter"#,
+            r#"Child entered MATE presenter authorization"#,
+            r#"Child entered main: desktop={}, session={:?}, XSCREENSAVER_WINDOW={:?}"#,
+            r#"GLX presenter returned: {:?}"#,
             r#"[MAKER PALETTE] {error}"#,
             r#"[MAKER WORKER] {error}"#,
             r#"[MATE TEST] Authorization error: {error}"#,
@@ -1930,6 +2034,116 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             r#"[MATE TEST] GLX presenter failed: {error}"#,
             r#"[MATE TEST] No live test owner; refusing presentation"#,
             r#"[REVERSE ANIMATION TEST] FAILED: {}"#,
+        ],
+        Some("database_factory.rs") => &[
+            r#"Bahasa Indonesia"#,
+            r#"Chinese (Simplified)"#,
+            r#"Chinese (Traditional)"#,
+            r#"Tiếng Việt"#,
+        ],
+        Some("present_screen_lock_gnome.rs") => &[
+            r#"[LOCK] Skipping '{}' because the source defines neither mainImage() nor main()"#,
+            r#"isf_inputs={}"#,
+            r#"void main ("#,
+            r#"void main("#,
+        ],
+        Some("renderer_status.rs") => &[
+            // Temporary opt-in diagnostic panel and its owner marker.
+            r#"Effects Manager"#,
+            r#"Unable to identify diagnostic owner process"#,
+            r#"enabled.{}.tmp"#,
+            r#"{pid} {start}"#,
+            r#"{pid} {}"#,
+            r#"{} {} {}\n"#,
+            r#"{}.{}.tmp"#,
+        ],
+        Some("parse_arguments.rs") => &[
+            // Validation for the temporary renderer-status diagnostic option.
+            r#"--show-renderer-status may appear only once"#,
+            r#"--test-kde-wallpaper accepts at most one shader path"#,
+            r#"--test-kde-wallpaper requires a valid shader path"#,
+            r#"--test-libdecor accepts only the optional argument 'bridge'"#,
+            r#"--test-lyric-translation requires exactly one target locale (for example, fr-FR)"#,
+            r#"--test-reverse-animation requires a valid shader filename or path"#,
+            r#"--test-reverse-animation requires exactly one shader filename or path"#,
+            r#"Invalid lyric translation locale: '{}'. Expected a language code such as fr or fr-FR."#,
+        ],
+        Some("manage_screen_lock_mate.rs") => &[
+            r#"Desktop renderers did not acknowledge pause before MATE screen lock"#,
+            r#"MATE did not confirm lock activation within 5 seconds"#,
+            r#"MATE screen lock was already active before Screenshaver requested it"#,
+            r#"Unable to connect to MATE session bus: {error}"#,
+            r#"Unable to create MATE ScreenSaver D-Bus proxy: {error}"#,
+            r#"Unable to query MATE screen-lock state: {error}"#,
+            r#"Unable to verify MATE pre-lock state: {error}"#,
+        ],
+        Some("manage_windowshader_gnome.rs") => &[
+            r#"GNOME geometry D-Bus object: {error}"#,
+            r#"GNOME geometry D-Bus runtime: {error}"#,
+            r#"GNOME geometry bus name: {error}"#,
+            r#"GNOME geometry session bus: {error}"#,
+        ],
+        Some("manage_lyrics.rs") => &[
+            r#"Google: cooldown active"#,
+            r#"Google: line alignment mismatch"#,
+            r#"Google: {}"#,
+            r#"HTTP {}"#,
+            r#"Lyric {} exceeds translation request limit"#,
+            r#"MyMemory: cooldown active or no usable source/destination pair"#,
+            r#"MyMemory: line alignment mismatch"#,
+            r#"MyMemory: {}"#,
+            r#"Translation alignment mismatch"#,
+            r#"Translation cancelled"#,
+            r#"Unable to connect to session D-Bus for Windowshader music metadata: {}"#,
+            r#"Unable to start Windowshader music observer: {}"#,
+            r#"Unable to start lyric retrieval: {}"#,
+            r#"missing translatedText"#,
+            r#"missing translation segments"#,
+            r#"provider status {}: {}"#,
+        ],
+        Some("render_lock_screen_kde.rs") => &[
+            r#"Cannot reload a null KDE wallpaper renderer"#,
+            r#"Invalid KDE wallpaper playlist ID: {error}"#,
+            r#"Invalid KDE wallpaper playlist interval: {error}"#,
+            r#"Invalid KDE wallpaper render size: {width}x{height}"#,
+            r#"KDE wallpaper playlist ID must be positive"#,
+            r#"KDE wallpaper playlist interval is missing"#,
+            r#"KDE wallpaper playlist interval must be positive"#,
+            r#"No available KDE wallpaper shader policies"#,
+            r#"Screenshaver wallpaper is disabled in configuration"#,
+            r#"Unable to load KDE wallpaper configuration: {error}"#,
+            r#"Unknown KDE renderer mode: {mode}"#,
+            r#"Unsupported KDE wallpaper mode: {configured_mode}"#,
+        ],
+        Some("load_config.rs") => &[
+            r#"[CONFIG] app_defaults.locale = {}"#,
+            r#"[CONFIG] app_defaults.show_original_lyrics = {}"#,
+            r#"[CONFIG] app_defaults.translate_lyrics = {}"#,
+        ],
+        Some("tray_icon_x11.rs") => &[
+            // XEmbed diagnostic X window name, separate from tray text.
+            r#"Screenshaver Tray Icon"#,
+            r#"after 1s"#,
+            r#"after 3s"#,
+            r#"after map"#,
+            r#"after reparent"#,
+        ],
+        Some("nested_tabs.rs") => &[
+            r#"Close / Fermer / Cerrar"#,
+            r#"{old} / {new}"#,
+        ],
+        Some("manage_screen_lock_kde.rs") => &[
+            r#"build-{}"#,
+        ],
+        Some("construct_text_overlay.rs") => &[
+            r#"sans-serif:style={}:charset={charset}"#,
+        ],
+        Some("detect_display_manager.rs") => &[
+            r#"') && s.ends_with('"#,
+            r#"dpkg-reconfigure gdm3"#,
+        ],
+        Some("present_screen_lock_xfce.rs") => &[
+            r#"Unable to read /proc while checking for native authentication dialogs: {}"#,
         ],
         Some("manage_runtime_mate.rs") => &[
             r#"Another live MATE runtime owner exists"#,
@@ -2286,10 +2500,13 @@ fn scan_file(
         }
 
         for literal in string_literals(line) {
+            let factory_default_policy_name = literal == "windowshader default"
+                && (path.ends_with("initialize_database.rs")
+                    || path.ends_with("validate_database.rs"));
             let isolated_node_id = path.ends_with("control_wallpaper.rs")
                 && literal == "Invalid node ID"
                 && line.contains("fields[0].parse().map_err(");
-            if isolated_node_id || reviewed_diagnostics.contains(&literal.as_str()) {
+            if factory_default_policy_name || isolated_node_id || reviewed_diagnostics.contains(&literal.as_str()) {
                 *suppressed_count += 1;
                 continue;
             }

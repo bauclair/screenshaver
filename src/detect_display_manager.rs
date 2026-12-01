@@ -80,23 +80,22 @@ fn belongs_to(d: &Distribution, ids: &[&str]) -> bool {
     ids.contains(&d.id.as_str()) || d.id_like.iter().any(|id| ids.contains(&id.as_str()))
 }
 
-pub fn instructions(d: &Distribution) -> &'static str {
+pub fn instructions(d: &Distribution) -> String {
     if d.id == "nixos" {
-        "NixOS: Enable GDM in your system's declarative configuration, then rebuild.\nFor example, on releases using this option:\nservices.displayManager.gdm.enable = true;\nDisable the currently selected display manager in the same configuration.\nApply using your normal nixos-rebuild workflow."
+        crate::manage_localization::runtime_text_or_factory_english("startup.gdm.instructions.nixos")
     } else if belongs_to(d, &["debian", "ubuntu", "linuxmint", "pop", "elementary", "kali", "raspbian"]) {
-        "Install the gdm3 package if necessary, then run:\nsudo dpkg-reconfigure gdm3"
+        crate::manage_localization::runtime_text_or_factory_english("startup.gdm.instructions.debian")
     } else if belongs_to(d, &["opensuse", "suse", "sles"]) {
-        "Install GDM if necessary, then select it using your distribution's display-manager configuration.\nOn systems providing the alternative, run:\nsudo update-alternatives --config default-displaymanager"
+        crate::manage_localization::runtime_text_or_factory_english("startup.gdm.instructions.suse")
     } else if belongs_to(d, &["fedora", "rhel", "centos", "rocky", "almalinux", "arch", "manjaro", "endeavouros", "cachyos"]) {
-        "Install GDM if necessary, then select its systemd service:\nsudo systemctl enable --force gdm.service\nCheck that the former display manager is no longer enabled."
+        crate::manage_localization::runtime_text_or_factory_english("startup.gdm.instructions.systemd")
     } else {
-        "Install GDM and consult your distribution's documentation to select it as the default display manager."
+        crate::manage_localization::runtime_text_or_factory_english("startup.gdm.instructions.generic")
     }
 }
 
 pub fn warning_message(dm: &DisplayManager, d: &Distribution) -> String {
-    format!("Screenshaver's GNOME screen-lock integration requires GDM.\n\nDistribution: {}\nDesktop: GNOME\nDetected active display manager: {}\n\n{}\n\nAfter switching display managers, reboot or start a new login session.\n\nAlternatively, to disable Screenshaver screen locking permanently, edit screenshaver.toml (normally ~/.config/screenshaver/screenshaver.toml) and set:\nscreen_lock_enabled = false\nRestart Screenshaver after saving the file.\n\nScreenshaver screen locking will be disabled for this launch. Screensaver, wallpaper, and windowshader features remain available. Your saved configuration will not change.",
-        d.pretty_name, dm.name(), instructions(d))
+    crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.gdm.warning_body"), &[("distribution", &d.pretty_name), ("manager", dm.name()), ("instructions", &instructions(d))])
 }
 
 #[cfg(test)]

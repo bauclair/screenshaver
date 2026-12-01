@@ -16,7 +16,7 @@ pub fn run(
     control: WallpaperRuntimeControl,
 ) -> Result<(), String> {
     if runtime.display_format != crate::manage_configuration::WallpaperDisplayFormat::Windowed {
-        return Err("Windowshader dispatcher requires Windowed display format".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("windowshader.backend.dispatch_format"));
     }
     crate::manage_wallpaper::run_with_backend_for_target(
         configured_mode, runtime, running, control,

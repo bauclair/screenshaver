@@ -126,7 +126,7 @@ pub fn unresolved_definition(id:&str,name:&str,inputs:&[Port],outputs:&[Port])->
     if let Some(&module)=guard.get(&key){return module}
     let module=Box::leak(Box::new(Module{
         id:id.into(),name:name.into(),category:"Unresolved".into(),created_by:"Unavailable".into(),creator_email:None,
-        attributed_to:Vec::new(),description:"Module definition unavailable; original project data is preserved".into(),
+        attributed_to:Vec::new(),description:crate::manage_localization::runtime_text_or_factory_english("maker.module.unresolved_description"),
         uses:String::new(),notes:String::new(),header_color:[90,90,90],inputs:inputs.to_vec(),outputs:outputs.to_vec(),
         parameters:Vec::new(),glsl:String::new(),glsl_outputs:Vec::new(),helpers:String::new(),terminal:false,trust:Trust::Community,
     }));

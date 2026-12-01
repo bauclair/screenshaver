@@ -768,7 +768,7 @@ fn select_production_shader(
         }
     }
 
-    Err("No GNOME-compatible production shader is available".to_string())
+    Err(crate::manage_localization::runtime_text_or_factory_english("lock.gnome.shader_missing"))
 }
 
 fn build_presentation_metadata(

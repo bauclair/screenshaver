@@ -2071,10 +2071,7 @@ fn normalized_runtime_target(
     match target {
         "screensaver" | "wallpaper" | "windowshader" => Ok(target),
         _ => Err(
-            format!(
-                "Playlist runtime target must be 'screensaver', 'wallpaper', or 'windowshader'; found '{}'",
-                target,
-            )
+            crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("playlist.validation.invalid_runtime_target"), &[("target", target)])
         ),
     }
 }
