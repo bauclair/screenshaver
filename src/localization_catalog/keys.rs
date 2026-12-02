@@ -7894,7 +7894,7 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "maker.status.glsl_copied", english_text: "Candidate GLSL copied to system clipboard", translator_context: "Maker status or desktop tray menu." },
     FactoryTranslationKey { key: "maker.status.glsl_copy_failed", english_text: "Copy GLSL failed: {error}", translator_context: "Maker status or desktop tray menu." },
     FactoryTranslationKey { key: "maker.status.home_unset", english_text: "HOME is not set", translator_context: "Maker status or desktop tray menu." },
-    FactoryTranslationKey { key: "maker.window.title", english_text: "Screenshaver Maker — graph prototype", translator_context: "Maker status or desktop tray menu." },
+    FactoryTranslationKey { key: "maker.window.title", english_text: "Screenshaver Maker", translator_context: "Maker status or desktop tray menu." },
     FactoryTranslationKey { key: "tray.menu.edit_wallpaper", english_text: "Edit current wallpaper", translator_context: "Maker status or desktop tray menu." },
     FactoryTranslationKey { key: "tray.menu.edit_windowshader", english_text: "Edit current windowshader", translator_context: "Maker status or desktop tray menu." },
     FactoryTranslationKey { key: "maker.preview.status.draw_limit", english_text: "GPU draw exceeded 33.333 ms ({ms} ms)", translator_context: "Live Maker preview status." },
