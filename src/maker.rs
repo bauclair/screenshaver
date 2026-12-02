@@ -91,10 +91,189 @@ pub(crate) fn graph_to_wire(graph:&Graph)->serde_json::Value {
         }
         serde_json::Value::Object(obj)
     }).collect();
-    serde_json::json!({"nodes":nodes,"connections":graph.connections.iter().map(|c|serde_json::json!({
+    let mut wire = serde_json::json!({"nodes":nodes,"connections":graph.connections.iter().map(|c|serde_json::json!({
         "from":c.from,"from_port":c.from_port,"to":c.to,"to_port":c.to_port
-    })).collect::<Vec<_>>(),"revision":graph.revision})
+    })).collect::<Vec<_>>(),"revision":graph.revision});
+    if !graph.unresolved_connections.is_empty() {
+        wire["unresolved_connections"] = serde_json::json!(graph.unresolved_connections);
+    }
+    wire
 }
+// Project files keep numeric endpoints for version-1 readers. Worker requests
+// use the same-catalog numeric representation and do not run project migration.
+pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
+    let mut wire = graph_to_wire(graph);
+    if let Some(connections) = wire["connections"].as_array_mut() {
+        for (record, connection) in connections.iter_mut().zip(&graph.connections) {
+            if let Some(source) = graph.node(connection.from) {
+                if let Some(port) = source.output_port(connection.from_port) {
+                    record["from_port_id"] = serde_json::json!(port.id);
+                }
+                if let Some((scalar, _)) = source.callable_spec() {
+                    let outputs = &source.definition().outputs;
+                    if connection.from_port == outputs.len() {
+                        record["from_callable_output_id"] = serde_json::json!(outputs[scalar].id);
+                    }
+                }
+            }
+            if let Some(port) = graph.node(connection.to).and_then(|node| node.input_port(connection.to_port)) {
+                record["to_port_id"] = serde_json::json!(port.id);
+            }
+        }
+    }
+    wire
+}
+
+fn unique_port_index(ports: &[crate::maker_module::Port], id: &str) -> Option<usize> {
+    let mut matches = ports.iter().enumerate().filter(|(_, port)| port.id == id);
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index)
+}
+
+// A saved snapshot describes ordinary ports only. The generated callable was
+// historically appended after them, and it always sampled the first scalar.
+fn project_port_index(
+    record: &mut serde_json::Value,
+    saved_node: &serde_json::Value,
+    output: bool,
+    target_type: Option<&str>,
+) -> Option<usize> {
+    use crate::maker_graph::Node;
+    let (index_key, id_key, snapshot_key) = if output {
+        ("from_port", "from_port_id", "saved_outputs")
+    } else {
+        ("to_port", "to_port_id", "saved_inputs")
+    };
+    let index = usize::try_from(record[index_key].as_u64()?).ok()?;
+    let explicit_id = record.get(id_key).map(|id| id.as_str().map(str::to_owned));
+    let explicit_id = match explicit_id {
+        Some(id) => Some(id?),
+        None => None,
+    };
+    let module = crate::maker_library::get().module(saved_node["module_id"].as_str()?);
+    let Some(module) = module else { return explicit_id.is_none().then_some(index) };
+    let live = if output { &module.outputs } else { &module.inputs };
+    let callable = if output { Node::module_callable_spec(module) } else { None };
+    let snapshot = match saved_node.get(snapshot_key) {
+        Some(value) => Some(value.as_array()?.iter().map(port_from_wire).collect::<Option<Vec<_>>>()?),
+        None => None,
+    };
+    let saved = snapshot.as_deref();
+    let mut expected_type = None;
+    let generated = if let Some(id) = explicit_id.as_deref() {
+        output && id == "callable_field" && record.get("from_callable_output_id").is_some()
+    } else if let Some(ports) = saved {
+        // The second condition recognizes manually repaired version-1 files
+        // that already carry the live callable index and an older snapshot.
+        output && index >= ports.len() && (
+            index == ports.len()
+            || callable.is_some_and(|(_, ty)| index == live.len() && target_type == Some(ty))
+        )
+    } else {
+        false
+    };
+    if generated {
+        record[id_key] = serde_json::json!("callable_field");
+        let saved_inputs = saved_node["saved_inputs"].as_array()
+            .map(|ports| ports.iter().map(port_from_wire).collect::<Option<Vec<_>>>());
+        let saved_spec = match (saved_inputs, saved) {
+            (Some(Some(inputs)), Some(outputs)) => {
+                Some(Node::ports_callable_spec(&inputs, outputs, module.terminal)?)
+            }
+            (Some(None), _) => return None,
+            _ => None,
+        };
+        let backing_id = match record.get("from_callable_output_id") {
+            Some(value) => Some(value.as_str()?.to_owned()),
+            None => {
+                let ports = saved?;
+                let (scalar, _) = saved_spec?;
+                Some(ports[scalar].id.clone())
+            }
+        };
+        let backing_id = backing_id?;
+        record["from_callable_output_id"] = serde_json::json!(backing_id);
+        let (scalar, ty) = callable?;
+        return (unique_port_index(live, &backing_id) == Some(scalar)
+            && saved_spec.map_or(true, |(saved_scalar, saved_type)| {
+                saved_type == ty && saved.and_then(|ports| unique_port_index(ports, &backing_id)) == Some(saved_scalar)
+            })
+            && target_type.map_or(true, |target| target == ty))
+            .then_some(live.len());
+    }
+    let id = if let Some(id) = explicit_id {
+        if let Some(ports) = saved {
+            let saved_index = unique_port_index(ports, &id)?;
+            expected_type = Some(ports[saved_index].ty.as_str());
+        }
+        id
+    } else if let Some(ports) = saved {
+        let port = ports.get(index)?;
+        record[id_key] = serde_json::json!(port.id);
+        unique_port_index(ports, &port.id)?;
+        expected_type = Some(port.ty.as_str());
+        port.id.clone()
+    } else {
+        if let Some(port) = live.get(index) {
+            record[id_key] = serde_json::json!(port.id);
+            return Some(index);
+        }
+        return (index == live.len() && callable.is_some()).then_some(index);
+    };
+    let resolved = unique_port_index(live, &id)?;
+    (expected_type.map_or(true, |ty| live[resolved].ty == ty)).then_some(resolved)
+}
+
+pub(crate) fn project_graph_from_wire(wire: &serde_json::Value) -> Result<Graph, String> {
+    use std::collections::{HashMap, HashSet};
+    use crate::manage_localization::runtime_text_or_factory_english;
+    let nodes = wire["nodes"].as_array().ok_or_else(|| runtime_text_or_factory_english("maker.graph.nodes_missing"))?;
+    let connections = wire["connections"].as_array().ok_or_else(|| runtime_text_or_factory_english("maker.graph.connections_missing"))?;
+    let nodes_by_id: HashMap<_, _> = nodes.iter().filter_map(|node| Some((node["id"].as_u64()?, node))).collect();
+    let mut destinations = HashSet::new();
+    let mut active = Vec::new();
+    let mut deferred = wire["unresolved_connections"].as_array().cloned().unwrap_or_default();
+    for connection in connections {
+        let Some(from) = connection["from"].as_u64().and_then(|id| nodes_by_id.get(&id)) else {
+            return Err(runtime_text_or_factory_english("maker.graph.source_missing"));
+        };
+        let Some(to) = connection["to"].as_u64().and_then(|id| nodes_by_id.get(&id)) else {
+            return Err(runtime_text_or_factory_english("maker.graph.destination_missing"));
+        };
+        let mut record = connection.clone();
+        let target_index = project_port_index(&mut record, to, false, None);
+        let target_type = target_index.and_then(|index| {
+            let module = crate::maker_library::get().module(to["module_id"].as_str()?)?;
+            Some(module.inputs.get(index)?.ty.as_str())
+        });
+        let source_index = project_port_index(&mut record, from, true, target_type);
+        let source_type = source_index.and_then(|index| {
+            let module = crate::maker_library::get().module(from["module_id"].as_str()?)?;
+            if index == module.outputs.len() {
+                crate::maker_graph::Node::module_callable_spec(module).map(|(_, ty)| ty)
+            } else {
+                module.outputs.get(index).map(|port| port.ty.as_str())
+            }
+        });
+        if let (Some(source_index), Some(target_index)) = (source_index, target_index) {
+            if !matches!((source_type, target_type), (Some(source), Some(target)) if source != target)
+                && destinations.insert((connection["to"].as_u64(), target_index))
+            {
+                record["from_port"] = serde_json::json!(source_index);
+                record["to_port"] = serde_json::json!(target_index);
+                active.push(record);
+                continue;
+            }
+        }
+        deferred.push(record);
+    }
+    let mut migrated = wire.clone();
+    migrated["connections"] = serde_json::json!(active);
+    migrated["unresolved_connections"] = serde_json::json!(deferred);
+    graph_from_wire(&migrated)
+}
+
+
 fn port_to_wire(p:&crate::maker_module::Port)->serde_json::Value{
     serde_json::json!({"id":p.id,"name":p.name,"type":p.ty,"default":p.default,"semantic_role":p.semantic_role})
 }
@@ -175,9 +354,72 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
             from_port:usize::try_from(c["from_port"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_port_invalid"))?).map_err(|_| runtime_text_or_factory_english("maker.graph.source_port_overflow"))?,
             to,to_port:usize::try_from(c["to_port"].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_port_invalid"))?).map_err(|_| runtime_text_or_factory_english("maker.graph.target_port_overflow"))?})?;
     }
+    if let Some(deferred) = v["unresolved_connections"].as_array() {
+        graph.unresolved_connections = deferred.clone();
+    }
     graph.revision=v["revision"].as_u64().unwrap_or(graph.revision);
     graph.validate()?;
     Ok(graph)
+}
+
+#[cfg(test)]
+mod project_port_tests {
+    use super::{graph_from_wire, project_graph_from_wire, project_graph_to_wire, project_port_index};
+    use serde_json::json;
+
+    #[test]
+    fn project_ports_round_trip_after_callable_index_moves() {
+        // Other Maker tests may already have initialized the shared library.
+        let _ = crate::maker_library::initialize();
+        let reordered = json!({
+            "module_id":"screenshaver.fields.procedural_radial_ray_field",
+            "saved_outputs":[{"id":"dominant_index","name":"","type":"float"},
+                             {"id":"field","name":"","type":"float"}]
+        });
+        let mut endpoint = json!({"from_port":0});
+        assert_eq!(project_port_index(&mut endpoint, &reordered, true, Some("float")), Some(1));
+        assert_eq!(endpoint["from_port_id"], "dominant_index");
+
+        let mut wire = json!({
+            "nodes": [
+                {"id":1,"module_id":"screenshaver.output.color"},
+                {"id":53,"module_id":"screenshaver.fields.procedural_radial_ray_field",
+                 "saved_inputs":[{"id":"position","name":"","type":"vec2","semantic_role":"position2d"}],
+                 "saved_outputs":[{"id":"field","name":"","type":"float"}]},
+                {"id":73,"module_id":"screenshaver.geometry.height_field_normal_2d",
+                 "saved_inputs":[{"id":"field","name":"","type":"field2d"}]}
+            ],
+            "connections":[{"from":53,"from_port":1,"to":73,"to_port":0}]
+        });
+        let graph = project_graph_from_wire(&wire).unwrap();
+        let source = graph.node(53).unwrap();
+        let live_index = source.output_count() - 1;
+        assert!(live_index > 1);
+        assert_eq!(graph.connections[0].from_port, live_index);
+        assert_eq!(graph.connections[0].to_port, 0);
+        let saved = project_graph_to_wire(&graph);
+        assert_eq!(saved["connections"][0]["from_port_id"], "callable_field");
+        assert_eq!(saved["connections"][0]["from_callable_output_id"], "field");
+        assert_eq!(saved["connections"][0]["to_port_id"], "field");
+        assert_eq!(graph_from_wire(&saved).unwrap().connections, graph.connections);
+        assert_eq!(project_graph_from_wire(&saved).unwrap().connections, graph.connections);
+
+        // The manually repaired copy uses the current index with old snapshots.
+        wire["connections"][0]["from_port"] = json!(live_index);
+        assert_eq!(project_graph_from_wire(&wire).unwrap().connections, graph.connections);
+
+        // An explicit, unavailable backing output must never bind by index.
+        let mut changed = saved;
+        changed["connections"][0]["from_callable_output_id"] = json!("retired");
+        let mut partial = project_graph_from_wire(&changed).unwrap();
+        assert!(partial.connections.is_empty());
+        assert_eq!(partial.unresolved_connections.len(), 1);
+        let partial_saved = project_graph_to_wire(&partial);
+        assert_eq!(project_graph_from_wire(&partial_saved).unwrap().unresolved_connections,
+            partial.unresolved_connections);
+        partial.connect(53, live_index, 73, 0).unwrap();
+        assert!(partial.unresolved_connections.is_empty());
+    }
 }
 
 fn wire_request(request:&WorkerRequest)->serde_json::Value{

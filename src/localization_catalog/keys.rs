@@ -8348,4 +8348,8 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "cli.localization.locale_required", english_text: "--localization requires exactly one locale (e.g. en-US)", translator_context: "Maker workspace and preview messages or early command-line validation." },
     FactoryTranslationKey { key: "maker.workspace.field_2d", english_text: "Field 2D", translator_context: "Label for the synthetic callable field output in the Maker workspace." },
     FactoryTranslationKey { key: "maker.workspace.field_3d", english_text: "Field 3D", translator_context: "Label for the synthetic callable field output in the Maker workspace." },
+    FactoryTranslationKey { key: "maker.graph.saved_wire_on_output_path", english_text: "Unresolved saved connection on the output path: {source} → {target}", translator_context: "Maker saved connection recovery." },
+    FactoryTranslationKey { key: "maker.project.unresolved_wires", english_text: "Unresolved saved connections", translator_context: "Maker saved connection recovery." },
+    FactoryTranslationKey { key: "maker.project.unresolved_wire", english_text: "{source} → {target}", translator_context: "Maker saved connection recovery." },
+    FactoryTranslationKey { key: "maker.project.discard_wire", english_text: "Discard saved connection", translator_context: "Maker saved connection recovery." },
 ];

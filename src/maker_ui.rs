@@ -1825,7 +1825,7 @@ fn maker_save_project(graph:&Graph,path:&std::path::Path)->Result<(),String>{
     std::fs::create_dir_all(dir).map_err(|e|e.to_string())?;
     let data=serde_json::to_vec_pretty(&serde_json::json!({
         "format":"screenshaver-maker-project", "version":1,
-        "graph":crate::maker::graph_to_wire(graph)
+        "graph":crate::maker::project_graph_to_wire(graph)
     })).map_err(|e|e.to_string())?;
     // Stage beside the destination and rename only after a complete write.
     let tmp=path.with_extension(format!("smprj.tmp.{}",std::process::id()));
@@ -1846,8 +1846,8 @@ fn maker_load_project(path:&std::path::Path)->Result<Graph,String>{
         return Err(maker_text("maker.audit.unsupported_project", "Unsupported Maker project format or version"));
     }
     let wire=&value["graph"];
-    let mut graph=crate::maker::graph_from_wire(wire)?;
-    // graph_from_wire reuses the mandatory output terminal. Restore its saved position.
+    let mut graph=crate::maker::project_graph_from_wire(wire)?;
+    // The graph loader reuses the mandatory output terminal. Restore its saved position.
     if let Some(saved)=wire["nodes"].as_array().and_then(|nodes|nodes.iter().find(|n|n["module_id"]=="screenshaver.output.color")) {
         if let Some(output)=graph.nodes.iter_mut().find(|n|n.module_id=="screenshaver.output.color") {
             for axis in 0..2 {if let Some(v)=saved["pos"][axis].as_f64(){output.pos[axis]=v as f32;}}
@@ -4140,6 +4140,28 @@ impl MakerUi {
                 });
             egui::CentralPanel::default().frame(egui::Frame::default().fill(egui::Color32::from_rgba_unmultiplied(12,16,25,228))).show(ctx,|ui|{
                 ui.strong(maker_text("maker.node_graph", "Node Graph"));ui.small(maker_text("maker.ui.16d64a72d94b", "Drag from output to input to wire · click-to-connect also works · drag node headers to move"));ui.separator();
+                if !graph.unresolved_connections.is_empty() {
+                    let mut discard = None;
+                    egui::CollapsingHeader::new(runtime_text_or_factory_english("maker.project.unresolved_wires"))
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            egui::ScrollArea::vertical().max_height(95.0).show(ui, |ui| {
+                                for (index, wire) in graph.unresolved_connections.iter().enumerate() {
+                                    ui.push_id(index, |ui| {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(graph.saved_wire_message("maker.project.unresolved_wire", wire));
+                                            if ui.small_button(runtime_text_or_factory_english("maker.project.discard_wire")).clicked() {
+                                                discard = Some(index);
+                                            }
+                                        });
+                                    });
+                                }
+                            });
+                        });
+                    if let Some(index) = discard {
+                        graph.discard_saved_wire(index);
+                    }
+                }
                 let available=ui.available_rect_before_wrap();
                 // Reserve the bottom and right strips for graph navigation.
                 let canvas=egui::Rect::from_min_max(available.min,
@@ -5641,7 +5663,7 @@ mod callable_quality_regression {
     use super::*;
     #[test]
     fn unconnected_normal_position_is_deprioritized_not_rejected() {
-        crate::maker_library::initialize().expect("initialize Maker modules");
+        let _ = crate::maker_library::initialize();
         let mut graph=Graph::blank();
         let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0,0.0]).unwrap();
         let normal=graph.add("screenshaver.geometry.sdf_normal_estimation",[0.0,0.0]).unwrap();

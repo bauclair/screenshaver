@@ -15,13 +15,19 @@ pub struct Node {pub id:NodeId,pub module_id:String,pub module_name:String,pub p
 impl Node {
   /// First scalar output that can be sampled at a declared position input.
   pub fn callable_spec(&self)->Option<(usize,&'static str)> {
-   let m=self.definition();
-   if self.unresolved(){return None}
-   if m.terminal || m.inputs.iter().any(|p|p.ty.starts_with("field")){return None}
-   let dimension=if m.inputs.iter().any(|p|p.ty=="vec3" && (p.semantic_role=="position3d"||p.id=="position")) {"field3d"}
-    else if m.inputs.iter().any(|p|p.ty=="vec2" && (p.semantic_role=="position2d"||p.semantic_role=="uv"||p.id=="uv")) {"field2d"}
+   Self::module_callable_spec(self.resolved_definition()?)
+  }
+  pub(crate) fn module_callable_spec(m: &crate::maker_module::Module) -> Option<(usize, &'static str)> {
+   Self::ports_callable_spec(&m.inputs, &m.outputs, m.terminal)
+  }
+  pub(crate) fn ports_callable_spec(
+   inputs: &[crate::maker_module::Port], outputs: &[crate::maker_module::Port], terminal: bool,
+  ) -> Option<(usize, &'static str)> {
+   if terminal || inputs.iter().any(|p|p.ty.starts_with("field")){return None}
+   let dimension=if inputs.iter().any(|p|p.ty=="vec3" && (p.semantic_role=="position3d"||p.id=="position")) {"field3d"}
+    else if inputs.iter().any(|p|p.ty=="vec2" && (p.semantic_role=="position2d"||p.semantic_role=="uv"||p.id=="uv")) {"field2d"}
     else {return None};
-   m.outputs.iter().position(|p|p.ty=="float").map(|index|(index,dimension))
+   outputs.iter().position(|p|p.ty=="float").map(|index|(index,dimension))
   }
   pub fn output_port(&self,index:usize)->Option<crate::maker_module::Port>{
    let m=self.definition();
@@ -55,16 +61,16 @@ impl Node {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Connection {pub from:NodeId,pub from_port:usize,pub to:NodeId,pub to_port:usize}
 #[derive(Clone,Debug)]
-pub struct Graph {pub nodes:Vec<Node>,pub connections:Vec<Connection>,next_id:NodeId,pub revision:u64}
+pub struct Graph {pub nodes:Vec<Node>,pub connections:Vec<Connection>,pub(crate) unresolved_connections:Vec<Value>,next_id:NodeId,pub revision:u64}
 impl Graph {
  /// Blank workspace with the one required terminal. No demo/test nodes.
  pub fn blank()->Self{
-  let mut graph=Self{nodes:vec![],connections:vec![],next_id:1,revision:0};
+  let mut graph=Self{nodes:vec![],connections:vec![],unresolved_connections:vec![],next_id:1,revision:0};
   graph.add("screenshaver.output.color",[640.0,170.0]).expect("Output Color must be registered");
   graph
  }
  pub fn demo()->Self{
-  let mut g=Self{nodes:vec![],connections:vec![],next_id:1,revision:0};
+  let mut g=Self{nodes:vec![],connections:vec![],unresolved_connections:vec![],next_id:1,revision:0};
   let uv=g.add("screenshaver.coordinates.uv",[20.,70.]).unwrap();
   let noise=g.add("screenshaver.noise.value2d",[250.,65.]).unwrap();
   let palette=g.add("screenshaver.color.cosine_palette",[485.,85.]).unwrap();
@@ -86,6 +92,11 @@ impl Graph {
    while let Some(id)=pending.pop(){
     if !reachable.insert(id){continue}
     for c in self.connections.iter().filter(|c|c.to==id){pending.push(c.from);}
+    for wire in &self.unresolved_connections {
+     if wire["to"].as_u64()==Some(id) {
+      pending.extend(wire["from"].as_u64());
+     }
+    }
    }
    self.nodes.iter().filter(|n|n.module_id!="screenshaver.output.color" && !reachable.contains(&n.id))
     .map(|n|n.id).collect()
@@ -98,6 +109,8 @@ impl Graph {
     let ids:HashSet<NodeId>=removed.iter().copied().collect();
     self.nodes.retain(|n|!ids.contains(&n.id));
     self.connections.retain(|c|!ids.contains(&c.from)&&!ids.contains(&c.to));
+    self.unresolved_connections.retain(|wire| !wire["from"].as_u64().is_some_and(|id| ids.contains(&id))
+        && !wire["to"].as_u64().is_some_and(|id| ids.contains(&id)));
     self.revision=self.revision.wrapping_add(1);
    }
    removed
@@ -129,6 +142,10 @@ impl Graph {
    if let Some(node)=self.nodes.iter().find(|n|reachable.contains(&n.id)&&n.unresolved()){
     return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.unresolved_output_path"), &[("name", node.display_name()), ("id", &node.module_id)]));
    }
+   if let Some(wire) = self.unresolved_connections.iter()
+       .find(|wire| wire["to"].as_u64().is_some_and(|id| reachable.contains(&id))) {
+    return Err(self.saved_wire_message("maker.graph.saved_wire_on_output_path", wire));
+   }
    if self.input_connection(output.id,0).is_none(){return Err(runtime_text_or_factory_english("maker.graph.output_unconnected"))}
    for node in self.nodes.iter().filter(|n|reachable.contains(&n.id)){
     for (port,input) in node.definition().inputs.iter().enumerate(){
@@ -144,9 +161,27 @@ impl Graph {
  pub fn remove(&mut self,id:NodeId)->Result<(),String>{
   let n=self.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.graph.node_not_found"))?;
   if n.module_id=="screenshaver.output.color"{return Err(runtime_text_or_factory_english("maker.graph.output_required"))}
-  self.nodes.retain(|n|n.id!=id);self.connections.retain(|c|c.from!=id&&c.to!=id);self.revision+=1;Ok(())
+  self.nodes.retain(|n|n.id!=id);self.connections.retain(|c|c.from!=id&&c.to!=id);
+  self.unresolved_connections.retain(|wire| wire["from"].as_u64()!=Some(id) && wire["to"].as_u64()!=Some(id));
+  self.revision+=1;Ok(())
  }
-  pub fn input_connection(&self,id:NodeId,port:usize)->Option<Connection>{self.connections.iter().copied().find(|c|c.to==id&&c.to_port==port)}
+  pub(crate) fn saved_wire_message(&self, key: &str, wire: &Value) -> String {
+  let label = |node_key: &str, port_key: &str, index_key: &str| {
+   let id = wire[node_key].as_u64().unwrap_or_default();
+   let name = self.node(id).map_or("", Node::display_name);
+   let port = wire[port_key].as_str().map(str::to_owned).unwrap_or_else(|| wire[index_key].to_string());
+   format!("{} #{}:{}", name, id, port)
+  };
+  format_named_parameters(&runtime_text_or_factory_english(key), &[
+   ("source", &label("from", "from_port_id", "from_port")),
+   ("target", &label("to", "to_port_id", "to_port")),
+  ])
+ }
+ pub(crate) fn discard_saved_wire(&mut self, index: usize) {
+  self.unresolved_connections.remove(index);
+  self.revision = self.revision.wrapping_add(1);
+ }
+ pub fn input_connection(&self,id:NodeId,port:usize)->Option<Connection>{self.connections.iter().copied().find(|c|c.to==id&&c.to_port==port)}
  pub fn disconnect_input(&mut self,id:NodeId,port:usize){let n=self.connections.len();self.connections.retain(|c|!(c.to==id&&c.to_port==port));if n!=self.connections.len(){self.revision+=1}}
  pub fn check_connection(&self,from:NodeId,from_port:usize,to:NodeId,to_port:usize)->Result<(),String>{
   if from==to{return Err(runtime_text_or_factory_english("maker.graph.self_connect"))}
@@ -161,6 +196,13 @@ impl Graph {
  }
  pub fn connect(&mut self,from:NodeId,from_port:usize,to:NodeId,to_port:usize)->Result<(),String>{
   self.check_connection(from,from_port,to,to_port)?;
+  let input_id = self.node(to).and_then(|node| node.input_port(to_port)).map(|port| port.id);
+  let before = self.unresolved_connections.len();
+  if let Some(input_id) = input_id {
+   self.unresolved_connections.retain(|wire| wire["to"].as_u64()!=Some(to)
+      || wire["to_port_id"].as_str()!=Some(input_id.as_str()));
+  }
+  if before != self.unresolved_connections.len() { self.revision = self.revision.wrapping_add(1); }
   let c=Connection{from,from_port,to,to_port};if self.input_connection(to,to_port)==Some(c){return Ok(())}
   self.disconnect_input(to,to_port);self.connections.push(c);self.revision+=1;Ok(())
  }

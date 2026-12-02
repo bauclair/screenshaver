@@ -8114,4 +8114,8 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "fr-FR", key: "cli.localization.locale_required", translated_text: "--localization exige un seul code de langue (par exemple, en-US)" },
     FactoryTranslation { locale: "fr-FR", key: "maker.workspace.field_2d", translated_text: "Champ 2D" },
     FactoryTranslation { locale: "fr-FR", key: "maker.workspace.field_3d", translated_text: "Champ 3D" },
+    FactoryTranslation { locale: "fr-FR", key: "maker.graph.saved_wire_on_output_path", translated_text: "Connexion enregistrée non résolue sur le chemin de sortie : {source} → {target}" },
+    FactoryTranslation { locale: "fr-FR", key: "maker.project.unresolved_wires", translated_text: "Connexions enregistrées non résolues" },
+    FactoryTranslation { locale: "fr-FR", key: "maker.project.unresolved_wire", translated_text: "{source} → {target}" },
+    FactoryTranslation { locale: "fr-FR", key: "maker.project.discard_wire", translated_text: "Supprimer la connexion enregistrée" },
 ];

@@ -8319,4 +8319,8 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "cli.localization.locale_required", translated_text: "--localization requiere un solo código de idioma (por ejemplo, en-US)" },
     FactoryTranslation { locale: "es-US", key: "maker.workspace.field_2d", translated_text: "Campo 2D" },
     FactoryTranslation { locale: "es-US", key: "maker.workspace.field_3d", translated_text: "Campo 3D" },
+    FactoryTranslation { locale: "es-US", key: "maker.graph.saved_wire_on_output_path", translated_text: "Conexión guardada sin resolver en la ruta de salida: {source} → {target}" },
+    FactoryTranslation { locale: "es-US", key: "maker.project.unresolved_wires", translated_text: "Conexiones guardadas sin resolver" },
+    FactoryTranslation { locale: "es-US", key: "maker.project.unresolved_wire", translated_text: "{source} → {target}" },
+    FactoryTranslation { locale: "es-US", key: "maker.project.discard_wire", translated_text: "Descartar conexión guardada" },
 ];
