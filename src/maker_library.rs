@@ -114,6 +114,8 @@ impl Library {
         ("geometry/generalized_spatial_braid_field_3d.smmod", include_str!("../assets/maker/modules/geometry/generalized_spatial_braid_field_3d.smmod")),
         ("procedural_textures/aeolian_ripple_field_2d.smmod", include_str!("../assets/maker/modules/procedural_textures/aeolian_ripple_field_2d.smmod")),
         ("procedural_textures/generalized_columnar_joint_field_3d.smmod", include_str!("../assets/maker/modules/procedural_textures/generalized_columnar_joint_field_3d.smmod")),
+        ("procedural_textures/marble_vein_field_3d.smmod", include_str!("../assets/maker/modules/procedural_textures/marble_vein_field_3d.smmod")),
+        ("procedural_textures/ceramic_glaze_crackle_2d.smmod", include_str!("../assets/maker/modules/procedural_textures/ceramic_glaze_crackle_2d.smmod")),
         ("procedural_textures/geological_strata_field_3d.smmod", include_str!("../assets/maker/modules/procedural_textures/geological_strata_field_3d.smmod")),
         ("environment/hierarchical_drainage_ridge_field_2d.smmod", include_str!("../assets/maker/modules/environment/hierarchical_drainage_ridge_field_2d.smmod")),
         ("environment/analytical_terrain_erosion_field_2d.smmod", include_str!("../assets/maker/modules/environment/analytical_terrain_erosion_field_2d.smmod")),

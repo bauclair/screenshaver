@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.procedural_textures.ceramic_glaze_crackle_2d",
+  "name": "Ceramic Glaze Crackle 2D",
+  "category": "Procedural Textures",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#657C37",
+  "terminal": false,
+  "description": "Creates an irregular network of glaze cracks from planar cell boundaries.",
+  "uses": "Use Crack Mask to tint the cracks and Crack Distance to build a relief profile.",
+  "notes": "Uses a bounded nearest-site and bisector search. Width and Softness are in cell units. The pattern is stationary in the supplied coordinates.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "crack_mask",
+      "name": "Crack Mask",
+      "type": "float"
+    },
+    {
+      "id": "crack_distance",
+      "name": "Crack Distance",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Cell Density",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "jitter",
+      "name": "Cell Irregularity",
+      "type": "float",
+      "default": 0.9,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "width",
+      "name": "Crack Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.2
+    },
+    {
+      "id": "softness",
+      "name": "Softness",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.002,
+      "max": 0.2
+    }
+  ],
+  "helpers": "vec2 maker_texture_glaze_site(vec2 cell, float jitter) {\n    vec3 p = fract(cell.xyx * vec3(0.1031, 0.1099, 0.13787));\n    p += dot(p, p.yzx + 17.17);\n    vec2 offset = fract((p.xx + p.yz) * p.zy) - 0.5;\n    return vec2(0.5) + offset * (0.48 * clamp(jitter, 0.0, 1.0));\n}\nfloat maker_texture_glaze_distance(vec2 position, float density, float jitter) {\n    vec2 scaled = position * max(density, 0.001);\n    vec2 cell = floor(scaled);\n    vec2 samplePosition = fract(scaled);\n    vec2 nearest = vec2(0.0);\n    vec2 nearestCell = vec2(0.0);\n    float nearestSquare = 1e6;\n    for(int y = -1; y <= 1; ++y) {\n        for(int x = -1; x <= 1; ++x) {\n            vec2 neighbor = vec2(float(x), float(y));\n            vec2 delta = neighbor + maker_texture_glaze_site(cell + neighbor, jitter) - samplePosition;\n            float square = dot(delta, delta);\n            if (square < nearestSquare) {\n                nearestSquare = square;\n                nearestCell = neighbor;\n                nearest = delta;\n            }\n        }\n    }\n    float edge = 1e6;\n    for(int y = -2; y <= 2; ++y) {\n        for(int x = -2; x <= 2; ++x) {\n            vec2 neighbor = vec2(float(x), float(y));\n            if (all(equal(neighbor, nearestCell))) continue;\n            vec2 other = neighbor + maker_texture_glaze_site(cell + neighbor, jitter) - samplePosition;\n            vec2 between = other - nearest;\n            float bisector = dot(0.5 * (nearest + other), between) * inversesqrt(dot(between, between));\n            edge = min(edge, bisector);\n        }\n    }\n    return max(edge, 0.0);\n}\nfloat maker_texture_glaze_mask(float distanceToCrack, float width, float softness) {\n    return 1.0 - smoothstep(max(width, 0.001), max(width, 0.001) + max(softness, 0.002), distanceToCrack);\n}",
+  "glsl_outputs": {
+    "crack_mask": "maker_texture_glaze_mask(maker_texture_glaze_distance({position},{density},{jitter}),{width},{softness})",
+    "crack_distance": "maker_texture_glaze_distance({position},{density},{jitter})"
+  }
+}

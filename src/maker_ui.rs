@@ -578,6 +578,8 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fields.generalized_spatial_braid_field_3d" => (32768, 1),
         "screenshaver.fields.aeolian_ripple_field_2d" => (4096, 1),
         "screenshaver.fields.generalized_columnar_joint_field_3d" => (65536, 1),
+        "screenshaver.procedural_textures.marble_vein_field_3d" => (192, 1),
+        "screenshaver.procedural_textures.ceramic_glaze_crackle_2d" => (5632, 1),
         "screenshaver.fields.geological_strata_field_3d" => (4096, 1),
         "screenshaver.fields.hierarchical_drainage_ridge_field_2d" => (32768, 1),
         "screenshaver.fields.analytical_terrain_erosion_field_2d" => (8192, 1),
@@ -5628,6 +5630,8 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
         let prefix = match module.id.as_str() {
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
             "screenshaver.optics.projected_water_caustics" => "maker.optics.projected_water_caustics",
+            "screenshaver.procedural_textures.marble_vein_field_3d" => "maker.procedural_textures.marble_vein_field_3d",
+            "screenshaver.procedural_textures.ceramic_glaze_crackle_2d" => "maker.procedural_textures.ceramic_glaze_crackle_2d",
             LIT_VOLUMETRIC_FOG => "maker.volumetrics.lit_fog",
             FRACTURED_DIELECTRIC => "maker.optics.fractured_dielectric",
             GRAVITATIONAL_BENDING => "maker.optics.gravitational_bending",

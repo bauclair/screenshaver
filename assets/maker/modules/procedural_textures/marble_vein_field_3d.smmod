@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.procedural_textures.marble_vein_field_3d",
+  "name": "Marble Vein Field 3D",
+  "category": "Procedural Textures",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#657C37",
+  "terminal": false,
+  "description": "Creates broad stone bands and narrow mineral veins in 3D.",
+  "uses": "Connect a 3D position to texture a surface, or use the default planar view. Colorize Broad Bands and use Vein Mask to blend a contrasting vein color.",
+  "notes": "Stateless crossed sine warps. Scale controls band spacing. Vein Width and Softness act in band-phase units. The pattern is stationary in the supplied coordinates.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.18)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "vein",
+      "name": "Vein Mask",
+      "type": "float"
+    },
+    {
+      "id": "bands",
+      "name": "Broad Bands",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 5,
+      "min": 0.25,
+      "max": 40
+    },
+    {
+      "id": "bend",
+      "name": "Warp Strength",
+      "type": "float",
+      "default": 1.2,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "width",
+      "name": "Vein Width",
+      "type": "float",
+      "default": 0.1,
+      "min": 0,
+      "max": 0.8
+    },
+    {
+      "id": "softness",
+      "name": "Softness",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.002,
+      "max": 0.5
+    }
+  ],
+  "helpers": "vec2 maker_texture_marble_veins(vec3 position, float scale, float bend, float width, float softness) {\n    vec3 p = position * max(scale, 0.001);\n    float broadWarp = sin(dot(p, vec3(0.44, 0.8, 0.37)));\n    float fineWarp = 0.35 * sin(dot(p, vec3(1.72, -2.4, 1.25)));\n    float layer = dot(p, vec3(1.0, 0.34, 0.27)) + bend * (broadWarp + fineWarp);\n    float phase = abs(sin(layer));\n    float vein = 1.0 - smoothstep(max(width, 0.0), max(width, 0.0) + max(softness, 0.002), phase);\n    float bands = 0.5 + 0.5 * sin(layer * 0.5 + 0.36 * broadWarp);\n    return vec2(vein, bands);\n}",
+  "glsl_outputs": {
+    "vein": "maker_texture_marble_veins({position},{scale},{bend},{width},{softness}).x",
+    "bands": "maker_texture_marble_veins({position},{scale},{bend},{width},{softness}).y"
+  }
+}
