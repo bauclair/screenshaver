@@ -38,7 +38,7 @@ After installation, launch Screenshaver from your application menu or use the co
 ## Documentation
 
 - **Screenshaver and Maker User Manual (PDF)** · [View on GitHub](https://github.com/bauclair/screenshaver/blob/main/docs/Screenshaver_and_Maker_User_Manual.pdf) · [Download PDF](https://raw.githubusercontent.com/bauclair/screenshaver/main/docs/Screenshaver_and_Maker_User_Manual.pdf)
-- [Collecting GL Shaders for Screenshaver](Collecting_GL_Shaders_for_Screenshaver.md)
+- [Collecting Third-Party GL Shaders for Screenshaver](Collecting_GL_Shaders_for_Screenshaver.md)
 
 For bug reports and feature requests, email [screenshaver@proton.me](mailto:screenshaver@proton.me). For a bug report, include the Screenshaver version, Linux distribution, desktop environment, and steps to reproduce it.
 
