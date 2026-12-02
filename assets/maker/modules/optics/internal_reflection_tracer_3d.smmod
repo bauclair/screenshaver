@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.optics.internal_reflection_tracer_3d",
+  "name": "Internal Reflection Tracer 3D",
+  "category": "Optics",
+  "header_color": "#3465A4",
+  "description": "Traces internal reflections in a closed 3D glass field and accumulates colored transmission and optional edge glow.",
+  "uses": "Connect a signed Field 3D and a direction-dependent Background such as Angular Wave Background. Optionally connect an edge distance field. Send Color through a tone mapper before Output Color.",
+  "notes": "Negative distances are inside one homogeneous glass medium. The camera looks along positive Z. Bounded tracing uses up to 48 entry steps and up to six internal bounces of 32 steps. Escaping rays sample the background directly. Preview work grows with field complexity.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Glass Field",
+      "type": "field3d"
+    },
+    {
+      "id": "background",
+      "name": "Background",
+      "type": "vec3"
+    },
+    {
+      "id": "edge",
+      "name": "Edge Field",
+      "type": "field3d",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "ior",
+      "name": "Glass IOR",
+      "type": "float",
+      "default": 1.45,
+      "min": 1,
+      "max": 2.4
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption",
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "tint",
+      "name": "Glass Tint",
+      "type": "color3",
+      "default": [
+        0.72,
+        0.9,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bounces",
+      "name": "Bounces",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "edge_width",
+      "name": "Glow Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.001,
+      "max": 0.25
+    },
+    {
+      "id": "edge_strength",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 1.0,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "edge_color",
+      "name": "Glow Color",
+      "type": "color3",
+      "default": [
+        0.25,
+        0.6,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "camera_z",
+      "name": "Camera Z",
+      "type": "float",
+      "default": -4,
+      "min": -15,
+      "max": -0.1
+    },
+    {
+      "id": "max_distance",
+      "name": "Max Distance",
+      "type": "float",
+      "default": 16,
+      "min": 2,
+      "max": 40
+    },
+    {
+      "id": "epsilon",
+      "name": "Hit Threshold",
+      "type": "float",
+      "default": 0.003,
+      "min": 0.0005,
+      "max": 0.02
+    }
+  ],
+  "helpers": "",
+  "glsl": "vec3(0.0)"
+}

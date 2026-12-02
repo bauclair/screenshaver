@@ -22,6 +22,12 @@ impl ExportFormat {
  }
  pub fn extension(self)-> &'static str { if self==Self::Isf {"fs"} else {"glsl"} }
 }
+pub(crate) const INTERNAL_REFLECTION: &str = "screenshaver.optics.internal_reflection_tracer_3d";
+
+pub(crate) const GRAVITATIONAL_BENDING: &str = "screenshaver.optics.gravitational_ray_bending_3d";
+
+pub(crate) const FRACTURED_DIELECTRIC: &str = "screenshaver.optics.fractured_dielectric_tracer_3d";
+
 pub fn fragment_source(graph:&Graph)->Result<String,String>{
  fragment_source_impl(graph, "", None, false)
 }
@@ -186,6 +192,14 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      let c=graph.input_connection(n.id,1).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Background")]))?;
      callable.require(c.from,c.from_port,"vec3")?;
     }
+    INTERNAL_REFLECTION | FRACTURED_DIELECTRIC | GRAVITATIONAL_BENDING => {
+     let port = usize::from(n.module_id != GRAVITATIONAL_BENDING);
+     let background = graph.input_connection(n.id, port).ok_or_else(|| {
+      format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"),
+       &[("module", &n.definition().name), ("input", &n.definition().inputs[port].name)])
+     })?;
+     callable.require(background.from, background.from_port, "vec3")?;
+    }
     "screenshaver.lighting.refractive_surface" => {
      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Distance Field")]))?;
      callable.require(c.from,c.from_port,"float")?;
@@ -200,7 +214,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     for (port,input) in n.definition().inputs.iter().enumerate() {
      if input.ty=="field2d"||input.ty=="field3d" {
       let Some(c)=graph.input_connection(n.id,port) else {
-       if n.module_id=="screenshaver.test.universal_test" {continue}
+       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == INTERNAL_REFLECTION && port == 2) {continue}
        return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.required_input"), &[("module", &n.definition().name), ("input", &input.name)]));
       };
       let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_callable_source"))?;
@@ -217,6 +231,45 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     }
    }
    src.push_str(&callable.source());
+  for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && matches!(n.module_id.as_str(), INTERNAL_REFLECTION | FRACTURED_DIELECTRIC)) {
+   let required = |port: usize| graph.input_connection(n.id, port).ok_or_else(|| {
+    format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"),
+     &[("module", &n.definition().name), ("input", &n.definition().inputs[port].name)])
+   });
+   let field = required(0)?;
+   let background = required(1)?;
+   let field = reflection_field_reference(graph, &callable, field)?;
+   let background = callable.reference(background.from, background.from_port, "direction", "vec3")?;
+   if n.module_id == FRACTURED_DIELECTRIC {
+    src.push_str(&include_str!("../assets/maker/modules/optics/fractured_dielectric_tracer_3d.glsl")
+     .replace("_ID", &format!("_{}", n.id))
+     .replace("nID_", &format!("n{}_", n.id))
+     .replace("FIELD_EXPRESSION", &field)
+     .replace("ENVIRONMENT_EXPRESSION", &background));
+    continue;
+   }
+   let edge = graph.input_connection(n.id, 2)
+    .map(|connection| reflection_field_reference(graph, &callable, connection)).transpose()?;
+   let shader = include_str!("../assets/maker/modules/optics/internal_reflection_tracer_3d.glsl")
+    .replace("_ID", &format!("_{}", n.id))
+    .replace("nID_", &format!("n{}_", n.id))
+    .replace("HAS_EDGE", if edge.is_some() { "true" } else { "false" })
+    .replace("FIELD_EXPRESSION", &field)
+    .replace("ENVIRONMENT_EXPRESSION", &background)
+    .replace("EDGE_EXPRESSION", edge.as_deref().unwrap_or("0.0"));
+   src.push_str(&shader);
+  }
+  for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == GRAVITATIONAL_BENDING) {
+   let background = graph.input_connection(n.id, 0).ok_or_else(|| {
+    format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"),
+     &[("module", &n.definition().name), ("input", &n.definition().inputs[0].name)])
+   })?;
+   let environment = callable.reference(background.from, background.from_port, "sample_direction", "vec3")?;
+   src.push_str(&include_str!("../assets/maker/modules/optics/gravitational_ray_bending_3d.glsl")
+    .replace("_ID", &format!("_{}", n.id))
+    .replace("nID_", &format!("n{}_", n.id))
+    .replace("ENVIRONMENT_EXPRESSION", &environment));
+  }
   // A connected scalar field becomes a position-dependent callable evaluation.
   // Unlike a precomputed scalar seed, this expression is evaluated inside each ray step.
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
@@ -670,11 +723,34 @@ fn universal_preview_expression(graph:&Graph,id:NodeId)->String {
  }
  "maker_universal_color(maker_uv)".into()
 }
+fn reflection_field_reference(
+ graph: &Graph, callable: &CallableGenerator<'_>, connection: crate::maker_graph::Connection,
+) -> Result<String, String> {
+ let source = graph.node(connection.from)
+  .ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_callable_source"))?;
+ if source.module_id == "screenshaver.test.universal_test" {
+  return callable.reference(connection.from, connection.from_port, "position", "field3d");
+ }
+ let (scalar, _) = source.callable_spec()
+  .ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_is_not_position_dependent"))?;
+ callable.reference(connection.from, scalar, "position", "float")
+}
+
 fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String)->Result<(),String>{
  if emitted.contains(&id){return Ok(())}
  let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
  if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_cannot_be_an_upstream_source"))}
  for port in 0..m.inputs.len(){if m.inputs[port].ty.starts_with("field") || (m.id=="screenshaver.fields.traversal" && port==0){continue}if let Some(c)=graph.input_connection(id,port){emit(graph,c.from,reachable,emitted,src)?}}
+ if m.id == FRACTURED_DIELECTRIC {
+  src.push_str(&format!("  vec3 v{id}_p0=maker_fracture_{id}_render(maker_uv);\n"));
+  emitted.insert(id);
+  return Ok(());
+ }
+ if m.id == INTERNAL_REFLECTION {
+  src.push_str(&format!("  vec3 v{id}_p0=maker_glass_{id}_render(maker_uv);\n"));
+  emitted.insert(id);
+  return Ok(());
+ }
  let mut vars=std::collections::HashMap::new();
  for (port,p) in m.inputs.iter().enumerate(){
   let expression=if p.ty.starts_with("field") {
@@ -692,6 +768,20 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   vars.insert(p.id.clone(),expression);
  }
  for p in &m.parameters{vars.insert(p.id.clone(),format!("u_n{}_{}",id,p.id));}
+ if m.id == GRAVITATIONAL_BENDING {
+  let origin = if graph.input_connection(id, 1).is_some() {
+   vars["ray_origin"].clone()
+  } else {
+   format!("vec3(0.0,0.0,u_n{id}_camera_z)")
+  };
+  let direction = &vars["ray_direction"];
+  let center = &vars["center"];
+  src.push_str(&format!("  vec3 v{id}_p0; vec3 v{id}_p1; float v{id}_p2;\n"));
+  src.push_str(&format!("  maker_gravity_{id}_trace({origin},{direction},{center},maker_uv,v{id}_p0,v{id}_p1,v{id}_p2);\n"));
+  emitted.insert(id);
+  return Ok(());
+ }
+
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -822,6 +912,15 @@ impl<'a> CallableGenerator<'a> {
  fn require(&mut self,id:NodeId,port:usize,expected:&str)->Result<(),String>{
   let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
   let m=n.definition();
+  if m.id == FRACTURED_DIELECTRIC {
+   return Err(runtime_text_or_factory_english("maker.optics.fractured_dielectric.not_callable"));
+  }
+  if m.id == GRAVITATIONAL_BENDING {
+   return Err(runtime_text_or_factory_english("maker.optics.gravitational_bending.not_callable"));
+  }
+  if m.id == INTERNAL_REFLECTION {
+   return Err(runtime_text_or_factory_english("maker.optics.internal_reflection.not_callable"));
+  }
   let ty=m.outputs.get(port).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_output_missing"))?.ty.clone();
   if m.id=="screenshaver.test.universal_test" && (ty=="field2d" || ty=="field3d") {
    if ty!=expected{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.expected_type"), &[("expected", expected), ("actual", &ty)]))}

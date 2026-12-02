@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.gravitational_ray_bending_3d",
+  "name": "Gravitational Ray Bending 3D",
+  "category": "Optics",
+  "header_color": "#3465A4",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "description": "Bends a directional background around a central body and produces a configurable capture silhouette.",
+  "uses": "Connect a directional Background such as Angular Wave Background. Send Color to Output Color. Optionally connect an external camera or animate the Lens Center.",
+  "notes": "Uses a bounded visual approximation along the original ray. It does not simulate relativistic trajectories or multiple images. A zero Ray Direction uses the built-in camera direction. Captured rays return the shadow color, a zero Bent Direction, and a Capture Mask of one.",
+  "inputs": [
+    {
+      "id": "background",
+      "name": "Background",
+      "type": "vec3"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "center",
+      "name": "Lens Center",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "bent_direction",
+      "name": "Bent Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "capture_mask",
+      "name": "Capture Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "bend_strength",
+      "name": "Bend Strength",
+      "type": "float",
+      "default": 0.32,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "capture_radius",
+      "name": "Capture Radius",
+      "type": "float",
+      "default": 0.42,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "camera_z",
+      "name": "Camera Z",
+      "type": "float",
+      "default": -4,
+      "min": -20,
+      "max": -0.1
+    },
+    {
+      "id": "fov",
+      "name": "Field of View",
+      "type": "float",
+      "default": 1.45,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "shadow_color",
+      "name": "Shadow Color",
+      "type": "color3",
+      "default": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "",
+  "glsl_outputs": {
+    "color": "vec3(0.0)",
+    "bent_direction": "vec3(0.0)",
+    "capture_mask": "0.0"
+  }
+}

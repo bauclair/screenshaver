@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Instant};
 use sdl2::{event::Event, mouse::MouseButton};
 
 use crate::maker_graph::{Graph, NodeId};
-use crate::maker_compiler::ExportFormat;
+use crate::maker_compiler::{ExportFormat, FRACTURED_DIELECTRIC, GRAVITATIONAL_BENDING, INTERNAL_REFLECTION};
 #[path = "maker_routing.rs"]
 mod maker_routing;
 use maker_routing::{Box2, PortPair, Routes};
@@ -365,6 +365,13 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
             "screenshaver.lighting.layered_refractive_boundary_traversal"=>
                 300u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(4*48+4*9))
                     .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(5)),
+            FRACTURED_DIELECTRIC =>
+                4096u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(800))
+                    .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(16)),
+            INTERNAL_REFLECTION =>
+                2048u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(284))
+                    .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(7))
+                    .saturating_add(inputs.get(2).copied().unwrap_or(0).saturating_mul(192)),
             "screenshaver.fields.traversal"=>
                 60u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(20))
                     .saturating_add(total.saturating_sub(inputs.first().copied().unwrap_or(0))),
@@ -398,6 +405,9 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
             "screenshaver.fields.sdf_raymarch"=>8_000,
             "screenshaver.lighting.refractive_surface"=>5_000,
             "screenshaver.lighting.layered_refractive_boundary_traversal"=>8_000,
+            INTERNAL_REFLECTION => 8_000,
+            FRACTURED_DIELECTRIC => 9_000,
+            GRAVITATIONAL_BENDING => 2_500,
             "screenshaver.fields.traversal"=>3_000,
             "screenshaver.geometry.domain_fold_3d"=>1_000,
             _=>0,
@@ -630,6 +640,8 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.color.split_tone_color_grading" => (8192, 1),
         "screenshaver.color.luminance_based_color_quantization" => (8192, 1),
         "screenshaver.color.ordered_color_dithering" => (8192, 1),
+        "screenshaver.artistic_rendition.film_grain" => (192, 1),
+        "screenshaver.artistic_rendition.luminance_halftone" => (160, 1),
         "screenshaver.color.perceptual_gamut_compression" => (65536, 1),
         "screenshaver.color.polynomial_color_palette" => (8192, 1),
         "screenshaver.lighting.conductor_fresnel_rgb_response" => (8192, 1),
@@ -934,6 +946,9 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.lighting.henyey_greenstein_scattering" => (27, 1),
         "screenshaver.lighting.lattice_crossing_highlight" => (8, 1),
         "screenshaver.lighting.layered_refractive_boundary_traversal" => (2048, 256),
+        INTERNAL_REFLECTION => (2048, 284),
+        FRACTURED_DIELECTRIC => (4096, 800),
+        GRAVITATIONAL_BENDING => (256, 1),
         "screenshaver.lighting.luminous_edge_extraction" => (8, 1),
         "screenshaver.lighting.procedural_environment_reflection" => (16, 1),
         "screenshaver.lighting.radial_core_glow" => (8, 1),
@@ -1066,8 +1081,13 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
             // Field Traversal's position is a value argument, evaluated once
             // per invocation. Its seed remains sampled inside the 16-step loop.
             // Other consumers retain their existing conservative multipliers.
-            let edge_multiplier=if live && graph.node(id).is_some_and(|n|
-                n.module_id=="screenshaver.fields.traversal") && c.to_port==1 {1}else{multiplier};
+            let edge_multiplier = match graph.node(id).map(|node| node.module_id.as_str()) {
+                Some(INTERNAL_REFLECTION) if c.to_port == 1 => 7,
+                Some(FRACTURED_DIELECTRIC) if c.to_port == 1 => 16,
+                Some(INTERNAL_REFLECTION) if c.to_port == 2 => 192,
+                Some("screenshaver.fields.traversal") if live && c.to_port == 1 => 1,
+                _ => multiplier,
+            };
             *entry=if amplified {entry.saturating_add(count.saturating_mul(edge_multiplier))}else{1};
         }
     }
@@ -1113,7 +1133,7 @@ fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Resul
 
 pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
     rendering_admission(graph,192,108)?;
-    graph.validate_renderable()?;
+    graph_preflight(graph)?;
     if graph.output_reachable_ids().iter().any(|id| graph.node(*id).is_some_and(|n| n.definition().category.eq_ignore_ascii_case("Test"))) { return Err(maker_text("maker.audit.discovery_test_module", "Test modules are excluded from shader candidate enumeration")); }
     let source_cost=graph_source_cost(graph);
     if source_cost>MAX_COMPILE_COST {
@@ -1127,8 +1147,19 @@ pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
 }
 
 
-fn graph_preflight(graph:&Graph, _output:NodeId)->Result<(),String> {
-    graph.validate_renderable()
+fn graph_preflight(graph:&Graph)->Result<(),String> {
+    graph.validate_renderable()?;
+    let reachable = graph.output_reachable_ids();
+    if graph.nodes.iter().any(|node| reachable.contains(&node.id) && node.module_id == FRACTURED_DIELECTRIC) {
+        return Err(runtime_text_or_factory_english("maker.optics.fractured_dielectric.discovery_deferred"));
+    }
+    if graph.nodes.iter().any(|node| reachable.contains(&node.id) && node.module_id == GRAVITATIONAL_BENDING) {
+        return Err(runtime_text_or_factory_english("maker.optics.gravitational_bending.discovery_deferred"));
+    }
+    if graph.nodes.iter().any(|node| reachable.contains(&node.id) && node.module_id == INTERNAL_REFLECTION) {
+        return Err(runtime_text_or_factory_english("maker.optics.internal_reflection.discovery_deferred"));
+    }
+    Ok(())
 }
 
 // Bound graph snapshots independently in discovery.
@@ -1638,7 +1669,7 @@ impl ConnectionSearch {
             DiscoveryStage::Validate=>{
                 let end=(self.cursor+CPU_STAGE_BATCH).min(self.raw.len());
                 let base=self.base.as_ref().expect("Discovery base retained");
-                let checks=parallel_candidate_map(&self.raw[self.cursor..end],self.workers,base,|g|graph_preflight(g,self.output).is_ok());
+                let checks=parallel_candidate_map(&self.raw[self.cursor..end],self.workers,base,|g|graph_preflight(g).is_ok());
                 // Compact in place only at the end of the stage; preserve deterministic order.
                 for (i,valid) in checks.into_iter().enumerate(){if !valid{self.incomplete+=1;}else{
                     if self.raw[self.cursor+i].callable {self.callable_qualified+=1;}
@@ -4408,7 +4439,7 @@ impl MakerUi {
                                     let (row_rect, _) = ui.allocate_exact_size(
                                         egui::vec2(body_width, 25.0* *canvas_zoom), egui::Sense::hover());
                                     if let Some(port) = inputs.get(row) {
-                                        let name = workspace_port_label(is_unresolved, port, row, true);
+                                        let name = workspace_port_label(module, is_unresolved, port, row, true);
                                         let center = egui::pos2(row_rect.left(), row_rect.center().y);
                                         let hit = egui::Rect::from_center_size(center, egui::vec2(22.0* *canvas_zoom, 22.0* *canvas_zoom));
                                         let response = ui.interact(hit, ui.id().with((id, "input", row)), egui::Sense::click_and_drag());
@@ -4441,7 +4472,7 @@ impl MakerUi {
                                             };
                                             std::borrow::Cow::Owned(label)
                                         } else {
-                                            workspace_port_label(is_unresolved, port, output_index, false)
+                                            workspace_port_label(module, is_unresolved, port, output_index, false)
                                         };
                                         let ty = port.ty.as_str();
                                         let center = egui::pos2(row_rect.right(), row_rect.center().y + output_offset);
@@ -5189,7 +5220,7 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
             "choice"=>{
                 let mut selected=value.as_f64().unwrap_or(0.0) as usize;
                 selected=selected.min(p.options.len().saturating_sub(1));
-                ui.label(&p.name);
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
                 egui::ComboBox::from_id_salt((node.id,&p.id,"choice"))
                     .selected_text(p.options.get(selected).cloned().unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
                     .show_ui(ui,|ui|{
@@ -5206,7 +5237,7 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 let span=(p.max-p.min).max(0.0);
                 let low=if exploration && p.min<0.0 {p.min-span} else {p.min};
                 let high=if exploration {p.max+2.0*span} else {p.max};
-                ui.label(&p.name);
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
                 let desired_size=egui::vec2(ui.available_width().max(80.0),ui.spacing().interact_size.y);
                 let (rect,response)=ui.allocate_exact_size(desired_size,egui::Sense::click_and_drag());
                 let state_id=response.id.with("maker_fine_slider_anchor");
@@ -5257,7 +5288,7 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 if let Some(a)=value.as_array(){
                     if a.len()==3{
                         let mut rgb=[a[0].as_f64().unwrap_or(0.0) as f32,a[1].as_f64().unwrap_or(0.0) as f32,a[2].as_f64().unwrap_or(0.0) as f32];
-                        ui.label(&p.name);
+                        ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
                         if ui.color_edit_button_rgb(&mut rgb).changed(){*value=serde_json::json!(rgb);}
                     }
                 }
@@ -5321,12 +5352,13 @@ fn bridge_crossings(index:usize,path:&[egui::Pos2],all:&[(Vec<egui::Pos2>,egui::
 }
 
 // Keep synthetic names from older projects stable on disk and localize them for display.
-fn workspace_port_label(
+fn workspace_port_label<'a>(
+    module: &Module,
     unresolved: bool,
-    port: &crate::maker_module::Port,
+    port: &'a crate::maker_module::Port,
     index: usize,
     input: bool,
-) -> std::borrow::Cow<'_, str> {
+) -> std::borrow::Cow<'a, str> {
     let prefix = if input { "saved_input_" } else { "saved_output_" };
     if unresolved && port.id.strip_prefix(prefix).and_then(|suffix| suffix.parse::<usize>().ok()) == Some(index) {
         let label = if input {
@@ -5336,7 +5368,7 @@ fn workspace_port_label(
         };
         std::borrow::Cow::Owned(label.replace("{number}", &(index + 1).to_string()))
     } else {
-        std::borrow::Cow::Borrowed(port.name.as_str())
+        module_control_label(module, if input { "input" } else { "output" }, &port.id, &port.name)
     }
 }
 
@@ -5345,7 +5377,7 @@ fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     pending: Option<(NodeId, usize)>, dragging: Option<(NodeId, usize)>) -> String {
     let Some(node) = graph.node(to) else { return maker_text("maker.audit.missing_destination", "Destination node missing") };
     let Some(port) = node.definition().inputs.get(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
-    let name = workspace_port_label(node.unresolved(), port, to_port, true);
+    let name = workspace_port_label(node.definition(), node.unresolved(), port, to_port, true);
     let ty = port.ty.as_str();
     let occupied = graph.input_connection(to, to_port).is_some();
     let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", name.as_ref()).replace("{1}", ty);
@@ -5580,18 +5612,33 @@ fn maker_module_text(module: &Module, field: &str, english: &str) -> String {
     maker_text(&format!("maker.metadata.{}.{}", module.id, field), english)
 }
 
+fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a str) -> std::borrow::Cow<'a, str> {
+    if module.trust == Trust::Official {
+        let prefix = match module.id.as_str() {
+            INTERNAL_REFLECTION => "maker.optics.internal_reflection",
+            FRACTURED_DIELECTRIC => "maker.optics.fractured_dielectric",
+            GRAVITATIONAL_BENDING => "maker.optics.gravitational_bending",
+            "screenshaver.artistic_rendition.film_grain" => "maker.artistic_rendition.film_grain",
+            "screenshaver.artistic_rendition.luminance_halftone" => "maker.artistic_rendition.luminance_halftone",
+            _ => return std::borrow::Cow::Borrowed(english),
+        };
+        return std::borrow::Cow::Owned(maker_text(&format!("{}.{}.{}", prefix, kind, id), english));
+    }
+    std::borrow::Cow::Borrowed(english)
+}
+
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
     ui.label(maker_module_text(module, "description", &module.description));ui.add_space(5.0);
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
     if module.inputs.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
-    for p in &module.inputs{ui.label(format!("{} ({})",p.name,p.ty));}
+    for p in &module.inputs{ui.label(format!("{} ({})",module_control_label(module, "input", &p.id, &p.name),p.ty));}
     ui.strong(maker_text("maker.ui.e7ce99764a2d", "Outputs"));
     if module.outputs.is_empty(){ui.label(maker_text("maker.ui.66b2710c4c35", "None (terminal node)"));}
-    for p in &module.outputs{ui.label(format!("{} ({})",p.name,p.ty));}
+    for p in &module.outputs{ui.label(format!("{} ({})",module_control_label(module, "output", &p.id, &p.name),p.ty));}
     ui.strong(maker_text("maker.ui.e68b36b17cbd", "Parameters"));
     if module.parameters.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
-    for p in &module.parameters{ui.label(format!("{} ({})",p.name,p.ty));}
+    for p in &module.parameters{ui.label(format!("{} ({})",module_control_label(module, "parameter", &p.id, &p.name),p.ty));}
     ui.strong(maker_text("maker.ui.4b54b8f18948", "Typical uses"));ui.label(maker_module_text(module, "uses", &module.uses));
     ui.strong(maker_text("maker.ui.102206f22c80", "Behavioral notes"));ui.label(maker_module_text(module, "notes", &module.notes));
     ui.separator();ui.label(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by));
@@ -5661,6 +5708,67 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
 #[cfg(test)]
 mod callable_quality_regression {
     use super::*;
+    #[test]
+    fn fractured_dielectric_compiles_with_callable_glass() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let glass = graph.add("screenshaver.geometry.sdf_sphere", [0.0; 2]).unwrap();
+        let background = graph.add("screenshaver.color.angular_wave_background", [0.0; 2]).unwrap();
+        let tracer = graph.add(FRACTURED_DIELECTRIC, [0.0; 2]).unwrap();
+        let output = graph.nodes.iter().find(|node| node.definition().terminal).unwrap().id;
+        let glass_port = graph.node(glass).unwrap().definition().outputs.len();
+        graph.connect(glass, glass_port, tracer, 0).unwrap();
+        graph.connect(background, 0, tracer, 1).unwrap();
+        graph.connect(tracer, 0, output, 0).unwrap();
+        let source = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_fracture_{tracer}_render(maker_uv)")));
+        assert!(source.contains(&format!("maker_callable_{glass}_0(position)")));
+        assert!(source.contains(&format!("maker_callable_{background}_0(direction)")));
+        assert!(graph_preflight(&graph).is_err());
+    }
+
+    #[test]
+    fn gravitational_bending_compiles_default_and_connected_camera() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let background = graph.add("screenshaver.color.angular_wave_background", [0.0; 2]).unwrap();
+        let lens = graph.add(GRAVITATIONAL_BENDING, [0.0; 2]).unwrap();
+        let output = graph.nodes.iter().find(|node| node.definition().terminal).unwrap().id;
+        graph.connect(background, 0, lens, 0).unwrap();
+        graph.connect(lens, 0, output, 0).unwrap();
+        let default_camera = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(default_camera.contains(&format!("maker_gravity_{lens}_trace(vec3(0.0,0.0,u_n{lens}_camera_z)")));
+        assert!(default_camera.contains(&format!("maker_callable_{background}_0(sample_direction)")));
+        assert!(graph_preflight(&graph).is_err());
+        // Use type-compatible values to exercise the external camera wiring.
+        graph.connect(background, 0, lens, 1).unwrap();
+        graph.connect(background, 0, lens, 2).unwrap();
+        let connected_camera = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(connected_camera.contains(&format!("maker_gravity_{lens}_trace(v{background}_p0,v{background}_p0,")));
+    }
+
+    #[test]
+    fn internal_reflection_compiles_with_optional_edge_field() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let sphere = graph.add("screenshaver.geometry.sdf_sphere", [0.0; 2]).unwrap();
+        let background = graph.add("screenshaver.color.angular_wave_background", [0.0; 2]).unwrap();
+        let tracer = graph.add(INTERNAL_REFLECTION, [0.0; 2]).unwrap();
+        let sphere_callable = graph.node(sphere).unwrap().definition().outputs.len();
+        let output = graph.nodes.iter().find(|node| node.definition().terminal).unwrap().id;
+        graph.connect(sphere, sphere_callable, tracer, 0).unwrap();
+        graph.connect(background, 0, tracer, 1).unwrap();
+        graph.connect(tracer, 0, output, 0).unwrap();
+        let without_edge = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(without_edge.contains("false &&"));
+        assert!(graph_preflight(&graph).is_err());
+        graph.connect(sphere, sphere_callable, tracer, 2).unwrap();
+        let with_edge = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(with_edge.contains("true &&"));
+        assert!(with_edge.contains(&format!("u_n{}_ior", tracer)));
+        assert!(with_edge.contains(&format!("maker_glass_{}_render", tracer)));
+    }
+
     #[test]
     fn unconnected_normal_position_is_deprioritized_not_rejected() {
         let _ = crate::maker_library::initialize();
