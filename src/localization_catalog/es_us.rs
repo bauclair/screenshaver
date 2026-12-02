@@ -7865,7 +7865,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "maker.status.glsl_copied", translated_text: "Se copió el GLSL del candidato al portapapeles del sistema" },
     FactoryTranslation { locale: "es-US", key: "maker.status.glsl_copy_failed", translated_text: "No se pudo copiar el GLSL: {error}" },
     FactoryTranslation { locale: "es-US", key: "maker.status.home_unset", translated_text: "La variable HOME no está definida" },
-    FactoryTranslation { locale: "es-US", key: "maker.window.title", translated_text: "Screenshaver Maker — prototipo del grafo" },
+    FactoryTranslation { locale: "es-US", key: "maker.window.title", translated_text: "Screenshaver Maker" },
     FactoryTranslation { locale: "es-US", key: "tray.menu.edit_wallpaper", translated_text: "Editar el fondo de pantalla actual" },
     FactoryTranslation { locale: "es-US", key: "tray.menu.edit_windowshader", translated_text: "Editar el shader de ventana actual" },
     FactoryTranslation { locale: "es-US", key: "maker.preview.status.draw_limit", translated_text: "El dibujo en la GPU superó los 33.333 ms ({ms} ms)" },
