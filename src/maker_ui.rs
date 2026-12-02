@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Instant};
 use sdl2::{event::Event, mouse::MouseButton};
 
 use crate::maker_graph::{Graph, NodeId};
-use crate::maker_compiler::{ExportFormat, FRACTURED_DIELECTRIC, GRAVITATIONAL_BENDING, INTERNAL_REFLECTION};
+use crate::maker_compiler::{ExportFormat, FRACTURED_DIELECTRIC, GRAVITATIONAL_BENDING, INTERNAL_REFLECTION, LIT_VOLUMETRIC_FOG};
 #[path = "maker_routing.rs"]
 mod maker_routing;
 use maker_routing::{Box2, PortPair, Routes};
@@ -365,6 +365,10 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
             "screenshaver.lighting.layered_refractive_boundary_traversal"=>
                 300u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(4*48+4*9))
                     .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(5)),
+            LIT_VOLUMETRIC_FOG =>
+                1536u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(168))
+                    .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(288))
+                    .saturating_add(inputs.iter().skip(2).copied().fold(0, u64::saturating_add)),
             FRACTURED_DIELECTRIC =>
                 4096u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(800))
                     .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(16)),
@@ -407,6 +411,7 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
             "screenshaver.lighting.layered_refractive_boundary_traversal"=>8_000,
             INTERNAL_REFLECTION => 8_000,
             FRACTURED_DIELECTRIC => 9_000,
+            LIT_VOLUMETRIC_FOG => 5_000,
             GRAVITATIONAL_BENDING => 2_500,
             "screenshaver.fields.traversal"=>3_000,
             "screenshaver.geometry.domain_fold_3d"=>1_000,
@@ -948,6 +953,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.lighting.layered_refractive_boundary_traversal" => (2048, 256),
         INTERNAL_REFLECTION => (2048, 284),
         FRACTURED_DIELECTRIC => (4096, 800),
+        LIT_VOLUMETRIC_FOG => (1536, 288),
         GRAVITATIONAL_BENDING => (256, 1),
         "screenshaver.lighting.luminous_edge_extraction" => (8, 1),
         "screenshaver.lighting.procedural_environment_reflection" => (16, 1),
@@ -1084,6 +1090,7 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
             let edge_multiplier = match graph.node(id).map(|node| node.module_id.as_str()) {
                 Some(INTERNAL_REFLECTION) if c.to_port == 1 => 7,
                 Some(FRACTURED_DIELECTRIC) if c.to_port == 1 => 16,
+                Some(LIT_VOLUMETRIC_FOG) => match c.to_port { 0 => 168, 1 => 288, _ => 1 },
                 Some(INTERNAL_REFLECTION) if c.to_port == 2 => 192,
                 Some("screenshaver.fields.traversal") if live && c.to_port == 1 => 1,
                 _ => multiplier,
@@ -1150,6 +1157,9 @@ pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
 fn graph_preflight(graph:&Graph)->Result<(),String> {
     graph.validate_renderable()?;
     let reachable = graph.output_reachable_ids();
+    if graph.nodes.iter().any(|node| reachable.contains(&node.id) && node.module_id == LIT_VOLUMETRIC_FOG) {
+        return Err(runtime_text_or_factory_english("maker.volumetrics.lit_fog.discovery_deferred"));
+    }
     if graph.nodes.iter().any(|node| reachable.contains(&node.id) && node.module_id == FRACTURED_DIELECTRIC) {
         return Err(runtime_text_or_factory_english("maker.optics.fractured_dielectric.discovery_deferred"));
     }
@@ -5616,6 +5626,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
+            LIT_VOLUMETRIC_FOG => "maker.volumetrics.lit_fog",
             FRACTURED_DIELECTRIC => "maker.optics.fractured_dielectric",
             GRAVITATIONAL_BENDING => "maker.optics.gravitational_bending",
             "screenshaver.artistic_rendition.film_grain" => "maker.artistic_rendition.film_grain",
@@ -5708,6 +5719,28 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
 #[cfg(test)]
 mod callable_quality_regression {
     use super::*;
+    #[test]
+    fn lit_fog_compiles_with_optional_shadow_field() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let density = graph.add("screenshaver.fields.modulated_spherical_shell_density_field_3d", [0.0; 2]).unwrap();
+        let sphere = graph.add("screenshaver.geometry.sdf_sphere", [0.0; 2]).unwrap();
+        let fog = graph.add(LIT_VOLUMETRIC_FOG, [0.0; 2]).unwrap();
+        let output = graph.nodes.iter().find(|node| node.definition().terminal).unwrap().id;
+        let density_port = graph.node(density).unwrap().definition().outputs.len();
+        let shadow_port = graph.node(sphere).unwrap().definition().outputs.len();
+        graph.connect(density, density_port, fog, 0).unwrap();
+        graph.connect(fog, 0, output, 0).unwrap();
+        let without_shadow = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(without_shadow.contains("if (false)"));
+        assert!(without_shadow.contains(&format!("maker_lit_fog_{fog}_integrate")));
+        graph.connect(sphere, shadow_port, fog, 1).unwrap();
+        let with_shadow = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(with_shadow.contains("if (true)"));
+        assert!(with_shadow.contains(&format!("maker_callable_{sphere}_0(position)")));
+        assert!(graph_preflight(&graph).is_err());
+    }
+
     #[test]
     fn fractured_dielectric_compiles_with_callable_glass() {
         let _ = crate::maker_library::initialize();

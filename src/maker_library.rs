@@ -506,6 +506,7 @@ impl Library {
       ("lighting/procedural_environment_reflection.smmod",include_str!("../assets/maker/modules/lighting/procedural_environment_reflection.smmod")),
       ("volumetrics/distance_fog.smmod",include_str!("../assets/maker/modules/volumetrics/distance_fog.smmod")),
       ("volumetrics/beer_lambert_transmittance.smmod",include_str!("../assets/maker/modules/volumetrics/beer_lambert_transmittance.smmod")),
+      ("volumetrics/lit_volumetric_fog_3d.smmod", include_str!("../assets/maker/modules/volumetrics/lit_volumetric_fog_3d.smmod")),
       ("volumetrics/volume_density_ray_integrator.smmod",include_str!("../assets/maker/modules/volumetrics/volume_density_ray_integrator.smmod")),
       ("geometry/ray_box_intersection_3d.smmod",include_str!("../assets/maker/modules/geometry/ray_box_intersection_3d.smmod")),
       ("geometry/periodic_slice_field_3d.smmod",include_str!("../assets/maker/modules/geometry/periodic_slice_field_3d.smmod")),

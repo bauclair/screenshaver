@@ -28,6 +28,8 @@ pub(crate) const GRAVITATIONAL_BENDING: &str = "screenshaver.optics.gravitationa
 
 pub(crate) const FRACTURED_DIELECTRIC: &str = "screenshaver.optics.fractured_dielectric_tracer_3d";
 
+pub(crate) const LIT_VOLUMETRIC_FOG: &str = "screenshaver.volumetrics.lit_volumetric_fog_3d";
+
 pub fn fragment_source(graph:&Graph)->Result<String,String>{
  fragment_source_impl(graph, "", None, false)
 }
@@ -214,7 +216,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     for (port,input) in n.definition().inputs.iter().enumerate() {
      if input.ty=="field2d"||input.ty=="field3d" {
       let Some(c)=graph.input_connection(n.id,port) else {
-       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == INTERNAL_REFLECTION && port == 2) {continue}
+       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == INTERNAL_REFLECTION && port == 2) || (n.module_id == LIT_VOLUMETRIC_FOG && port == 1) {continue}
        return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.required_input"), &[("module", &n.definition().name), ("input", &input.name)]));
       };
       let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_callable_source"))?;
@@ -238,7 +240,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    });
    let field = required(0)?;
    let background = required(1)?;
-   let field = reflection_field_reference(graph, &callable, field)?;
+   let field = field3d_reference(graph, &callable, field)?;
    let background = callable.reference(background.from, background.from_port, "direction", "vec3")?;
    if n.module_id == FRACTURED_DIELECTRIC {
     src.push_str(&include_str!("../assets/maker/modules/optics/fractured_dielectric_tracer_3d.glsl")
@@ -249,7 +251,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     continue;
    }
    let edge = graph.input_connection(n.id, 2)
-    .map(|connection| reflection_field_reference(graph, &callable, connection)).transpose()?;
+    .map(|connection| field3d_reference(graph, &callable, connection)).transpose()?;
    let shader = include_str!("../assets/maker/modules/optics/internal_reflection_tracer_3d.glsl")
     .replace("_ID", &format!("_{}", n.id))
     .replace("nID_", &format!("n{}_", n.id))
@@ -269,6 +271,21 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     .replace("_ID", &format!("_{}", n.id))
     .replace("nID_", &format!("n{}_", n.id))
     .replace("ENVIRONMENT_EXPRESSION", &environment));
+  }
+  for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == LIT_VOLUMETRIC_FOG) {
+   let connection = graph.input_connection(n.id, 0).ok_or_else(|| {
+    format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
+     &[("module", &n.definition().name)])
+   })?;
+   let density = field3d_reference(graph, &callable, connection)?;
+   let occluder = graph.input_connection(n.id, 1)
+    .map(|connection| field3d_reference(graph, &callable, connection)).transpose()?;
+   src.push_str(&include_str!("../assets/maker/modules/volumetrics/lit_volumetric_fog_3d.glsl")
+    .replace("_ID", &format!("_{}", n.id))
+    .replace("nID_", &format!("n{}_", n.id))
+    .replace("HAS_OCCLUDER", if occluder.is_some() { "true" } else { "false" })
+    .replace("DENSITY_EXPRESSION", &density)
+    .replace("OCCLUDER_EXPRESSION", occluder.as_deref().unwrap_or("1.0")));
   }
   // A connected scalar field becomes a position-dependent callable evaluation.
   // Unlike a precomputed scalar seed, this expression is evaluated inside each ray step.
@@ -723,7 +740,7 @@ fn universal_preview_expression(graph:&Graph,id:NodeId)->String {
  }
  "maker_universal_color(maker_uv)".into()
 }
-fn reflection_field_reference(
+fn field3d_reference(
  graph: &Graph, callable: &CallableGenerator<'_>, connection: crate::maker_graph::Connection,
 ) -> Result<String, String> {
  let source = graph.node(connection.from)
@@ -755,7 +772,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  for (port,p) in m.inputs.iter().enumerate(){
   let expression=if p.ty.starts_with("field") {
     let Some(c)=graph.input_connection(id,port) else {
-     if m.id=="screenshaver.test.universal_test" {
+     if m.id=="screenshaver.test.universal_test" || (m.id == LIT_VOLUMETRIC_FOG && port == 1) {
       vars.insert(p.id.clone(),p.default.clone());
       continue;
      }
@@ -768,6 +785,13 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   vars.insert(p.id.clone(),expression);
  }
  for p in &m.parameters{vars.insert(p.id.clone(),format!("u_n{}_{}",id,p.id));}
+ if m.id == LIT_VOLUMETRIC_FOG {
+  src.push_str(&format!("  vec3 v{id}_p0; float v{id}_p1;\n"));
+  src.push_str(&format!("  maker_lit_fog_{id}_integrate({},{},{},{},{},v{id}_p0,v{id}_p1);\n",
+   vars["origin"], vars["direction"], vars["light_direction"], vars["light_color"], vars["stop_distance"]));
+  emitted.insert(id);
+  return Ok(());
+ }
  if m.id == GRAVITATIONAL_BENDING {
   let origin = if graph.input_connection(id, 1).is_some() {
    vars["ray_origin"].clone()
@@ -912,6 +936,9 @@ impl<'a> CallableGenerator<'a> {
  fn require(&mut self,id:NodeId,port:usize,expected:&str)->Result<(),String>{
   let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
   let m=n.definition();
+  if m.id == LIT_VOLUMETRIC_FOG {
+   return Err(runtime_text_or_factory_english("maker.volumetrics.lit_fog.not_callable"));
+  }
   if m.id == FRACTURED_DIELECTRIC {
    return Err(runtime_text_or_factory_english("maker.optics.fractured_dielectric.not_callable"));
   }

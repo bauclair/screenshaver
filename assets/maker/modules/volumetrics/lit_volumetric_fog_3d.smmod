@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.lit_volumetric_fog_3d",
+  "name": "Lit Volumetric Fog 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#557E88",
+  "terminal": false,
+  "description": "Integrates directional single scattering and transmittance through a callable 3D density field.",
+  "uses": "Connect a nonnegative Density Field. Optionally connect a signed Shadow Field for opaque objects and set Stop Distance to the first surface hit. Add Fog Light to the scene color multiplied by Transmittance.",
+  "notes": "Light Direction points from the fog toward the light. Stop Distance below zero uses March Distance. Shadow Samples at zero disables attenuation toward the light and geometry shadows. The tracer uses up to 24 view samples, six density shadow samples and 12 occluder steps per view sample.",
+  "inputs": [
+    {
+      "id": "density",
+      "name": "Density Field",
+      "type": "field3d"
+    },
+    {
+      "id": "occluder",
+      "name": "Shadow Field",
+      "type": "field3d",
+      "default": "0.0"
+    },
+    {
+      "id": "origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-2.0)"
+    },
+    {
+      "id": "direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(maker_uv,1.5))"
+    },
+    {
+      "id": "light_direction",
+      "name": "Light Direction",
+      "type": "vec3",
+      "default": "vec3(0.5,0.8,-0.35)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1.0,0.92,0.8)"
+    },
+    {
+      "id": "stop_distance",
+      "name": "Stop Distance",
+      "type": "float",
+      "default": "-1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "fog_light",
+      "name": "Fog Light",
+      "type": "vec3"
+    },
+    {
+      "id": "transmittance",
+      "name": "Transmittance",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "distance",
+      "name": "March Distance",
+      "type": "float",
+      "default": 6,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "extinction",
+      "name": "Extinction",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "albedo",
+      "name": "Scattering Albedo",
+      "type": "float",
+      "default": 0.82,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "anisotropy",
+      "name": "Anisotropy",
+      "type": "float",
+      "default": 0.35,
+      "min": -0.8,
+      "max": 0.8
+    },
+    {
+      "id": "ambient",
+      "name": "Ambient Fill",
+      "type": "float",
+      "default": 0.06,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "light_gain",
+      "name": "Light Intensity",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "samples",
+      "name": "View Samples",
+      "type": "float",
+      "default": 16,
+      "min": 4,
+      "max": 24
+    },
+    {
+      "id": "shadow_samples",
+      "name": "Shadow Samples",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "shadow_distance",
+      "name": "Shadow Distance",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 20
+    }
+  ],
+  "helpers": "",
+  "glsl_outputs": {
+    "fog_light": "vec3(0.0)",
+    "transmittance": "1.0"
+  }
+}
