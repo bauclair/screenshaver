@@ -1,5 +1,6 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
+    Maker,
     Run,
 
     RunRendererStatus,
@@ -38,6 +39,7 @@ pub enum Command {
     },
 
     TestLocalization,
+    Localization { locale: String },
 
     AuditTranslation {
         locale: Option<String>,
@@ -114,6 +116,11 @@ pub fn parse() -> Result<Command, String> {
 
 
     match args[0].as_str() {
+        "--maker" => {
+            require_no_extra_arguments(&args, "--maker")?;
+            Ok(Command::Maker)
+        }
+
 
         "--show-renderer-status" => {
             require_no_extra_arguments(&args, "--show-renderer-status")?;
@@ -254,6 +261,13 @@ pub fn parse() -> Result<Command, String> {
             Ok(Command::TestLyricTranslation { locale: locale.to_string() })
         }
 
+        "--localization" => {
+            if args.len() != 2 || args[1].trim().is_empty() {
+                return Err(localization_usage_error());
+            }
+            Ok(Command::Localization { locale: args[1].trim().to_owned() })
+        }
+
         "--test-localization" => {
 
             require_no_extra_arguments(
@@ -354,7 +368,7 @@ pub fn parse() -> Result<Command, String> {
         }
 
 
-        "--control" => {
+        "--effects" => {
 
             parse_control(
                 &args[1..]
@@ -871,7 +885,7 @@ fn parse_control(
     if args.len() > 1 {
 
         return Err(
-            "--control accepts at most one shader filename or path"
+            "--effects accepts at most one shader filename or path"
                 .to_string()
         );
     }
@@ -891,7 +905,7 @@ fn parse_control(
                 {
 
                     return Err(
-                        "--control accepts an optional shader filename or path"
+                        "--effects accepts an optional shader filename or path"
                             .to_string()
                     );
                 }
@@ -980,6 +994,8 @@ pub fn print_help() {
          \n\
          Available options:\n\
          \n\
+             --maker\n\
+                 Launch Screenshaver Maker, the shader composition editor.\n\
              --start\n\
                  Start Screenshaver normally. Equivalent to launching without an option.\n\
          \n\
@@ -992,10 +1008,10 @@ pub fn print_help() {
              -V, --version\n\
                  Display the Screenshaver version.\n\
          \n\
-             --control [PATH]\n\
-                 Open the Screenshaver Control Center.\n\
+             --effects [PATH]\n\
+                 Open the Screenshaver Effects Manager.\n\
                  If PATH is supplied, preload that shader for policy editing.\n\
-                 Combine --control with --show-renderer-status to enable the diagnostic.\n\
+                 Combine --effects with --show-renderer-status to enable the diagnostic.\n\
          \n\
              --show-renderer-status\n\
                   Start Screenshaver with the temporary four-pipeline renderer-status diagnostic.\n\
@@ -1049,12 +1065,15 @@ pub fn print_help() {
                  Retrieve and print synchronized lyrics for the playing MPRIS track.\n\
                  Translation requests are not enabled in this first-stage test.\n\
          \n\
+             --localization <LOCALE>\n\
+                 Persist the interface language and exit.\n\
+         \n\
              --test-localization\n\
                  Test locale selection, translation lookup, and English fallback.\n\
          \n\
              --audit-translation [LOCALE|--all] [MODULE]\n\
                  Audit Rust source for user-facing English text not covered by localization.\n\
-                 If LOCALE is omitted, use [language].locale from screenshaver.toml.\n\
+                 If LOCALE is omitted, use the database interface language.\n\
                  Use --all to audit every locale supported by the current Screenshaver build.\n\
                  If MODULE is supplied, scan only that Rust module while still auditing the selected locale catalog(s).\n\
          \n\
@@ -1083,8 +1102,9 @@ pub fn print_help() {
          Examples:\n\
              screenshaver --start\n\
              screenshaver --stop\n\
-             screenshaver --control\n\
-             screenshaver --control \"Heartfelt.glsl\"\n\
+             screenshaver --effects\n\
+             screenshaver --maker\n\
+             screenshaver --effects \"Heartfelt.glsl\"\n\
          \n\
          Configuration:\n\
              ~/.config/screenshaver/\n\
@@ -1100,6 +1120,20 @@ pub fn print_help() {
     );
 }
 
+
+fn localization_usage_error() -> String {
+    const KEY: &str = "cli.localization.locale_required";
+    let localized = (|| -> Option<String> {
+        let connection = rusqlite::Connection::open_with_flags(
+            crate::locate_paths::database_path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        ).ok()?;
+        let locale = crate::language_preferences::interface_locale(&connection).ok()?;
+        let catalog = crate::manage_localization::Localization::load(&connection, &locale).ok()?;
+        catalog.text(&connection, KEY).ok().filter(|text| !text.is_empty())
+    })();
+    localized.unwrap_or_else(|| crate::manage_localization::runtime_text_or_factory_english(KEY))
+}
 
 pub fn print_error(
     error: &str,

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.spatially_propagating_animation_phase",
+  "name": "Spatially Propagating Animation Phase",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Planar traveling phase front with adjustable direction and propagation wavelength.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "vec2(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "wavelength",
+      "name": "Wavelength",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "angle",
+      "name": "Angle",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset",
+      "name": "Offset",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    },
+    {
+      "id": "wave",
+      "name": "Wave",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_spatially_propagating_animation_phase {float phase;float wave;};\nMakerAH_spatially_propagating_animation_phase maker_ah_spatially_propagating_animation_phase(float time,vec2 position,float frequency,float wavelength,float angle,float offset){float a=radians(angle),p=fract(time*frequency-dot(position,vec2(cos(a),sin(a)))/wavelength+offset);return MakerAH_spatially_propagating_animation_phase(p,sin(6.2831853*p));\n}",
+  "glsl_outputs": {
+    "phase": "maker_ah_spatially_propagating_animation_phase({time},{position},{frequency},{wavelength},{angle},{offset}).phase",
+    "wave": "maker_ah_spatially_propagating_animation_phase({time},{position},{frequency},{wavelength},{angle},{offset}).wave"
+  }
+}

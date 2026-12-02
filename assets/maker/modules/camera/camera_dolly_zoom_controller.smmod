@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.camera.camera_dolly_zoom_controller",
+  "name": "Camera Dolly and Zoom Controller",
+  "category": "Camera",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#007785",
+  "description": "Dolly along target axis and optionally compensate FOV to preserve target-plane framing.",
+  "uses": "Stateless camera and ray generation.",
+  "notes": "Angles in degrees; normalized UV in 0..1; camera coordinates are world-space.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "eye",
+      "name": "Eye",
+      "type": "vec3",
+      "default": "vec3(0,0,5)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "type": "vec3",
+      "default": "vec3(0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "progress",
+      "name": "Progress",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "distance_ratio",
+      "name": "Distance Ratio",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "initial_fov",
+      "name": "Initial Fov",
+      "type": "float",
+      "default": 60,
+      "min": 5,
+      "max": 120
+    },
+    {
+      "id": "compensation",
+      "name": "Compensation",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "eye_position",
+      "name": "Eye Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target_position",
+      "name": "Target Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "vertical_fov",
+      "name": "Vertical Fov",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAJ_camera_dolly_zoom_controller {vec3 eye_position;vec3 target_position;float vertical_fov;};\nMakerAJ_camera_dolly_zoom_controller maker_aj_camera_dolly_zoom_controller(vec3 eye,vec3 target,float progress,float distance_ratio,float initial_fov,float compensation){vec3 d=eye-target;float l=length(d);vec3 n=l>1e-6?d/l:vec3(0,0,1);float k=mix(1.,distance_ratio,clamp(progress,0.,1.));float a=degrees(2.*atan(tan(radians(initial_fov)*.5)/k));return MakerAJ_camera_dolly_zoom_controller(target+n*max(l,.001)*k,target,mix(initial_fov,a,compensation));\n}",
+  "glsl_outputs": {
+    "eye_position": "maker_aj_camera_dolly_zoom_controller({eye},{target},{progress},{distance_ratio},{initial_fov},{compensation}).eye_position",
+    "target_position": "maker_aj_camera_dolly_zoom_controller({eye},{target},{progress},{distance_ratio},{initial_fov},{compensation}).target_position",
+    "vertical_fov": "maker_aj_camera_dolly_zoom_controller({eye},{target},{progress},{distance_ratio},{initial_fov},{compensation}).vertical_fov"
+  }
+}

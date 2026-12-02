@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.generalized_mobius_strip_surface_mapping_3d",
+  "name": "Generalized Möbius Strip Surface Mapping 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "description": "Parametric closed ribbon with selectable integer half twists; odd counts are non-orientable, even counts orientable.",
+  "uses": "Stateless topological geometry.",
+  "notes": "Parametric or approximate geometric field; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv-vec2(0.5)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.6,
+      "min": 0.1,
+      "max": 2
+    },
+    {
+      "id": "half_width",
+      "name": "Half Width",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 0.5
+    },
+    {
+      "id": "half_twists",
+      "name": "Half Twists",
+      "type": "float",
+      "default": 3,
+      "min": -7,
+      "max": 7
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": -6.28,
+      "max": 6.28
+    }
+  ],
+  "outputs": [
+    {
+      "id": "point",
+      "name": "Point",
+      "type": "vec3"
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "type": "vec3"
+    },
+    {
+      "id": "area_scale",
+      "name": "Area Scale",
+      "type": "float"
+    },
+    {
+      "id": "valid",
+      "name": "Valid",
+      "type": "float"
+    }
+  ],
+  "helpers": "\nstruct MakerU_generalized_mobius_strip_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float valid;};\nMakerU_generalized_mobius_strip_surface_mapping_3d maker_u_generalized_mobius_strip_surface_mapping_3d(vec2 position,float radius,float half_width,float half_twists,float phase){\nfloat u=6.2831853*position.x+phase,v=2.*half_width*position.y,k=.5*floor(half_twists+.5);float c=cos(u),s=sin(u),a=cos(k*u),b=sin(k*u);float r=radius+v*a;vec3 p=vec3(r*c,v*b,r*s);vec3 du=vec3(-r*s-v*k*b*c,v*k*a,r*c-v*k*b*s);vec3 dv=vec3(a*c,b,a*s);vec3 nn=cross(du,dv);float m=length(nn);return MakerU_generalized_mobius_strip_surface_mapping_3d(p,nn/max(m,1e-8),m*6.2831853*2.*half_width,step(1e-7,m)*step(abs(position.y),.5));\n}",
+  "glsl_outputs": {
+    "point": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).point",
+    "normal": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).normal",
+    "area_scale": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).area_scale",
+    "valid": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).valid"
+  }
+}

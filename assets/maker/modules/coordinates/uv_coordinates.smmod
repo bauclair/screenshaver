@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "uses": "Coordinate source for procedural textures and spatial patterns.",
+  "notes": "Coordinates are centered, not limited to 0–1.",
+  "inputs": [],
+  "outputs": [
+    {
+      "id": "uv",
+      "name": "UV",
+      "type": "vec2"
+    }
+  ],
+  "parameters": [],
+  "helpers": "",
+  "terminal": false,
+  "id": "screenshaver.coordinates.uv",
+  "name": "UV Coordinates",
+  "category": "Coordinates",
+  "header_color": "#235BB1",
+  "description": "Supplies centered, aspect-corrected fragment coordinates.",
+  "glsl": "maker_uv"
+}

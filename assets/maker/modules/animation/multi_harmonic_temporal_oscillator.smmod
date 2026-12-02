@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.multi_harmonic_temporal_oscillator",
+  "name": "Multi-Harmonic Temporal Oscillator",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Three independently weighted integer harmonics of a shared fundamental.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "offset",
+      "name": "Offset",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "second_weight",
+      "name": "Second Weight",
+      "type": "float",
+      "default": 0.4,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "third_weight",
+      "name": "Third Weight",
+      "type": "float",
+      "default": 0.2,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "second_phase",
+      "name": "Second Phase",
+      "type": "float",
+      "default": 0.2,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "third_phase",
+      "name": "Third Phase",
+      "type": "float",
+      "default": 0.4,
+      "min": -1,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_multi_harmonic_temporal_oscillator {float value;};\nMakerAH_multi_harmonic_temporal_oscillator maker_ah_multi_harmonic_temporal_oscillator(float time,float frequency,float offset,float second_weight,float third_weight,float second_phase,float third_phase){float p=6.2831853*fract(time*frequency+offset);return MakerAH_multi_harmonic_temporal_oscillator((sin(p)+second_weight*sin(2.*p+6.2831853*second_phase)+third_weight*sin(3.*p+6.2831853*third_phase))/(1.+abs(second_weight)+abs(third_weight)));\n}",
+  "glsl": "maker_ah_multi_harmonic_temporal_oscillator({time},{frequency},{offset},{second_weight},{third_weight},{second_phase},{third_phase}).value"
+}

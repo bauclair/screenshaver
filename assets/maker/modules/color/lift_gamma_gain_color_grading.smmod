@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.lift_gamma_gain_color_grading",
+  "name": "Lift Gamma Gain Color Grading",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#CF2D9D",
+  "description": "Per-channel lift, gamma and gain with nonnegative power base.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    },
+    {
+      "id": "lift",
+      "name": "Lift",
+      "type": "vec3",
+      "default": "vec3(0)"
+    },
+    {
+      "id": "gamma",
+      "name": "Gamma",
+      "type": "vec3",
+      "default": "vec3(1)"
+    },
+    {
+      "id": "gain",
+      "name": "Gain",
+      "type": "vec3",
+      "default": "vec3(1)"
+    }
+  ],
+  "parameters": [],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAE_lift_gamma_gain_color_grading {vec3 color;};\nMakerAE_lift_gamma_gain_color_grading maker_ae_lift_gamma_gain_color_grading(vec3 source_color,vec3 lift,vec3 gamma,vec3 gain){vec3 c=source_color+lift*(1.-source_color);return MakerAE_lift_gamma_gain_color_grading(pow(max(c,vec3(0)),1./max(gamma,vec3(.01)))*gain);\n}",
+  "glsl": "maker_ae_lift_gamma_gain_color_grading({source_color},{lift},{gamma},{gain}).color"
+}

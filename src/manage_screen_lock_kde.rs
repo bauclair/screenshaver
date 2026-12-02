@@ -740,15 +740,7 @@ fn locate_native_runtime_directory() -> io::Result<PathBuf> {
 
     Err(io::Error::new(
         io::ErrorKind::NotFound,
-        format!(
-            "Unable to locate Screenshaver KDE native runtime assets for executable {}. Checked: {}",
-            executable.display(),
-            candidates
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", "),
-        ),
+        crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("lock.kde.native_assets_missing"), &[("path", &executable.display().to_string()), ("locations", &candidates.iter().map(|path| path.display().to_string()).collect::<Vec<_>>().join(", "))]),
     ))
 }
 

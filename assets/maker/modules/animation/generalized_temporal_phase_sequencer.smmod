@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.generalized_temporal_phase_sequencer",
+  "name": "Generalized Temporal Phase Sequencer",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Four independently weighted stage durations with local progress and index.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "duration",
+      "name": "Duration",
+      "type": "float",
+      "default": 4,
+      "min": 0.1,
+      "max": 30
+    },
+    {
+      "id": "stage_a",
+      "name": "Stage A",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "stage_b",
+      "name": "Stage B",
+      "type": "float",
+      "default": 2,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "stage_c",
+      "name": "Stage C",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "stage_d",
+      "name": "Stage D",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.01,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "index",
+      "name": "Index",
+      "type": "float"
+    },
+    {
+      "id": "progress",
+      "name": "Progress",
+      "type": "float"
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_generalized_temporal_phase_sequencer {float index;float progress;float phase;};\nMakerAH_generalized_temporal_phase_sequencer maker_ah_generalized_temporal_phase_sequencer(float time,float duration,float stage_a,float stage_b,float stage_c,float stage_d){float p=fract(time/duration),t=p*(stage_a+stage_b+stage_c+stage_d);if(t<stage_a)return MakerAH_generalized_temporal_phase_sequencer(0.,t/stage_a,p);t-=stage_a;if(t<stage_b)return MakerAH_generalized_temporal_phase_sequencer(1.,t/stage_b,p);t-=stage_b;if(t<stage_c)return MakerAH_generalized_temporal_phase_sequencer(2.,t/stage_c,p);return MakerAH_generalized_temporal_phase_sequencer(3.,clamp((t-stage_c)/stage_d,0.,1.),p);\n}",
+  "glsl_outputs": {
+    "index": "maker_ah_generalized_temporal_phase_sequencer({time},{duration},{stage_a},{stage_b},{stage_c},{stage_d}).index",
+    "progress": "maker_ah_generalized_temporal_phase_sequencer({time},{duration},{stage_a},{stage_b},{stage_c},{stage_d}).progress",
+    "phase": "maker_ah_generalized_temporal_phase_sequencer({time},{duration},{stage_a},{stage_b},{stage_c},{stage_d}).phase"
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.luminance_based_color_quantization",
+  "name": "Luminance-Based Color Quantization",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A34242",
+  "description": "Quantize luminance while preserving RGB ratios where possible.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "levels",
+      "name": "Levels",
+      "type": "float",
+      "default": 5,
+      "min": 2,
+      "max": 32
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "luminance",
+      "name": "Luminance",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAE_luminance_based_color_quantization {vec3 color;float luminance;};\nMakerAE_luminance_based_color_quantization maker_ae_luminance_based_color_quantization(vec3 source_color,float levels,float strength){vec3 w=vec3(.2126,.7152,.0722);float y=max(dot(source_color,w),0.),n=max(1.,floor(levels+.5)-1.),v=floor(clamp(y,0.,1.)*n+.5)/n;return MakerAE_luminance_based_color_quantization(mix(source_color,source_color*v/max(y,1e-6),strength),v);\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_luminance_based_color_quantization({source_color},{levels},{strength}).color",
+    "luminance": "maker_ae_luminance_based_color_quantization({source_color},{levels},{strength}).luminance"
+  }
+}

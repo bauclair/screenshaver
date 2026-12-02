@@ -54,49 +54,46 @@ pub fn create_pre_policy_change_backup() -> Result<PathBuf, String> {
 fn verify_pre_policy_change_archive(path: &std::path::Path) -> Result<(), String> {
     use std::io::Read;
     let file = std::fs::File::open(path)
-        .map_err(|e| format!("Unable to reopen pre-policy-change backup: {}", e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.unable_to_reopen_pre_policy_change_backup_error"), &[("error", &e.to_string())]))?;
     let mut archive = zip::ZipArchive::new(file)
-        .map_err(|e| format!("Invalid pre-policy-change ZIP archive: {}", e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.invalid_pre_policy_change_zip_archive_error"), &[("error", &e.to_string())]))?;
     let mut payloads = std::collections::BTreeMap::<String, Vec<u8>>::new();
     let mut manifest_bytes = None;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)
-            .map_err(|e| format!("Unable to read backup ZIP entry {}: {}", index, e))?;
+            .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.unable_to_read_backup_zip_entry_index_error"), &[("index", &index.to_string()), ("error", &e.to_string())]))?;
         if entry.is_dir() { continue; }
         let name = entry.name().to_string();
         if !safe_archive_member(&name) {
-            return Err(format!("Unsafe backup ZIP entry: {}", name));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.unsafe_backup_zip_entry_name"), &[("name", &name.to_string())]));
         }
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes)
-            .map_err(|e| format!("Unable to read backup member {}: {}", name, e))?;
+            .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.unable_to_read_backup_member_name_error"), &[("name", &name.to_string()), ("error", &e.to_string())]))?;
         if name == "manifest.json" {
             if manifest_bytes.replace(bytes).is_some() {
-                return Err("Duplicate backup manifest".to_string());
+                return Err(crate::manage_localization::runtime_text_or_factory_english("backup.verify.duplicate_backup_manifest"));
             }
         } else if payloads.insert(name.clone(), bytes).is_some() {
-            return Err(format!("Duplicate backup member: {}", name));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.duplicate_backup_member_name"), &[("name", &name.to_string())]));
         }
     }
     let manifest_bytes = manifest_bytes
         .ok_or_else(|| "Backup is missing manifest.json".to_string())?;
     let manifest: RestoreManifest = serde_json::from_slice(&manifest_bytes)
-        .map_err(|e| format!("Unable to parse backup manifest: {}", e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.unable_to_parse_backup_manifest_error"), &[("error", &e.to_string())]))?;
     if !manifest.backup || manifest.format_version != 1 {
-        return Err("Archive is not a supported full backup".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("backup.verify.archive_is_not_a_supported_full_backup"));
     }
     if manifest.database_snapshot.as_deref() != Some("backup/screenshaver.db") {
-        return Err("Full backup is missing its database snapshot declaration".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("backup.verify.full_backup_is_missing_its_database_snapshot_declaration"));
     }
     // Export Format 1 records its own manifest schema identifier (currently 1),
     // which is distinct from the live SQLite schema revision (currently v004).
     // Comparing the two rejects every otherwise-valid full backup. The snapshot
     // itself is integrity-checked when export_data creates the archive.
     if manifest.database_schema_version != 1 {
-        return Err(format!(
-            "Unsupported backup manifest database schema identifier: {}",
-            manifest.database_schema_version
-        ));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.unsupported_backup_manifest_database_schema_identifier_version"), &[("version", &manifest.database_schema_version.to_string())]));
     }
     // Export Format 1 includes shader source payloads in its package digest,
     // but does not list those shader files individually in manifest.files.
@@ -105,16 +102,16 @@ fn verify_pre_policy_change_archive(path: &std::path::Path) -> Result<(), String
     // which covers every payload (including shader source files).
     for (name, integrity) in &manifest.files {
         let bytes = payloads.get(name)
-            .ok_or_else(|| format!("Missing backup payload: {}", name))?;
+            .ok_or_else(|| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.missing_backup_payload_name"), &[("name", &name.to_string())]))?;
         if sha256_hex(bytes) != integrity.sha256.to_ascii_lowercase() {
-            return Err(format!("Backup payload checksum mismatch: {}", name));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("backup.verify.backup_payload_checksum_mismatch_name"), &[("name", &name.to_string())]));
         }
     }
     if package_sha256(&payloads) != manifest.package_sha256.to_ascii_lowercase() {
-        return Err("Backup package checksum mismatch".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("backup.verify.backup_package_checksum_mismatch"));
     }
     if !payloads.contains_key("backup/screenshaver.db") {
-        return Err("Backup archive does not contain the SQLite snapshot".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("backup.verify.backup_archive_does_not_contain_the_sqlite_snapshot"));
     }
     Ok(())
 }

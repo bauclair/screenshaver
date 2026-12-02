@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.artistic_rendition.film_grain",
+  "name": "Film Grain",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A34242",
+  "terminal": false,
+  "description": "Adds procedural monochrome or colored grain to an incoming color.",
+  "uses": "Connect Source Color and route Color to Output Color or another color module. Set Grain Rate to zero for still grain.",
+  "notes": "Grain Size is measured in pixels. Grain Rate sets the number of grain patterns per second. Grain is strongest in midtones and preserves the input when Strength is zero.",
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(0.45)"
+    },
+    {
+      "id": "pixel_position",
+      "name": "Pixel Position",
+      "type": "vec2",
+      "default": "(maker_uv * max(u_resolution.y, 1.0) + 0.5 * u_resolution)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "size",
+      "name": "Grain Size",
+      "type": "float",
+      "default": 1.5,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "rate",
+      "name": "Grain Rate",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "colored",
+      "name": "Color Amount",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "float maker_art_film_grain_hash(vec3 key) {\n    vec3 p = fract(key * vec3(0.1031, 0.11369, 0.13787));\n    p += dot(p, p.yzx + 19.19);\n    return fract((p.x + p.y) * p.z);\n}\nvec3 maker_art_film_grain(vec3 color, vec2 pixels, float strength, float size, float rate, float colored) {\n    if (strength <= 0.0) return color;\n    vec2 cell = floor(pixels / max(size, 1.0));\n    float frame = rate > 0.0 ? floor(mod(max(u_time, 0.0) * rate, 8192.0)) : 0.0;\n    vec3 key = vec3(mod(cell, 4096.0), frame + 0.5);\n    float mono = maker_art_film_grain_hash(key) - maker_art_film_grain_hash(key + vec3(7.0, 13.0, 3.0));\n    vec3 noise = vec3(\n        mono,\n        maker_art_film_grain_hash(key + vec3(11.0, 5.0, 19.0)) - maker_art_film_grain_hash(key + vec3(3.0, 29.0, 2.0)),\n        maker_art_film_grain_hash(key + vec3(23.0, 7.0, 5.0)) - maker_art_film_grain_hash(key + vec3(17.0, 2.0, 31.0))\n    );\n    float luma = clamp(dot(color, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);\n    float response = 4.0 * luma * (1.0 - luma);\n    return max(color + strength * response * mix(vec3(mono), noise, clamp(colored, 0.0, 1.0)), vec3(0.0));\n}",
+  "glsl": "maker_art_film_grain({source_color},{pixel_position},{strength},{size},{rate},{colored})"
+}

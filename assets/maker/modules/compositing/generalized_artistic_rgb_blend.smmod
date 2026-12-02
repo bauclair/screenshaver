@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.generalized_artistic_rgb_blend",
+  "name": "Generalized Artistic RGB Blend",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Overlay, soft light, dodge, burn and hard light on bounded RGB.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "vec3",
+      "default": "vec3(.15,.4,.8)"
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "vec3",
+      "default": "vec3(.9,.3,.1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "blend",
+      "name": "Blend",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mode",
+      "name": "Mode",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAI_generalized_artistic_rgb_blend {vec3 color;};\nMakerAI_generalized_artistic_rgb_blend maker_ai_generalized_artistic_rgb_blend(vec3 color_a,vec3 color_b,float blend,float mode){vec3 a=clamp(color_a,0.,1.),b=clamp(color_b,0.,1.),c;int m=int(floor(mode+.5));if(m==0)c=mix(2.*a*b,1.-2.*(1.-a)*(1.-b),step(vec3(.5),a));else if(m==1)c=mix(a-(1.-2.*b)*a*(1.-a),a+(2.*b-1.)*(sqrt(a)-a),step(vec3(.5),b));else if(m==2)c=min(vec3(1),a/max(1.-b,vec3(.0001)));else if(m==3)c=1.-min(vec3(1),(1.-a)/max(b,vec3(.0001)));else c=mix(2.*a*b,1.-2.*(1.-a)*(1.-b),step(vec3(.5),b));return MakerAI_generalized_artistic_rgb_blend(mix(a,c,blend));\n}",
+  "glsl": "maker_ai_generalized_artistic_rgb_blend({color_a},{color_b},{blend},{mode}).color"
+}

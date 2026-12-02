@@ -201,6 +201,8 @@ pub struct AppDefaults {
     pub subtitle_placement: String,
     pub wallpaper_notifications: bool,
     pub lyrics_enabled: bool,
+    pub translate_lyrics: Option<String>,
+    pub show_original_lyrics: bool,
     pub rendered_fps: i64,
     pub anti_aliasing: String,
     pub dithering: String,
@@ -254,7 +256,7 @@ pub fn load_app_defaults() -> Result<AppDefaults, String> {
                  anti_aliasing,
                  dithering,
                  color_precision,
-                 render_scale
+                 render_scale, translate_lyrics, show_original_lyrics
              FROM app_defaults
              WHERE defaults_id = 1",
             [],
@@ -281,6 +283,8 @@ pub fn load_app_defaults() -> Result<AppDefaults, String> {
                             row.get(8)?,
                         render_scale:
                             row.get(9)?,
+                        translate_lyrics: row.get(10)?,
+                        show_original_lyrics: row.get::<_, i64>(11)? != 0,
                     }
                 )
             },
@@ -585,7 +589,9 @@ pub fn save_app_defaults(
                      anti_aliasing = ?7,
                      dithering = ?8,
                      color_precision = ?9,
-                     render_scale = ?10
+                     render_scale = ?10,
+                     translate_lyrics = ?11,
+                     show_original_lyrics = ?12
                  WHERE defaults_id = 1",
                 rusqlite::params![
                     defaults.show_splash,
@@ -598,6 +604,8 @@ pub fn save_app_defaults(
                     defaults.dithering,
                     defaults.color_precision,
                     defaults.render_scale,
+                    defaults.translate_lyrics,
+                    defaults.show_original_lyrics,
                 ],
             )
             .map_err(
@@ -1149,7 +1157,7 @@ fn parse_runtime_mode<'a>(
                 None
             } else {
                 Some(argument.parse::<i64>().ok().filter(|id| *id > 0)
-                    .ok_or_else(|| format!("{} Single mode has an invalid policy ID", target))?)
+                    .ok_or_else(|| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.invalid_single"), &[("target", &target.to_string())]))?)
             };
 
             Ok(ParsedRuntimeMode {
@@ -2032,11 +2040,11 @@ pub fn automatic_backup_due() -> Result<bool, String> {
 /// Repairs are atomic across all three independent runtime targets.
 pub fn repair_invalid_runtime_modes_at_startup() -> Result<Vec<String>, String> {
     let mut db = crate::open_database::open()
-        .map_err(|e| format!("Unable to open database for runtime fallback: {}", e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.open"), &[("error", &e.to_string())]))?;
     let tx = db.transaction()
-        .map_err(|e| format!("Unable to start runtime fallback transaction: {}", e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.begin"), &[("error", &e.to_string())]))?;
     let repairs = repair_invalid_runtime_modes_in_connection(&tx)?;
-    tx.commit().map_err(|e| format!("Unable to commit runtime fallbacks: {}", e))?;
+    tx.commit().map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.commit"), &[("error", &e.to_string())]))?;
     Ok(repairs)
 }
 
@@ -2054,7 +2062,7 @@ pub(crate) fn repair_invalid_runtime_modes_in_connection(
              FROM runtime_targets WHERE target = ?1",
             [target],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        ).map_err(|e| format!("Unable to read {} runtime mode: {}", target, e))?;
+        ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.read_mode"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
 
         let eligible_sql =
             "SELECT COUNT(*) FROM shader_policies p
@@ -2074,7 +2082,7 @@ pub(crate) fn repair_invalid_runtime_modes_in_connection(
                              WHERE pm.playlist_id = ?1 AND p.policy_target = ?2
                                AND s.file_status NOT IN ('missing', 'unreadable', 'invalid', 'rejected')",
                             rusqlite::params![id, target], |r| r.get(0),
-                        ).map_err(|e| format!("Unable to validate {} playlist: {}", target, e))?;
+                        ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.playlist"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
                         count == 0
                     }
                     _ => true,
@@ -2085,7 +2093,7 @@ pub(crate) fn repair_invalid_runtime_modes_in_connection(
                     Some(id) if id > 0 => {
                         let count: i64 = db.query_row(
                             eligible_sql, rusqlite::params![target, id], |r| r.get(0),
-                        ).map_err(|e| format!("Unable to validate {} Single policy: {}", target, e))?;
+                        ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.single"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
                         count == 0
                     }
                     _ => true,
@@ -2095,10 +2103,10 @@ pub(crate) fn repair_invalid_runtime_modes_in_connection(
                 let count: i64 = db.query_row(
                     eligible_sql, rusqlite::params![target, Option::<i64>::None],
                     |r| r.get(0),
-                ).map_err(|e| format!("Unable to validate {} rotation policies: {}", target, e))?;
+                ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.rotation"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
                 count == 0
             }
-            other => return Err(format!("Unsupported {} rendering mode '{}'", target, other)),
+            other => return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.mode"), &[("target", &target.to_string()), ("mode", &other.to_string())])),
         };
         if !invalid { continue; }
 
@@ -2114,15 +2122,15 @@ pub(crate) fn repair_invalid_runtime_modes_in_connection(
                AND s.file_status NOT IN ('missing', 'unreadable', 'invalid', 'rejected')
              ORDER BY p.policy_id LIMIT 1",
             [target], |r| r.get(0),
-        ).map_err(|e| format!("Protected {} default.glsl policy unavailable: {}", target, e))?;
+        ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.protected"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
 
         let changed = db.execute(
             "UPDATE runtime_targets SET display_mode='single', interval_seconds=NULL,
              single_policy_id=?1, playlist_id=NULL WHERE target=?2",
             rusqlite::params![fallback_id, target],
-        ).map_err(|e| format!("Unable to repair {} runtime mode: {}", target, e))?;
+        ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.repair"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
         if changed != 1 {
-            return Err(format!("Expected one {} runtime target row; updated {}", target, changed));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.row_count"), &[("target", &target.to_string()), ("count", &changed.to_string())]));
         }
         repairs.push(format!("{}: {} -> single:{} (default.glsl)", target, mode, fallback_id));
     }
@@ -2135,11 +2143,11 @@ pub(crate) fn repair_invalid_runtime_modes_in_connection(
 fn validated_save_mode(target: &str, requested: &str) -> Result<String, String> {
     let mode = parse_runtime_mode(target, requested)?;
     let db = crate::open_database::open()
-        .map_err(|e| format!("Unable to validate {} rendering selection: {}", target, e))?;
+        .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.selection"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
     let invalid = match mode.display_mode {
         "playlist" => {
             let playlist_id = mode.playlist_id.ok_or_else(||
-                format!("{} Playlist selection has no playlist ID", target))?;
+                crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.playlist_id"), &[("target", &target.to_string())]))?;
             let eligible: i64 = db.query_row(
                 "SELECT COUNT(*) FROM playlist_members pm
                  JOIN shader_policies p ON p.policy_id = pm.policy_id
@@ -2148,7 +2156,7 @@ fn validated_save_mode(target: &str, requested: &str) -> Result<String, String> 
                  WHERE pm.playlist_id = ?1 AND p.policy_target = ?2
                    AND s.file_status NOT IN ('missing', 'unreadable', 'invalid', 'rejected')",
                 rusqlite::params![playlist_id, target], |r| r.get(0),
-            ).map_err(|e| format!("Unable to validate {} playlist: {}", target, e))?;
+            ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.playlist"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
             eligible == 0
         }
         "single" => {
@@ -2160,7 +2168,7 @@ fn validated_save_mode(target: &str, requested: &str) -> Result<String, String> 
                          WHERE p.policy_id = ?1 AND p.policy_target = ?2
                            AND s.file_status NOT IN ('missing', 'unreadable', 'invalid', 'rejected')",
                         rusqlite::params![id, target], |r| r.get(0),
-                    ).map_err(|e| format!("Unable to validate {} Single policy: {}", target, e))?;
+                    ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.single"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
                     eligible == 0
                 }
                 None => true,
@@ -2173,7 +2181,7 @@ fn validated_save_mode(target: &str, requested: &str) -> Result<String, String> 
                  WHERE p.policy_target = ?1
                    AND s.file_status NOT IN ('missing', 'unreadable', 'invalid', 'rejected')",
                 [target], |r| r.get(0),
-            ).map_err(|e| format!("Unable to validate {} rotation policies: {}", target, e))?;
+            ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("runtime.selection.rotation"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
             eligible == 0
         }
         _ => false,

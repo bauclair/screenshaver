@@ -139,7 +139,7 @@ impl QbeField {
                 crate::manage_localization::runtime_text("qbe.field.audiovisual_effect"),
 
             Self::AudioMotionEffect =>
-                "Audio Motion Effect".to_string(),
+                crate::manage_localization::runtime_text_or_factory_english("qbe.field.audio_motion_effect"),
 
             Self::BloomFrequencyInvert =>
                 crate::manage_localization::runtime_text("qbe.field.invert_frequency_mapping"),
@@ -973,7 +973,7 @@ impl QbeParseError {
                 ),
 
             Self::InvalidAudioMotionEffect(value) =>
-                format!("Invalid Audio Motion Effect: {}", value),
+                crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("qbe.error.invalid_audio_motion_effect"), &[("value", value.as_str())]),
 
             Self::InvalidBloomMode(value) =>
                 crate::manage_localization::runtime_text_with_params(

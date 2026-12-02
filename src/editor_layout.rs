@@ -24,19 +24,24 @@ const EDIT_WINDOW_REFERENCE_WIDTH: f32 =
     645.0;
 
 pub(crate) const EDIT_WINDOW_REFERENCE_HEIGHT_PIXELS: f32 =
-    692.0;
+    720.0;
 
 pub(crate) const EDIT_WINDOW_REFERENCE_DISPLAY_HEIGHT: f32 =
     1080.0;
 
 pub(crate) const EDIT_WINDOW_SCALE_MIN: f32 =
-    0.80;
+    0.85;
 
 pub(crate) const EDIT_WINDOW_SCALE_MAX: f32 =
-    1.80;
+    1.25;
 
 const EDIT_TABBED_CONTENT_HEIGHT: f32 =
     367.0;
+
+// The dock occupies the full 720-pixel SDL client height. Give its extra
+// vertical space to policy and playlist lists, not to other tab controls.
+const EDIT_DOCK_EXTRA_LIST_HEIGHT: f32 =
+    EDIT_WINDOW_REFERENCE_HEIGHT_PIXELS - 692.0;
 
 pub const STARTING_OFFSET_MIN: f32 =
     0.0;
@@ -329,6 +334,8 @@ pub struct ControlConfiguration {
     pub windowshader_enabled: bool,
     pub notifications: bool,
     pub lyrics_enabled: bool,
+    pub translate_lyrics: Option<String>,
+    pub show_original_lyrics: bool,
     pub wallpaper_display_format:
         crate::manage_configuration::WallpaperDisplayFormat,
     pub windowshader_display: String,
@@ -433,7 +440,7 @@ impl ControlConfiguration {
             screensaver_single_policy_name,
             screensaver_playlist_id,
             screensaver_playlist_name,
-            screensaver_idle_timeout_value: screensaver_defaults.as_ref().and_then(|d| d.idle_timeout_value).unwrap_or(10),
+            screensaver_idle_timeout_value: screensaver_defaults.as_ref().and_then(|d| d.idle_timeout_value).unwrap_or(5),
             screensaver_idle_timeout_unit: screensaver_defaults.as_ref().and_then(|d| d.idle_timeout_unit.clone()).unwrap_or_else(|| "minutes".to_string()),
             screensaver_animation_speed: screensaver_defaults.as_ref().map(|d| d.animation_speed).unwrap_or(1.0),
             screensaver_global_texture: target_texture(
@@ -453,12 +460,14 @@ impl ControlConfiguration {
             windowshader_single_policy_name,
             windowshader_playlist_id,
             windowshader_playlist_name: playlist_name_for_id(windowshader_playlist_id),
-            windowshader_animation_speed: windowshader_defaults.as_ref().map(|d| d.animation_speed).unwrap_or(0.03),
+            windowshader_animation_speed: windowshader_defaults.as_ref().map(|d| d.animation_speed).unwrap_or(0.30),
             windowshader_global_texture: target_texture(windowshader_defaults.as_ref(), "random".to_string()),
             windowshader_texture_primitives: windowshader_defaults.as_ref().map(|d| d.texture_primitives).unwrap_or(64),
             windowshader_global_palette: target_palette(windowshader_defaults.as_ref(), "random".to_string()),
             notifications: app_defaults.as_ref().map(|d| d.wallpaper_notifications).unwrap_or(config.wallpaper.notifications),
             lyrics_enabled: app_defaults.as_ref().map(|d| d.lyrics_enabled).unwrap_or(config.lyrics_enabled),
+            translate_lyrics: app_defaults.as_ref().map(|d| d.translate_lyrics.clone()).unwrap_or_else(|| config.translate_lyrics.clone()),
+            show_original_lyrics: app_defaults.as_ref().map(|d| d.show_original_lyrics).unwrap_or(config.show_original_lyrics),
             // Legacy presentation compatibility until the independent target editor lands.
             // Schema v004 no longer stores this field in app_defaults.
             wallpaper_display_format: config.wallpaper_display_format,
@@ -1654,6 +1663,9 @@ impl EditWindowOverlay {
         let context =
             egui::Context::default();
 
+        configure_editor_fonts(&context, "EFFECTS");
+
+
 
         #[cfg(debug_assertions)]
         {
@@ -2533,13 +2545,8 @@ impl EditWindowOverlay {
             );
 
 
-        let resolution_scale =
-            (screen_size_points.y
-                / EDIT_WINDOW_REFERENCE_DISPLAY_HEIGHT)
-                .clamp(
-                    EDIT_WINDOW_SCALE_MIN,
-                    EDIT_WINDOW_SCALE_MAX,
-                );
+        // The dock does not rescale when the canvas/window width changes.
+        let resolution_scale = 1.0_f32;
 
 
         editor_theme::configure_editor_style(
@@ -2564,10 +2571,10 @@ impl EditWindowOverlay {
         let available_size =
             egui::vec2(
                 (screen_size_points.x
-                    - 24.0 * resolution_scale)
+                    - 0.0 * resolution_scale)
                     .max(320.0),
                 (screen_size_points.y
-                    - 24.0 * resolution_scale)
+                    - 0.0 * resolution_scale)
                     .max(320.0),
             );
 
@@ -2585,38 +2592,13 @@ impl EditWindowOverlay {
         let maximum_size =
             initial_size;
 
-        let centered_position =
-            egui::pos2(
-                ((screen_size_points.x - initial_size.x) * 0.5)
-                    .max(0.0),
-                ((screen_size_points.y - initial_size.y) * 0.5)
-                    .max(0.0),
-            );
-
-        let maximum_window_x =
-            (screen_size_points.x - initial_size.x)
-                .max(0.0);
-
-        let maximum_window_y =
-            (screen_size_points.y - initial_size.y)
-                .max(0.0);
-
-        let initial_position =
-            self.window_position
-                .unwrap_or(
-                    centered_position
-                );
-
+        // Dock foundation: anchor the existing editor at the left edge.
+        // The shader canvas will receive its own viewport in the next batch.
+        // Do not restore a previously floating editor position.
         let initial_position =
             egui::pos2(
-                initial_position.x.clamp(
-                    0.0,
-                    maximum_window_x,
-                ),
-                initial_position.y.clamp(
-                    0.0,
-                    maximum_window_y,
-                ),
+                0.0,
+                0.0,
             );
 
         let mut observed_window_position:
@@ -3157,7 +3139,7 @@ impl EditWindowOverlay {
 
 
         let editor_title =
-            crate::manage_localization::runtime_text("editor.screenshaver_control_center_esc_or_q_to_exit");
+            crate::manage_localization::runtime_text("edit.control_center");
 
 
         let bulk_edit_mode =
@@ -3402,50 +3384,38 @@ impl EditWindowOverlay {
             };
 
 
+        crate::nested_tabs::expire_language_preview(&self.context);
         let full_output =
             self.context.run(
                 raw_input,
                 |context| {
-                    let initial_rect =
-                        egui::Rect::from_min_size(
-                            initial_position,
-                            initial_size,
-                        );
-
+                    crate::nested_tabs::draw_language_dialogs(context);
+                    // A SidePanel owns the complete client height. Unlike an
+                    // egui Window, it never shrink-wraps to its tab contents.
                     let main_window_response =
-                        egui::Window::new(
-                            &editor_title
-                        )
-                    .open(
-                        &mut window_open
-                    )
-                    .default_open(
-                        true
-                    )
-                    .collapsible(
-                        false
-                    )
-                    .default_rect(
-                        initial_rect
-                    )
-                    .current_pos(
-                        initial_position
-                    )
-                    .min_size(
-                        minimum_size
-                    )
-                    .max_size(
-                        maximum_size
-                    )
-                    .constrain_to(
-                        screen_rect
-                    )
-                    .resizable(
-                        false
-                    )
-                    .show(
-                        context,
-                        |ui| {
+                        egui::SidePanel::left("screenshaver_control_center_dock")
+                            .resizable(false)
+                            .exact_width(665.0 * resolution_scale)
+                            .frame(
+                                egui::Frame::side_top_panel(&context.style())
+                                    .inner_margin(egui::Margin::same(8))
+                            )
+                            .show(context, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(&editor_title).heading());
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.small_button("✕").clicked() {
+                                                crate::nested_tabs::cancel_language_preview(context);
+                                                self.close_requested = true;
+                                            }
+                                            if ui.small_button("🌐 EN").on_hover_text("Language / Langue / Idioma").clicked() {
+                                                crate::nested_tabs::open_language_recovery(context);
+                                            }
+                                        },
+                                    );
+                                });
                             ui.set_enabled(
                                 pending_confirmation
                                     .is_none()
@@ -3680,7 +3650,10 @@ impl EditWindowOverlay {
                                 ui,
                                 |ui| {
                                     ui.set_min_height(
-                                        EDIT_TABBED_CONTENT_HEIGHT
+                                        (EDIT_TABBED_CONTENT_HEIGHT
+                                            + if matches!(active_tab, EditorTab::Policies | EditorTab::Playlists) {
+                                                EDIT_DOCK_EXTRA_LIST_HEIGHT
+                                            } else { 0.0 })
                                             * resolution_scale
                                     );
 
@@ -4020,17 +3993,8 @@ impl EditWindowOverlay {
                         }
                     );
 
-                    if let Some(main_window_response) =
-                        main_window_response
-                    {
-                        observed_window_position =
-                            Some(
-                                main_window_response
-                                    .response
-                                    .rect
-                                    .min
-                            );
-                    }
+                    observed_window_position =
+                        Some(main_window_response.response.rect.min);
 
                     draw_policy_confirmation_modal(
                         context,
@@ -4935,6 +4899,7 @@ impl EditWindowOverlay {
         &mut self,
     ) {
 
+        crate::nested_tabs::cancel_language_preview(&self.context);
         self.commit_window_position();
 
         self.close_requested =
@@ -6550,10 +6515,10 @@ fn draw_policies_tab(
     pending_playlist_add_policy: &mut Option<PendingPlaylistAddPolicy>,
 ) {
     ui.horizontal(|ui| {
-        if ui.button("Manage Policies").clicked() {
+        if ui.button(crate::manage_localization::runtime_text("editor.status.manage_policies")).clicked() {
             *manage_requested = true;
         }
-        if ui.button("Add to Playlist").clicked() {
+        if ui.button(crate::manage_localization::runtime_text("editor.add_to_playlist_2")).clicked() {
             // Only checked policies in the current QBE result may transfer.
             let visible_ids: std::collections::HashSet<i64> = policy_rows.iter()
                 .filter(|row| qbe_policy_ids.as_ref()
@@ -6919,6 +6884,14 @@ fn draw_policies_tab(
             18.0 * metrics.scale
         );
 
+    // Use the remaining height of the full-height SidePanel instead of the
+    // old fixed 270-pixel policy-list limit. Keep the QBE controls immediately
+    // below the table visible and leave room for their vertical layout.
+    // This is measured every frame, so Mango window-size changes are honored.
+    let policy_list_height =
+        (ui.available_height() - 100.0 * metrics.scale)
+            .max((270.0 + EDIT_DOCK_EXTRA_LIST_HEIGHT) * metrics.scale);
+
     egui::ScrollArea::vertical()
         .auto_shrink(
             [
@@ -6926,9 +6899,7 @@ fn draw_policies_tab(
                 false,
             ]
         )
-        .max_height(
-            270.0 * metrics.scale
-        )
+        .max_height(policy_list_height)
         .show(
             ui,
             |ui| {
@@ -7713,14 +7684,14 @@ fn draw_manage_assignments_modal(
     let mut apply = false;
     const SHADER_WIDTH: f32 = 290.0;
     const TARGET_WIDTH: f32 = 132.0;
-    egui::Window::new("Manage Shader Policies")
+    egui::Window::new(crate::manage_localization::runtime_text("editor.policy_assignments.title"))
         .id(egui::Id::new("manage_shader_policies_modal"))
         .collapsible(false).resizable(true).default_width(900.0).min_width(850.0)
         .show(context, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Filter filenames:");
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.filter"));
                 ui.text_edit_singleline(filter);
-                ui.checkbox(missing_only, "Only shaders with no policies");
+                ui.checkbox(missing_only, crate::manage_localization::runtime_text("editor.policy_assignments.missing_only"));
             });
             ui.separator();
             egui::ScrollArea::vertical().max_height(390.0).show(ui, |ui| {
@@ -7728,13 +7699,13 @@ fn draw_manage_assignments_modal(
                     .num_columns(5).spacing([12.0, 5.0]).striped(true).show(ui, |ui| {
                         ui.allocate_ui_with_layout(egui::vec2(SHADER_WIDTH, 22.0),
                             egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new("Shader").strong());
+                                ui.label(egui::RichText::new(crate::manage_localization::runtime_text("import.object_type.shader")).strong());
                             });
-                        for (index, title) in ["Screensaver", "Wallpaper", "Windowshader", "Unassigned"].iter().enumerate() {
+                        for (index, title) in [crate::manage_localization::runtime_text("target.screensaver"), crate::manage_localization::runtime_text("target.wallpaper"), crate::manage_localization::runtime_text("target.windowshader"), crate::manage_localization::runtime_text("target.unassigned")].into_iter().enumerate() {
                             let mut all_selected = rows.iter().all(|row| row.selected[index]);
                             ui.allocate_ui_with_layout(egui::vec2(TARGET_WIDTH, 22.0),
                                 egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                    if ui.checkbox(&mut all_selected, *title).changed() {
+                                    if ui.checkbox(&mut all_selected, title).changed() {
                                         for row in rows.iter_mut() { row.set_target(index, all_selected); }
                                     }
                                 });
@@ -7747,13 +7718,13 @@ fn draw_manage_assignments_modal(
                             ui.allocate_ui_with_layout(egui::vec2(SHADER_WIDTH, 22.0),
                                 egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                     if row.has_no_policies {
-                                        ui.label(egui::RichText::new(format!("{}  [New — No Policies]", row.filename))
+                                        ui.label(egui::RichText::new(editor_runtime_text_with_values("editor.policy_assignments.new_filename", &[row.filename.clone()]))
                                             .strong().color(egui::Color32::from_rgb(255, 190, 75)))
-                                            .on_hover_text("New shader: no existing policies");
+                                            .on_hover_text(crate::manage_localization::runtime_text("editor.policy_assignments.new_tooltip"));
                                     } else if row.existing[3] {
                                         ui.label(egui::RichText::new(&row.filename)
                                             .strong().color(egui::Color32::from_rgb(128, 0, 128)))
-                                            .on_hover_text("Shader has an existing Unassigned policy");
+                                            .on_hover_text(crate::manage_localization::runtime_text("editor.policy_assignments.unassigned_tooltip"));
                                     } else {
                                         ui.label(&row.filename).on_hover_text(&row.filename);
                                     }
@@ -7773,13 +7744,13 @@ fn draw_manage_assignments_modal(
             });
             let counts = crate::assign_shader_policies::assignment_change_counts(rows);
             ui.separator();
-            ui.label(format!("Staged changes: {} policies added, {} policies deleted.",
-                counts.additions(), counts.deletions()));
+            ui.label(editor_runtime_text_with_values("editor.policy_assignments.staged",
+                &[counts.additions().to_string(), counts.deletions().to_string()]));
             ui.horizontal(|ui| {
-                if ui.add_enabled(counts.has_changes(), egui::Button::new("Review Changes…")).clicked() {
+                if ui.add_enabled(counts.has_changes(), egui::Button::new(crate::manage_localization::runtime_text("editor.policy_assignments.review"))).clicked() {
                     review = true;
                 }
-                if ui.button("Cancel / Close").clicked() { cancel = true; }
+                if ui.button(crate::manage_localization::runtime_text("editor.policy_assignments.cancel_close")).clicked() { cancel = true; }
             });
         });
     if cancel { *confirmation_open = false; }
@@ -7787,36 +7758,36 @@ fn draw_manage_assignments_modal(
     if *confirmation_open && !cancel {
         let mut back = false;
         let mut discard = false;
-        egui::Window::new("Confirm Shader Policy Changes")
+        egui::Window::new(crate::manage_localization::runtime_text("editor.policy_assignments.confirm_title"))
             .id(egui::Id::new("manage_shader_policies_confirmation"))
             .collapsible(false).resizable(false).default_width(530.0)
             .show(context, |ui| {
                 let counts = crate::assign_shader_policies::assignment_change_counts(rows);
-                ui.label("Review the number of policy records that would be affected:");
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.review_counts"));
                 ui.add_space(8.0);
                 egui::Grid::new("policy_change_confirmation_counts")
                     .num_columns(3).spacing([24.0, 7.0]).striped(true).show(ui, |ui| {
-                        ui.strong("Policy Target"); ui.strong("Added"); ui.strong("Deleted"); ui.end_row();
-                        for (i, name) in ["Screensaver", "Wallpaper", "Windowshader", "Unassigned"].iter().enumerate() {
-                            ui.label(*name);
+                        ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.target")); ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.added")); ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.deleted")); ui.end_row();
+                        for (i, name) in [crate::manage_localization::runtime_text("target.screensaver"), crate::manage_localization::runtime_text("target.wallpaper"), crate::manage_localization::runtime_text("target.windowshader"), crate::manage_localization::runtime_text("target.unassigned")].into_iter().enumerate() {
+                            ui.label(name);
                             ui.label(counts.added[i].to_string());
                             ui.label(counts.deleted[i].to_string());
                             ui.end_row();
                         }
-                        ui.strong("Total");
+                        ui.strong(crate::manage_localization::runtime_text("editor.policy_assignments.total"));
                         ui.strong(counts.additions().to_string());
                         ui.strong(counts.deletions().to_string());
                         ui.end_row();
                     });
                 ui.add_space(10.0);
-                ui.label("Before any changes, Screenshaver must create and verify a full backup.");
-                ui.label("Deleted policies permanently lose their settings, playlist memberships, and runtime assignments. A full restore remains available.");
-                ui.label("Physical shader files will not be deleted.");
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.backup_required"));
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.deletion_warning"));
+                ui.label(crate::manage_localization::runtime_text("editor.policy_assignments.files_preserved"));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Back to Selection").clicked() { back = true; }
-                    if ui.add_enabled(counts.has_changes(), egui::Button::new("Confirm and Apply")).clicked() { apply = true; }
-                    if ui.button("Cancel / Close").clicked() { discard = true; }
+                    if ui.button(crate::manage_localization::runtime_text("editor.policy_assignments.back")).clicked() { back = true; }
+                    if ui.add_enabled(counts.has_changes(), egui::Button::new(crate::manage_localization::runtime_text("editor.policy_assignments.apply"))).clicked() { apply = true; }
+                    if ui.button(crate::manage_localization::runtime_text("editor.policy_assignments.cancel_close")).clicked() { discard = true; }
                 });
             });
         if back { *confirmation_open = false; }
@@ -10047,7 +10018,7 @@ fn draw_playlist_add_policy_modal(
     let mut cancel = false;
     // The selection is stored independently of the visible filtered rows.
     // Existing memberships remain checked and cannot be removed here.
-    egui::Window::new(if add.playlist_id.is_some() { "Add Policies to Playlist" } else { "New Playlist" })
+    egui::Window::new(if add.playlist_id.is_some() { crate::manage_localization::runtime_text("editor.playlist_assignment.title") } else { crate::manage_localization::runtime_text("editor.playlist_assignment.new") })
         .id(egui::Id::new("editor_add_policy_to_playlist"))
         .order(egui::Order::Foreground)
         .collapsible(false)
@@ -10059,9 +10030,9 @@ fn draw_playlist_add_policy_modal(
             if add.choose_destination {
                 let mut create_new = add.playlist_id.is_none();
                 ui.horizontal(|ui| {
-                    ui.label("Destination:");
-                    ui.radio_value(&mut create_new, true, "New Playlist");
-                    ui.radio_value(&mut create_new, false, "Existing Playlist");
+                    ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.destination"));
+                    ui.radio_value(&mut create_new, true, crate::manage_localization::runtime_text("editor.playlist_assignment.new"));
+                    ui.radio_value(&mut create_new, false, crate::manage_localization::runtime_text("editor.playlist_assignment.existing"));
                 });
                 if create_new && add.playlist_id.is_some() {
                     add.playlist_id = None;
@@ -10085,8 +10056,8 @@ fn draw_playlist_add_policy_modal(
                             let previous_id = add.playlist_id;
                             egui::ComboBox::from_id_source("playlist_add_destination")
                                 .selected_text(if add.playlist_id.is_some() {
-                                    add.playlist_name.as_str()
-                                } else { "Select a playlist" })
+                                    add.playlist_name.clone()
+                                } else { crate::manage_localization::runtime_text("editor.playlist_assignment.select") })
                                 .show_ui(ui, |ui| {
                                     for playlist in &playlists {
                                         if ui.selectable_value(&mut add.playlist_id,
@@ -10119,7 +10090,7 @@ fn draw_playlist_add_policy_modal(
                 ui.separator();
             }
             ui.horizontal(|ui| {
-                ui.label("Playlist Name:");
+                ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.name"));
                 if add.playlist_id.is_some() {
                     ui.add_enabled(false, egui::TextEdit::singleline(&mut add.playlist_name).desired_width(360.0));
                 } else if ui.add(egui::TextEdit::singleline(&mut add.playlist_name).desired_width(360.0)).changed() {
@@ -10128,15 +10099,15 @@ fn draw_playlist_add_policy_modal(
             });
             if add.playlist_id.is_none() {
                 ui.horizontal(|ui| {
-                    ui.label("Description (optional):");
+                    ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.description"));
                     ui.text_edit_singleline(&mut add.description);
                 });
             }
             ui.separator();
             ui.horizontal(|ui| {
-                ui.label("Filter policy names / shader filenames:");
+                ui.label(crate::manage_localization::runtime_text("editor.playlist_assignment.filter"));
                 ui.text_edit_singleline(&mut add.filter);
-                ui.checkbox(&mut add.available_only, "Only policies not in playlist");
+                ui.checkbox(&mut add.available_only, crate::manage_localization::runtime_text("editor.playlist_assignment.not_in_playlist"));
             });
             let filter_lower = add.filter.to_lowercase();
             let visible: Vec<&PolicyDisplayRow> = policy_rows.iter().filter(|row| {
@@ -10151,7 +10122,7 @@ fn draw_playlist_add_policy_modal(
             let all_checked = !eligible.is_empty()
                 && eligible.iter().all(|id| add.selected_ids.contains(id));
             ui.separator();
-            ui.label(format!("Showing {} of {} policies", visible.len(), policy_rows.len()));
+            ui.label(editor_runtime_text_with_values("editor.playlist_assignment.showing", &[visible.len().to_string(), policy_rows.len().to_string()]));
             ui.separator();
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 egui::Grid::new("playlist_add_policies_grid")
@@ -10159,14 +10130,14 @@ fn draw_playlist_add_policy_modal(
                         let mut select_all = all_checked;
                         if ui.add_enabled(!eligible.is_empty(),
                             egui::Checkbox::new(&mut select_all, ""))
-                            .on_hover_text("Select or clear all available policies matching the current filter")
+                            .on_hover_text(crate::manage_localization::runtime_text("editor.playlist_assignment.toggle_visible"))
                             .changed() {
                             for id in &eligible {
                                 if select_all { add.selected_ids.insert(*id); }
                                 else { add.selected_ids.remove(id); }
                             }
                         }
-                        ui.strong("Policy / Shader"); ui.strong("Target"); ui.end_row();
+                        ui.strong(crate::manage_localization::runtime_text("editor.playlist_assignment.policy_shader")); ui.strong("Target"); ui.end_row();
                         for row in &visible {
                             let existing = add.existing_ids.contains(&row.policy_id);
                             let mut checked = add.selected_ids.contains(&row.policy_id);
@@ -10176,16 +10147,16 @@ fn draw_playlist_add_policy_modal(
                                 else { add.selected_ids.remove(&row.policy_id); }
                             }
                             let label = if existing {
-                                format!("{} — {}  [Already in playlist]", row.policy_key, row.filename)
+                                editor_runtime_text_with_values("editor.playlist_assignment.already_member", &[row.policy_key.to_string(), row.filename.to_string()])
                             } else {
                                 format!("{} — {}", row.policy_key, row.filename)
                             };
                             ui.label(label).on_hover_text(&row.full_path);
                             ui.label(match row.policy_target {
-                                PolicyTarget::Screensaver => "Screensaver",
-                                PolicyTarget::Wallpaper => "Wallpaper",
-                                PolicyTarget::Windowshader => "Windowshader",
-                                PolicyTarget::Unassigned => "Unassigned",
+                                PolicyTarget::Screensaver => crate::manage_localization::runtime_text("target.screensaver"),
+                                PolicyTarget::Wallpaper => crate::manage_localization::runtime_text("target.wallpaper"),
+                                PolicyTarget::Windowshader => crate::manage_localization::runtime_text("target.windowshader"),
+                                PolicyTarget::Unassigned => crate::manage_localization::runtime_text("target.unassigned"),
                             });
                             ui.end_row();
                         }
@@ -10193,18 +10164,17 @@ fn draw_playlist_add_policy_modal(
             });
             let pending = add.selected_ids.difference(&add.existing_ids).count();
             ui.separator();
-            ui.label(format!("{} existing members; {} new policies selected",
-                add.existing_ids.len(), pending));
+            ui.label(editor_runtime_text_with_values("editor.playlist_assignment.member_counts", &[add.existing_ids.len().to_string(), pending.to_string()]));
             if !add.validation_message.is_empty() {
                 ui.colored_label(egui::Color32::LIGHT_RED, &add.validation_message);
             }
             ui.horizontal(|ui| {
                 let creating = add.playlist_id.is_none();
                 let enabled = if creating { !add.playlist_name.trim().is_empty() } else { pending > 0 };
-                let button_text = if creating { "Create New Playlist" } else { "Add Selected Policies" };
+                let button_text = if creating { crate::manage_localization::runtime_text("editor.playlist_assignment.create") } else { crate::manage_localization::runtime_text("editor.playlist_assignment.apply") };
                 if ui.add_enabled(enabled, egui::Button::new(button_text))
                     .clicked() { apply = true; }
-                if ui.button("Cancel").clicked() { cancel = true; }
+                if ui.button(crate::manage_localization::runtime_text("common.cancel")).clicked() { cancel = true; }
             });
         });
 
@@ -10218,8 +10188,7 @@ fn draw_playlist_add_policy_modal(
             match crate::manage_playlists::add_policies(playlist_id, &policy_ids) {
                 Ok(result) => {
                     if let Some(id) = policy_ids.last() { *selected_playlist_policy_id = Some(*id); }
-                    *status_message = format!("Added {} policies to playlist ({} already present).",
-                        result.added, result.skipped_existing);
+                    *status_message = editor_runtime_text_with_values("editor.playlist_assignment.added", &[result.added.to_string(), result.skipped_existing.to_string()]);
                     *pending_add = None;
                 }
                 Err(error) => { add.validation_message = error; }
@@ -10232,8 +10201,7 @@ fn draw_playlist_add_policy_modal(
                 Ok(playlist_id) => {
                     *selected_playlist_id = Some(playlist_id);
                     *selected_playlist_policy_id = policy_ids.last().copied();
-                    *status_message = format!("Created playlist '{}' with {} policies.",
-                        add.playlist_name.trim(), policy_ids.len());
+                    *status_message = editor_runtime_text_with_values("editor.playlist_assignment.created", &[add.playlist_name.trim().to_owned(), policy_ids.len().to_string()]);
                     *pending_add = None;
                 }
                 Err(error) => { add.validation_message = error; }
@@ -13504,3 +13472,89 @@ fn egui_pointer_button(
 }
 
 
+
+
+/// Shared font configuration for both egui editors.
+pub(crate) fn configure_editor_fonts(context: &egui::Context, diagnostic: &str) {
+    // Keep egui's built-in fonts first. Select additional faces by actual
+    // catalog glyph coverage, not just Fontconfig's language preference.
+    let mut fonts = egui::FontDefinitions::default();
+    let mut seen = std::collections::HashSet::<(String, u32)>::new();
+    let mut covered = std::collections::HashSet::<u32>::new();
+    for &(code, _, native, _, _) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {
+        let language = match code {
+            "zh-Hans" => "zh-cn",
+            "zh-Hant" => "zh-tw",
+            other => other,
+        };
+        let mut required: Vec<u32> = native.chars()
+            .filter(|c| !c.is_ascii() && !c.is_whitespace() && !c.is_control())
+            .map(|c| c as u32).collect();
+        required.sort_unstable();
+        required.dedup();
+        required.retain(|c| !covered.contains(c));
+        if required.is_empty() { continue; }
+        let charset = required.iter().map(|c| format!("{c:x}"))
+            .collect::<Vec<_>>().join(" ");
+        let pattern = format!("sans-serif:lang={language}:charset={charset}");
+        let output = match std::process::Command::new("fc-match")
+            .args(["-s", "-f", "%{file}\t%{index}\t%{charset}\n", &pattern]).output() {
+            Ok(output) if output.status.success() => output,
+            Ok(output) => {
+                eprintln!("[{diagnostic} FONT] Fontconfig failed for {code}: {}", String::from_utf8_lossy(&output.stderr));
+                continue;
+            }
+            Err(error) => {
+                eprintln!("[{diagnostic} FONT] Unable to run fc-match for {code}: {error}");
+                continue;
+            }
+        };
+        let result = String::from_utf8_lossy(&output.stdout);
+        for line in result.lines() {
+            let mut fields = line.splitn(3, '\t');
+            let (Some(path), Some(index), Some(charset)) = (fields.next(), fields.next(), fields.next()) else { continue; };
+            let Ok(index) = index.parse::<u32>() else { continue; };
+            // Named variable-font instances encode extra bits in the index;
+            // egui expects the actual collection face index.
+            let index = index & 0xffff;
+            let ranges: Vec<(u32, u32)> = charset.split_whitespace().filter_map(|range| {
+                let (lo, hi) = range.split_once('-').unwrap_or((range, range));
+                Some((u32::from_str_radix(lo, 16).ok()?, u32::from_str_radix(hi, 16).ok()?))
+            }).collect();
+            let contains = |c: u32| ranges.iter().any(|&(lo, hi)| lo <= c && c <= hi);
+            if !required.iter().any(|&c| contains(c)) { continue; }
+            if !seen.contains(&(path.to_owned(), index)) {
+                let bytes = match std::fs::read(path) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        eprintln!("[{diagnostic} FONT] Cannot read {path}: {error}");
+                        continue;
+                    }
+                };
+                // Only register sfnt fonts/collections, not bitmap fonts.
+                if ![b"\x00\x01\x00\x00", b"OTTO", b"ttcf", b"true"].iter().any(|magic| bytes.starts_with(*magic)) {
+                    continue;
+                }
+                let name = format!("screenshaver-fallback-{}", seen.len());
+                let mut data = egui::FontData::from_owned(bytes);
+                data.index = index;
+                fonts.font_data.insert(name.clone(), data.into());
+                for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                    fonts.families.entry(family).or_default().push(name.clone());
+                }
+                seen.insert((path.to_owned(), index));
+                eprintln!("[{diagnostic} FONT] Registered {code}: {path} face={index}");
+            }
+            // Only catalog codepoints are needed for cross-language reuse.
+            for &(_, _, label, _, _) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {
+                covered.extend(label.chars().map(|c| c as u32).filter(|&c| contains(c)));
+            }
+            required.retain(|c| !covered.contains(c));
+            if required.is_empty() { break; }
+        }
+        if !required.is_empty() {
+            eprintln!("[{diagnostic} FONT] Missing catalog glyphs for {code}: {:?}", required.iter().map(|c| format!("U+{c:04X}")).collect::<Vec<_>>());
+        }
+    }
+    context.set_fonts(fonts);
+}

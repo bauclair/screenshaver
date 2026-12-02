@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.temporal_wave_packet_envelope",
+  "name": "Temporal Wave Packet Envelope",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Gaussian-localized oscillatory packet with configurable center and width.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "float",
+      "default": 2,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 1,
+      "min": 0.05,
+      "max": 10
+    },
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 2,
+      "min": 0.01,
+      "max": 20
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    },
+    {
+      "id": "envelope",
+      "name": "Envelope",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_temporal_wave_packet_envelope {float value;float envelope;};\nMakerAH_temporal_wave_packet_envelope maker_ah_temporal_wave_packet_envelope(float time,float center,float width,float frequency,float phase){float x=(time-center)/width,e=exp(-.5*min(x*x,160.));return MakerAH_temporal_wave_packet_envelope(e*cos(6.2831853*fract((time-center)*frequency+phase)),e);\n}",
+  "glsl_outputs": {
+    "value": "maker_ah_temporal_wave_packet_envelope({time},{center},{width},{frequency},{phase}).value",
+    "envelope": "maker_ah_temporal_wave_packet_envelope({time},{center},{width},{frequency},{phase}).envelope"
+  }
+}

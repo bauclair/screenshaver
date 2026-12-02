@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.reciprocal_lattice_interference_field_2d",
+  "name": "Reciprocal Lattice Interference Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#16877F",
+  "description": "Coherent superposition of reciprocal vectors of an oblique direct lattice.",
+  "uses": "Procedural geometry, masks and coloration.",
+  "notes": "Bounded stateless evaluation; finite neighborhoods and procedural approximations.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "spacing_a",
+      "name": "Spacing A",
+      "type": "float",
+      "default": 1,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "spacing_b",
+      "name": "Spacing B",
+      "type": "float",
+      "default": 1,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "angle",
+      "name": "Angle",
+      "type": "float",
+      "default": 1.0472,
+      "min": 0.3,
+      "max": 2.84
+    },
+    {
+      "id": "order",
+      "name": "Order",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": -6.283,
+      "max": 6.283
+    }
+  ],
+  "outputs": [
+    {
+      "id": "amplitude",
+      "name": "Amplitude",
+      "type": "float"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    },
+    {
+      "id": "gradient",
+      "name": "Gradient",
+      "type": "vec2"
+    }
+  ],
+  "helpers": "struct MakerZ_reciprocal_lattice_interference_field_2d{float amplitude;float intensity;vec2 gradient;};\nMakerZ_reciprocal_lattice_interference_field_2d maker_z_reciprocal_lattice_interference_field_2d(vec2 position,float spacing_a,float spacing_b,float angle,float order,float phase){\nvec2 a=vec2(1./spacing_a,-cos(angle)/(spacing_a*sin(angle)));vec2 b=vec2(0,1./(spacing_b*sin(angle)));float v=0.,n=0.;vec2 g=vec2(0);int o=int(clamp(floor(order+.5),1.,4.));for(int i=-4;i<=4;i++)for(int j=-4;j<=4;j++){if(abs(i)>o||abs(j)>o||(i==0&&j==0))continue;vec2 k=6.28318530718*(float(i)*a+float(j)*b);float t=dot(k,position)+phase;v+=cos(t);g-=sin(t)*k;n+=1.;}v/=n;return MakerZ_reciprocal_lattice_interference_field_2d(v,v*v,g/n);\n}",
+  "glsl_outputs": {
+    "amplitude": "maker_z_reciprocal_lattice_interference_field_2d({position},{spacing_a},{spacing_b},{angle},{order},{phase}).amplitude",
+    "intensity": "maker_z_reciprocal_lattice_interference_field_2d({position},{spacing_a},{spacing_b},{angle},{order},{phase}).intensity",
+    "gradient": "maker_z_reciprocal_lattice_interference_field_2d({position},{spacing_a},{spacing_b},{angle},{order},{phase}).gradient"
+  }
+}

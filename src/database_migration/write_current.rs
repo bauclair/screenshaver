@@ -50,20 +50,17 @@ const CURRENT_SCHEMA_SQL: &str =
 fn validate_animation_speeds(data: &MigrationData) -> Result<(), String> {
     fn check(label: &str, speed: f64) -> Result<(), String> {
         if !speed.is_finite() || !(-10.0..=10.0).contains(&speed) {
-            return Err(format!(
-                "Schema V4 migration cannot preserve {} animation speed {}x; allowed range is -10x through +10x. The original database has not been modified. Adjust this value in the existing installation before retrying migration.",
-                label, speed,
-            ));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.migration.speed.out_of_range"), &[("label", label), ("speed", &speed.to_string())]));
         }
         Ok(())
     }
 
-    check("screensaver default", data.target_defaults.screensaver.animation_speed)?;
-    check("wallpaper default", data.target_defaults.wallpaper.animation_speed)?;
-    check("windowshader default", data.target_defaults.windowshader.animation_speed)?;
+    check(&crate::manage_localization::runtime_text_or_factory_english("database.migration.speed.screensaver"), data.target_defaults.screensaver.animation_speed)?;
+    check(&crate::manage_localization::runtime_text_or_factory_english("database.migration.speed.wallpaper"), data.target_defaults.wallpaper.animation_speed)?;
+    check(&crate::manage_localization::runtime_text_or_factory_english("database.migration.speed.windowshader"), data.target_defaults.windowshader.animation_speed)?;
     for policy in &data.policies {
         if let Some(speed) = policy.animation_speed {
-            check(&format!("policy '{}'", policy.policy_name), speed)?;
+            check(&crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.migration.speed.policy"), &[("name", &policy.policy_name)]), speed)?;
         }
     }
     Ok(())
@@ -391,9 +388,8 @@ fn seed_factory_catalogs(
         )?;
 
 
-    crate::database_factory::seed_localization_catalog(
-        connection
-    )
+    crate::database_factory::seed_localization_catalog(connection)?;
+    crate::database_factory::seed_lyrics_translation_catalog(connection)
 }
 
 

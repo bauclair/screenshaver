@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.projected_water_caustics",
+  "name": "Projected Water Caustics",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3465A4",
+  "terminal": false,
+  "description": "Projects moving light concentrations from two crossed water waves onto a flat receiver.",
+  "uses": "Connect receiver-plane coordinates or use the default view. Map Intensity through a color ramp or use it to light a floor pattern.",
+  "notes": "Uses vertical light, two traveling waves, a flat receiver, and a bounded single-branch inverse projection. Bright folds are softened. This approximation does not sum multiple converging ray branches.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Receiver Position",
+      "type": "vec2",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "name": "Wave Frequency",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 36
+    },
+    {
+      "id": "amplitude",
+      "name": "Wave Height",
+      "type": "float",
+      "default": 0.022,
+      "min": 0,
+      "max": 0.1
+    },
+    {
+      "id": "depth",
+      "name": "Receiver Depth",
+      "type": "float",
+      "default": 0.85,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "ior",
+      "name": "Water IOR",
+      "type": "float",
+      "default": 1.333,
+      "min": 1,
+      "max": 1.7
+    },
+    {
+      "id": "speed",
+      "name": "Wave Speed",
+      "type": "float",
+      "default": 1.6,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "softness",
+      "name": "Fold Softness",
+      "type": "float",
+      "default": 0.12,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "gain",
+      "name": "Light Gain",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "helpers": "vec2 maker_water_caustics_land(vec2 p, float frequency, float amplitude, float depth, float ior, float time) {\n    vec2 axis = vec2(0.6, 0.8);\n    float wave1 = frequency * p.x - time;\n    float wave2 = frequency * 1.37 * dot(p, axis) + time * 0.73;\n    float height = amplitude * (sin(wave1) + 0.55 * sin(wave2));\n    vec2 gradient = amplitude * frequency * (vec2(cos(wave1), 0.0) + 0.7535 * cos(wave2) * axis);\n    vec3 normal = normalize(vec3(-gradient, 1.0));\n    vec3 ray = refract(vec3(0.0, 0.0, -1.0), normal, 1.0 / ior);\n    return p + ray.xy * max(depth + height, 0.0) / max(-ray.z, 0.05);\n}\n\nfloat maker_water_caustics(vec2 receiver, float frequency, float amplitude, float depth,\n                           float ior, float speed, float softness, float gain) {\n    float f = clamp(frequency, 1.0, 36.0);\n    float h = clamp(amplitude, 0.0, 0.1);\n    float z = clamp(depth, 0.1, 4.0);\n    float index = clamp(ior, 1.0, 1.7);\n    float time = u_time * speed;\n    float delta = max(0.0005, 0.02 / f);\n    vec2 source = receiver;\n    float determinant = 1.0;\n    for(int iteration = 0; iteration < 5; ++iteration) {\n        vec2 landed = maker_water_caustics_land(source, f, h, z, index, time);\n        vec2 dx = (maker_water_caustics_land(source + vec2(delta, 0.0), f, h, z, index, time) - landed) / delta;\n        vec2 dy = (maker_water_caustics_land(source + vec2(0.0, delta), f, h, z, index, time) - landed) / delta;\n        determinant = dx.x * dy.y - dx.y * dy.x;\n        if (iteration == 4 || abs(determinant) < 0.02) break;\n        vec2 error = landed - receiver;\n        vec2 stepSize = vec2(dy.y * error.x - dy.x * error.y, dx.x * error.y - dx.y * error.x) / determinant;\n        source -= stepSize * min(0.8, (0.7 / f) / max(length(stepSize), 1e-6));\n    }\n    float residual = length(maker_water_caustics_land(source, f, h, z, index, time) - receiver);\n    float confidence = 1.0 - smoothstep(0.035 / f, 0.45 / f, residual);\n    float floorValue = clamp(softness, 0.02, 1.0);\n    float focusing = sqrt(1.0 + floorValue * floorValue) / sqrt(determinant * determinant + floorValue * floorValue);\n    return clamp(gain, 0.0, 4.0) * mix(1.0, min(focusing, 12.0), confidence);\n}",
+  "glsl": "maker_water_caustics({position},{frequency},{amplitude},{depth},{ior},{speed},{softness},{gain})"
+}

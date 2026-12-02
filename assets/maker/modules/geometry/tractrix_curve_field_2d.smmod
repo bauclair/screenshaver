@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.tractrix_curve_field_2d",
+  "name": "Tractrix Curve Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "description": "Sampled classical tractrix with optional mirrored branch.",
+  "uses": "Procedural geometry, masks and coloration.",
+  "notes": "Bounded stateless evaluation; distances to sampled curves are polyline approximations.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "extent",
+      "name": "Extent",
+      "type": "float",
+      "default": 4,
+      "min": 0.5,
+      "max": 6
+    },
+    {
+      "id": "mirror",
+      "name": "Mirror",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.001,
+      "max": 0.3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    },
+    {
+      "id": "curve_parameter",
+      "name": "Curve Parameter",
+      "type": "float"
+    },
+    {
+      "id": "tangent",
+      "name": "Tangent",
+      "type": "vec2"
+    }
+  ],
+  "helpers": "struct MakerY_tractrix_curve_field_2d{float distance;float mask;float curve_parameter;vec2 tangent;};\nMakerY_tractrix_curve_field_2d maker_y_tractrix_curve_field_2d(vec2 position,float scale,float extent,float mirror,float width){\nfloat best=1e9,bt=0.;vec2 tangent=vec2(1,0);for(int side=0;side<2;side++){if(side==1&&mirror<.5)break;float sign_y=side==0?1.:-1.;vec2 a=vec2(0,sign_y)*scale;for(int i=1;i<=96;i++){float t=extent*float(i)/96.;float e=exp(-t);float th=(1.-e*e)/(1.+e*e);vec2 b=scale*vec2(t-th,sign_y*2.*e/(1.+e*e));vec2 v=b-a;float h=clamp(dot(position-a,v)/max(dot(v,v),1e-12),0.,1.);float d=length(position-a-h*v);if(d<best){best=d;bt=extent*(float(i-1)+h)/96.;tangent=normalize(v);}a=b;}}return MakerY_tractrix_curve_field_2d(best,1.-smoothstep(width,width*1.5,best),bt,tangent);\n}",
+  "glsl_outputs": {
+    "distance": "maker_y_tractrix_curve_field_2d({position},{scale},{extent},{mirror},{width}).distance",
+    "mask": "maker_y_tractrix_curve_field_2d({position},{scale},{extent},{mirror},{width}).mask",
+    "curve_parameter": "maker_y_tractrix_curve_field_2d({position},{scale},{extent},{mirror},{width}).curve_parameter",
+    "tangent": "maker_y_tractrix_curve_field_2d({position},{scale},{extent},{mirror},{width}).tangent"
+  }
+}

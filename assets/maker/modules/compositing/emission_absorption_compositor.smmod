@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.emission_absorption_compositor",
+  "name": "Emission-Absorption Compositor",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Homogeneous emitting absorbing slab with analytic integral and zero extinction limit.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "background",
+      "name": "Background",
+      "type": "vec3",
+      "default": "vec3(.1)"
+    },
+    {
+      "id": "emission",
+      "name": "Emission",
+      "type": "vec3",
+      "default": "vec3(.8,.3,.1)"
+    },
+    {
+      "id": "extinction",
+      "name": "Extinction",
+      "type": "vec3",
+      "default": "vec3(.3,.6,1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "thickness",
+      "name": "Thickness",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "transmittance",
+      "name": "Transmittance",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAI_emission_absorption_compositor {vec3 color;vec3 transmittance;};\nMakerAI_emission_absorption_compositor maker_ai_emission_absorption_compositor(vec3 background,vec3 emission,vec3 extinction,float thickness){vec3 k=max(extinction,vec3(0)),d=clamp(k*thickness,0.,80.),t=exp(-d),f;for(int i=0;i<3;i++){f[i]=d[i]<.001?thickness*(1.-.5*d[i]):(1.-t[i])/max(k[i],1e-8);}return MakerAI_emission_absorption_compositor(background*t+emission*f,t);\n}",
+  "glsl_outputs": {
+    "color": "maker_ai_emission_absorption_compositor({background},{emission},{extinction},{thickness}).color",
+    "transmittance": "maker_ai_emission_absorption_compositor({background},{emission},{extinction},{thickness}).transmittance"
+  }
+}

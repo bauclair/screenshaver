@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.generalized_adsr_envelope",
+  "name": "Generalized ADSR Envelope",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Repeating attack decay sustain release envelope with independent stage durations.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "attack",
+      "name": "Attack",
+      "type": "float",
+      "default": 0.3,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "id": "decay",
+      "name": "Decay",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "id": "sustain_time",
+      "name": "Sustain Time",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "release",
+      "name": "Release",
+      "type": "float",
+      "default": 0.6,
+      "min": 0.01,
+      "max": 5
+    },
+    {
+      "id": "sustain_level",
+      "name": "Sustain Level",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_generalized_adsr_envelope {float value;float phase;};\nMakerAH_generalized_adsr_envelope maker_ah_generalized_adsr_envelope(float time,float attack,float decay,float sustain_time,float release,float sustain_level){float total=attack+decay+sustain_time+release,t=mod(time,total),v=0.;if(t<attack)v=smoothstep(0.,attack,t);else if(t<attack+decay)v=mix(1.,sustain_level,smoothstep(0.,decay,t-attack));else if(t<attack+decay+sustain_time)v=sustain_level;else v=sustain_level*(1.-smoothstep(0.,release,t-attack-decay-sustain_time));return MakerAH_generalized_adsr_envelope(v,t/total);\n}",
+  "glsl_outputs": {
+    "value": "maker_ah_generalized_adsr_envelope({time},{attack},{decay},{sustain_time},{release},{sustain_level}).value",
+    "phase": "maker_ah_generalized_adsr_envelope({time},{attack},{decay},{sustain_time},{release},{sustain_level}).phase"
+  }
+}

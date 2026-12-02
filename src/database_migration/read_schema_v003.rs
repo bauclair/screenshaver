@@ -9,6 +9,8 @@
 
 use std::collections::HashMap;
 
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
+
 use rusqlite::Connection;
 
 use super::migration_data::{
@@ -119,9 +121,11 @@ fn read_source_metadata(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to count Schema-3 metadata rows: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_count_schema_3_metadata_rows"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -130,9 +134,13 @@ fn read_source_metadata(
         != 1
     {
         return Err(
-            format!(
-                "Schema-3 reader expected exactly one schema_metadata row, found {}",
-                row_count,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.row_count"),
+                &[
+                    ("expected", "1"),
+                    ("table", "schema_metadata"),
+                    ("count", &row_count.to_string()),
+                ],
             )
         );
     }
@@ -170,9 +178,12 @@ fn read_source_metadata(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to read Schema-3 metadata: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_field"),
+                        &[
+                            ("field", "metadata"),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -181,9 +192,11 @@ fn read_source_metadata(
         != 1
     {
         return Err(
-            format!(
-                "Schema-3 reader expected metadata_id 1, found {}",
-                metadata_id,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.validation.reader_expected_metadata_id_1_found_value"),
+                &[
+                    ("value", &metadata_id.to_string()),
+                ],
             )
         );
     }
@@ -192,10 +205,12 @@ fn read_source_metadata(
         != SCHEMA_VERSION
     {
         return Err(
-            format!(
-                "Schema-3 reader cannot read database schema version {}; expected {}",
-                schema_version,
-                SCHEMA_VERSION,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.validation.reader_cannot_read_database_schema_version_value_expected_expected"),
+                &[
+                    ("value", &schema_version.to_string()),
+                    ("expected", &SCHEMA_VERSION.to_string()),
+                ],
             )
         );
     }
@@ -233,9 +248,11 @@ fn read_shaders(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to prepare Schema-3 shader read: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_prepare_schema_3_shader_read"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -245,9 +262,11 @@ fn read_shaders(
             .query([])
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to query Schema-3 shaders: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_query_schema_3_shaders"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -263,9 +282,11 @@ fn read_shaders(
             .next()
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to advance through Schema-3 shaders: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_advance_through_schema_3_shaders"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?
@@ -275,9 +296,12 @@ fn read_shaders(
                 .get(0)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read Schema-3 shader_id: {}",
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.read_field"),
+                            &[
+                                ("field", "shader_id"),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -298,9 +322,12 @@ fn read_shaders(
             .is_some()
         {
             return Err(
-                format!(
-                    "Schema-3 reader encountered duplicate shader_id {}",
-                    source_shader_id,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.duplicate_id"),
+                    &[
+                        ("field", "shader_id"),
+                        ("id", &source_shader_id.to_string()),
+                    ],
                 )
             );
         }
@@ -310,10 +337,13 @@ fn read_shaders(
                 .get(1)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read shader_added_at for Schema-3 shader {}: {}",
-                            source_shader_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.shader_field_read"),
+                            &[
+                                ("field", "shader_added_at"),
+                                ("id", &source_shader_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -323,10 +353,13 @@ fn read_shaders(
                 .get(2)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read filename for Schema-3 shader {}: {}",
-                            source_shader_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.shader_field_read"),
+                            &[
+                                ("field", "filename"),
+                                ("id", &source_shader_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -336,10 +369,13 @@ fn read_shaders(
                 .get(3)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read source_path for Schema-3 shader {}: {}",
-                            source_shader_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.shader_field_read"),
+                            &[
+                                ("field", "source_path"),
+                                ("id", &source_shader_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -415,9 +451,11 @@ fn read_policies(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to prepare Schema-3 policy read: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_prepare_schema_3_policy_read"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -427,9 +465,11 @@ fn read_policies(
             .query([])
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to query Schema-3 policies: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_query_schema_3_policies"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -445,9 +485,11 @@ fn read_policies(
             .next()
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to advance through Schema-3 policies: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_advance_through_schema_3_policies"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?
@@ -457,9 +499,12 @@ fn read_policies(
                 .get(0)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read Schema-3 policy_id: {}",
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.read_field"),
+                            &[
+                                ("field", "policy_id"),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -480,9 +525,12 @@ fn read_policies(
             .is_some()
         {
             return Err(
-                format!(
-                    "Schema-3 reader encountered duplicate policy_id {}",
-                    source_policy_id,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.duplicate_id"),
+                    &[
+                        ("field", "policy_id"),
+                        ("id", &source_policy_id.to_string()),
+                    ],
                 )
             );
         }
@@ -492,10 +540,13 @@ fn read_policies(
                 .get(4)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read shader_id for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "shader_id"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -508,10 +559,13 @@ fn read_policies(
                 .copied()
                 .ok_or_else(
                     || {
-                        format!(
-                            "Schema-3 policy {} references missing shader_id {}",
-                            source_policy_id,
-                            source_shader_id,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_missing_reference"),
+                            &[
+                                ("id", &source_policy_id.to_string()),
+                                ("field", "shader_id"),
+                                ("reference", &source_shader_id.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -521,10 +575,13 @@ fn read_policies(
                 .get(5)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read policy_target for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "policy_target"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -534,10 +591,13 @@ fn read_policies(
                 .get(6)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read texture_mode for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "texture_mode"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -547,10 +607,13 @@ fn read_policies(
                 .get(7)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read texture_family for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "texture_family"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -560,10 +623,13 @@ fn read_policies(
                 .get(8)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read texture_primitives for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "texture_primitives"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -573,10 +639,13 @@ fn read_policies(
                 .get(9)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read palette_mode for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "palette_mode"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -586,10 +655,13 @@ fn read_policies(
                 .get(10)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read palette_color for Schema-3 policy {}: {}",
-                            source_policy_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                            &[
+                                ("field", "palette_color"),
+                                ("id", &source_policy_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -600,10 +672,13 @@ fn read_policies(
                     .get::<_, Option<i64>>(11)
                     .map_err(
                         |error| {
-                            format!(
-                                "Unable to read rendered_fps for Schema-3 policy {}: {}",
-                                source_policy_id,
-                                error,
+                            format_named_parameters(
+                                &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                &[
+                                    ("field", "rendered_fps"),
+                                    ("id", &source_policy_id.to_string()),
+                                    ("error", &error.to_string()),
+                                ],
                             )
                         }
                     )?,
@@ -621,10 +696,13 @@ fn read_policies(
                             .get(1)
                             .map_err(
                                 |error| {
-                                    format!(
-                                        "Unable to read policy_created_at for Schema-3 policy {}: {}",
-                                        source_policy_id,
-                                        error,
+                                    format_named_parameters(
+                                        &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                        &[
+                                            ("field", "policy_created_at"),
+                                            ("id", &source_policy_id.to_string()),
+                                            ("error", &error.to_string()),
+                                        ],
                                     )
                                 }
                             )?
@@ -636,10 +714,13 @@ fn read_policies(
                             .get(2)
                             .map_err(
                                 |error| {
-                                    format!(
-                                        "Unable to read policy_modified_at for Schema-3 policy {}: {}",
-                                        source_policy_id,
-                                        error,
+                                    format_named_parameters(
+                                        &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                        &[
+                                            ("field", "policy_modified_at"),
+                                            ("id", &source_policy_id.to_string()),
+                                            ("error", &error.to_string()),
+                                        ],
                                     )
                                 }
                             )?
@@ -650,10 +731,13 @@ fn read_policies(
                         .get(3)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read policy_name for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "policy_name"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -686,10 +770,13 @@ fn read_policies(
                         .get(12)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read animation_speed for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "animation_speed"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -699,10 +786,13 @@ fn read_policies(
                         .get(13)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read starting_offset for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "starting_offset"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -712,10 +802,13 @@ fn read_policies(
                         .get(14)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read anti_aliasing for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "anti_aliasing"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -725,10 +818,13 @@ fn read_policies(
                         .get(15)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read dithering for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "dithering"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -738,10 +834,13 @@ fn read_policies(
                         .get(16)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read color_precision for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "color_precision"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -751,10 +850,13 @@ fn read_policies(
                         .get(17)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read render_scale for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "render_scale"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -764,10 +866,13 @@ fn read_policies(
                         .get(18)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read audiovisual_effect for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "audiovisual_effect"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -777,10 +882,13 @@ fn read_policies(
                         .get(19)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read audio_motion_effect for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "audio_motion_effect"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -790,10 +898,13 @@ fn read_policies(
                         .get(20)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read bloom_intensity for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "bloom_intensity"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -803,10 +914,13 @@ fn read_policies(
                         .get(21)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read bloom_saturation for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "bloom_saturation"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -816,10 +930,13 @@ fn read_policies(
                         .get(22)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read bloom_threshold for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "bloom_threshold"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -829,10 +946,13 @@ fn read_policies(
                         .get(23)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read bloom_frequency_rotation for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "bloom_frequency_rotation"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -874,10 +994,13 @@ fn read_policies(
                         .get(28)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read hue_rotation for Schema-3 policy {}: {}",
-                                    source_policy_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                                    &[
+                                        ("field", "hue_rotation"),
+                                        ("id", &source_policy_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -919,9 +1042,11 @@ fn read_playlists(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to prepare Schema-3 playlist read: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_prepare_schema_3_playlist_read"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -931,9 +1056,11 @@ fn read_playlists(
             .query([])
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to query Schema-3 playlists: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_query_schema_3_playlists"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -949,9 +1076,11 @@ fn read_playlists(
             .next()
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to advance through Schema-3 playlists: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_advance_through_schema_3_playlists"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?
@@ -961,9 +1090,12 @@ fn read_playlists(
                 .get(0)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read Schema-3 playlist_id: {}",
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.read_field"),
+                            &[
+                                ("field", "playlist_id"),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -984,9 +1116,12 @@ fn read_playlists(
             .is_some()
         {
             return Err(
-                format!(
-                    "Schema-3 reader encountered duplicate playlist_id {}",
-                    source_playlist_id,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.duplicate_id"),
+                    &[
+                        ("field", "playlist_id"),
+                        ("id", &source_playlist_id.to_string()),
+                    ],
                 )
             );
         }
@@ -1008,10 +1143,13 @@ fn read_playlists(
                             .get(1)
                             .map_err(
                                 |error| {
-                                    format!(
-                                        "Unable to read playlist_created_at for Schema-3 playlist {}: {}",
-                                        source_playlist_id,
-                                        error,
+                                    format_named_parameters(
+                                        &runtime_text_or_factory_english("database.migration.schema3.playlist_field_read"),
+                                        &[
+                                            ("field", "playlist_created_at"),
+                                            ("id", &source_playlist_id.to_string()),
+                                            ("error", &error.to_string()),
+                                        ],
                                     )
                                 }
                             )?
@@ -1023,10 +1161,13 @@ fn read_playlists(
                             .get(2)
                             .map_err(
                                 |error| {
-                                    format!(
-                                        "Unable to read playlist_modified_at for Schema-3 playlist {}: {}",
-                                        source_playlist_id,
-                                        error,
+                                    format_named_parameters(
+                                        &runtime_text_or_factory_english("database.migration.schema3.playlist_field_read"),
+                                        &[
+                                            ("field", "playlist_modified_at"),
+                                            ("id", &source_playlist_id.to_string()),
+                                            ("error", &error.to_string()),
+                                        ],
                                     )
                                 }
                             )?
@@ -1037,10 +1178,13 @@ fn read_playlists(
                         .get(3)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read playlist_name for Schema-3 playlist {}: {}",
-                                    source_playlist_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.playlist_field_read"),
+                                    &[
+                                        ("field", "playlist_name"),
+                                        ("id", &source_playlist_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -1050,10 +1194,13 @@ fn read_playlists(
                         .get(4)
                         .map_err(
                             |error| {
-                                format!(
-                                    "Unable to read description for Schema-3 playlist {}: {}",
-                                    source_playlist_id,
-                                    error,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.playlist_field_read"),
+                                    &[
+                                        ("field", "description"),
+                                        ("id", &source_playlist_id.to_string()),
+                                        ("error", &error.to_string()),
+                                    ],
                                 )
                             }
                         )?,
@@ -1090,10 +1237,12 @@ fn read_playlist_members(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to prepare Schema-3 playlist-member read for playlist {}: {}",
-                        source_playlist_id,
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_prepare_schema_3_playlist_member_read_for_playlist_id"),
+                        &[
+                            ("id", &source_playlist_id.to_string()),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1105,10 +1254,12 @@ fn read_playlist_members(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to query Schema-3 members for playlist {}: {}",
-                        source_playlist_id,
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_query_schema_3_members_for_playlist_id"),
+                        &[
+                            ("id", &source_playlist_id.to_string()),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1125,10 +1276,12 @@ fn read_playlist_members(
             .next()
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to advance through Schema-3 members for playlist {}: {}",
-                        source_playlist_id,
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_advance_through_schema_3_members_for_playlist_id"),
+                        &[
+                            ("id", &source_playlist_id.to_string()),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?
@@ -1138,10 +1291,13 @@ fn read_playlist_members(
                 .get(0)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read policy_id from Schema-3 playlist {}: {}",
-                            source_playlist_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.playlist_field_read"),
+                            &[
+                                ("field", "policy_id"),
+                                ("id", &source_playlist_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -1151,10 +1307,13 @@ fn read_playlist_members(
                 .get(1)
                 .map_err(
                     |error| {
-                        format!(
-                            "Unable to read position from Schema-3 playlist {}: {}",
-                            source_playlist_id,
-                            error,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.playlist_field_read"),
+                            &[
+                                ("field", "position"),
+                                ("id", &source_playlist_id.to_string()),
+                                ("error", &error.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -1167,10 +1326,13 @@ fn read_playlist_members(
                 .copied()
                 .ok_or_else(
                     || {
-                        format!(
-                            "Schema-3 playlist {} references missing policy_id {}",
-                            source_playlist_id,
-                            source_policy_id,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.playlist_missing_reference"),
+                            &[
+                                ("id", &source_playlist_id.to_string()),
+                                ("field", "policy_id"),
+                                ("reference", &source_policy_id.to_string()),
+                            ],
                         )
                     }
                 )?;
@@ -1205,9 +1367,11 @@ fn read_runtime_configuration(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to count Schema-3 runtime targets: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_count_schema_3_runtime_targets"),
+                        &[
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1216,9 +1380,13 @@ fn read_runtime_configuration(
         != 2
     {
         return Err(
-            format!(
-                "Schema-3 reader expected exactly two runtime_targets rows, found {}",
-                row_count,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.row_count"),
+                &[
+                    ("expected", "2"),
+                    ("table", "runtime_targets"),
+                    ("count", &row_count.to_string()),
+                ],
             )
         );
     }
@@ -1293,10 +1461,12 @@ fn read_runtime_target(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to read Schema-3 runtime target '{}': {}",
-                        target,
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_read_schema_3_runtime_target_target"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1311,9 +1481,12 @@ fn read_runtime_target(
                     .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 runtime target '{}' has invalid Single-mode field combination",
-                        target,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.invalid_runtime_fields"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("mode", "Single"),
+                        ],
                     )
                 );
             }
@@ -1339,9 +1512,12 @@ fn read_runtime_target(
                     .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 runtime target '{}' has invalid Ordered-mode field combination",
-                        target,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.invalid_runtime_fields"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("mode", "Ordered"),
+                        ],
                     )
                 );
             }
@@ -1365,9 +1541,12 @@ fn read_runtime_target(
                     .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 runtime target '{}' has invalid Random-mode field combination",
-                        target,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.invalid_runtime_fields"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("mode", "Random"),
+                        ],
                     )
                 );
             }
@@ -1389,9 +1568,12 @@ fn read_runtime_target(
                 .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 runtime target '{}' has invalid Playlist-mode field combination",
-                        target,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.invalid_runtime_fields"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("mode", "Playlist"),
+                        ],
                     )
                 );
             }
@@ -1419,10 +1601,13 @@ fn read_runtime_target(
 
         _ => {
             Err(
-                format!(
-                    "Schema-3 runtime target '{}' contains unsupported display_mode '{}'",
-                    target,
-                    display_mode,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.runtime_target_unsupported_value"),
+                    &[
+                        ("id", &target.to_string()),
+                        ("field", "display_mode"),
+                        ("value", &display_mode.to_string()),
+                    ],
                 )
             )
         }
@@ -1446,9 +1631,12 @@ fn read_application_defaults(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to count Schema-3 app_defaults rows: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.count_rows"),
+                        &[
+                            ("table", "app_defaults"),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1457,9 +1645,13 @@ fn read_application_defaults(
         != 1
     {
         return Err(
-            format!(
-                "Schema-3 reader expected exactly one app_defaults row, found {}",
-                row_count,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.row_count"),
+                &[
+                    ("expected", "1"),
+                    ("table", "app_defaults"),
+                    ("count", &row_count.to_string()),
+                ],
             )
         );
     }
@@ -1508,9 +1700,11 @@ fn read_application_defaults(
         )
         .map_err(
             |error| {
-                format!(
-                    "Unable to read Schema-3 application defaults: {}",
-                    error,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_read_schema_3_application_defaults"),
+                    &[
+                        ("error", &error.to_string()),
+                    ],
                 )
             }
         )
@@ -1536,9 +1730,11 @@ fn read_application_defaults(
                     != 1
                 {
                     return Err(
-                        format!(
-                            "Schema-3 reader expected app_defaults defaults_id 1, found {}",
-                            defaults_id,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.validation.reader_expected_app_defaults_defaults_id_1_found_value"),
+                            &[
+                                ("value", &defaults_id.to_string()),
+                            ],
                         )
                     );
                 }
@@ -1623,9 +1819,12 @@ fn read_target_defaults(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to count Schema-3 target_defaults rows: {}",
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.count_rows"),
+                        &[
+                            ("table", "target_defaults"),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1634,9 +1833,13 @@ fn read_target_defaults(
         != 2
     {
         return Err(
-            format!(
-                "Schema-3 reader expected exactly two target_defaults rows, found {}",
-                row_count,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.row_count"),
+                &[
+                    ("expected", "2"),
+                    ("table", "target_defaults"),
+                    ("count", &row_count.to_string()),
+                ],
             )
         );
     }
@@ -1719,10 +1922,12 @@ fn read_target_default(
             )
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to read Schema-3 target defaults for '{}': {}",
-                        target,
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.read_unable_to_read_schema_3_target_defaults_for_target"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -1753,8 +1958,7 @@ fn read_target_default(
 
                     _ => {
                         return Err(
-                            "Schema-3 screensaver target defaults require both idle-timeout value and unit"
-                                .to_string()
+                            runtime_text_or_factory_english("database.migration.schema3.validation.screensaver_target_defaults_require_both_idle_timeout_value_and_unit")
                         );
                     }
                 }
@@ -1767,8 +1971,7 @@ fn read_target_default(
                         .is_some()
                 {
                     return Err(
-                        "Schema-3 wallpaper target defaults must not contain an idle timeout"
-                            .to_string()
+                        runtime_text_or_factory_english("database.migration.schema3.validation.wallpaper_target_defaults_must_not_contain_an_idle_timeout")
                     );
                 }
 
@@ -1777,9 +1980,11 @@ fn read_target_default(
 
             _ => {
                 return Err(
-                    format!(
-                        "Schema-3 reader does not recognize target-default target '{}'",
-                        target,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.reader_does_not_recognize_target_default_target_target"),
+                        &[
+                            ("target", &target.to_string()),
+                        ],
                     )
                 );
             }
@@ -1800,9 +2005,11 @@ fn read_target_default(
                     .is_some()
                 {
                     return Err(
-                        format!(
-                            "Schema-3 target defaults for '{}' use Random texture mode but contain a texture family",
-                            target,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.validation.target_defaults_for_target_use_random_texture_mode_but_contain_a_texture_family"),
+                            &[
+                                ("target", &target.to_string()),
+                            ],
                         )
                     );
                 }
@@ -1815,9 +2022,11 @@ fn read_target_default(
                     texture_family
                         .ok_or_else(
                             || {
-                                format!(
-                                    "Schema-3 target defaults for '{}' use Specific texture mode without a texture family",
-                                    target,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.validation.target_defaults_for_target_use_specific_texture_mode_without_a_texture_family"),
+                                    &[
+                                        ("target", &target.to_string()),
+                                    ],
                                 )
                             }
                         )?;
@@ -1831,10 +2040,12 @@ fn read_target_default(
 
             _ => {
                 return Err(
-                    format!(
-                        "Schema-3 target defaults for '{}' contain unsupported texture_mode '{}'",
-                        target,
-                        texture_mode,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.target_defaults_for_target_contain_unsupported_texture_mode_value"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("value", &texture_mode.to_string()),
+                        ],
                     )
                 );
             }
@@ -1849,9 +2060,11 @@ fn read_target_default(
                     .is_some()
                 {
                     return Err(
-                        format!(
-                            "Schema-3 target defaults for '{}' use Random palette mode but contain a palette color",
-                            target,
+                        format_named_parameters(
+                            &runtime_text_or_factory_english("database.migration.schema3.validation.target_defaults_for_target_use_random_palette_mode_but_contain_a_palette_color"),
+                            &[
+                                ("target", &target.to_string()),
+                            ],
                         )
                     );
                 }
@@ -1864,9 +2077,11 @@ fn read_target_default(
                     palette_color
                         .ok_or_else(
                             || {
-                                format!(
-                                    "Schema-3 target defaults for '{}' use Specific palette mode without a palette color",
-                                    target,
+                                format_named_parameters(
+                                    &runtime_text_or_factory_english("database.migration.schema3.validation.target_defaults_for_target_use_specific_palette_mode_without_a_palette_color"),
+                                    &[
+                                        ("target", &target.to_string()),
+                                    ],
                                 )
                             }
                         )?;
@@ -1878,10 +2093,12 @@ fn read_target_default(
 
             _ => {
                 return Err(
-                    format!(
-                        "Schema-3 target defaults for '{}' contain unsupported palette_mode '{}'",
-                        target,
-                        palette_mode,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.target_defaults_for_target_contain_unsupported_palette_mode_value"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("value", &palette_mode.to_string()),
+                        ],
                     )
                 );
             }
@@ -1926,10 +2143,13 @@ fn parse_policy_target(
 
         _ => {
             Err(
-                format!(
-                    "Schema-3 policy {} contains unsupported policy_target '{}'",
-                    source_policy_id,
-                    value,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.policy_unsupported_value"),
+                    &[
+                        ("id", &source_policy_id.to_string()),
+                        ("field", "policy_target"),
+                        ("value", &value.to_string()),
+                    ],
                 )
             )
         }
@@ -1954,9 +2174,11 @@ fn parse_policy_texture(
                     .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 policy {} inherits texture settings but contains texture-specific values",
-                        source_policy_id,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_inherits_texture_settings_but_contains_texture_specific_values"),
+                        &[
+                            ("id", &source_policy_id.to_string()),
+                        ],
                     )
                 );
             }
@@ -1973,9 +2195,11 @@ fn parse_policy_texture(
                     .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 policy {} uses Random texture mode but contains texture-specific values",
-                        source_policy_id,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_uses_random_texture_mode_but_contains_texture_specific_values"),
+                        &[
+                            ("id", &source_policy_id.to_string()),
+                        ],
                     )
                 );
             }
@@ -1990,9 +2214,11 @@ fn parse_policy_texture(
                 family
                     .ok_or_else(
                         || {
-                            format!(
-                                "Schema-3 policy {} uses Specific texture mode without a texture family",
-                                source_policy_id,
+                            format_named_parameters(
+                                &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_uses_specific_texture_mode_without_a_texture_family"),
+                                &[
+                                    ("id", &source_policy_id.to_string()),
+                                ],
                             )
                         }
                     )?;
@@ -2001,9 +2227,11 @@ fn parse_policy_texture(
                 primitives
                     .ok_or_else(
                         || {
-                            format!(
-                                "Schema-3 policy {} uses Specific texture mode without a primitive count",
-                                source_policy_id,
+                            format_named_parameters(
+                                &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_uses_specific_texture_mode_without_a_primitive_count"),
+                                &[
+                                    ("id", &source_policy_id.to_string()),
+                                ],
                             )
                         }
                     )?;
@@ -2023,10 +2251,13 @@ fn parse_policy_texture(
 
         Some(other) => {
             Err(
-                format!(
-                    "Schema-3 policy {} contains unsupported texture_mode '{}'",
-                    source_policy_id,
-                    other,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.policy_unsupported_value"),
+                    &[
+                        ("id", &source_policy_id.to_string()),
+                        ("field", "texture_mode"),
+                        ("value", &other.to_string()),
+                    ],
                 )
             )
         }
@@ -2048,9 +2279,11 @@ fn parse_policy_palette(
                 .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 policy {} inherits palette settings but contains a palette color",
-                        source_policy_id,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_inherits_palette_settings_but_contains_a_palette_color"),
+                        &[
+                            ("id", &source_policy_id.to_string()),
+                        ],
                     )
                 );
             }
@@ -2065,9 +2298,11 @@ fn parse_policy_palette(
                 .is_some()
             {
                 return Err(
-                    format!(
-                        "Schema-3 policy {} uses Random palette mode but contains a palette color",
-                        source_policy_id,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_uses_random_palette_mode_but_contains_a_palette_color"),
+                        &[
+                            ("id", &source_policy_id.to_string()),
+                        ],
                     )
                 );
             }
@@ -2082,9 +2317,11 @@ fn parse_policy_palette(
                 color
                     .ok_or_else(
                         || {
-                            format!(
-                                "Schema-3 policy {} uses Specific palette mode without a palette color",
-                                source_policy_id,
+                            format_named_parameters(
+                                &runtime_text_or_factory_english("database.migration.schema3.validation.policy_id_uses_specific_palette_mode_without_a_palette_color"),
+                                &[
+                                    ("id", &source_policy_id.to_string()),
+                                ],
                             )
                         }
                     )?;
@@ -2098,10 +2335,13 @@ fn parse_policy_palette(
 
         Some(other) => {
             Err(
-                format!(
-                    "Schema-3 policy {} contains unsupported palette_mode '{}'",
-                    source_policy_id,
-                    other,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.policy_unsupported_value"),
+                    &[
+                        ("id", &source_policy_id.to_string()),
+                        ("field", "palette_mode"),
+                        ("value", &other.to_string()),
+                    ],
                 )
             )
         }
@@ -2125,10 +2365,13 @@ fn map_optional_policy_id(
                     .copied()
                     .ok_or_else(
                         || {
-                            format!(
-                                "Schema-3 runtime target '{}' references missing policy_id {}",
-                                target,
-                                source_policy_id,
+                            format_named_parameters(
+                                &runtime_text_or_factory_english("database.migration.schema3.runtime_target_missing_reference"),
+                                &[
+                                    ("id", &target.to_string()),
+                                    ("field", "policy_id"),
+                                    ("reference", &source_policy_id.to_string()),
+                                ],
                             )
                         }
                     )
@@ -2154,10 +2397,13 @@ fn map_optional_playlist_id(
                     .copied()
                     .ok_or_else(
                         || {
-                            format!(
-                                "Schema-3 runtime target '{}' references missing playlist_id {}",
-                                target,
-                                source_playlist_id,
+                            format_named_parameters(
+                                &runtime_text_or_factory_english("database.migration.schema3.runtime_target_missing_reference"),
+                                &[
+                                    ("id", &target.to_string()),
+                                    ("field", "playlist_id"),
+                                    ("reference", &source_playlist_id.to_string()),
+                                ],
                             )
                         }
                     )
@@ -2177,10 +2423,12 @@ fn required_positive_u64(
         value
             .ok_or_else(
                 || {
-                    format!(
-                        "Schema-3 runtime target '{}' requires {}",
-                        target,
-                        field_name,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.validation.runtime_target_target_requires_field"),
+                        &[
+                            ("target", &target.to_string()),
+                            ("field", &field_name.to_string()),
+                        ],
                     )
                 }
             )?;
@@ -2201,10 +2449,12 @@ fn positive_u64(
         <= 0
     {
         return Err(
-            format!(
-                "Schema-3 {} must be positive, found {}",
-                field_name,
-                value,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.validation.field_must_be_positive_found_value"),
+                &[
+                    ("field", &field_name.to_string()),
+                    ("value", &value.to_string()),
+                ],
             )
         );
     }
@@ -2214,10 +2464,12 @@ fn positive_u64(
     )
     .map_err(
         |_| {
-            format!(
-                "Schema-3 {} value {} cannot be represented by the migration model",
-                field_name,
-                value,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.validation.field_value_value_cannot_be_represented_by_the_migration_model"),
+                &[
+                    ("field", &field_name.to_string()),
+                    ("value", &value.to_string()),
+                ],
             )
         }
     )
@@ -2233,10 +2485,12 @@ fn positive_u32(
         <= 0
     {
         return Err(
-            format!(
-                "Schema-3 {} must be positive, found {}",
-                field_name,
-                value,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.validation.field_must_be_positive_found_value"),
+                &[
+                    ("field", &field_name.to_string()),
+                    ("value", &value.to_string()),
+                ],
             )
         );
     }
@@ -2246,10 +2500,12 @@ fn positive_u32(
     )
     .map_err(
         |_| {
-            format!(
-                "Schema-3 {} value {} cannot be represented by the migration model",
-                field_name,
-                value,
+            format_named_parameters(
+                &runtime_text_or_factory_english("database.migration.schema3.validation.field_value_value_cannot_be_represented_by_the_migration_model"),
+                &[
+                    ("field", &field_name.to_string()),
+                    ("value", &value.to_string()),
+                ],
             )
         }
     )
@@ -2295,10 +2551,12 @@ fn integer_bool(
 
         _ => {
             Err(
-                format!(
-                    "Schema-3 {} must be 0 or 1, found {}",
-                    field_name,
-                    value,
+                format_named_parameters(
+                    &runtime_text_or_factory_english("database.migration.schema3.validation.field_must_be_0_or_1_found_value"),
+                    &[
+                        ("field", &field_name.to_string()),
+                        ("value", &value.to_string()),
+                    ],
                 )
             )
         }
@@ -2318,11 +2576,13 @@ fn read_bool(
             .get(column_index)
             .map_err(
                 |error| {
-                    format!(
-                        "Unable to read {} for Schema-3 policy {}: {}",
-                        field_name,
-                        source_policy_id,
-                        error,
+                    format_named_parameters(
+                        &runtime_text_or_factory_english("database.migration.schema3.policy_field_read"),
+                        &[
+                            ("field", &field_name.to_string()),
+                            ("id", &source_policy_id.to_string()),
+                            ("error", &error.to_string()),
+                        ],
                     )
                 }
             )?;

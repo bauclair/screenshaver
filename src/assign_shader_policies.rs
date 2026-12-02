@@ -933,7 +933,7 @@ pub fn load_managed_assignments() -> Result<Vec<ManagedAssignmentRow>, String> {
 // Retained for existing callers, but fail closed: the former additions-only
 // writer must never bypass the mandatory backup and confirmation workflow.
 pub fn create_selected_assignments(_rows: &[ManagedAssignmentRow]) -> Result<usize, String> {
-    Err("Policy changes require the new confirmation and verified full-backup workflow; no changes were applied.".to_string())
+    Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.policy_changes_require_the_new_confirmation_and_verified_full_backup_workflow_no_changes_were_applied"))
 }
 
 
@@ -958,10 +958,10 @@ pub(crate) fn apply_managed_assignments_in_transaction(
     // reject stale snapshots and any attempt to touch the protected shader.
     for row in rows {
         if row.shader_id <= 0 || !seen.insert(row.shader_id) {
-            return Err("Invalid or repeated shader ID in policy change set".into());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.invalid_or_repeated_shader_id_in_policy_change_set"));
         }
         if row.selected[3] && row.selected[..3].iter().any(|value| *value) {
-            return Err(format!("Conflicting Unassigned selection for {}", row.filename));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.conflicting_unassigned_selection_for_shader"), &[("shader", &row.filename.to_string())]));
         }
         let (filename, source_path, file_status): (String, String, String) = transaction
             .query_row(
@@ -969,11 +969,11 @@ pub(crate) fn apply_managed_assignments_in_transaction(
                 [row.shader_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
-            .map_err(|e| format!("Shader {} changed or disappeared: {}", row.shader_id, e))?;
+            .map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.shader_id_changed_or_disappeared_error"), &[("id", &row.shader_id.to_string()), ("error", &e.to_string())]))?;
         if filename != row.filename || source_path != managed_dir
             || file_status == "missing" || filename.eq_ignore_ascii_case("default.glsl")
         {
-            return Err(format!("Shader {} is no longer eligible for policy changes", row.filename));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.shader_shader_is_no_longer_eligible_for_policy_changes"), &[("shader", &row.filename.to_string())]));
         }
         let mut current = [0usize; 4];
         for (i, target) in targets.iter().enumerate() {
@@ -987,7 +987,7 @@ pub(crate) fn apply_managed_assignments_in_transaction(
         if current != row.existing_counts
             || current.map(|count| count > 0) != row.existing
         {
-            return Err(format!("Policies for {} changed since the dialog opened; reload and review", filename));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.policies_for_shader_changed_since_the_dialog_opened_reload_and_review"), &[("shader", &filename.to_string())]));
         }
         for i in 0..4 {
             if row.selected[i] && current[i] == 0 { actual.added[i] += 1; }
@@ -1004,9 +1004,9 @@ pub(crate) fn apply_managed_assignments_in_transaction(
                 let removed = transaction.execute(
                     "DELETE FROM shader_policies WHERE shader_id=?1 AND policy_target=?2",
                     params![shader_id, target],
-                ).map_err(|e| format!("Could not delete {} policies: {}", target, e))?;
+                ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.could_not_delete_target_policies_error"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
                 if removed != current[i] {
-                    return Err("Policy deletion count changed unexpectedly".into());
+                    return Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.policy_deletion_count_changed_unexpectedly"));
                 }
             }
         }
@@ -1035,7 +1035,7 @@ pub(crate) fn apply_managed_assignments_in_transaction(
             let fallback: i64 = transaction.query_row(
                 "SELECT p.policy_id FROM shader_policies p JOIN shaders s ON s.shader_id=p.shader_id WHERE p.policy_target=?1 AND s.filename='default.glsl' ORDER BY p.policy_id LIMIT 1",
                 [target], |r| r.get(0),
-            ).map_err(|e| format!("Protected {} default policy unavailable: {}", target, e))?;
+            ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.protected_target_default_policy_unavailable_error"), &[("target", &target.to_string()), ("error", &e.to_string())]))?;
             transaction.execute(
                 "UPDATE runtime_targets SET single_policy_id=?1 WHERE target=?2 AND display_mode='single' AND single_policy_id IS NULL",
                 params![fallback, target],
@@ -1064,11 +1064,11 @@ pub(crate) fn apply_managed_assignments_with_backup(
     rows: &[ManagedAssignmentRow],
 ) -> Result<(AssignmentChangeCounts, std::path::PathBuf), String> {
     if rows.is_empty() {
-        return Err("No shader assignments were supplied".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.no_shader_assignments_were_supplied"));
     }
     let requested = assignment_change_counts(rows);
     if !requested.has_changes() {
-        return Err("No policy changes were selected; no backup was created".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.no_policy_changes_were_selected_no_backup_was_created"));
     }
 
     // Keep this connection alive across the backup. A data_version comparison
@@ -1076,7 +1076,7 @@ pub(crate) fn apply_managed_assignments_with_backup(
     let mut connection = crate::open_database::open()?;
     let version_before: i64 = connection
         .query_row("PRAGMA data_version", [], |row| row.get(0))
-        .map_err(|error| format!("Unable to inspect database version: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.unable_to_inspect_database_version_error"), &[("error", &error.to_string())]))?;
 
     // A verified full backup is mandatory and must not reset the scheduled
     // backup clock. No database write is attempted if it fails.
@@ -1086,19 +1086,19 @@ pub(crate) fn apply_managed_assignments_with_backup(
     // Any error after this point drops the transaction and rolls back.
     let transaction = connection
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|error| format!("Unable to reserve database for policy changes: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.unable_to_reserve_database_for_policy_changes_error"), &[("error", &error.to_string())]))?;
     let version_after: i64 = transaction
         .query_row("PRAGMA data_version", [], |row| row.get(0))
-        .map_err(|error| format!("Unable to recheck database version: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.unable_to_recheck_database_version_error"), &[("error", &error.to_string())]))?;
     if version_before != version_after {
-        return Err("The database changed during the mandatory backup. No policies were modified; reopen Manage Shader Policies and review the changes.".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.the_database_changed_during_the_mandatory_backup_no_policies_were_modified_reopen_manage_shader_policies_and_review_the_changes"));
     }
 
     let actual = apply_managed_assignments_in_transaction(&transaction, rows)?;
     if actual.added != requested.added || actual.deleted != requested.deleted {
-        return Err("Policy change totals no longer match the confirmation. No changes were committed.".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.policy_change_totals_no_longer_match_the_confirmation_no_changes_were_committed"));
     }
     transaction.commit()
-        .map_err(|error| format!("Unable to commit policy changes: {}", error))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.unable_to_commit_policy_changes_error"), &[("error", &error.to_string())]))?;
     Ok((actual, archive))
 }

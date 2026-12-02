@@ -67,15 +67,15 @@ fn theme_path() -> Result<PathBuf, String> {
         Some(value) => {
             let path = PathBuf::from(value);
             if !path.is_absolute() {
-                return Err("XDG_DATA_HOME must be an absolute path".into());
+                return Err(crate::manage_localization::runtime_text_or_factory_english("mate.theme.data_home"));
             }
             path
         }
         None => {
             let home = PathBuf::from(std::env::var_os("HOME")
-                .ok_or("HOME is unset")?);
+                .ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("mate.theme.home_unset"))?);
             if !home.is_absolute() {
-                return Err("HOME must be an absolute path".into());
+                return Err(crate::manage_localization::runtime_text_or_factory_english("mate.theme.home_path"));
             }
             home.join(".local/share")
         }
@@ -104,12 +104,10 @@ pub fn inspect() -> Result<MateLockConfigurationStatus, String> {
 /// must manage temporary selection and restoration before production use.
 pub fn configure_user() -> Result<MateLockConfigurationStatus, String> {
     if !is_executable(Path::new(MATE_SCREENSAVER)) {
-        return Err(format!("MATE Screensaver is unavailable at {MATE_SCREENSAVER}"));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.screensaver"), &[("path", MATE_SCREENSAVER)]));
     }
     if !trusted_presenter_ready() {
-        return Err(format!(
-            "MATE trusted presenter at {TRUSTED_PRESENTER} is missing, not executable, or lacks the required production launcher lines; install the launcher through the package or installer first"
-        ));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.presenter"), &[("path", TRUSTED_PRESENTER)]));
     }
 
     let destination = theme_path()?;
@@ -120,18 +118,18 @@ pub fn configure_user() -> Result<MateLockConfigurationStatus, String> {
             // Upgrade only the exact previous Screenshaver-generated entry.
             // Never follow or replace a symlink, or rewrite a customized theme.
             let metadata = fs::symlink_metadata(&destination)
-                .map_err(|error| format!("Unable to inspect {}: {error}", destination.display()))?;
+                .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.inspect"), &[("path", &destination.display().to_string()), ("error", &error.to_string())]))?;
             if !metadata.file_type().is_file() {
-                return Err(format!("Refusing to replace non-regular MATE theme: {}", destination.display()));
+                return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.nonregular"), &[("path", &destination.display().to_string())]));
             }
             // Recheck immediately before replacement to avoid overwriting a
             // file changed since the first read.
             if fs::read_to_string(&destination).ok().as_deref()
                 != Some(existing.as_str())
             {
-                return Err(format!("MATE theme changed during migration: {}", destination.display()));
+                return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.changed_path"), &[("path", &destination.display().to_string())]));
             }
-            let parent = destination.parent().ok_or("Invalid MATE theme destination")?;
+            let parent = destination.parent().ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("mate.theme.invalid_destination"))?;
             let (temp_path, mut temp_file) = (0..100)
                 .find_map(|attempt| {
                     let path = parent.join(format!(
@@ -141,61 +139,58 @@ pub fn configure_user() -> Result<MateLockConfigurationStatus, String> {
                     match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
                         Ok(file) => Some(Ok((path, file))),
                         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
-                        Err(error) => Some(Err(format!("Unable to create migration file: {error}"))),
+                        Err(error) => Some(Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.create_migration"), &[("error", &error.to_string())]))),
                     }
                 })
-                .ok_or("Unable to allocate MATE theme migration file")??;
+                .ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("mate.theme.allocate"))??;
             let result = (|| -> Result<(), String> {
                 temp_file.write_all(expected.as_bytes())
                     .and_then(|_| temp_file.sync_all())
-                    .map_err(|error| format!("Unable to write MATE migration: {error}"))?;
+                    .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.write_migration"), &[("error", &error.to_string())]))?;
                 // Preserve the original theme file permissions.
                 fs::set_permissions(&temp_path, metadata.permissions())
-                    .map_err(|error| format!("Unable to preserve MATE theme permissions: {error}"))?;
+                    .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.permissions"), &[("error", &error.to_string())]))?;
                 if fs::symlink_metadata(&destination).map(|m| !m.file_type().is_file()).unwrap_or(true)
                     || fs::read_to_string(&destination).ok().as_deref() != Some(existing.as_str())
                 {
-                    return Err("MATE theme changed during migration; refusing replacement".into());
+                    return Err(crate::manage_localization::runtime_text_or_factory_english("mate.theme.changed"));
                 }
                 fs::rename(&temp_path, &destination)
-                    .map_err(|error| format!("Unable to install migrated MATE theme: {error}"))
+                    .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.install"), &[("error", &error.to_string())]))
             })();
             if result.is_err() { let _ = fs::remove_file(&temp_path); }
             result?;
             let status = inspect()?;
             if !status.ready_for_runtime() {
-                return Err(format!("MATE theme migration verification failed: {status:?}"));
+                return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.verify_migration"), &[("status", &format!("{status:?}"))]));
             }
             return Ok(status);
         }
-        Ok(_) => return Err(format!(
-            "Refusing to overwrite an existing nonmatching MATE theme: {}",
-            destination.display()
-        )),
+        Ok(_) => return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.different_theme"), &[("path", &destination.display().to_string())])),
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("Unable to inspect {}: {error}", destination.display()));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.inspect"), &[("path", &destination.display().to_string()), ("error", &error.to_string())]));
         }
         Err(_) => {}
     }
 
-    let parent = destination.parent().ok_or("Invalid MATE theme destination")?;
+    let parent = destination.parent().ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("mate.theme.invalid_destination"))?;
     fs::create_dir_all(parent)
-        .map_err(|error| format!("Unable to create {}: {error}", parent.display()))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.create"), &[("path", &parent.display().to_string()), ("error", &error.to_string())]))?;
 
     // create_new prevents overwriting a theme created by another process.
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&destination)
-        .map_err(|error| format!("Unable to create {}: {error}", destination.display()))?;
+        .map_err(|error| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.create"), &[("path", &destination.display().to_string()), ("error", &error.to_string())]))?;
     if let Err(error) = file.write_all(expected.as_bytes()).and_then(|_| file.sync_all()) {
         let _ = fs::remove_file(&destination);
-        return Err(format!("Unable to write {}: {error}", destination.display()));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.write"), &[("path", &destination.display().to_string()), ("error", &error.to_string())]));
     }
 
     let status = inspect()?;
     if !status.ready_for_runtime() {
-        return Err(format!("MATE theme registration verification failed: {status:?}"));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("mate.theme.verify_registration"), &[("status", &format!("{status:?}"))]));
     }
     Ok(status)
 }

@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.primary_spectrum_palette",
+  "name": "Primary Spectrum Palette",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#CF2D9D",
+  "description": "Cycles smoothly through five independently editable palette colors.",
+  "uses": "Colorizing procedural fields, rainbow gradients and animated spectral lighting.",
+  "notes": "Five color stops are independently editable and wrap from Color 5 to Color 1. Original colors are retained as defaults.",
+  "inputs": [
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": "maker_uv.x"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Phase Scale",
+      "type": "float",
+      "default": 1,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "offset",
+      "name": "Phase Offset",
+      "type": "float",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "speed",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "color_a",
+      "name": "Color 1 — Red",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.015,
+        0.015
+      ]
+    },
+    {
+      "id": "color_b",
+      "name": "Color 2 — Yellow",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.92,
+        0.01
+      ]
+    },
+    {
+      "id": "color_c",
+      "name": "Color 3 — Green",
+      "type": "color3",
+      "default": [
+        0.01,
+        1.0,
+        0.035
+      ]
+    },
+    {
+      "id": "color_d",
+      "name": "Color 4 — Blue",
+      "type": "color3",
+      "default": [
+        0.01,
+        0.16,
+        1.0
+      ]
+    },
+    {
+      "id": "color_e",
+      "name": "Color 5 — Violet",
+      "type": "color3",
+      "default": [
+        0.72,
+        0.01,
+        1.0
+      ]
+    }
+  ],
+  "helpers": "vec3 maker_primary_spectrum_palette(float phase,float scale,float offset,float speed,vec3 a,vec3 b,vec3 c,vec3 d,vec3 e){\n float x=fract(phase*scale+offset+u_time*speed)*5.0;\n float i=floor(x);\n float f=fract(x);f=f*f*(3.0-2.0*f);\n if(i<1.0)return mix(a,b,f);\n if(i<2.0)return mix(b,c,f);\n if(i<3.0)return mix(c,d,f);\n if(i<4.0)return mix(d,e,f);\n return mix(e,a,f);\n}",
+  "terminal": false,
+  "glsl": "maker_primary_spectrum_palette({phase},{scale},{offset},{speed},{color_a},{color_b},{color_c},{color_d},{color_e})"
+}

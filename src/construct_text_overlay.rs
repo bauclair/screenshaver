@@ -710,6 +710,33 @@ fn locate_subtitle_font() -> Result<PathBuf, String> {
     )
 }
 
+// Resolve a whole lyric line to one face, retaining the existing face whenever
+// it covers the text. Cache bounded fontconfig results across overlay updates.
+fn lyrics_line_face(text: &str, bold: bool) -> Option<(PathBuf, u32)> {
+    use std::sync::{Mutex, OnceLock};
+    type Cache = std::collections::HashMap<(String, bool), Option<(PathBuf, u32)>>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let mut chars: Vec<u32> = text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).map(|c| c as u32).collect();
+    chars.sort_unstable(); chars.dedup();
+    let charset = chars.iter().map(|c| format!("{c:x}")).collect::<Vec<_>>().join(" ");
+    let key = (charset.clone(), bold);
+    let mut cache = CACHE.get_or_init(|| Mutex::new(Cache::new())).lock().ok()?;
+    if let Some(face) = cache.get(&key) { return face.clone(); }
+    let pattern = format!("sans-serif:style={}:charset={charset}", if bold { "Bold" } else { "Regular" });
+    let face = (|| {
+        let output = Command::new("fc-match").args(["-f", "%{file}\n%{index}\n", &pattern]).output().ok()?;
+        if !output.status.success() { return None; }
+        let result = String::from_utf8_lossy(&output.stdout);
+        let mut lines = result.lines();
+        let path = PathBuf::from(lines.next()?);
+        let index = lines.next()?.parse::<u32>().ok()?;
+        if path.is_file() { Some((path, index)) } else { None }
+    })();
+    if cache.len() >= 256 { cache.clear(); }
+    cache.insert(key, face.clone());
+    face
+}
+
 fn locate_lyrics_font(bold: bool) -> Result<PathBuf, String> {
     let environment_variable = if bold {
         "SCREENSHAVER_LYRICS_BOLD_FONT"
@@ -997,6 +1024,19 @@ pub fn construct_lyrics_panel_bilingual_with_navigation(
     let normal_font_path = locate_lyrics_font(false)?;
     let bold_font_path = locate_lyrics_font(true)?;
 
+    let load_line_font = |text: &str, bold: bool, size: u16| -> Result<sdl2::ttf::Font<'_, 'static>, String> {
+        let path = if bold { &bold_font_path } else { &normal_font_path };
+        let base = ttf_context.load_font(path, size).map_err(|e| e.to_string())?;
+        let covers = |font: &sdl2::ttf::Font<'_, '_>| text.chars().all(|c| c.is_whitespace() || c.is_control() || font.find_glyph(c).is_some());
+        if covers(&base) { return Ok(base); }
+        if let Some((path, index)) = lyrics_line_face(text, bold) {
+            if let Ok(font) = ttf_context.load_font_at_index(path, index, size) {
+                if covers(&font) { return Ok(font); }
+            }
+        }
+        Ok(base)
+    };
+
     // The highlighted lyric is never truncated. If an unusually long current
     // lyric would exceed the viewport, reduce only the marquee font size until
     // the complete highlighted line fits between the outer margins.
@@ -1006,9 +1046,7 @@ pub fn construct_lyrics_panel_bilingual_with_navigation(
     let mut font_size = requested_font_size;
     if !current_text.is_empty() {
         loop {
-            let mut probe_font = ttf_context
-                .load_font(&bold_font_path, font_size)
-                .map_err(|error| format!("Unable to load current-lyrics font '{}': {}", bold_font_path.display(), error))?;
+            let probe_font = load_line_font(current_text, true, font_size)?;
             let (text_width, _) = probe_font
                 .size_of(current_text)
                 .map_err(|error| format!("Unable to measure current lyrics text: {}", error))?;
@@ -1020,13 +1058,9 @@ pub fn construct_lyrics_panel_bilingual_with_navigation(
         }
     }
 
-    let normal_font = ttf_context
-        .load_font(&normal_font_path, font_size)
-        .map_err(|error| format!("Unable to load lyrics font '{}': {}", normal_font_path.display(), error))?;
-
-    let mut current_font = ttf_context
-        .load_font(&bold_font_path, font_size)
-        .map_err(|error| format!("Unable to load current-lyrics font '{}': {}", bold_font_path.display(), error))?;
+    let normal_font = load_line_font(previous.unwrap_or(""), false, font_size)?;
+    let current_font = load_line_font(current_text, true, font_size)?;
+    let next_font = load_line_font(next.unwrap_or(""), false, font_size)?;
 
     let render_line =
         |font: &sdl2::ttf::Font<'_, '_>, text: Option<&str>, color: Color|
@@ -1046,13 +1080,12 @@ pub fn construct_lyrics_panel_bilingual_with_navigation(
 
     let secondary_text = secondary_current.map(str::trim).filter(|s| !s.is_empty());
     let secondary_font_size = ((font_size as f32 * 0.72).round() as u16).max(10);
-    let secondary_font = ttf_context.load_font(&normal_font_path, secondary_font_size)
-        .map_err(|error| format!("Unable to load secondary-lyrics font: {}", error))?;
+    let secondary_font = load_line_font(secondary_text.unwrap_or(""), false, secondary_font_size)?;
     let secondary_surface = render_line(&secondary_font, secondary_text, LYRICS_SECONDARY_COLOR)?;
     let surfaces = [
         render_line(&normal_font, previous, LYRICS_CONTEXT_COLOR)?,
         render_line(&current_font, current, LYRICS_CURRENT_COLOR)?,
-        render_line(&normal_font, next, LYRICS_CONTEXT_COLOR)?,
+        render_line(&next_font, next, LYRICS_CONTEXT_COLOR)?,
     ];
 
     let fallback_line_height = normal_font.height().max(1) as u32;

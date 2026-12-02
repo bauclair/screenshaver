@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.depth_weighted_layer_compositor",
+  "name": "Depth-Weighted Layer Compositor",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Soft depth competition; smaller depth is nearer.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "vec3",
+      "default": "vec3(.15,.4,.8)"
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "vec3",
+      "default": "vec3(.9,.3,.1)"
+    },
+    {
+      "id": "depth_a",
+      "name": "Depth A",
+      "type": "float",
+      "default": "1.0"
+    },
+    {
+      "id": "depth_b",
+      "name": "Depth B",
+      "type": "float",
+      "default": "1.2"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "softness",
+      "name": "Softness",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.001,
+      "max": 5
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "weight_a",
+      "name": "Weight A",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAI_depth_weighted_layer_compositor {vec3 color;float weight_a;};\nMakerAI_depth_weighted_layer_compositor maker_ai_depth_weighted_layer_compositor(vec3 color_a,vec3 color_b,float depth_a,float depth_b,float softness){float w=1./(1.+exp(clamp((depth_a-depth_b)/softness,-60.,60.)));return MakerAI_depth_weighted_layer_compositor(mix(color_b,color_a,w),w);\n}",
+  "glsl_outputs": {
+    "color": "maker_ai_depth_weighted_layer_compositor({color_a},{color_b},{depth_a},{depth_b},{softness}).color",
+    "weight_a": "maker_ai_depth_weighted_layer_compositor({color_a},{color_b},{depth_a},{depth_b},{softness}).weight_a"
+  }
+}

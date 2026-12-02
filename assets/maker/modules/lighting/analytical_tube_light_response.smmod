@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.analytical_tube_light_response",
+  "name": "Analytical Tube Light Response",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#847100",
+  "description": "Finite line light approximation using eight midpoint samples, no visibility or shadows.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(0)"
+    },
+    {
+      "id": "endpoint_a",
+      "name": "Endpoint A",
+      "type": "vec3",
+      "default": "vec3(-1,0,2)"
+    },
+    {
+      "id": "endpoint_b",
+      "name": "Endpoint B",
+      "type": "vec3",
+      "default": "vec3(1,0,2)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 4,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "distance_floor",
+      "name": "Distance Floor",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "irradiance",
+      "name": "Irradiance",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_analytical_tube_light_response {vec3 color;float irradiance;};\nMakerAD_analytical_tube_light_response maker_ad_analytical_tube_light_response(vec3 surface_normal,vec3 position,vec3 endpoint_a,vec3 endpoint_b,vec3 light_color,float strength,float distance_floor){vec3 n=surface_normal/max(length(surface_normal),1e-6);float e=0.;for(int i=0;i<8;i++){vec3 q=mix(endpoint_a,endpoint_b,(float(i)+.5)/8.)-position;float r=length(q);e+=max(dot(n,q/max(r,1e-6)),0.)/max(r*r,distance_floor*distance_floor);}e*=strength/8.;return MakerAD_analytical_tube_light_response(light_color*e,e);\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_analytical_tube_light_response({surface_normal},{position},{endpoint_a},{endpoint_b},{light_color},{strength},{distance_floor}).color",
+    "irradiance": "maker_ad_analytical_tube_light_response({surface_normal},{position},{endpoint_a},{endpoint_b},{light_color},{strength},{distance_floor}).irradiance"
+  }
+}

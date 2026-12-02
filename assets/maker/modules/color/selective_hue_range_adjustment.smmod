@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.color.selective_hue_range_adjustment",
+  "name": "Selective Hue Range Adjustment",
+  "category": "Color",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#CF2D9D",
+  "description": "Adjust saturation and hue within a soft circular hue sector using YIQ chrominance.",
+  "uses": "Stateless color generation and grading.",
+  "notes": "Linear RGB unless otherwise stated.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "source_color",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(.3,.5,.8)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 0.5
+    },
+    {
+      "id": "hue_shift",
+      "name": "Hue Shift",
+      "type": "float",
+      "default": 0.1,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "saturation",
+      "name": "Saturation",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 3
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAE_selective_hue_range_adjustment {vec3 color;float mask;};\nMakerAE_selective_hue_range_adjustment maker_ae_selective_hue_range_adjustment(vec3 source_color,float center,float width,float hue_shift,float saturation){mat3 m=mat3(.299,.596,.211,.587,-.274,-.523,.114,-.322,.312);vec3 c=m*source_color;float h=atan(c.z,c.y)/6.2831853;float d=abs(fract(h-center+.5)-.5),k=(1.-smoothstep(width*.5,width,d))*smoothstep(0.,.03,length(c.yz));float a=6.2831853*hue_shift*k;c.yz=mat2(cos(a),sin(a),-sin(a),cos(a))*c.yz*mix(1.,saturation,k);return MakerAE_selective_hue_range_adjustment(inverse(m)*c,k);\n}",
+  "glsl_outputs": {
+    "color": "maker_ae_selective_hue_range_adjustment({source_color},{center},{width},{hue_shift},{saturation}).color",
+    "mask": "maker_ae_selective_hue_range_adjustment({source_color},{center},{width},{hue_shift},{saturation}).mask"
+  }
+}

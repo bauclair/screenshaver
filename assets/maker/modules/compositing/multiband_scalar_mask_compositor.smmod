@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.multiband_scalar_mask_compositor",
+  "name": "Multiband Scalar Mask Compositor",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5F4EBA",
+  "description": "Three soft contiguous scalar bands with independent output values.",
+  "uses": "Stateless signal composition.",
+  "notes": "No framebuffer access; linear RGB unless noted.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Field",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "boundary_a",
+      "name": "Boundary A",
+      "type": "float",
+      "default": 0.33,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "boundary_b",
+      "name": "Boundary B",
+      "type": "float",
+      "default": 0.67,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "softness",
+      "name": "Softness",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.001,
+      "max": 0.5
+    },
+    {
+      "id": "value_a",
+      "name": "Value A",
+      "type": "float",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "value_b",
+      "name": "Value B",
+      "type": "float",
+      "default": 1,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "value_c",
+      "name": "Value C",
+      "type": "float",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    },
+    {
+      "id": "weights",
+      "name": "Weights",
+      "type": "vec3"
+    }
+  ],
+  "helpers": "struct MakerAI_multiband_scalar_mask_compositor {float value;vec3 weights;};\nMakerAI_multiband_scalar_mask_compositor maker_ai_multiband_scalar_mask_compositor(float field,float boundary_a,float boundary_b,float softness,float value_a,float value_b,float value_c){float a=min(boundary_a,boundary_b),b=max(boundary_a,boundary_b),u=smoothstep(a-softness,a+softness,field),v=smoothstep(b-softness,b+softness,field);vec3 w=vec3(1.-u,u-v,v);return MakerAI_multiband_scalar_mask_compositor(dot(w,vec3(value_a,value_b,value_c)),w);\n}",
+  "glsl_outputs": {
+    "value": "maker_ai_multiband_scalar_mask_compositor({field},{boundary_a},{boundary_b},{softness},{value_a},{value_b},{value_c}).value",
+    "weights": "maker_ai_multiband_scalar_mask_compositor({field},{boundary_a},{boundary_b},{softness},{value_a},{value_b},{value_c}).weights"
+  }
+}

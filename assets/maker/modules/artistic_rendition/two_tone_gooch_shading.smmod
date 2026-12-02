@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.two_tone_gooch_shading",
+  "name": "Two-Tone Gooch Shading",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A34242",
+  "description": "Illustrative warm-to-cool shading with optional specular accent.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "light_direction",
+      "name": "Light Direction",
+      "type": "vec3",
+      "default": "vec3(0.4,0.5,1)"
+    },
+    {
+      "id": "view_direction",
+      "name": "View Direction",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "cool_color",
+      "name": "Cool Color",
+      "type": "vec3",
+      "default": "vec3(.05,.15,.6)"
+    },
+    {
+      "id": "warm_color",
+      "name": "Warm Color",
+      "type": "vec3",
+      "default": "vec3(.9,.65,.1)"
+    },
+    {
+      "id": "base_color",
+      "name": "Base Color",
+      "type": "vec3",
+      "default": "vec3(.3)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "base_strength",
+      "name": "Base Strength",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "highlight_strength",
+      "name": "Highlight Strength",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "shininess",
+      "name": "Shininess",
+      "type": "float",
+      "default": 32,
+      "min": 1,
+      "max": 128
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "tone",
+      "name": "Tone",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_two_tone_gooch_shading {vec3 color;float tone;};\nMakerAD_two_tone_gooch_shading maker_ad_two_tone_gooch_shading(vec3 surface_normal,vec3 light_direction,vec3 view_direction,vec3 cool_color,vec3 warm_color,vec3 base_color,float base_strength,float highlight_strength,float shininess){vec3 n=surface_normal/max(length(surface_normal),1e-6),l=light_direction/max(length(light_direction),1e-6),v=view_direction/max(length(view_direction),1e-6);float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.);float t=.5+.5*clamp(dot(n,l),-1.,1.);float s=nl>0.&&nv>0.?highlight_strength*pow(max(dot(reflect(-l,n),v),0.),shininess):0.;return MakerAD_two_tone_gooch_shading(mix(cool_color,warm_color,t)+base_strength*base_color+vec3(s),t);\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_two_tone_gooch_shading({surface_normal},{light_direction},{view_direction},{cool_color},{warm_color},{base_color},{base_strength},{highlight_strength},{shininess}).color",
+    "tone": "maker_ad_two_tone_gooch_shading({surface_normal},{light_direction},{view_direction},{cool_color},{warm_color},{base_color},{base_strength},{highlight_strength},{shininess}).tone"
+  }
+}

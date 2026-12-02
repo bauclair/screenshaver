@@ -34,10 +34,7 @@ fn factory_wallpaper_defaults() -> MigrationTargetDefault {
 /// and rollback coordination remain mandatory before the staged DB cutover.
 pub fn convert(data: &mut MigrationData) -> Result<(), String> {
     if !(1..=3).contains(&data.source.schema_version) {
-        return Err(format!(
-            "Legacy semantic conversion requires source schema 1, 2, or 3; received {}",
-            data.source.schema_version
-        ));
+        return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.migration.legacy_version"), &[("value", &data.source.schema_version.to_string())]));
     }
 
     // Historical readers preserve the presentation mode in this common field.
@@ -66,10 +63,7 @@ pub fn convert(data: &mut MigrationData) -> Result<(), String> {
             data.target_defaults.wallpaper = factory_wallpaper_defaults();
         }
         other => {
-            return Err(format!(
-                "Unsupported historical wallpaper_display_format {:?}; refusing lossy migration",
-                other
-            ));
+            return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("database.migration.legacy_format"), &[("value", &other.to_string())]));
         }
     }
 

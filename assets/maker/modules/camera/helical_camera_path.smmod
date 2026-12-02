@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.camera.helical_camera_path",
+  "name": "Helical Camera Path",
+  "category": "Camera",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#007785",
+  "description": "Cylindrical helical camera path with axial progression and adjustable look-ahead height.",
+  "uses": "Stateless camera and ray generation.",
+  "notes": "Angles in degrees; normalized UV in 0..1; camera coordinates are world-space.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "type": "vec3",
+      "default": "vec3(0)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 5,
+      "min": 0.1,
+      "max": 30
+    },
+    {
+      "id": "speed",
+      "name": "Speed",
+      "type": "float",
+      "default": 30,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rise_speed",
+      "name": "Rise Speed",
+      "type": "float",
+      "default": 0.2,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "look_ahead",
+      "name": "Look Ahead",
+      "type": "float",
+      "default": 0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    }
+  ],
+  "outputs": [
+    {
+      "id": "eye_position",
+      "name": "Eye Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target_position",
+      "name": "Target Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "up_direction",
+      "name": "Up Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "helpers": "struct MakerAJ_helical_camera_path {vec3 eye_position;vec3 target_position;vec3 up_direction;};\nMakerAJ_helical_camera_path maker_aj_helical_camera_path(float time,vec3 target,float radius,float speed,float rise_speed,float look_ahead,float phase){float a=radians(mod(time*speed+phase,360.)),h=time*rise_speed;vec3 q=target+vec3(0,h,0);return MakerAJ_helical_camera_path(q+radius*vec3(sin(a),0,cos(a)),q+vec3(0,look_ahead,0),vec3(0,1,0));\n}",
+  "glsl_outputs": {
+    "eye_position": "maker_aj_helical_camera_path({time},{target},{radius},{speed},{rise_speed},{look_ahead},{phase}).eye_position",
+    "target_position": "maker_aj_helical_camera_path({time},{target},{radius},{speed},{rise_speed},{look_ahead},{phase}).target_position",
+    "up_direction": "maker_aj_helical_camera_path({time},{target},{radius},{speed},{rise_speed},{look_ahead},{phase}).up_direction"
+  }
+}

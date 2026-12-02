@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.cubic_bezier_timing_curve",
+  "name": "Cubic Bezier Timing Curve",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Invert monotonic cubic Bezier time coordinate using bounded bisection.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "progress",
+      "name": "Progress",
+      "type": "float",
+      "default": "fract(u_time*0.2)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "x1",
+      "name": "X1",
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "y1",
+      "name": "Y1",
+      "type": "float",
+      "default": 0.1,
+      "min": -1,
+      "max": 2
+    },
+    {
+      "id": "x2",
+      "name": "X2",
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "y2",
+      "name": "Y2",
+      "type": "float",
+      "default": 0.9,
+      "min": -1,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_cubic_bezier_timing_curve {float value;};\nMakerAH_cubic_bezier_timing_curve maker_ah_cubic_bezier_timing_curve(float progress,float x1,float y1,float x2,float y2){float x=clamp(progress,0.,1.),lo=0.,hi=1.;for(int i=0;i<20;i++){float t=(lo+hi)*.5,s=1.-t,b=3.*s*s*t*x1+3.*s*t*t*x2+t*t*t;if(b<x)lo=t;else hi=t;}float t=(lo+hi)*.5,s=1.-t;return MakerAH_cubic_bezier_timing_curve(x<=0.?0.:x>=1.?1.:3.*s*s*t*y1+3.*s*t*t*y2+t*t*t);\n}",
+  "glsl": "maker_ah_cubic_bezier_timing_curve({progress},{x1},{y1},{x2},{y2}).value"
+}

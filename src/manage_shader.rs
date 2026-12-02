@@ -151,7 +151,7 @@ fn save_last_ordered_policy_id(target: OrderedTarget, policy_id: i64) -> Result<
         let object = root.as_object_mut().ok_or("Runtime state root is not an object")?;
         let ordered = object.entry("ordered").or_insert_with(|| serde_json::json!({}));
         let map = ordered.as_object_mut()
-            .ok_or("Runtime ordered state is not an object")?;
+            .ok_or_else(|| crate::manage_localization::runtime_text_or_factory_english("runtime.state.ordered_object"))?;
         map.insert(key.to_string(), serde_json::json!(policy_id));
         Ok(())
     })

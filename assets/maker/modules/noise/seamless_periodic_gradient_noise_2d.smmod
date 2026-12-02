@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.noise.seamless_periodic_gradient_noise_2d",
+  "name": "Seamless Periodic Gradient Noise 2D",
+  "category": "Noise",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#763699",
+  "description": "Integer-period wrapped gradient lattice with quintic interpolation; repeats over unit coordinate tiles.",
+  "uses": "Stateless procedural texture and flow.",
+  "notes": "Bounded procedural evaluation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "vec2(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "period_x",
+      "name": "Period X",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "period_y",
+      "name": "Period Y",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    }
+  ],
+  "outputs": [
+    {
+      "id": "noise",
+      "name": "Noise",
+      "type": "float"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized",
+      "type": "float"
+    }
+  ],
+  "helpers": "float maker_ag_seamless_periodic_gradient_noise_2d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_seamless_periodic_gradient_noise_2d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_seamless_periodic_gradient_noise_2d_H(i+b,s);}return 2.*r-1.;}\nstruct MakerAG_seamless_periodic_gradient_noise_2d {float noise;float normalized;};\nMakerAG_seamless_periodic_gradient_noise_2d maker_ag_seamless_periodic_gradient_noise_2d(vec2 position,float period_x,float period_y,float seed){vec2 period=floor(vec2(period_x,period_y)+.5),p=fract(position)*period,c=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);float n=0.;for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec2 b=vec2(x,y),k=mod(c+b,period),w=mix(1.-u,u,b);float a=6.2831853*maker_ag_seamless_periodic_gradient_noise_2d_H(vec3(k,0),seed);n+=dot(vec2(cos(a),sin(a)),f-b)*w.x*w.y;}return MakerAG_seamless_periodic_gradient_noise_2d(n,clamp(.5+.5*n,0.,1.));\n}",
+  "glsl_outputs": {
+    "noise": "maker_ag_seamless_periodic_gradient_noise_2d({position},{period_x},{period_y},{seed}).noise",
+    "normalized": "maker_ag_seamless_periodic_gradient_noise_2d({position},{period_x},{period_y},{seed}).normalized"
+  }
+}

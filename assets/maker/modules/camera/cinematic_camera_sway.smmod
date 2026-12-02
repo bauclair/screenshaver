@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.camera.cinematic_camera_sway",
+  "name": "Cinematic Camera Sway",
+  "category": "Camera",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#007785",
+  "description": "Local camera-frame translation and independent angular sway with incommensurate temporal frequencies.",
+  "uses": "Stateless camera and ray generation.",
+  "notes": "Angles in degrees; normalized UV in 0..1; camera coordinates are world-space.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "eye",
+      "name": "Eye",
+      "type": "vec3",
+      "default": "vec3(0,0,5)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "type": "vec3",
+      "default": "vec3(0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "up",
+      "name": "Up",
+      "type": "vec3",
+      "default": "vec3(0,1,0)",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "name": "Frequency",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 3
+    },
+    {
+      "id": "translation",
+      "name": "Translation",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "angle",
+      "name": "Angle",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 30
+    }
+  ],
+  "outputs": [
+    {
+      "id": "eye_position",
+      "name": "Eye Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target_position",
+      "name": "Target Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "up_direction",
+      "name": "Up Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "helpers": "struct MakerAJ_cinematic_camera_sway {vec3 eye_position;vec3 target_position;vec3 up_direction;};\nMakerAJ_cinematic_camera_sway maker_aj_cinematic_camera_sway(float time,vec3 eye,vec3 target,vec3 up,float frequency,float translation,float angle){vec3 f=target-eye;f=length(f)>1e-6?normalize(f):vec3(0,0,-1);vec3 r=cross(f,up);if(length(r)<1e-6)r=cross(f,abs(f.y)<.9?vec3(0,1,0):vec3(1,0,0));r=normalize(r);vec3 u=cross(r,f);float a=6.2831853*time*frequency;vec3 p=eye+translation*(r*sin(a)+u*sin(a*1.41421356)+.5*f*sin(a*1.61803399));vec3 d=normalize(f+tan(radians(angle))* (r*sin(a*1.61803399)+u*sin(a*1.41421356)));return MakerAJ_cinematic_camera_sway(p,p+d*max(length(target-eye),.1),u);\n}",
+  "glsl_outputs": {
+    "eye_position": "maker_aj_cinematic_camera_sway({time},{eye},{target},{up},{frequency},{translation},{angle}).eye_position",
+    "target_position": "maker_aj_cinematic_camera_sway({time},{eye},{target},{up},{frequency},{translation},{angle}).target_position",
+    "up_direction": "maker_aj_cinematic_camera_sway({time},{eye},{target},{up},{frequency},{translation},{angle}).up_direction"
+  }
+}

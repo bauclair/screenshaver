@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.camera.generalized_fisheye_camera_ray_generator",
+  "name": "Generalized Fisheye Camera Ray Generator",
+  "category": "Camera",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#007785",
+  "description": "Equidistant, equisolid and stereographic fisheye lenses with unit-disc validity mask.",
+  "uses": "Stateless camera and ray generation.",
+  "notes": "Angles in degrees; normalized UV in 0..1; camera coordinates are world-space.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "eye",
+      "name": "Eye",
+      "type": "vec3",
+      "default": "vec3(0,0,5)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "type": "vec3",
+      "default": "vec3(0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "up",
+      "name": "Up",
+      "type": "vec3",
+      "default": "vec3(0,1,0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "uv",
+      "name": "Uv",
+      "type": "vec2",
+      "default": "gl_FragCoord.xy/max(u_resolution,vec2(1.0))",
+      "semantic_role": "uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "field_of_view",
+      "name": "Field Of View",
+      "type": "float",
+      "default": 160,
+      "min": 1,
+      "max": 180
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect",
+      "type": "float",
+      "default": 1.7778,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "lens_scale",
+      "name": "Lens Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "mode",
+      "name": "Mode",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "valid_ray_mask",
+      "name": "Valid Ray Mask",
+      "type": "float"
+    },
+    {
+      "id": "view_angle",
+      "name": "View Angle",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAJ_generalized_fisheye_camera_ray_generator {vec3 ray_origin;vec3 ray_direction;float valid_ray_mask;float view_angle;};\nMakerAJ_generalized_fisheye_camera_ray_generator maker_aj_generalized_fisheye_camera_ray_generator(vec3 eye,vec3 target,vec3 up,vec2 uv,float field_of_view,float aspect,float lens_scale,float mode){vec3 f=target-eye;f=length(f)>1e-6?normalize(f):vec3(0,0,-1);vec3 r=cross(f,up);if(length(r)<1e-6)r=cross(f,abs(f.y)<.9?vec3(0,1,0):vec3(1,0,0));r=normalize(r);vec3 u=cross(r,f);vec2 p=(2.*uv-1.)*vec2(aspect,1)/lens_scale;float l=length(p),q=min(l,1.),a=radians(field_of_view)*.5;int m=int(floor(mode+.5));float th=m==0?q*a:m==1?2.*asin(q*sin(a*.5)):2.*atan(q*tan(a*.5));vec2 n=l>1e-6?p/l:vec2(0);return MakerAJ_generalized_fisheye_camera_ray_generator(eye,normalize(cos(th)*f+sin(th)*(n.x*r+n.y*u)),l<=1.?1.:0.,th);\n}",
+  "glsl_outputs": {
+    "ray_origin": "maker_aj_generalized_fisheye_camera_ray_generator({eye},{target},{up},{uv},{field_of_view},{aspect},{lens_scale},{mode}).ray_origin",
+    "ray_direction": "maker_aj_generalized_fisheye_camera_ray_generator({eye},{target},{up},{uv},{field_of_view},{aspect},{lens_scale},{mode}).ray_direction",
+    "valid_ray_mask": "maker_aj_generalized_fisheye_camera_ray_generator({eye},{target},{up},{uv},{field_of_view},{aspect},{lens_scale},{mode}).valid_ray_mask",
+    "view_angle": "maker_aj_generalized_fisheye_camera_ray_generator({eye},{target},{up},{uv},{field_of_view},{aspect},{lens_scale},{mode}).view_angle"
+  }
+}

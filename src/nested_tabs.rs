@@ -28,6 +28,7 @@ enum ConfigurationNestedTab {
     Windowshader,
     Rendering,
     Lyrics,
+    Language,
     DataIo,
 }
 
@@ -35,7 +36,7 @@ enum ConfigurationNestedTab {
 impl ConfigurationNestedTab {
     const ALL: [
         ConfigurationNestedTab;
-        7
+        8
     ] = [
         ConfigurationNestedTab::Appearance,
         ConfigurationNestedTab::Screensaver,
@@ -43,6 +44,7 @@ impl ConfigurationNestedTab {
         ConfigurationNestedTab::Windowshader,
         ConfigurationNestedTab::Rendering,
         ConfigurationNestedTab::Lyrics,
+        ConfigurationNestedTab::Language,
         ConfigurationNestedTab::DataIo,
     ];
 
@@ -78,6 +80,8 @@ impl ConfigurationNestedTab {
             ConfigurationNestedTab::Lyrics => {
                 crate::manage_localization::runtime_text("tab.lyrics")
             }
+
+            ConfigurationNestedTab::Language => crate::manage_localization::runtime_text("language.tab"),
 
             ConfigurationNestedTab::DataIo => {
                 crate::manage_localization::runtime_text("tab.data_io")
@@ -270,6 +274,8 @@ pub fn draw_configuration(
                                     );
                                 }
 
+                                ConfigurationNestedTab::Language => draw_language(ui),
+
                                 ConfigurationNestedTab::DataIo => {
                                     draw_data_io_shell(
                                         ui,
@@ -350,18 +356,15 @@ pub fn draw_configuration(
                     let target = if configuration.screensaver_enabled
                         && configuration.screensaver_display == "single"
                         && configuration.screensaver_single_policy_id.is_none() {
-                        "Screensaver"
+                        "target.screensaver"
                     } else if configuration.wallpaper_enabled
                         && configuration.wallpaper_display == "single"
                         && configuration.wallpaper_single_policy_id.is_none() {
-                        "Wallpaper"
+                        "target.wallpaper"
                     } else {
-                        "Windowshader"
+                        "target.windowshader"
                     };
-                    *status_message = format!(
-                        "{} is enabled in Single mode. Select a Shader Policy or change its display mode to Random or Ordered.",
-                        target
-                    );
+                    *status_message = crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("config.single_mode.policy_required"), &[("target", &crate::manage_localization::runtime_text_or_factory_english(target))]);
                 } else {
                     *save_requested = true;
                     *status_message =
@@ -1703,7 +1706,7 @@ fn draw_target_page(
             {
                 configuration.windowshader_display = "random".to_string();
                 configuration.windowshader_interval_seconds = 600;
-                *status_message = "Windowshader was set to Random because no Single policy is selected. You can choose Single and select a policy before saving.".to_string();
+                *status_message = crate::manage_localization::runtime_text_or_factory_english("config.windowshader.random_fallback");
             }
 
             ui.add_space(5.0);
@@ -2298,6 +2301,23 @@ fn draw_lyrics(
     .on_hover_text(
         crate::manage_localization::runtime_text("lyrics.display_help")
     );
+    match crate::open_database::open().map_err(|e| e.to_string()).and_then(|db| crate::language_preferences::translation_choices(&db)) {
+        Ok(choices) => {
+            let none = crate::manage_localization::runtime_text("lyrics.no_translation");
+            let selected = configuration.translate_lyrics.as_ref().and_then(|code| choices.iter().find(|(c, _)| c == code)).map(|(_, name)| name.clone()).unwrap_or_else(|| none.clone());
+            ui.add_enabled_ui(configuration.lyrics_enabled, |ui| {
+                ui.label(crate::manage_localization::runtime_text("lyrics.translation_language"));
+                egui::ComboBox::from_id_source("lyrics_translation_language").selected_text(selected).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut configuration.translate_lyrics, None, none);
+                    for (code, name) in choices {
+                        ui.selectable_value(&mut configuration.translate_lyrics, Some(code), name);
+                    }
+                });
+                ui.add_enabled(configuration.translate_lyrics.is_some(), egui::Checkbox::new(&mut configuration.show_original_lyrics, crate::manage_localization::runtime_text("lyrics.show_original")));
+            });
+        }
+        Err(error) => { ui.label(error); }
+    }
 }
 
 
@@ -2644,5 +2664,106 @@ fn target_name(
         PolicyTarget::Wallpaper => crate::manage_localization::runtime_text("target.wallpaper"),
         PolicyTarget::Windowshader => crate::manage_localization::runtime_text("target.windowshader"),
         PolicyTarget::Unassigned => "unassigned".to_string(),
+    }
+}
+
+
+#[derive(Clone)]
+struct LanguagePreview {
+    previous: std::collections::HashMap<String, String>,
+    locale: String,
+    deadline: std::time::Instant,
+}
+
+fn preview_id() -> egui::Id { egui::Id::new("screenshaver_language_preview") }
+fn recovery_id() -> egui::Id { egui::Id::new("screenshaver_language_recovery") }
+
+pub fn open_language_recovery(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(recovery_id(), true));
+}
+
+fn draw_language(ui: &mut egui::Ui) {
+    use crate::manage_localization::{runtime_text, load_runtime_catalog, swap_runtime_catalog};
+    ui.heading(runtime_text("language.tab"));
+    ui.label(runtime_text("language.help"));
+    let result = (|| -> Result<(), String> {
+        let db = crate::open_database::open()?;
+        let current = crate::language_preferences::interface_locale(&db)?;
+        let choices = crate::language_preferences::interface_choices(&db)?;
+        let mut selected = current.clone();
+        let name = choices.iter().find(|(code, _)| code == &current).map(|(_, name)| name.as_str()).unwrap_or(&current);
+        egui::ComboBox::from_id_salt("interface_language_choice").selected_text(name).show_ui(ui, |ui| {
+            for (code, label) in choices {
+                ui.selectable_value(&mut selected, code, label);
+            }
+        });
+        if selected != current && !ui.ctx().data(|d| d.get_temp::<LanguagePreview>(preview_id()).is_some()) {
+            let catalog = load_runtime_catalog(&db, &selected)?;
+            let previous = swap_runtime_catalog(catalog);
+            ui.ctx().data_mut(|d| {
+                d.insert_temp(preview_id(), LanguagePreview { previous, locale: selected, deadline: std::time::Instant::now() + std::time::Duration::from_secs(20) });
+                d.insert_temp(recovery_id(), false);
+            });
+            ui.ctx().request_repaint();
+        }
+        Ok(())
+    })();
+    if let Err(error) = result { ui.label(error); }
+}
+
+pub fn cancel_language_preview(ctx: &egui::Context) {
+    if let Some(preview) = ctx.data_mut(|d| { let old = d.get_temp::<LanguagePreview>(preview_id()); d.remove::<LanguagePreview>(preview_id()); old }) {
+        crate::manage_localization::swap_runtime_catalog(preview.previous);
+    }
+}
+
+/// Called before drawing the editor so an expired preview cannot survive a frame.
+pub fn expire_language_preview(ctx: &egui::Context) {
+    if ctx.data(|d| d.get_temp::<LanguagePreview>(preview_id()).is_some_and(|p| std::time::Instant::now() >= p.deadline)) {
+        cancel_language_preview(ctx);
+    }
+}
+
+pub fn draw_language_dialogs(ctx: &egui::Context) {
+    use crate::manage_localization::runtime_text;
+    expire_language_preview(ctx);
+    if let Some(preview) = ctx.data(|d| d.get_temp::<LanguagePreview>(preview_id())) {
+        let bilingual = |key: &str| {
+            let new = runtime_text(key);
+            let old = preview.previous.get(key).cloned().unwrap_or_else(|| new.clone());
+            if old == new { new } else { format!("{old} / {new}") }
+        };
+        let seconds = preview.deadline.saturating_duration_since(std::time::Instant::now()).as_secs() + 1;
+        let mut keep = false;
+        let mut revert = false;
+        egui::Modal::new(egui::Id::new("language_confirmation_modal")).show(ctx, |ui| {
+            ui.heading(bilingual("language.confirm"));
+            ui.label(format!("{}: {}", bilingual("language.revert_in"), seconds));
+            ui.horizontal(|ui| {
+                keep = ui.button(bilingual("language.keep")).clicked();
+                revert = ui.button(bilingual("language.revert")).clicked();
+            });
+        });
+        if revert || std::time::Instant::now() >= preview.deadline {
+            cancel_language_preview(ctx);
+        } else if keep {
+            match crate::open_database::open().and_then(|db| crate::language_preferences::set_interface_locale(&db, &preview.locale)) {
+                Ok(_) => { ctx.data_mut(|d| { d.remove::<LanguagePreview>(preview_id()); }); }
+                Err(error) => {
+                    cancel_language_preview(ctx);
+                    ctx.data_mut(|d| d.insert_temp(egui::Id::new("language_save_error"), error));
+                    open_language_recovery(ctx);
+                }
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    } else if ctx.data(|d| d.get_temp::<bool>(recovery_id()).unwrap_or(false)) {
+        egui::Modal::new(egui::Id::new("language_recovery_modal")).show(ctx, |ui| {
+            if let Some(error) = ctx.data(|d| d.get_temp::<String>(egui::Id::new("language_save_error"))) { ui.label(error); }
+            draw_language(ui);
+            if ui.button("Close / Fermer / Cerrar").clicked() {
+                ctx.data_mut(|d| { d.insert_temp(recovery_id(), false); d.remove::<String>(egui::Id::new("language_save_error")); });
+            }
+        });
     }
 }

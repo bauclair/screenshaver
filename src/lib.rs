@@ -7,6 +7,7 @@
 // screen-lock management are deliberately excluded.
 
 mod load_config;
+mod language_preferences;
 mod logger;
 mod parse_mode;
 mod parse_interval;

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.fractured_dielectric_tracer_3d",
+  "name": "Fractured Dielectric Tracer 3D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3465A4",
+  "terminal": false,
+  "description": "Bends light at the outer glass surface and at finite internal air fractures.",
+  "uses": "Connect a closed signed Glass Field and a direction-dependent Background. Send Color through a tone mapper before Output Color. Keep the fracture radius within the glass to create enclosed cracks.",
+  "notes": "Uses one or two finite circular air gaps. Normal Blend perturbs fracture normals without adding emission. Gap Width zero disables fractures. The tracer follows one transmission path and at most one extra reflected path, with up to eight interfaces per path. The camera looks along positive Z.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Glass Field",
+      "type": "field3d"
+    },
+    {
+      "id": "background",
+      "name": "Background",
+      "type": "vec3"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "ior",
+      "name": "Glass IOR",
+      "type": "float",
+      "default": 1.45,
+      "min": 1,
+      "max": 2.4
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption",
+      "type": "float",
+      "default": 0.17,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "tint",
+      "name": "Glass Tint",
+      "type": "color3",
+      "default": [
+        0.65,
+        0.85,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "planes",
+      "name": "Fracture Planes",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 2
+    },
+    {
+      "id": "gap",
+      "name": "Gap Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.3
+    },
+    {
+      "id": "fracture_radius",
+      "name": "Fracture Radius",
+      "type": "float",
+      "default": 0.72,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "fracture_offset",
+      "name": "Fracture Offset",
+      "type": "float",
+      "default": 0.16,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "fracture_angle",
+      "name": "Fracture Angle",
+      "type": "float",
+      "default": 25,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "normal_blend",
+      "name": "Normal Blend",
+      "type": "float",
+      "default": 0.16,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "camera_z",
+      "name": "Camera Z",
+      "type": "float",
+      "default": -4,
+      "min": -15,
+      "max": -0.1
+    },
+    {
+      "id": "epsilon",
+      "name": "Hit Threshold",
+      "type": "float",
+      "default": 0.001,
+      "min": 0.0005,
+      "max": 0.01
+    },
+    {
+      "id": "max_distance",
+      "name": "Max Distance",
+      "type": "float",
+      "default": 16,
+      "min": 2,
+      "max": 40
+    }
+  ],
+  "helpers": "",
+  "glsl": "vec3(0.0)"
+}

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.math.continued_fraction_response",
+  "name": "Continued Fraction Response",
+  "category": "Math",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#108FCC",
+  "description": "Bounded simple continued fraction convergents for real input in [-100,100]; returns last safe convergent.",
+  "uses": "Stateless scalar mathematical utility.",
+  "notes": "Bounded numerical domains where applicable.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float",
+      "default": "0.5"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "terms",
+      "name": "Terms",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 12
+    }
+  ],
+  "outputs": [
+    {
+      "id": "response",
+      "name": "Response",
+      "type": "float"
+    },
+    {
+      "id": "numerator",
+      "name": "Numerator",
+      "type": "float"
+    },
+    {
+      "id": "denominator",
+      "name": "Denominator",
+      "type": "float"
+    },
+    {
+      "id": "error",
+      "name": "Error",
+      "type": "float"
+    },
+    {
+      "id": "term_count",
+      "name": "Term Count",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAF_continued_fraction_response {float response;float numerator;float denominator;float error;float term_count;};\nMakerAF_continued_fraction_response maker_af_continued_fraction_response(float value,float terms){float x=clamp(value,-100.,100.),r=x,p0=0.,p1=1.,q0=1.,q1=0.,count=0.;for(int i=0;i<12;i++){if(i>=int(terms+.5))break;float a=floor(r),p=a*p1+p0,q=a*q1+q0;if(abs(p)>1e6||q>1e6)break;p0=p1;p1=p;q0=q1;q1=q;count+=1.;float f=r-a;if(f<1e-6)break;r=1./f;}float v=p1/max(q1,1.);return MakerAF_continued_fraction_response(v,p1,q1,x-v,count);\n}",
+  "glsl_outputs": {
+    "response": "maker_af_continued_fraction_response({value},{terms}).response",
+    "numerator": "maker_af_continued_fraction_response({value},{terms}).numerator",
+    "denominator": "maker_af_continued_fraction_response({value},{terms}).denominator",
+    "error": "maker_af_continued_fraction_response({value},{terms}).error",
+    "term_count": "maker_af_continued_fraction_response({value},{terms}).term_count"
+  }
+}

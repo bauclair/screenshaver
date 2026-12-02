@@ -2,6 +2,7 @@
 //! A transaction lock serializes requesters; acknowledgment files echo the
 //! current request token. Never treat an unverified acknowledgment as success.
 
+use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
@@ -33,8 +34,8 @@ impl WindowshaderPauseGuard {
     pub fn acquire() -> Result<Self, String> {
         let lock_path = required_path(TRANSACTION_LOCK_FILE)?;
         let lock = OpenOptions::new().read(true).write(true).create(true)
-            .open(&lock_path).map_err(|e| format!("Cannot open wallpaper transaction lock: {e}"))?;
-        lock.try_lock_exclusive().map_err(|e| format!("Wallpaper pause transaction already owned: {e}"))?;
+            .open(&lock_path).map_err(|e| format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.lock_open"), &[("error", &e.to_string())]))?;
+        lock.try_lock_exclusive().map_err(|e| format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.lock_owned"), &[("error", &e.to_string())]))?;
         let token = request_pause()?;
         Ok(Self { token, _transaction_lock: Some(lock) })
     }
@@ -126,7 +127,7 @@ fn request_pause() -> Result<Option<String>, String> {
     remove_if_matching(PAUSE_REQUEST_FILE, &token)?;
     if let Err(error) = acknowledged { return Err(error); }
     if !runtime_is_active()? { return Ok(None); }
-    let message = format!("Timed out after {} ms waiting for matching wallpaper pause acknowledgment; refusing competing renderer", CONTROL_WAIT.as_millis());
+    let message = format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.timeout"), &[("timeout", &CONTROL_WAIT.as_millis().to_string())]);
     log_warning(&message);
     Err(message)
 }
@@ -173,7 +174,7 @@ fn read_marker(name: &str) -> Result<Option<String>, String> {
     match fs::read_to_string(&path) {
         Ok(contents) => Ok(Some(contents.trim().to_owned())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(format!("Cannot read {}: {error}", path.display())),
+        Err(error) => Err(format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.marker_read"), &[("path", &path.display().to_string()), ("error", &error.to_string())])),
     }
 }
 
@@ -307,10 +308,7 @@ fn resolve_runtime_directory() -> Result<PathBuf, String> {
     }
 
     Err(
-        format!(
-            "Unable to locate a usable wallpaper control runtime directory; checked XDG_RUNTIME_DIR and {}",
-            fallback.display(),
-        )
+        format_named_parameters(&runtime_text_or_factory_english("wallpaper.pause.runtime_directory"), &[("path", &fallback.display().to_string())])
     )
 }
 

@@ -2,11 +2,22 @@ mod initialize_user_files;
 mod startup_checks;
 mod load_config;
 mod singleton;
+mod application_coordinator;
 mod logger;
 mod parse_mode;
 mod parse_interval;
 mod parse_duration;
 mod parse_arguments;
+mod maker;
+mod maker_palette;
+mod maker_ui;
+mod maker_preview;
+mod maker_graph;
+mod maker_compiler;
+mod maker_watermark;
+mod maker_module;
+mod maker_library;
+mod maker_routing;
 mod renderer_status;
 mod parse_subtitle_placement;
 mod parse_texture_specification;
@@ -120,6 +131,7 @@ mod select_render_precision;
 mod database_factory;
 mod initialize_database;
 mod evaluate_database;
+mod language_preferences;
 mod open_database;
 mod validate_database;
 mod migrate_database;
@@ -191,6 +203,25 @@ fn format_compile_shader_text(
 
 
 fn main() {
+    // Private child process entry point. No normal argument parsing, singleton,
+    // configuration, database, or resident renderer initialization.
+    if std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--maker-candidate-worker")) {
+        if let Err(error)=crate::maker::run_candidate_worker(){
+            eprintln!("[MAKER WORKER] {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
+
+    // Palette evaluation is opt-in and independent of application startup.
+    if std::env::var("SCREENSHAVER_MAKER_GENERATE_PALETTE").as_deref() == Ok("1") {
+        if let Err(error) = crate::maker_palette::run() {
+            eprintln!("[MAKER PALETTE] {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
 
     let command =
         match crate::parse_arguments::parse() {
@@ -211,6 +242,48 @@ fn main() {
     // Commands that do not require Screenshaver's user environment or
     // database are handled before any configuration/database initialization.
     match &command {
+
+        crate::parse_arguments::Command::Maker => {
+            // Reserve the shared editor slot before creating SDL/OpenGL state.
+            // A forwarded invocation must never start a second renderer.
+            match crate::application_coordinator::enter(
+                crate::application_coordinator::Application::Maker,
+            ) {
+                Ok(crate::application_coordinator::Entry::Forwarded) => return,
+                Ok(crate::application_coordinator::Entry::Owner(owner)) => {
+                    let result = crate::maker::run_for_transition(&owner);
+                    // Releasing the owner drops its listener and exclusive lock.
+                    // Do not start Control Center until Maker's GL and worker
+                    // cleanup has returned and this lock has been released.
+                    drop(owner);
+                    match result {
+                        Ok(true) => {
+                            let executable = match std::env::current_exe() {
+                                Ok(path) => path,
+                                Err(error) => {
+                                    eprintln!("[MAKER] Cannot locate executable for Effects Manager: {error}");
+                                    return;
+                                }
+                            };
+                            if let Err(error) = std::process::Command::new(executable)
+                                .arg("--effects").spawn() {
+                                eprintln!("[MAKER] Effects Manager launch failed: {error}");
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            eprintln!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.maker.error"), &[("error", &error)]));
+                            std::process::exit(1);
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.maker.coordination"), &[("error", &error)]));
+                    std::process::exit(1);
+                }
+            }
+            return;
+        }
 
         crate::parse_arguments::Command::Stop => {
 
@@ -635,18 +708,18 @@ fn main() {
 
             match crate::construct_lock_screen_mate::configure_user() {
                 Ok(status) => {
-                    println!("MATE Screensaver available: {}", status.mate_screensaver_available);
-                    println!("Trusted MATE presenter installed: {}", status.trusted_presenter_installed);
-                    println!("Screenshaver MATE theme registered: {}", status.saver_desktop_registered);
+                    println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.saver"), &[("value", &status.mate_screensaver_available.to_string())]));
+                    println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.presenter"), &[("value", &status.trusted_presenter_installed.to_string())]));
+                    println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.registration"), &[("value", &status.saver_desktop_registered.to_string())]));
                     if !status.ready_for_runtime() {
-                        eprintln!("MATE theme registration did not verify successfully.");
+                        eprintln!("{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.verify_failed"));
                         std::process::exit(1);
                     }
-                    println!("MATE theme registered; native screensaver selection unchanged.");
-                    println!("Production theme selection is managed by the resident Screenshaver runtime.");
+                    println!("{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.registered"));
+                    println!("{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.managed"));
                 }
                 Err(error) => {
-                    eprintln!("Unable to configure MATE lock-screen theme: {error}");
+                    eprintln!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.configure_failed"), &[("error", &error)]));
                     std::process::exit(1);
                 }
             }
@@ -735,11 +808,13 @@ fn main() {
         | crate::parse_arguments::Command::TestWallpaperProtocol
         | crate::parse_arguments::Command::TestKdeWallpaper { .. }
         | crate::parse_arguments::Command::TestPlaylists
+        | crate::parse_arguments::Command::Localization { .. }
         | crate::parse_arguments::Command::TestLocalization
         | crate::parse_arguments::Command::BenchmarkRender { .. }
         | crate::parse_arguments::Command::TestAudioMotion { .. }
         | crate::parse_arguments::Command::TestReverseAnimation { .. }
-        | crate::parse_arguments::Command::ResetIdleTimeout { .. } => {}
+        | crate::parse_arguments::Command::ResetIdleTimeout { .. }
+        | crate::parse_arguments::Command::Maker => {}
     }
 
 
@@ -1064,10 +1139,17 @@ fn main() {
     }
 
 
+    if let crate::parse_arguments::Command::Localization { locale } = &command {
+        match crate::language_preferences::set_interface_locale(&database_connection, locale) {
+            Ok(selected) => println!("{}", crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.language_saved"), &[("selected", &selected)])),
+            Err(error) => { eprintln!("{error}"); std::process::exit(1); }
+        }
+        return;
+    }
+
     // --test-localization exercises the Schema-2 localization catalog after
     // normal database preparation, but before shader reconciliation or runtime
-    // startup.  Existing configuration files without [language] default to
-    // en-US.
+    // startup.  The persisted database locale is authoritative.
     if let crate::parse_arguments::Command::TestLocalization = &command {
 
         let cfg_path =
@@ -1454,7 +1536,7 @@ fn main() {
             active_display_manager.name()
         ));
         if let Err(error) = crate::display_message::show_warning(
-            "GNOME Screen Locking Compatibility", &message
+            &crate::manage_localization::runtime_text_or_factory_english("startup.notice.gnome.title"), &message
         ) {
             crate::logger::warning(&logfile, &format!(
                 "[LOCK] Unable to display GNOME display-manager warning: {}", error
@@ -1502,13 +1584,8 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         let readiness = crate::construct_lock_screen_mate::inspect();
         let reason = match readiness {
             Ok(status) if status.ready_for_runtime() => None,
-            Ok(status) => Some(format!(
-                "MATE shader theme is incomplete: screensaver={}, presenter={}, registration={}",
-                status.mate_screensaver_available,
-                status.trusted_presenter_installed,
-                status.saver_desktop_registered,
-            )),
-            Err(error) => Some(format!("Unable to inspect MATE shader theme: {error}")),
+            Ok(status) => Some(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.theme_incomplete"), &[("screensaver", &status.mate_screensaver_available.to_string()), ("presenter", &status.trusted_presenter_installed.to_string()), ("registration", &status.saver_desktop_registered.to_string())])),
+            Err(error) => Some(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.inspect_failed"), &[("error", &error)])),
         };
         if let Some(reason) = reason {
             mate_lock_unavailable = true;
@@ -1516,11 +1593,9 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
             crate::logger::warning(&logfile, &format!(
                 "[LOCK] MATE locking disabled for this launch: {reason}. Saved configuration unchanged."
             ));
-            let message = format!(
-                "Screenshaver's MATE shader lock integration is not installed or ready.\n\n{reason}\n\nScreen locking is disabled for this Screenshaver launch only. Your screenshaver.toml file is unchanged. Screensaver, wallpaper, and windowshader operation remain available. Use MATE's native screen locking separately if needed."
-            );
+            let message = crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.warning_body"), &[("reason", &reason)]);
             if let Err(error) = crate::display_message::show_warning(
-                "MATE Screen Locking Unavailable", &message,
+                &crate::manage_localization::runtime_text_or_factory_english("startup.notice.mate.title"), &message,
             ) {
                 crate::logger::warning(&logfile, &format!(
                     "[LOCK] Unable to display MATE readiness warning: {error}"
@@ -1680,6 +1755,19 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
             shader_name,
             show_renderer_status,
         } => {
+            // Standalone Control Center shares the editor slot with Maker.
+            // Resident-hosted Control Center is handled separately by the
+            // resident tray path; never acquire the resident singleton here.
+            let _editor_owner = match crate::application_coordinator::enter(
+                crate::application_coordinator::Application::Control,
+            ) {
+                Ok(crate::application_coordinator::Entry::Forwarded) => return,
+                Ok(crate::application_coordinator::Entry::Owner(owner)) => owner,
+                Err(error) => {
+                    eprintln!("[CONTROL CENTER] Editor coordination: {error}");
+                    return;
+                }
+            };
             let _diagnostic_session = if show_renderer_status {
                 match crate::renderer_status::begin_session(false) {
                     Ok(session) => Some(session),
@@ -1701,10 +1789,36 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
                 );
 
 
-            match crate::edit_shader::run(
-                shader_name,
-                control_audio_bands,
-            ) {
+            // The listener accepts same-mode activation requests only. Drain
+            // them while the UI runs; switching remains explicitly NOT_READY.
+            // This helper does not access SDL/OpenGL from another thread.
+            let control_result = std::thread::scope(|scope| {
+                let finished = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                // Move ownership into the monitor thread: Owner is Send but not
+                // Sync because its mpsc::Receiver cannot be shared by reference.
+                // The lock remains held until the monitor joins after UI shutdown.
+                let receiver = _editor_owner;
+                let finished_ref = std::sync::Arc::clone(&finished);
+                let monitor = scope.spawn(move || {
+                    while !finished_ref.load(std::sync::atomic::Ordering::Acquire) {
+                        match receiver.try_recv() {
+                            Ok(Some(crate::application_coordinator::Request::Activate(
+                                crate::application_coordinator::Application::Control,
+                            ))) => {
+                                eprintln!("[CONTROL CENTER] Existing editor activation requested (focus pending)");
+                            }
+                            Ok(Some(_)) | Ok(None) => {}
+                            Err(_) => break,
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                });
+                let result = crate::edit_shader::run(shader_name, control_audio_bands);
+                finished.store(true, std::sync::atomic::Ordering::Release);
+                let _ = monitor.join();
+                result
+            });
+            match control_result {
 
                 Ok(()) => {}
 
@@ -1751,6 +1865,7 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         | crate::parse_arguments::Command::TestLibdecorBridge
         | crate::parse_arguments::Command::TestLyrics
         | crate::parse_arguments::Command::TestLyricTranslation { .. }
+        | crate::parse_arguments::Command::Localization { .. }
         | crate::parse_arguments::Command::TestLocalization
         | crate::parse_arguments::Command::TestReverseAnimation { .. }
         | crate::parse_arguments::Command::AuditTranslation { .. }
@@ -1763,7 +1878,8 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         | crate::parse_arguments::Command::ConstructLockScreenXfce
         | crate::parse_arguments::Command::ConstructLockScreenMate
         | crate::parse_arguments::Command::TestMateLock
-        | crate::parse_arguments::Command::ResetIdleTimeout { .. } => {
+        | crate::parse_arguments::Command::ResetIdleTimeout { .. }
+        | crate::parse_arguments::Command::Maker => {
 
             unreachable!(
                 "Database-independent command reached runtime startup"
@@ -1782,15 +1898,15 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         && !cfg.windowshader_enabled
     {
         eprintln!(
-            "WARNING: Screensaver, wallpaper, and windowshader rendering are all disabled."
+            "{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_renderers")
         );
 
         eprintln!(
-            "Screenshaver has no active rendering functions and will exit."
+            "{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_renderers_exit")
         );
 
         eprintln!(
-            "Run \"screenshaver --control\" to configure rendering targets."
+            "{}", crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_renderers_help")
         );
 
 
@@ -2950,15 +3066,31 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
             }
 
 
+            Ok(crate::tray_icon::TrayCommand::Maker) => {
+                // Maker is a separate coordinated UI process. Keep the resident
+                // Screenshaver runtime and its tray icon running.
+                match std::env::current_exe() {
+                    Ok(executable) => {
+                        match std::process::Command::new(executable).arg("--maker").spawn() {
+                            Ok(_) => crate::logger::information(&logfile, "[TRAY] Maker launch requested"),
+                            Err(error) => crate::logger::warning(&logfile,
+                                &format!("[TRAY] Unable to launch Maker: {error}")),
+                        }
+                    }
+                    Err(error) => crate::logger::warning(&logfile,
+                        &format!("[TRAY] Unable to locate executable for Maker: {error}")),
+                }
+            }
+
             Ok(command @ (crate::tray_icon::TrayCommand::Edit | crate::tray_icon::TrayCommand::EditWallpaper | crate::tray_icon::TrayCommand::EditWindowshader)) => {
 
                 println!(
-                    "[TRAY] Control Center requested."
+                    "[TRAY] Effects Manager requested."
                 );
 
                 crate::logger::information(
                     &logfile,
-                    "[TRAY] Control Center requested",
+                    "[TRAY] Effects Manager requested",
                 );
 
                 let active_policy = match command {
@@ -2977,7 +3109,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                 let edit_result =
                     if !wallpaper_pause_acquired {
                         Err(
-                            "Timed out waiting for the active wallpaper renderer to acknowledge suspension; Control Center was not opened."
+                            "Timed out waiting for the active wallpaper renderer to acknowledge suspension; Effects Manager was not opened."
                                 .to_string()
                         )
                     } else {
@@ -2995,7 +3127,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                                     active.path, active.policy_id, audio_bands.clone(),
                                 )
                             }
-                            _ => Err("The requested renderer has no active policy to edit.".to_string()),
+                            _ => Err(crate::manage_localization::runtime_text_or_factory_english("startup.notice.no_active_policy")),
                         }
                     };
 
@@ -3043,7 +3175,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
 
                             crate::logger::information(
                                 &logfile,
-                                "[TRAY] Reloaded configuration after Control Center closed",
+                                "[TRAY] Reloaded configuration after Effects Manager closed",
                             );
                         }
 
@@ -3069,20 +3201,20 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                     Ok(()) => {
                         crate::logger::information(
                             &logfile,
-                            "[TRAY] Control Center closed",
+                            "[TRAY] Effects Manager closed",
                         );
                     }
 
                     Err(error) => {
                         eprintln!(
-                            "[TRAY] Unable to open Control Center: {}",
+                            "[TRAY] Unable to open Effects Manager: {}",
                             error
                         );
 
                         crate::logger::error(
                             &logfile,
                             &format!(
-                                "[TRAY] Unable to open Control Center: {}",
+                                "[TRAY] Unable to open Effects Manager: {}",
                                 error,
                             ),
                         );
@@ -3361,6 +3493,12 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                                                         pending_restart = true;
                                                         crate::logger::information(&logfile,
                                                             "[MATE LOCK] Tray Restart queued until native unlock");
+                                                    }
+                                                    Ok(crate::tray_icon::TrayCommand::Maker) => {
+                                                        // Defer UI startup until native screen unlock.
+                                                        if !pending_stop {
+                                                            deferred_tray_command = Some(crate::tray_icon::TrayCommand::Maker);
+                                                        }
                                                     }
                                                     Ok(command @ (crate::tray_icon::TrayCommand::Edit
                                                         | crate::tray_icon::TrayCommand::EditWallpaper

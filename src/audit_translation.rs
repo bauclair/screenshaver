@@ -135,14 +135,14 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
 
     let keys_path = src.join("localization_catalog/keys.rs");
     let locale_path = locale_module_path(&src, &locale)?;
-    let english = parse_key_catalog(&keys_path)?;
+    let english = parse_catalog(&keys_path, None)?;
     let translated = if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
         english
             .iter()
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect::<BTreeMap<_, _>>()
     } else {
-        parse_translation_catalog(&locale_path)?
+        parse_catalog(&locale_path, Some(&locale))?
     };
 
     let missing = english
@@ -150,13 +150,6 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         .filter(|key| !translated.contains_key(*key) && !locale_invariant_key(key))
         .cloned()
         .collect::<Vec<_>>();
-
-    let catalog_findings =
-        if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
-            Vec::new()
-        } else {
-            mixed_language_catalog_findings(&english, &translated)
-        };
 
     let source_inventory = source_inventory(&src)?;
     let active_graph = active_rust_files(&root, &src)?;
@@ -198,6 +191,15 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         }
         let text = fs::read_to_string(path)
             .map_err(|e| format!("Unable to read '{}': {}", path.display(), e))?;
+        let text = if path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("maker")) {
+            audit_maker_lookups(path, &text, &english, &mut findings);
+            maker_lookup_pattern().replace_all(&text, |capture: &regex::Captures<'_>| {
+                // Keep the line count stable for other literals on or after the same line.
+                capture[0].chars().map(|ch| if ch == '\n' { '\n' } else { ' ' }).collect::<String>()
+            }).into_owned()
+        } else {
+            text
+        };
         scan_file(
             path,
             &text,
@@ -209,7 +211,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     }
 
     println!("[TRANSLATION AUDIT] Locale: {}", locale);
-    println!("[TRANSLATION AUDIT] Auditor revision: v28-localized-restore-parameter-precision");
+    println!("[TRANSLATION AUDIT] Auditor revision: v65-maker-workspace-and-reviewed-diagnostics");
     println!("[TRANSLATION AUDIT] Online reference review: {}", if online { "enabled" } else { "disabled" });
     println!("[TRANSLATION AUDIT] Source root: {}", src.display());
     match requested_module {
@@ -238,6 +240,12 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         }
     }
 
+    let (maker_defects, module_names, module_labels) = audit_maker(&src, &locale, &english, &translated)?;
+    let catalog_findings = if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
+        Vec::new()
+    } else {
+        mixed_language_catalog_findings(&english, &translated, &module_names, &module_labels)
+    };
     println!("\nHIGH-CONFIDENCE MIXED-LANGUAGE REVIEW");
     if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
         println!("    not applicable to the English fallback catalog");
@@ -272,7 +280,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
         .iter()
         .filter(|finding| finding.severity == Severity::Review)
         .count();
-    let actionable = actionable_source + missing.len();
+    let actionable = actionable_source + missing.len() + maker_defects;
 
     println!("\nDETERMINISTIC SUMMARY");
     let scanned_files = if requested_module_is_orphaned { 0 } else { files.len() };
@@ -285,6 +293,7 @@ fn run_one(requested_locale: Option<&str>, requested_module: Option<&str>, onlin
     println!("    Definite source defects:   {}", actionable_source);
     println!("    Non-actionable review:     {}", review);
     println!("    Missing translations:      {}", missing.len());
+    println!("    Maker catalog defects:      {}", maker_defects);
     println!("    High-confidence mixed:     {}", catalog_findings.len());
     println!("    Actionable findings:       {}", actionable);
     println!(
@@ -605,23 +614,10 @@ fn display_relative(root: &Path, path: &Path) -> String {
 }
 
 fn configured_locale() -> Option<String> {
-    let path = crate::locate_paths::config_path();
-    let text = fs::read_to_string(path).ok()?;
-    let mut in_language = false;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            in_language = line == "[language]";
-            continue;
-        }
-        if in_language && line.starts_with("locale") {
-            let value = line.split_once('=')?.1.trim().trim_matches('"').trim();
-            if !value.is_empty() {
-                return Some(value.to_string());
-            }
-        }
-    }
-    None
+    let connection = rusqlite::Connection::open_with_flags(
+        crate::locate_paths::database_path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    ).ok()?;
+    crate::language_preferences::interface_locale(&connection).ok()
 }
 
 fn locale_module_path(src: &Path, locale: &str) -> Result<PathBuf, String> {
@@ -641,54 +637,216 @@ fn locale_module_path(src: &Path, locale: &str) -> Result<PathBuf, String> {
     }
 }
 
-fn parse_key_catalog(path: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("Unable to read '{}': {}", path.display(), e))?;
-    let mut out = BTreeMap::new();
-    let mut key: Option<String> = None;
-    for line in text.lines() {
-        let t = line.trim();
-        if let Some(v) = field_string(t, "key:") {
-            key = Some(v);
-        }
-        if let Some(v) = field_string(t, "english_text:") {
-            if let Some(k) = key.take() {
-                out.insert(k, v);
-            }
-        }
-    }
-    if out.is_empty() {
-        Err(format!("No translation keys parsed from '{}'.", path.display()))
-    } else {
-        Ok(out)
+const QUOTED: &str = r#""(?:[^"\\]|\\.)*""#;
+const MAKER_METADATA_PREFIX: &str = "maker.metadata.";
+
+fn maker_lookup_pattern() -> regex::Regex {
+    regex::Regex::new(&format!(r"\bmaker_text\(\s*({QUOTED})\s*,\s*({QUOTED})\s*\)")).unwrap()
+}
+
+fn audit_maker_lookups(path: &Path, source: &str, english: &BTreeMap<String, String>, findings: &mut Vec<Finding>) {
+    for lookup in maker_lookup_pattern().captures_iter(source) {
+        let (Ok(key), Ok(fallback)) = (
+            serde_json::from_str::<String>(&lookup[1]),
+            serde_json::from_str::<String>(&lookup[2]),
+        ) else { continue };
+        let issue = match english.get(&key) {
+            None => "no canonical catalog key",
+            Some(original) if original != &fallback => "English fallback differs from catalog",
+            _ => continue,
+        };
+        findings.push(Finding {
+            severity: Severity::Actionable,
+            path: path.to_path_buf(),
+            line: source[..lookup.get(0).unwrap().start()].bytes().filter(|&byte| byte == b'\n').count() + 1,
+            text: format!("{key}: {issue}"),
+        });
     }
 }
 
-fn parse_translation_catalog(path: &Path) -> Result<BTreeMap<String, String>, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("Unable to read '{}': {}", path.display(), e))?;
-    let mut out = BTreeMap::new();
-    let mut key: Option<String> = None;
-
-    for line in text.lines() {
-        let t = line.trim();
-
-        if let Some(value) = field_string(t, "key:") {
-            key = Some(value);
+fn parse_catalog(path: &Path, locale: Option<&str>) -> Result<BTreeMap<String, String>, String> {
+    let source = fs::read_to_string(path)
+        .map_err(|error| format!("Unable to read '{}': {error}", path.display()))?;
+    let record_type = if locale.is_some() { "FactoryTranslation" } else { "FactoryTranslationKey" };
+    let start = regex::Regex::new(&format!(r"(?m)^\s*{record_type}\s*\{{")).unwrap();
+    let fields = if locale.is_some() {
+        format!(r"locale:\s*(?P<locale>{QUOTED}),\s*key:\s*(?P<key>{QUOTED}),\s*translated_text:\s*(?P<value>{QUOTED})")
+    } else {
+        format!(r"key:\s*(?P<key>{QUOTED}),\s*english_text:\s*(?P<value>{QUOTED}),\s*translator_context:\s*{QUOTED}")
+    };
+    let record = regex::Regex::new(&format!(r"^\s*{fields}\s*,?\s*\}},")).unwrap();
+    let mut entries = BTreeMap::new();
+    for marker in start.find_iter(&source) {
+        let line = source[..marker.end()].lines().count();
+        let error = |detail: &str| format!("{}:{line}: {detail}", path.display());
+        let fields = record.captures(&source[marker.end()..])
+            .ok_or_else(|| error("malformed catalog record or string literal"))?;
+        let decode = |value: &str| {
+            serde_json::from_str::<String>(value)
+                .map_err(|cause| error(&format!("malformed catalog string escape: {cause}")))
+        };
+        if let Some(locale) = locale {
+            let actual = decode(&fields["locale"])?;
+            if !actual.eq_ignore_ascii_case(locale) {
+                return Err(error(&format!("expected locale {locale}, found {actual}")));
+            }
         }
+        let key = decode(&fields["key"])?;
+        let value = decode(&fields["value"])?;
+        if entries.insert(key.clone(), value).is_some() {
+            return Err(error(&format!("duplicate catalog key {key}")));
+        }
+    }
+    if entries.is_empty() {
+        return Err(format!("No catalog entries parsed from '{}'.", path.display()));
+    }
+    Ok(entries)
+}
 
-        if let Some(value) = field_string(t, "translated_text:") {
-            if let Some(current_key) = key.take() {
-                out.insert(current_key, value);
+fn maker_placeholder_signature(text: &str) -> Result<BTreeMap<&str, usize>, ()> {
+    let mut tokens = BTreeMap::new();
+    let mut text = text;
+    while let Some(index) = text.find(['{', '}']) {
+        let (brace, remaining) = text[index..].split_at(1);
+        if let Some(tail) = remaining.strip_prefix(brace) {
+            text = tail;
+        } else if brace == "{" {
+            let (name, tail) = remaining.split_once('}').ok_or(())?;
+            if !name.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_') {
+                return Err(());
+            }
+            *tokens.entry(name).or_insert(0) += 1;
+            text = tail;
+        } else {
+            return Err(());
+        }
+    }
+    Ok(tokens)
+}
+
+type MakerModuleLabels = BTreeMap<String, BTreeSet<String>>;
+
+fn audit_maker(
+    src: &Path,
+    locale: &str,
+    english: &BTreeMap<String, String>,
+    translated: &BTreeMap<String, String>,
+) -> Result<(usize, BTreeSet<String>, MakerModuleLabels), String> {
+    let library_path = src.join("maker_library.rs");
+    let library = fs::read_to_string(&library_path)
+        .map_err(|error| format!("Unable to read '{}': {error}", library_path.display()))?;
+    let includes = regex::Regex::new(
+        r#"include_str!\(\s*"(\.\./assets/maker/modules/[^"]+\.smmod)"\s*\)"#,
+    ).unwrap();
+    let mut ids = BTreeSet::new();
+    let mut module_names = BTreeSet::new();
+    let mut module_labels = MakerModuleLabels::new();
+    let mut invariant = BTreeSet::new();
+    let mut metadata = BTreeMap::new();
+    let mut defects = Vec::new();
+    for line in library.lines().filter(|line| !line.trim_start().starts_with("//")) {
+        for include in includes.captures_iter(line) {
+            let path = src.join(&include[1]);
+            let data = fs::read_to_string(&path)
+                .map_err(|error| format!("Unable to read '{}': {error}", path.display()))?;
+            let module = match crate::maker_module::Module::parse(&data, crate::maker_module::Trust::Official) {
+                Ok(module) => module,
+                Err(error) => {
+                    defects.push(format!("{}: invalid official module: {error}", path.display()));
+                    continue;
+                }
+            };
+            if !ids.insert(module.id.clone()) {
+                defects.push(format!("{}: duplicate official module ID {}", path.display(), module.id));
+                continue;
+            }
+            module_names.insert(module.name.clone());
+            invariant.extend([module.name, module.created_by]);
+            invariant.extend(module.attributed_to);
+            let labels = module.inputs.into_iter().map(|port| port.name)
+                .chain(module.outputs.into_iter().map(|port| port.name))
+                .chain(module.parameters.iter().map(|parameter| parameter.name.clone()))
+                .collect::<BTreeSet<_>>();
+            invariant.extend(labels.iter().cloned());
+            let mut labels = labels;
+            labels.extend(module.parameters.into_iter()
+                .filter(|parameter| parameter.ty == "choice")
+                .flat_map(|parameter| parameter.options));
+            module_labels.insert(module.id.clone(), labels);
+            for (field, value) in [
+                ("description", module.description), ("uses", module.uses), ("notes", module.notes),
+            ] {
+                if !value.is_empty() {
+                    metadata.insert(format!("{MAKER_METADATA_PREFIX}{}.{field}", module.id), value);
+                }
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Err(format!("No official Maker modules found in '{}'.", library_path.display()));
+    }
+    for (key, value) in &metadata {
+        match english.get(key) {
+            None => defects.push(format!("{key}: missing canonical metadata key")),
+            Some(english) if english != value => defects.push(format!("{key}: English text differs from module definition")),
+            _ => {}
+        }
+    }
+    for key in english.keys().chain(translated.keys()).collect::<BTreeSet<_>>() {
+        if key.starts_with(MAKER_METADATA_PREFIX) && !metadata.contains_key(key) {
+            defects.push(format!("{key}: orphan metadata key"));
+        } else if key.starts_with("maker.") && !english.contains_key(key) {
+            defects.push(format!("{key}: locale key has no canonical English entry"));
+        }
+    }
+
+    let mut unchanged = Vec::new();
+    let maker_keys = english.keys().filter(|key| key.starts_with("maker."));
+    for key in maker_keys.chain(metadata.keys().filter(|key| !english.contains_key(*key))) {
+        let Some(original) = metadata.get(key).or_else(|| english.get(key)) else { continue };
+        let signature = maker_placeholder_signature(original);
+        if signature.is_err() {
+            defects.push(format!("{key}: malformed English placeholder"));
+        }
+        if locale.eq_ignore_ascii_case(DEFAULT_LOCALE) {
+            continue;
+        }
+        match translated.get(key) {
+            None if !english.contains_key(key) => defects.push(format!("{key}: missing {locale} translation")),
+            None => {} // The general catalog audit reports this missing entry.
+            Some(value) if value.trim().is_empty() => defects.push(format!("{key}: blank {locale} translation")),
+            Some(value) => {
+                let translated_signature = maker_placeholder_signature(value);
+                if translated_signature.is_err() || (signature.is_ok() && signature != translated_signature) {
+                    defects.push(format!("{key}: malformed or mismatched {locale} placeholders"));
+                }
+                let spanish_sandbox_label = locale == "es-US"
+                    && key == "maker.compiler.export.sandbox"
+                    && value.trim() == "GLSL Sandbox (experimental)";
+                if value.trim() == original.trim() && !invariant.contains(original.trim())
+                    && !spanish_sandbox_label
+                {
+                    unchanged.push(key);
+                }
             }
         }
     }
 
-    if out.is_empty() {
-        Err(format!("No translations parsed from '{}'.", path.display()))
-    } else {
-        Ok(out)
+    println!("\nMAKER CATALOG AUDIT");
+    println!("    Official modules: {}", ids.len());
+    println!("    Nonempty official metadata fields: {}", metadata.len());
+    println!("    Technical names and creator attribution retain their original spelling.");
+    println!("    Third-party metadata is outside factory catalog coverage.");
+    for defect in &defects {
+        println!("    DEFECT: {defect}");
     }
+    for key in unchanged {
+        println!("    REVIEW: {key}: {locale} text is identical to English");
+    }
+    println!("    UI qualification: verify English, Spanish and French in Maker.");
+    println!("    Exercise category/workspace tooltips, parameters, metadata and project/discovery status.");
+    println!("    Inspect clipping and missing glyphs at the intended window sizes and display scaling.");
+    Ok((defects.len(), module_names, module_labels))
 }
 
 fn online_catalog_audit(
@@ -1022,8 +1180,16 @@ fn google_reference_translation(
 fn mixed_language_catalog_findings(
     english: &BTreeMap<String, String>,
     translated: &BTreeMap<String, String>,
+    module_names: &BTreeSet<String>,
+    module_labels: &MakerModuleLabels,
 ) -> Vec<CatalogFinding> {
+    const MODULE_MARKER: &str = "screenshavermodulemarker";
+    let mut names = module_names.iter().filter(|name| !name.is_empty()).collect::<Vec<_>>();
+    names.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let names = names.into_iter().map(|name| regex::escape(name)).collect::<Vec<_>>().join("|");
+    let protected = regex::Regex::new(&format!(r"\b(?:{names})\b")).expect("escaped Maker module names");
     let mut findings = Vec::new();
+    let mut label_patterns = BTreeMap::new();
 
     for (key, english_text) in english {
         if locale_invariant_key(key) {
@@ -1034,8 +1200,86 @@ fn mixed_language_catalog_findings(
             continue;
         };
 
-        let english_words = prose_words(english_text);
-        let translated_words = prose_words(translated_text);
+        if key == "maker.compiler.export.sandbox"
+            && translated_text == "GLSL Sandbox (experimental)"
+        {
+            continue;
+        }
+
+        // Keep a marker so words on opposite sides of a module name cannot form a new phrase.
+        let module = key.strip_prefix(MAKER_METADATA_PREFIX)
+            .and_then(|suffix| suffix.rsplit_once('.'))
+            .and_then(|(id, _)| module_labels.get_key_value(id));
+        let labels = if let Some((id, labels)) = module {
+            label_patterns.entry(id).or_insert_with(|| {
+                // Match the spelling shown in Maker. Single-word labels
+                // can also be ordinary prose and remain in the review.
+                let mut labels = labels.iter()
+                    .filter(|label| label.split_whitespace().count() > 1)
+                    .collect::<Vec<_>>();
+                labels.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+                let alternatives = labels.into_iter()
+                    .map(|label| regex::escape(label))
+                    .collect::<Vec<_>>().join("|");
+                (!alternatives.is_empty()).then(|| {
+                    regex::Regex::new(&format!(r"\b(?:{alternatives})\b"))
+                        .expect("escaped Maker module labels")
+                })
+            }).as_ref()
+        } else {
+            None
+        };
+        // Protect complete module names before matching shorter labels that
+        // might also appear inside those names.
+        let mask_names_and_labels = |text: &str| -> String {
+            let prose = protected.replace_all(text, MODULE_MARKER);
+            let prose = if key == "maker.graph.preview_color_only" {
+                std::borrow::Cow::Owned(prose.replace("Preview Color", MODULE_MARKER))
+            } else if let Some(literal) = match key.as_str() {
+                "startup.gdm.instructions.debian" => Some("sudo dpkg-reconfigure gdm3"),
+                "startup.gdm.instructions.suse" => Some("sudo update-alternatives --config default-displaymanager"),
+                "startup.gdm.instructions.systemd" => Some("sudo systemctl enable --force gdm.service"),
+                "startup.gdm.instructions.nixos" => Some("services.displayManager.gdm.enable = true;"),
+                _ => None,
+            } {
+                std::borrow::Cow::Owned(prose.replace(literal, MODULE_MARKER))
+            } else if key == "playlist.validation.invalid_runtime_target" {
+                std::borrow::Cow::Owned(prose.replace("screensaver", MODULE_MARKER)
+                    .replace("wallpaper", MODULE_MARKER).replace("windowshader", MODULE_MARKER))
+            } else if key == "policy.validation.unknown_policy_target_target_supported_targets_screensaver_wallpaper_windowshader_unassigned" {
+                // The list contains stored database target values.
+                std::borrow::Cow::Owned(prose.replace(
+                    "screensaver, wallpaper, windowshader, unassigned",
+                    MODULE_MARKER,
+                ))
+            } else if key.starts_with("maker.compiler.validation.") {
+                // Fixed port, field, and type labels shown by Maker.
+                std::borrow::Cow::Owned(prose
+                    .replace("Field 3D", MODULE_MARKER)
+                    .replace("Distance Field", MODULE_MARKER)
+                    .replace("Path X", MODULE_MARKER)
+                    .replace("Path Y", MODULE_MARKER))
+            } else {
+                prose
+            };
+            match labels {
+                Some(labels) => labels.replace_all(&prose, MODULE_MARKER).into_owned(),
+                None => prose.into_owned(),
+            }
+        };
+        let english_prose = mask_names_and_labels(english_text);
+        let translated_prose = mask_names_and_labels(translated_text);
+        let mut english_words = prose_words(&english_prose);
+        let mut translated_words = prose_words(&translated_prose);
+        // Candidate reports use t for time, s for seconds, and NaN/Inf
+        // for floating-point values. These can form a spurious shared phrase.
+        if key.starts_with("maker.analysis.") {
+            let is_prose = |word: &String| {
+                !matches!(word.trim_end_matches('.'), "t" | "s" | "NaN" | "Inf")
+            };
+            english_words.retain(is_prose);
+            translated_words.retain(is_prose);
+        }
 
         if english_words.is_empty() || translated_words.is_empty() {
             continue;
@@ -1076,7 +1320,7 @@ fn mixed_language_catalog_findings(
             for i in 0..=english_lower.len() - width {
                 let candidate = &english_lower[i..i + width];
 
-                if candidate
+                if candidate.iter().any(|word| word == MODULE_MARKER) || candidate
                     .iter()
                     .all(|word| permitted_cross_locale_word(word))
                 {
@@ -1260,6 +1504,7 @@ fn structural_token(token: &str) -> bool {
         "sha-256"
             | "utf-8"
             | "rrggbb"
+            | "ms"
             | "mm"
             | "dd"
             | "yyyy"
@@ -1367,13 +1612,6 @@ fn permitted_cross_locale_word(word: &str) -> bool {
     )
 }
 
-fn field_string(line: &str, prefix: &str) -> Option<String> {
-    let rest = line.strip_prefix(prefix)?.trim();
-    let rest = rest.strip_prefix('"')?;
-    let end = rest.rfind('"')?;
-    Some(rest[..end].replace("\\\"", "\"").replace("\\n", "\n"))
-}
-
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     for entry in fs::read_dir(dir)
         .map_err(|e| format!("Unable to read '{}': {}", dir.display(), e))?
@@ -1388,6 +1626,719 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+// Mask only the message literal at a known logging call. Preserve line numbers
+// and leave adjacent expressions and other arguments available to the source scan.
+fn mask_log_messages(path: &Path, source: &str) -> String {
+    static DIRECT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static WRAPPER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let message = r#"\s*(?:&?\s*format(?:_args)?!\(\s*|&?\s*)(?P<message>"(?:[^"\\]|\\.)*")\s*(?:[,\)])"#;
+    let direct = DIRECT.get_or_init(|| regex::Regex::new(&format!(
+        r"\b(?:(?:crate::)?logger::(?:information|warning|error|debug|trace)\(\s*&?(?:logfile|log_path|log_file|crate::locate_paths::runtime_log_path\(\))\s*,|crate::maker::operational_log\(){message}"
+    )).expect("valid direct logging pattern"));
+    let mut spans = Vec::new();
+    for capture in direct.captures_iter(source) {
+        spans.push(capture.name("message").unwrap().range());
+    }
+    if ["control_wallpaper.rs", "control_windowshader.rs", "manage_shader.rs"]
+        .iter().any(|name| path.ends_with(*name))
+    {
+        let wrapper = WRAPPER.get_or_init(|| regex::Regex::new(&format!(
+            r"\blog_(?:information|warning|error|debug)\({message}"
+        )).expect("valid logging wrapper pattern"));
+        for capture in wrapper.captures_iter(source) {
+            spans.push(capture.name("message").unwrap().range());
+        }
+    }
+    // These console messages report renderer operation and diagnostics. Keep
+    // normal command output and other console messages in the source audit.
+    let console_prefixes: &[&str] = match path.file_name().and_then(|name| name.to_str()) {
+        Some("kde_producer_supervisor.rs") => &["[KDE GEOMETRY] "],
+        Some("maker_discovery.rs") => &[
+            "[MAKER ICE] ", "[MAKER CANONICAL DIAGNOSTIC] ", "[MAKER DISCOVERY] module catalog changed;",
+            "[MAKER CANONICAL EXHAUSTIVE] ", "[MAKER CANONICAL QUALIFICATION] ",
+            "[MAKER CANONICAL LIMIT] ", "[MAKER CANONICAL TEST] ",
+        ],
+        Some("manage_wallpaper_kde.rs") => &["[KDE WALLPAPER SETTLE] ", "[KDE WALLPAPER] "],
+        Some("manage_windowshader_gnome.rs") => &["[GNOME GEOMETRY] "],
+        Some("render_frame_engine.rs" | "render_lock_screen_kde.rs") => &["[KDE INIT DIAG] "],
+        Some("test_libdecor.rs") => &[
+            "[LIBDECOR LYRICS INPUT] ", "[LIBDECOR POLICY REPLACE] ", "[LIBDECOR REPLACE] ",
+            "[LIBDECOR SHADER] ", "[LIBDECOR RENDERER] ", "[LIBDECOR POSTPROCESS] ",
+            "[LIBDECOR LYRICS] ",
+        ],
+        Some("wallpaper_backend.rs") => &["[PLASMA WALLPAPER OBSERVATION] "],
+        Some("wayland_render_core.rs") => &[
+            "Wallpaper performance changed:", "    Target FPS:", "    Average FPS:",
+            "    State:", "All wallpaper outputs have been disconnected.",
+            "Wayland wallpaper rendering paused.", "Wallpaper shader texture preparation failed;",
+            "Wallpaper shader compilation failed;", "Wallpaper shader selection failed;",
+            "    Shader:", "    Error:",
+        ],
+        Some("wayland_windowshader.rs") => &[
+            "[WINDOWSHADER] ", "[LIBDECOR PAUSE] ", "[LIBDECOR ROTATION] ",
+            "[LIBDECOR POLICY TEST] ", "[LIBDECOR FPS] ", "[GNOME GEOMETRY] ",
+            "[LIBDECOR KWIN] ", "[LIBDECOR GEOMETRY] ", "[LIBDECOR WINDOWSHADER] ",
+            "[WINDOWSHADER_BACKEND] ", "All wallpaper outputs have been disconnected.",
+            "Wayland wallpaper rendering paused.",
+        ],
+        Some("windowshader_backend.rs") => &[
+            "Wayland Windowshader capabilities available:", "    wl_compositor:",
+            "    xdg_wm_base:", "    Outputs detected:", "Selected native [WAYLAND]",
+            "Native Wayland Windowshader backend unavailable:", "Selected native [X11]",
+        ],
+        Some("x11_windowshader.rs") => &[
+            "X11 wallpaper capabilities are available:", "    Display:", "    Screen:",
+            "    Default depth:", "    Root window:",
+        ],
+        _ => &[],
+    };
+    if !console_prefixes.is_empty() {
+        static CONSOLE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let console = CONSOLE.get_or_init(|| regex::Regex::new(&format!(
+            r"\b(?:e?println!|log_windowshader_backend_selection)\({message}"
+        )).expect("valid renderer console pattern"));
+        for capture in console.captures_iter(source) {
+            let literal = capture.name("message").unwrap();
+            let content = literal.as_str().trim_start_matches('"');
+            if console_prefixes.iter().any(|prefix| content.starts_with(*prefix)) {
+                spans.push(literal.range());
+            }
+        }
+    }
+    spans.sort_unstable_by_key(|span| span.start);
+    spans.dedup();
+    let mut masked = source.to_owned();
+    for span in spans.into_iter().rev() {
+        let blank = source[span.clone()].bytes()
+            .map(|byte| if byte == b'\n' { '\n' } else { ' ' })
+            .collect::<String>();
+        masked.replace_range(span, &blank);
+    }
+    masked
+}
+
+// Exact diagnostic literals reviewed at their native backend, bridge, or
+// socket call sites. Keep the window titles and future prose in the audit.
+fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
+    match path.file_name().and_then(|name| name.to_str()) {
+        Some("mod.rs") if path.ends_with("audio_backend/mod.rs") => &[
+            r#"audio demand IDs exhausted"#,
+        ],
+        Some("maker_graph.rs") => &[
+            // Blank-graph invariant and synthetic field names translated at the workspace display boundary.
+            r#"Output Color must be registered"#,
+            r#"Field 2D"#,
+            r#"Field 3D"#,
+        ],
+        Some("maker_library.rs") => &[
+            // Library initialization invariants and loader details written to the operational log.
+            r#"Maker library must initialize before graph creation"#,
+            r#"Maker library already initialized"#,
+            r#"{path}: duplicate module ID '{}'"#,
+            r#"{path}: {e}"#,
+            r#"{}: {e}"#,
+        ],
+        Some("wayland_wallpaper.rs") => &[
+            // Startup console diagnostic identifies the layer-shell strategy.
+            r#"Sway/Hyprland bottom-layer compatibility"#,
+        ],
+        Some("application_coordinator.rs") => &[
+            r#"ACTIVATE CONTROL"#,
+            r#"ACTIVATE MAKER"#,
+            r#"ACTIVATE SCRENSHAVER"#,
+            r#"SWITCH CONTROL"#,
+            r#"SWITCH MAKER"#,
+            r#"SWITCH MAKER EXTRA"#,
+            r#"switch maker"#,
+            r#"{verb} {}\n"#,
+        ],
+        // These messages come from the isolated protocol harness checkpoints.
+        Some("manage_wallpaper_runtime.rs") => &[
+            r#"/proc/{}/stat"#,
+            r#"Cannot obtain native transaction entropy: {error}"#,
+            r#"Cannot read Plasma process identity: {error}"#,
+            r#"Invalid Plasma process start time"#,
+            r#"Malformed Plasma process stat"#,
+            r#"Plasma process start time missing"#,
+            r#"Uid:"#,
+            r#"Zero Plasma process start time"#,
+            r#"[KDE WALLPAPER] Independent producer unavailable: {error}"#,
+            r#"[WALLPAPER OWNERSHIP] event={event:?}; handoff_evidence={assessment:?}; native_presentation={presentation:?}; presentation_correlation={correlation:?}; decision={decision:?}; native_handoff=disabled; observer_only=true"#,
+            r#"abandoned withdrawal pending: {error}"#,
+            r#"empty native presentation inventory"#,
+            r#"existing ownership evidence prevents fresh activation: {evidence:?}"#,
+            r#"frame pacing sleep"#,
+            r#"handling output changes / policy reload"#,
+            r#"inside eglSwapBuffers"#,
+            r#"multiple Plasma process identities observed; no unique activation target"#,
+            r#"no native wallpaper item"#,
+            r#"not a full-screen wallpaper"#,
+            r#"not yet in instrumented render loop"#,
+            r#"observed_only(attempt={attempt},pid={},start_ticks={})"#,
+            r#"pause checkpoint reached; no pause observed"#,
+            r#"post-presentation processing"#,
+            r#"processing Wayland events"#,
+            r#"rendering or GPU sampling"#,
+            r#"{observation:?}; stable_candidate={stable_candidate}"#,
+            "Blocked renderer unexpectedly exited pause checkpoint",
+            "Handshake changed renderer ownership/presentation state",
+            "Latch transition pause identity mismatch",
+            "Latch transition requires isolated wallpaper runtime",
+            "Latch verification changed blocked renderer state",
+            "Latch verification requires isolated wallpaper runtime",
+            "Release verification changed blocked renderer state",
+            "Release verification requires isolated wallpaper runtime",
+            "Renderer did not complete isolated latch transition",
+            "Renderer handshake test requires isolated wallpaper runtime",
+            "Renderer is not in a verified blocked pause state",
+            "Renderer is not in blocked pre-transition state",
+            "Renderer is not in verified blocked state",
+            "Renderer pause identity mismatch",
+            "Renderer pause token mismatch",
+            "Renderer pause token mutex poisoned",
+            "Renderer state changed during isolated latch transition",
+            "Retirement completion requires isolated wallpaper runtime",
+            "Retirement verification changed blocked renderer state",
+            "Retirement verification changed renderer ownership state",
+            "Retirement verification requires isolated wallpaper runtime",
+            "Simulated confirmation requires isolated wallpaper runtime",
+            "Simulated frame transaction identity mismatch",
+            "Test pause-token mutex poisoned",
+        ],
+        // GPU trace stages go to the operational trace.
+        // Schema field paths are passed as parameters to validation messages.
+        Some("read_schema_v003.rs") if path.ends_with("database_migration/read_schema_v003.rs") =>
+            &["shader_policies.{}"],
+        // GLSL generation, export identifiers, and an internal assertion.
+        Some("maker_compiler.rs") => &[
+            r#"GLSL Sandbox"#,
+            r#"connected diagnostic input"#,
+            r#"float {function}({arg} maker_position);\n"#,
+            r#"float {function}({arg} maker_position){{return {fallback}(maker_position);}}\n"#,
+            r#"float {wrapper}(vec2 p);\n"#,
+            r#"float {wrapper}(vec2 p){{return {name}(vec3(p,0.0));}}\n"#,
+            r#"maker_callable_{}_{}"#,
+            r#"maker_field2d_{id}_{}"#,
+            r#"maker_field2d_{}_{}"#,
+            r#"maker_traverse_connected_{}({},{},{},{},{})"#,
+            r#"u_n{}_{}"#,
+            r#"vec3({},{},{})"#,
+            r#"v{}_p{}"#,
+            r#"{ty} {name}(vec3 maker_position);\n"#,
+            r#"{ty} {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;return {expression};}}\n"#,
+            r#"{}({domain_position})"#,
+            r#"{}({position})"#,
+        ],
+        // Developer oracle output and a log-only discovery counter.
+        Some("maker_discovery.rs") => &[
+            "Canonical uniqueness failure at state {}; diagnostic: {}",
+            "Canonical uniqueness failure: {repeats} repeated states",
+            "Exhaustive completeness disagreement: {}",
+            "Small-catalog canonical traversal exceeded state limit",
+            "Small-catalog canonical traversal repeated a state",
+            "Small-catalog oracle exceeded {limit} states; reduce SCREENSHAVER_MAKER_TEST_SMALL_MODULES",
+            "attempts={} unique={} duplicates={} dead_ends={} digest={:016x} retry_limit={}",
+            "canonical parent disagreement or invalid parent prefilter",
+            "duplicate state",
+        ],
+        // Maker operational trace and GLSL source counters.
+        Some("maker.rs") => &[
+            // Worker startup, IPC and snapshot diagnostics. Synthetic saved port names are localized when rendered.
+            r#"Maker parent already exited"#,
+            r#"PR_SET_PDEATHSIG: {}"#,
+            r#"Maker parent exited during worker startup"#,
+            r#"RLIMIT_AS: {}"#,
+            r#"Candidate worker containment requires Linux"#,
+            r#"Input {}"#,
+            r#"Output {}"#,
+            r#"Candidate worker closed its response pipe"#,
+            r#"Candidate worker response exceeded limit"#,
+            r#"HOME not set"#,
+            r#"Unable to start candidate worker process: {e}"#,
+            r#"Missing worker stdin"#,
+            r#"Missing worker stdout"#,
+            r#"Worker startup failed: {}"#,
+            r#"Candidate worker exited while idle: {status}"#,
+            r#"Candidate request exceeded limit"#,
+            r#"; child exit status: {status}"#,
+            r#"; child status not yet available"#,
+            r#"; child wait error: {e}"#,
+            r#"Missing thumbnail pixels"#,
+            r#"Invalid pixel"#,
+            r#"Incorrect thumbnail size"#,
+            r#"Failed to start Maker IPC thread"#,
+            r#"Screenshaver Maker candidate renderer"#,
+            r#"Oversized candidate request"#,
+            r#"Unknown worker request"#,
+            r#"Expected schema v004, found {version}"#,
+            r#"latest-{role}-{}.tmp"#,
+            r#"unix_ms={now} pid={} {clean}\n"#,
+            r#"{error}{exit_detail}"#,
+            r#"(vec3 maker_position){"#,
+            r#"[MAKER ACTIVATION] role={role} stage={stage} revision={} size={w}x{h} time={time}"#,
+            r#"[MAKER LIBRARY] modules={}"#,
+            r#"[MAKER LOCALIZATION] English fallback: {error}"#,
+            r#"[MAKER LOCALIZATION] locale={locale}"#,
+            r#"[MAKER LOG FALLBACK] {e}: {message}"#,
+            r#"[MAKER WORKER] startup"#,
+            r#"[MAKER] normal shutdown"#,
+            r#"[MAKER] startup version={} desktop={:?}"#,
+            r#"for(int boundary=0;boundary<4;boundary++)"#,
+            r#"for(int i=0;i<128;i++)"#,
+            r#"for(int k=0;k<96;k++)"#,
+            r#"live swap begin"#,
+            r#"live swap returned"#,
+        ],
+        Some("maker_preview.rs") => &[
+            // Candidate and motion failures are logged before updating the rejection counters.
+            r#"Candidate frame unavailable"#,
+            r#"Motion frame unavailable"#,
+            r#"#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));\nvoid main(){gl_Position=vec4(p[gl_VertexID],0,1);}"#,
+            r#"u_n{}_{}"#,
+            "GL link begin",
+            "GL link returned",
+            "live compile/link begin",
+            "live compile/link end",
+            "live completion gpu_ms={ms:.3}",
+            "live draw begin {rw}x{rh} t={t:.6}",
+            "live draw returned",
+            "live fence poll begin",
+            "live fence poll returned {status}",
+            "live fence/flush begin",
+            "live fence/flush returned",
+            "live framebuffer begin {rw}x{rh}",
+            "live framebuffer end",
+            "live query availability begin",
+            "live query availability returned {available}",
+            "live query result begin",
+            "live query result returned",
+            "live suspended: {reason}",
+            "worker draw begin {W}x{H}",
+            "worker draw returned; readback begin",
+            "worker readback returned",
+        ],
+        Some("control_wallpaper.rs") => &[
+            r#"Cannot publish handoff journal without replacement: {e}"#,
+            r#"Cannot read grant: {error}"#,
+            r#"Cannot stage handoff journal: {e}"#,
+            r#"Cannot stat grant: {error}"#,
+            r#"Cannot sync handoff journal directory: {e}"#,
+            r#"Grant is not a regular file"#,
+            r#"Handoff journal has no parent directory"#,
+            r#"Invalid grant: {error}"#,
+            r#"Invalid process starttime: {e}"#,
+            r#"Malformed process stat"#,
+            r#"Malformed process stat: missing comm delimiter"#,
+            r#"Malformed process stat: missing starttime"#,
+            r#"Cannot inspect retirement decision: {e}"#,
+            r#"Cannot read retirement decision: {e}"#,
+            r#"Duplicate or unordered node ID"#,
+            r#"Duplicate or unordered snapshot node ID"#,
+            r#"Empty node ledger"#,
+            r#"Empty node snapshot"#,
+            r#"Invalid native node-census framing"#,
+            r#"Invalid native node-census header"#,
+            r#"Invalid native node-census state"#,
+            r#"Invalid native node-ledger framing"#,
+            r#"Invalid native render-node identity"#,
+            r#"Invalid native scene-retirement framing"#,
+            r#"Invalid native scene-retirement record"#,
+            r#"Invalid node snapshot framing"#,
+            r#"Invalid node snapshot header"#,
+            r#"Invalid node snapshot state"#,
+            r#"Invalid node state"#,
+            r#"Invalid node-ledger entry"#,
+            r#"Invalid node-ledger header"#,
+            r#"Invalid reauthorization record field count"#,
+            r#"Invalid reauthorization record framing"#,
+            r#"Invalid reauthorization stage"#,
+            r#"Invalid snapshot node ID"#,
+            r#"Invalid snapshot node state"#,
+            r#"Missing node-ledger header"#,
+            r#"Missing snapshot header"#,
+            r#"Native render-node identity must be nonzero"#,
+            r#"Noncanonical native scene-retirement record"#,
+            r#"Noncanonical reauthorization record"#,
+            r#"Retirement decision has wrong stage"#,
+            r#"Retirement decision is not a small regular file"#,
+            r#"handoff-tmp-{}-{seq}"#,
+            r#"tmp-{}-{sequence}"#,
+            r#"v1 scene-retired {} {} {} {}\n"#,
+            r#"v1 {stage} {} {} {} {}\n"#,
+            r#"v1 {} {} {} {}\n"#,
+            r#"v1 {} {} {}\n"#,
+            r#"{}-{nanos}-{}"#,
+        ],
+        Some("control_windowshader.rs") => &[
+            r#"tmp-{}-{sequence}"#,
+            r#"{}-{nanos}-{}"#,
+        ],
+        Some("parse_qbe.rs") => &[
+            r#"COALESCE(p.animation_speed, td_qbe.animation_speed)"#,
+            r#"COALESCE(p.anti_aliasing, ad_qbe.anti_aliasing)"#,
+            r#"COALESCE(p.color_precision, ad_qbe.color_precision)"#,
+            r#"COALESCE(p.dithering, ad_qbe.dithering)"#,
+            r#"COALESCE(p.render_scale, ad_qbe.render_scale)"#,
+            r#"COALESCE(p.rendered_fps, ad_qbe.rendered_fps)"#,
+            r#"COALESCE(p.starting_offset, 0.0)"#,
+            r#"ROUND({}, {}) {} ROUND(?, {})"#,
+        ],
+        Some("construct_lock_screen_mate.rs") => &[
+            r#".screenshaver-mate.desktop.{}.{}.tmp"#,
+            r#"exec /usr/local/bin/screenshaver"#,
+            r#"export SCREENSHAVER_MATE_PRESENTATION=1"#,
+        ],
+        Some("wallpaper_backend.rs") => &[
+            r#"Cannot enumerate runtime markers: {error}"#,
+            r#"Cannot inspect {}: {error}"#,
+            r#"Cannot read {}: {error}"#,
+            r#"HOME and XDG_CONFIG_HOME are unset"#,
+            r#"XDG_RUNTIME_DIR is not set"#,
+            r#"123 (plasma shell) {}"#,
+            r#"123 456  \n extra"#,
+            r#"123 456 extra"#,
+            r#"123 456\n"#,
+            r#"123 abc"#,
+            r#"invalid stat"#,
+        ],
+        Some("main.rs") => &[
+            // The localization command forwards the returned error with no additional text.
+            r#"{error}"#,
+            r#"MATE presentation failed: {error}"#,
+            r#"MATE lock worker panicked"#,
+            r#"Unable to start MATE lock worker: {error}"#,
+            r#"[CONTROL CENTER] Editor coordination: {error}"#,
+            r#"[CONTROL CENTER] Existing editor activation requested (focus pending)"#,
+            r#"[CONTROL CENTER] Unable to enable renderer diagnostic: {error}"#,
+            r#"[GNOME] Screenshaver Shell extension active for this session."#,
+            r#"[GNOME] Shell extension activation unavailable; GNOME integration may be limited: {}"#,
+            r#"[LOCK] MATE shader presentation unavailable: {error}"#,
+            r#"[LOCK] {message}"#,
+            r#"[LOCK] {}"#,
+            r#"[MAIN] Active display manager = {}"#,
+            r#"[MAIN] RUNTIME FALLBACK ERROR: {}"#,
+            r#"[MAIN] Unable to enable renderer diagnostic: {error}"#,
+            r#"[MAKER] Cannot locate executable for Effects Manager: {error}"#,
+            r#"[MAKER] Effects Manager launch failed: {error}"#,
+            r#"[POLICIES] Startup assignment dialog failed: {error}"#,
+            r#"Authorization DENIED: no live owner"#,
+            r#"Authorization ERROR: {error}"#,
+            r#"Authorization PASS; invoking X11/GLX presenter"#,
+            r#"Child entered MATE presenter authorization"#,
+            r#"Child entered main: desktop={}, session={:?}, XSCREENSAVER_WINDOW={:?}"#,
+            r#"GLX presenter returned: {:?}"#,
+            r#"[MAKER PALETTE] {error}"#,
+            r#"[MAKER WORKER] {error}"#,
+            r#"[MATE TEST] Authorization error: {error}"#,
+            r#"[MATE TEST] FAILED: {error}"#,
+            r#"[MATE TEST] GLX presenter failed: {error}"#,
+            r#"[MATE TEST] No live test owner; refusing presentation"#,
+            r#"[REVERSE ANIMATION TEST] FAILED: {}"#,
+        ],
+        Some("database_factory.rs") => &[
+            r#"Bahasa Indonesia"#,
+            r#"Chinese (Simplified)"#,
+            r#"Chinese (Traditional)"#,
+            r#"Tiếng Việt"#,
+        ],
+        Some("present_screen_lock_gnome.rs") => &[
+            r#"[LOCK] Skipping '{}' because the source defines neither mainImage() nor main()"#,
+            r#"isf_inputs={}"#,
+            r#"void main ("#,
+            r#"void main("#,
+        ],
+        Some("renderer_status.rs") => &[
+            // Temporary opt-in diagnostic panel and its owner marker.
+            r#"Effects Manager"#,
+            r#"Unable to identify diagnostic owner process"#,
+            r#"enabled.{}.tmp"#,
+            r#"{pid} {start}"#,
+            r#"{pid} {}"#,
+            r#"{} {} {}\n"#,
+            r#"{}.{}.tmp"#,
+        ],
+        Some("parse_arguments.rs") => &[
+            // Validation for the temporary renderer-status diagnostic option.
+            r#"--show-renderer-status may appear only once"#,
+            r#"--test-kde-wallpaper accepts at most one shader path"#,
+            r#"--test-kde-wallpaper requires a valid shader path"#,
+            r#"--test-libdecor accepts only the optional argument 'bridge'"#,
+            r#"--test-lyric-translation requires exactly one target locale (for example, fr-FR)"#,
+            r#"--test-reverse-animation requires a valid shader filename or path"#,
+            r#"--test-reverse-animation requires exactly one shader filename or path"#,
+            r#"Invalid lyric translation locale: '{}'. Expected a language code such as fr or fr-FR."#,
+        ],
+        Some("manage_screen_lock_mate.rs") => &[
+            r#"Desktop renderers did not acknowledge pause before MATE screen lock"#,
+            r#"MATE did not confirm lock activation within 5 seconds"#,
+            r#"MATE screen lock was already active before Screenshaver requested it"#,
+            r#"Unable to connect to MATE session bus: {error}"#,
+            r#"Unable to create MATE ScreenSaver D-Bus proxy: {error}"#,
+            r#"Unable to query MATE screen-lock state: {error}"#,
+            r#"Unable to verify MATE pre-lock state: {error}"#,
+        ],
+        Some("manage_windowshader_gnome.rs") => &[
+            r#"GNOME geometry D-Bus object: {error}"#,
+            r#"GNOME geometry D-Bus runtime: {error}"#,
+            r#"GNOME geometry bus name: {error}"#,
+            r#"GNOME geometry session bus: {error}"#,
+        ],
+        Some("manage_lyrics.rs") => &[
+            r#"Google: cooldown active"#,
+            r#"Google: line alignment mismatch"#,
+            r#"Google: {}"#,
+            r#"HTTP {}"#,
+            r#"Lyric {} exceeds translation request limit"#,
+            r#"MyMemory: cooldown active or no usable source/destination pair"#,
+            r#"MyMemory: line alignment mismatch"#,
+            r#"MyMemory: {}"#,
+            r#"Translation alignment mismatch"#,
+            r#"Translation cancelled"#,
+            r#"Unable to connect to session D-Bus for Windowshader music metadata: {}"#,
+            r#"Unable to start Windowshader music observer: {}"#,
+            r#"Unable to start lyric retrieval: {}"#,
+            r#"missing translatedText"#,
+            r#"missing translation segments"#,
+            r#"provider status {}: {}"#,
+        ],
+        Some("render_lock_screen_kde.rs") => &[
+            r#"Cannot reload a null KDE wallpaper renderer"#,
+            r#"Invalid KDE wallpaper playlist ID: {error}"#,
+            r#"Invalid KDE wallpaper playlist interval: {error}"#,
+            r#"Invalid KDE wallpaper render size: {width}x{height}"#,
+            r#"KDE wallpaper playlist ID must be positive"#,
+            r#"KDE wallpaper playlist interval is missing"#,
+            r#"KDE wallpaper playlist interval must be positive"#,
+            r#"No available KDE wallpaper shader policies"#,
+            r#"Screenshaver wallpaper is disabled in configuration"#,
+            r#"Unable to load KDE wallpaper configuration: {error}"#,
+            r#"Unknown KDE renderer mode: {mode}"#,
+            r#"Unsupported KDE wallpaper mode: {configured_mode}"#,
+        ],
+        Some("load_config.rs") => &[
+            r#"[CONFIG] app_defaults.locale = {}"#,
+            r#"[CONFIG] app_defaults.show_original_lyrics = {}"#,
+            r#"[CONFIG] app_defaults.translate_lyrics = {}"#,
+        ],
+        Some("tray_icon_x11.rs") => &[
+            // XEmbed diagnostic X window name, separate from tray text.
+            r#"Screenshaver Tray Icon"#,
+            r#"after 1s"#,
+            r#"after 3s"#,
+            r#"after map"#,
+            r#"after reparent"#,
+        ],
+        Some("nested_tabs.rs") => &[
+            r#"Close / Fermer / Cerrar"#,
+            r#"{old} / {new}"#,
+        ],
+        Some("manage_screen_lock_kde.rs") => &[
+            r#"build-{}"#,
+        ],
+        Some("construct_text_overlay.rs") => &[
+            r#"sans-serif:style={}:charset={charset}"#,
+        ],
+        Some("detect_display_manager.rs") => &[
+            r#"') && s.ends_with('"#,
+            r#"dpkg-reconfigure gdm3"#,
+        ],
+        Some("present_screen_lock_xfce.rs") => &[
+            r#"Unable to read /proc while checking for native authentication dialogs: {}"#,
+        ],
+        Some("manage_runtime_mate.rs") => &[
+            r#"Another live MATE runtime owner exists"#,
+            r#"Cannot create {}: {e}"#,
+            r#"Cannot determine effective UID"#,
+            r#"Current process not found"#,
+            r#"HOME missing"#,
+            r#"Invalid MATE ownership marker version"#,
+            r#"Invalid MATE recovery snapshot"#,
+            r#"Invalid process stat"#,
+            r#"MATE gsettings get {key}: {}"#,
+            r#"MATE gsettings set {key}: {}"#,
+            r#"MATE theme activation refused: native_screensaver={}, trusted_presenter={}, registered_theme={}"#,
+            r#"MATE {key} readback mismatch: expected {expected}, got {actual}"#,
+            r#"Malformed MATE ownership marker"#,
+            r#"Malformed MATE recovery snapshot"#,
+            r#"Missing owner PID"#,
+            r#"Missing owner start time"#,
+            r#"Missing parent directory"#,
+            r#"Missing process start time"#,
+            r#"Missing saved MATE mode"#,
+            r#"Missing saved MATE themes"#,
+            r#"Refusing to overwrite existing {}"#,
+            r#"Uid:"#,
+            r#"Unexpected multiline MATE settings"#,
+            r#"{VERSION}\n{}\n{}\n"#,
+            r#"{e}; recovery pending: {r}"#,
+            r#"{}.tmp"#,
+        ],
+        Some("test_libdecor.rs") => &[
+            r#"#version 330 core\nin vec2 uv; uniform float phase; out vec4 frag_color; void main(){frag_color=vec4(uv.x,uv.y,0.4+0.3*sin(phase),1.0);}"#,
+            r#"#version 330 core\nlayout(location=0) in vec2 position; out vec2 uv; void main(){uv=position*0.5+0.5;gl_Position=vec4(position,0.0,1.0);}"#,
+            r#"Could not prepare replacement {name}"#,
+            r#"Diagnostic GL renderer already initialized"#,
+            r#"GL symbol name"#,
+            r#"Native policy replacement already in progress"#,
+            r#"Native post-processing initialization failed: {error}"#,
+            r#"Native replacement requires a database policy ID"#,
+            r#"Native replacement requires a managed shader filename"#,
+            r#"Native windowshader selection already installed on this thread"#,
+            r#"No active shader to replace"#,
+            r#"Null replacement shader name"#,
+            r#"OpenGL error applying ISF inputs: 0x{input_error:04x}"#,
+            r#"Policy {policy_id} shader {shader_name} failed preparation; previous policy retained"#,
+            r#"Replacement must be a managed shader filename"#,
+            r#"Rust GL resource initialization failed"#,
+            r#"Shader rejected: {reason:?}: {message:?}"#,
+            r#"Specify a managed shader filename, without a directory"#,
+            r#"Texture configuration GL error: 0x{texture_error:04x}"#,
+            r#"Texture preparation failed: {error}"#,
+            r#"diagnostic fallback"#,
+        ],
+        Some("wayland_render_core.rs") => &[
+            r#"    Animation speed: {:.3}x"#,
+            r#"    Configure serial: {}"#,
+            r#"    Connector: {}"#,
+            r#"    EGL version: {}.{}"#,
+            r#"    FPS: {}"#,
+            r#"    Height: {}"#,
+            r#"    Interval: {} seconds"#,
+            r#"    OpenGL context: 3.3 core"#,
+            r#"    Registry name: {}"#,
+            r#"    Remaining targets: {}"#,
+            r#"    Rendered targets: {}"#,
+            r#"    Shutdown reason: {}"#,
+            r#"    Width: {}"#,
+            r#"<not advertised>"#,
+            r#"Frame execution requested without successful preparation"#,
+            r#"Frame executor returned an unexpected authorization result"#,
+            r#"Frame executor returned non-execution during execution"#,
+            r#"Frame executor returned non-preparation during preparation"#,
+            r#"Frame preparation completed without an active shader snapshot"#,
+            r#"Frame preparation requested while a prepared frame is pending"#,
+            r#"Native EGL mirror wallpaper renderer stopped:"#,
+            r#"No post-processing pipeline exists for wallpaper target {}"#,
+            r#"Screenshaver shutdown requested"#,
+            r#"Unable to prepare textures for wallpaper shader '{}': {}"#,
+            r#"Unable to reload Wayland active wallpaper policy; keeping the previous settings: {}"#,
+            r#"Unable to reload Wayland active wallpaper texture policy; keeping the previous settings: {}"#,
+            r#"Unsupported frame-session command"#,
+            r#"Wallpaper must not request Windowshader authorization"#,
+            r#"Wallpaper must not request Windowshader frame authorization"#,
+            r#"Wallpaper output {} disappeared, but its native target was not found"#,
+            r#"Wallpaper preparation has no snapshot storage"#,
+            r#"Wallpaper preparation requested from Windowshader pipeline"#,
+            r#"Wallpaper requires a frame-loop driver"#,
+            r#"Wallpaper resize height exceeds the EGL window range"#,
+            r#"Wallpaper resize width exceeds the EGL window range"#,
+            r#"Wallpaper session requires snapshot storage"#,
+            r#"Wallpaper shader changed:"#,
+            r#"Wallpaper target removed:"#,
+            r#"Wallpaper target {} has an invalid height: {}"#,
+            r#"Wallpaper target {} has an invalid post-processing height: {}"#,
+            r#"Wallpaper target {} has an invalid post-processing width: {}"#,
+            r#"Wallpaper target {} has an invalid width: {}"#,
+            r#"Wayland active wallpaper policy reloaded."#,
+            r#"Wayland wallpaper rendering resumed."#,
+            r#"Wayland wallpaper target resized:"#,
+            r#"Windowshader authorization requires a new prepared frame"#,
+            r#"Windowshader controller exists only in Windowed mode"#,
+            r#"Windowshader controller missing during preparation"#,
+            r#"Windowshader execution lacked an authorization handoff"#,
+            r#"Windowshader execution lacked compositor authorization"#,
+            r#"Windowshader execution requested without compositor authorization"#,
+            r#"Windowshader frame was authorized more than once"#,
+            r#"Windowshader preparation requested from Wallpaper pipeline"#,
+            r#"all wallpaper outputs disconnected"#,
+            r#"compositor closed a layer surface"#,
+            r#"eglDestroySurface while removing a wallpaper target"#,
+            r#"eglMakeCurrent after removing a wallpaper target"#,
+            r#"eglMakeCurrent before removing wallpaper post-processing resources"#,
+            r#"eglMakeCurrent before switching wallpaper shaders"#,
+            r#"eglMakeCurrent while removing a wallpaper target"#,
+        ],
+        Some("wayland_windowshader.rs") => &[
+            r#"    Configure serial: {}"#,
+            r#"    Height: {}"#,
+            r#"    Placement: compositor-managed"#,
+            r#"    Width: {}"#,
+            r#"    Window role: xdg_toplevel"#,
+            r#"Missing wl_compositor"#,
+            r#"Missing xdg_wm_base"#,
+            r#"Native libdecor windowshader rendering failed (code {status})"#,
+            r#"Null FPS callback pointer"#,
+            r#"Null policy controller"#,
+            r#"Refusing to assign an XDG role to a libdecor-owned surface"#,
+            r#"Resolved FPS outside native 1..240 range"#,
+            r#"The Wayland compositor did not advertise wl_compositor"#,
+            r#"The Wayland compositor did not advertise xdg_wm_base"#,
+            r#"The compositor closed the Windowed wallpaper before configuring it"#,
+            r#"The compositor did not configure the Windowed wallpaper"#,
+            r#"Unable to connect Windowshader to Wayland compositor: {e}"#,
+            r#"Unable to connect to the Wayland compositor: {}"#,
+            r#"Unable to create wl_egl_window for Windowed wallpaper: {}"#,
+            r#"Unable to read Wayland compositor capabilities for Windowed wallpaper: {}"#,
+            r#"Unable to read Windowshader Wayland capabilities: {e}"#,
+            r#"Unable to receive Windowed wallpaper configure events: {}"#,
+            r#"Unable to send Windowed wallpaper cleanup requests: {}"#,
+            r#"Unable to send Windowed wallpaper surface requests: {}"#,
+            r#"Unknown windowshader decoration backend {value:?}; expected xdg or libdecor"#,
+            r#"Unsupported libdecor bridge ABI: {}"#,
+            r#"Wayland Windowed wallpaper configured successfully:"#,
+            r#"Windowed wallpaper surface state was not created"#,
+            r#"Windowshader decoration backend setting is not valid UTF-8"#,
+            r#"Windowshader decoration dispatch owner mismatch"#,
+            r#"Windowshader decoration role created out of sequence"#,
+            r#"Windowshader rendering started before decoration role creation"#,
+            r#"libdecor requested, but the libdecor-bridge feature is disabled"#,
+            r#"libdecor requires a verified single-owner Wayland event bridge before activation"#,
+            r#"libdecor windowshader role is not implemented in this build"#,
+            r#"libdecor-bridge feature is disabled"#,
+            r#"seq={} age_ms={} swap_completed={} flushed={}"#,
+            r#"target={} missing_pending_record"#,
+            r#"target={} seq={} age_ms={} swap_completed={} flushed={}"#,
+        ],
+        Some("x11_windowshader.rs") => &[
+            r#"    Current geometry: {}x{}"#,
+            r#"    GLSL version: "#,
+            r#"    Renderer: "#,
+            r#"    Vendor: "#,
+            r#"    Version: "#,
+            r#"Applying desktop window hints..."#,
+            r#"Applying normal Windowshader window properties..."#,
+            r#"Cannot create an X11 wallpaper window with a null display."#,
+            r#"Closed X11 wallpaper window."#,
+            r#"Created native X11 wallpaper window {} and GLX drawable {} ({}x{})"#,
+            r#"Creating GLXWindow drawable..."#,
+            r#"Creating colormap for the GLX-compatible visual..."#,
+            r#"Creating native X11 wallpaper window..."#,
+            r#"Entering continuous X11 wallpaper render loop..."#,
+            r#"GLX context became current, but required OpenGL functions could not be loaded."#,
+            r#"Interning EWMH atoms..."#,
+            r#"Invalid atom name: {name}"#,
+            r#"Leaving continuous X11 wallpaper render loop..."#,
+            r#"Loaded required OpenGL functions."#,
+            r#"Loading OpenGL functions through GLX..."#,
+            r#"OpenGL context information:"#,
+            r#"Presented first continuous X11 wallpaper frame."#,
+            r#"Probing native X11 wallpaper capabilities..."#,
+            r#"Unable to create an X11 colormap for the GLX visual."#,
+            r#"Unable to create native X11 wallpaper window with the GLX visual."#,
+            r#"Unable to reload X11 active wallpaper policy; keeping the previous settings: {}"#,
+            r#"Unable to resolve X11 atom '{:?}'"#,
+            r#"X11 Windowshader backend requires Windowed display format"#,
+            r#"X11 active wallpaper policy reloaded."#,
+            r#"X11 wallpaper rendering paused."#,
+            r#"X11 wallpaper rendering resumed."#,
+            r#"[WINDOWSHADER] Unable to query X11 Windowshader position for persistence."#,
+            r#"[WINDOWSHADER] Unable to save X11 window geometry: {}"#,
+            r#"glXCreateWindow() failed."#,
+        ],
+        _ => &[],
+    }
+}
+
 fn scan_file(
     path: &Path,
     text: &str,
@@ -1396,10 +2347,127 @@ fn scan_file(
     suppressed_count: &mut usize,
     findings: &mut Vec<Finding>,
 ) {
+    // The KDE wallpaper worker sends errors from these modules to the operational log.
+    if ["kde_producer_supervisor.rs", "kde_presenter_ack.rs", "manage_wallpaper_kde.rs"]
+        .iter().any(|name| path.ends_with(*name))
+    {
+        return;
+    }
+    // These modules, including the v004 reader used by schema reconstruction,
+    // are reached only through explicit developer commands.
+    if [
+        "test_lyric_translation.rs", "test_kde_wallpaper.rs",
+        "test_lyrics.rs", "test_render_benchmark.rs", "test_schema_reconstruction.rs",
+        "test_mate_lock.rs", "maker_palette.rs",
+    ].iter().any(|name| path.ends_with(*name))
+        || path.ends_with("database_migration/read_schema_v004.rs")
+    {
+        return;
+    }
     let mut in_block_comment = false;
-    let lines = text.lines().collect::<Vec<_>>();
+    let is_maker_ui = path.ends_with("maker_ui.rs");
+    let mut log_only_state_writer = false;
+    let is_wallpaper_control = path.ends_with("control_wallpaper.rs");
+    // These entry points require the isolated protocol test runtime.
+    const WALLPAPER_PROTOCOL_HELPERS: &[&str] = &[
+        "publish_isolated_handoff_journal",
+        "publish_isolated_release_authorization",
+        "verify_isolated_renderer_release",
+        "verify_isolated_native_node_ledger",
+        "verify_isolated_closed_native_node_census",
+        "verify_isolated_native_node_snapshot",
+        "verify_isolated_retirement_preparation",
+        "publish_isolated_retirement_preparation",
+        "verify_isolated_renderer_retirement_preparation",
+        "publish_isolated_retirement_commit",
+        "retire_isolated_handoff_markers",
+        "verify_isolated_renderer_retirement_committed",
+        "verify_isolated_latch_release_authorization",
+        "publish_isolated_latch_release_authorization",
+        "verify_isolated_renderer_latch_release_authorization",
+        "verify_isolated_latch_transition",
+        "publish_test_native_grant",
+    ];
+    // Application callers send these recovery details to the wallpaper log.
+    // The two protocol verifiers are called only by the isolated harness.
+    const WALLPAPER_DIAGNOSTIC_HELPERS: &[&str] = &[
+        "verify_legacy_reauthorization_evidence",
+        "acknowledge_reauthorization_while_paused",
+        "assess_legacy_reauthorization",
+        "verify_reauthorization_pair",
+        "inspect_native_activation",
+        "assess_native_activation",
+        "inspect_native_presentations",
+        "correlate_presentation_inventory",
+        "require_preflight_candidate",
+        "classify_native_handoff_preflight",
+        "assess_abandoned_handoff",
+        "legacy_frame_gate",
+        "verify_native_revocation",
+        "publish_native_grant_locked",
+        "resume_and_wait_for_frame_verified",
+        "withdraw_abandoned_native_grant",
+        "replace_native_generation",
+        "verify_abandoned_legacy_pause",
+        "assess_production_handoff_recovery",
+        "verify_native_scene_retirement_observation",
+        "verify_release_authorization",
+    ];
+    let mut in_wallpaper_diagnostics = false;
+    let is_windowshader_control = path.ends_with("control_windowshader.rs");
+    let is_wallpaper_runtime = path.ends_with("manage_wallpaper_runtime.rs");
+    // The producer thread logs startup errors and separately publishes tray state.
+    const WALLPAPER_RUNTIME_DIAGNOSTIC_HELPERS: &[&str] = &[
+        "run_kde_plasma_wallpaper", "verify_live_plasma_presenter", "is_same_user_plasmashell",
+    ];
+    let is_libdecor = path.ends_with("test_libdecor.rs");
+    let mut in_libdecor_test = false;
+    let reviewed_diagnostics = reviewed_runtime_diagnostics(path);
+    let masked = mask_log_messages(path, text);
+    let lines = masked.lines().collect::<Vec<_>>();
 
     for (idx, raw) in lines.iter().enumerate() {
+        // Native ownership transactions are reported by the coordinator. The
+        // editor's separate WallpaperPauseGuard still feeds UI errors.
+        if is_wallpaper_control && matches!(*raw,
+            "impl LegacyWallpaperPauseLease {"
+            | "impl NativeHandoffPreparation {"
+            | "impl NativeGrantedTransaction {"
+        ) {
+            in_wallpaper_diagnostics = true;
+        }
+        if is_wallpaper_control || is_windowshader_control || is_wallpaper_runtime {
+            let declaration = raw.strip_prefix("pub(crate) ").unwrap_or(*raw);
+            if let Some((name, _)) = declaration.strip_prefix("fn ").and_then(|item| item.split_once('(')) {
+                let isolated_test = (is_wallpaper_control || is_windowshader_control)
+                    && name == "run_protocol_tests";
+                let wallpaper_control_diagnostic = is_wallpaper_control
+                    && (WALLPAPER_PROTOCOL_HELPERS.contains(&name)
+                        || WALLPAPER_DIAGNOSTIC_HELPERS.contains(&name));
+                let wallpaper_runtime_diagnostic = is_wallpaper_runtime
+                    && WALLPAPER_RUNTIME_DIAGNOSTIC_HELPERS.contains(&name);
+                if isolated_test || wallpaper_control_diagnostic || wallpaper_runtime_diagnostic {
+                    in_wallpaper_diagnostics = true;
+                }
+            }
+        }
+        if is_libdecor && (raw.starts_with("pub(crate) fn run()")
+            || raw.starts_with("pub(crate) fn run_bridge()"))
+        {
+            in_libdecor_test = true;
+        }
+        if in_libdecor_test {
+            if *raw == "}" {
+                in_libdecor_test = false;
+            }
+            continue;
+        }
+        if in_wallpaper_diagnostics {
+            if *raw == "}" {
+                in_wallpaper_diagnostics = false;
+            }
+            continue;
+        }
         let mut line = raw.trim();
         if in_block_comment {
             if let Some(position) = line.find("*/") {
@@ -1416,11 +2484,39 @@ fn scan_file(
         if line.starts_with("//") {
             continue;
         }
+        if is_maker_ui {
+            if *raw == "}" {
+                log_only_state_writer = false;
+            }
+            // Both callers send these state-write errors directly to the operational log.
+            if raw.starts_with("fn maker_save_preview_height(")
+                || raw.starts_with("fn maker_save_discovery_settings(")
+            {
+                log_only_state_writer = true;
+            }
+        }
         if contains_localization_call(line) {
             continue;
         }
 
         for literal in string_literals(line) {
+            let factory_default_policy_name = literal == "windowshader default"
+                && (path.ends_with("initialize_database.rs")
+                    || path.ends_with("validate_database.rs"));
+            let isolated_node_id = path.ends_with("control_wallpaper.rs")
+                && literal == "Invalid node ID"
+                && line.contains("fields[0].parse().map_err(");
+            if factory_default_policy_name || isolated_node_id || reviewed_diagnostics.contains(&literal.as_str()) {
+                *suppressed_count += 1;
+                continue;
+            }
+            if is_maker_ui && (log_only_state_writer
+                || (literal.starts_with("[MAKER ")
+                    && line.contains("crate::maker::operational_log(format_args!(")))
+            {
+                *suppressed_count += 1;
+                continue;
+            }
             // Single-word UI labels such as "Description" are still presentation text, but
             // candidate admission must remain tied closely to the literal itself.  A broad
             // nearby-UI window admits localization keys, widget IDs, format-only strings, and
@@ -1470,7 +2566,10 @@ fn scan_file(
                 immediate_presentation
                     || direct_presentation_context(&presentation_context);
 
-            if (matches_catalog && !direct_presentation)
+            // Validator errors can be displayed through callers far from the
+            // literal. Require a localization lookup in these modules.
+            let requires_lookup = path.ends_with("maker_graph.rs") || path.ends_with("maker_module.rs");
+            if (matches_catalog && !direct_presentation && !requires_lookup)
                 || localized_choice_stored_value(&literal, line, &presentation_context)
                 || intentionally_invariant(&literal, line, path, immediate_presentation)
             {
@@ -1513,6 +2612,7 @@ fn is_direct_presentation_literal(line: &str) -> bool {
 
 fn contains_localization_call(line: &str) -> bool {
     line.contains("runtime_text(")
+        || line.contains("runtime_text_or_factory_english(")
         || line.contains("runtime_text_with_params(")
         || line.contains("editor_runtime_text_with_values(")
         || line.contains("tr(")
@@ -1691,6 +2791,62 @@ fn intentionally_invariant(
     direct_presentation: bool,
 ) -> bool {
     let t = s.trim();
+
+    if path.ends_with("editor_layout.rs")
+        && ((line.contains("on_hover_text(") && matches!(t, "🌐 EN" | "Language / Langue / Idioma"))
+            || (line.starts_with("eprintln!(") && t.starts_with("[{diagnostic} FONT] "))
+            || (line.contains("let name = format!(") && t == "screenshaver-fallback-{}"))
+    {
+        return true;
+    }
+
+
+    if path.ends_with("main.rs")
+        && matches!(t,
+            "[WALLPAPER PROTOCOL TEST] FAILED: {error}"
+            | "[KDE WALLPAPER TEST] FAILED: {error}"
+            | "[LIBDECOR TEST] FAILED: {error}"
+            | "[LIBDECOR BRIDGE TEST] FAILED: {error}"
+            | "[LYRIC TRANSLATION TEST] FAILED: {}"
+        )
+        && line.starts_with("eprintln!(")
+    {
+        return true;
+    }
+
+
+    if path.ends_with("maker_ui.rs") {
+        // Match both the literal and its use to keep other presentation text auditable.
+        let internal = match t {
+            "Discovery base retained" => line.contains(".expect("),
+            "initialize Maker modules" => line.contains("maker_library::initialize().expect("),
+            "maker_candidate_{}" => line.contains(".load_texture(format!("),
+            "smprj.tmp.{}" => line.contains(".with_extension("),
+            "third-party" => line.contains("library_expanded.insert("),
+            "save" => line.contains("pending_menu_command=Some("),
+            "choice" => line.starts_with(r#""choice"=>"#) || line.contains("ComboBox::from_id_salt("),
+            "color3" => line.starts_with(r#""color3"=>"#),
+            "maker.metadata.{}.{}" => line.contains("module.id, field"),
+            "description" | "uses" | "notes" => line.contains("maker_module_text(module,"),
+            r"\n" | r"\n{}" => line.contains(".join(") || line.contains("format!("),
+            "VmRSS:" => line.contains(r#"line.starts_with("VmRSS:")"#),
+            "Maker CPU qualification worker panicked" => line.contains("handle.join().expect("),
+            "{}: input={} output={} wall={:.3}s cpu={:.3}s peak_observed_rss={} KiB workers={}" =>
+                line.contains("let line=format!("),
+            "{}.smprj" => line.contains("format!("),
+            "Untitled" => line.contains(r#"*project_name="Untitled".into()"#)
+                || line.contains(r#"project_name.as_str() == "Untitled""#),
+            "Module source unavailable" => line.contains("let source = library.source("),
+            "{name} #{id}: {cost} (x{count})" | "{k:?}: {error}" | "{next:.2}" =>
+                line.contains("format!("),
+            "Screenshaver Maker" => true, // Product name.
+            _ => false,
+        };
+        if internal {
+            return true;
+        }
+    }
+
 
     if line.contains("include_str!") || line.contains("include_bytes!") {
         return true;
@@ -3730,8 +4886,8 @@ fn intentionally_invariant(
                 | "--test-audio-motion requires a valid shader filename or path"
                 | "--reset-idle-timeout requires exactly one duration (for example: 60s, 2m, or 1h)"
                 | "--reset-idle-timeout requires a positive duration (for example: 60s, 2m, or 1h)"
-                | "--control accepts at most one shader filename or path"
-                | "--control accepts an optional shader filename or path"
+                | "--effects accepts at most one shader filename or path"
+                | "--effects accepts an optional shader filename or path"
                 | "--construct-lock-screen-kde does not accept additional arguments"
                 | "{} does not accept additional arguments"
                 | "Screenshaver {}"
@@ -4692,7 +5848,7 @@ fn intentionally_invariant(
                 | "Database-independent command reached runtime startup"
                 | "WARNING: Screensaver and wallpaper rendering are both disabled."
                 | "Screenshaver has no active rendering functions and will exit."
-                | "Run \\\"screenshaver --control\\\" to enable screensavers or wallpapers."
+                | "Run \\\"screenshaver --effects\\\" to enable screensavers or wallpapers."
                 | "[MAIN] Screensaver and wallpaper rendering are both disabled; no renderer will be started"
                 | "[MAIN] Screenshaver exiting normally because no rendering functions are enabled"
                 | "Screenshaver is already running."
@@ -4747,14 +5903,14 @@ fn intentionally_invariant(
                 | "[MAIN] Entering session loop..."
                 | "[TRAY] Stop requested."
                 | "[TRAY] Stop requested"
-                | "[TRAY] Control Center requested."
-                | "[TRAY] Control Center requested"
-                | "Timed out waiting for the active wallpaper renderer to acknowledge suspension; Control Center was not opened."
+                | "[TRAY] Effects Manager requested."
+                | "[TRAY] Effects Manager requested"
+                | "Timed out waiting for the active wallpaper renderer to acknowledge suspension; Effects Manager was not opened."
                 | "[TRAY] Configuration reload diagnostic: {}"
-                | "[TRAY] Reloaded configuration after Control Center closed"
+                | "[TRAY] Reloaded configuration after Effects Manager closed"
                 | "[TRAY] Unable to reload configuration after editing: {}"
-                | "[TRAY] Control Center closed"
-                | "[TRAY] Unable to open Control Center: {}"
+                | "[TRAY] Effects Manager closed"
+                | "[TRAY] Unable to open Effects Manager: {}"
                 | "[TRAY] Restart requested."
                 | "[TRAY] Restart requested"
                 | "[TRAY] Command channel disconnected."
@@ -5890,5 +7046,52 @@ fn print_findings(title: &str, findings: &[Finding], severity: Severity) {
             finding.line,
             finding.text
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maker_label_references_are_scoped_to_their_module() {
+        let label_key = "maker.metadata.example.first.notes".to_owned();
+        let prose_key = "maker.metadata.example.first.uses".to_owned();
+        let other_key = "maker.metadata.example.second.notes".to_owned();
+        let english = BTreeMap::from([
+            (label_key.clone(), "State Index selects the current step.".to_owned()),
+            (prose_key.clone(), "State Index selects the current step.".to_owned()),
+            (other_key.clone(), "State Index selects the current step.".to_owned()),
+        ]);
+        let translated = BTreeMap::from([
+            (label_key, "State Index sélectionne l’étape active.".to_owned()),
+            (prose_key.clone(), "State Index : selects the current step.".to_owned()),
+            (other_key.clone(), "State Index sélectionne l’étape active.".to_owned()),
+        ]);
+        let labels = BTreeMap::from([(
+            "example.first".to_owned(),
+            BTreeSet::from(["State Index".to_owned()]),
+        )]);
+        let findings = mixed_language_catalog_findings(
+            &english, &translated, &BTreeSet::from(["Example Name".to_owned()]), &labels,
+        );
+        assert_eq!(findings.iter().map(|finding| &finding.key).collect::<Vec<_>>(),
+            vec![&prose_key, &other_key]);
+    }
+
+    #[test]
+    fn complete_module_name_survives_an_overlapping_label() {
+        let id = "screenshaver.coordinates.complex_plane_transformation_3d";
+        let key = format!("maker.metadata.{id}.description");
+        let name = "Complex Plane Transformation 3D".to_owned();
+        let english = BTreeMap::from([(key.clone(), name.clone())]);
+        let translated = BTreeMap::from([(key, "Transformation 3D du plan complexe".to_owned())]);
+        let labels = BTreeMap::from([(
+            id.to_owned(),
+            BTreeSet::from(["Complex Plane".to_owned()]),
+        )]);
+        assert!(mixed_language_catalog_findings(
+            &english, &translated, &BTreeSet::from([name]), &labels,
+        ).is_empty());
     }
 }

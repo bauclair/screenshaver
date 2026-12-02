@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 use rusqlite::{
     params,
@@ -13,7 +13,7 @@ pub const DEFAULT_LOCALE: &str =
 
 
 static RUNTIME_TEXT:
-    OnceLock<HashMap<String, String>> =
+    OnceLock<RwLock<HashMap<String, String>>> =
         OnceLock::new();
 
 
@@ -27,6 +27,12 @@ pub fn initialize_runtime(
     }
 
 
+    let catalog = load_runtime_catalog(connection, requested_locale)?;
+    let _ = RUNTIME_TEXT.set(RwLock::new(catalog));
+    Ok(())
+}
+
+pub fn load_runtime_catalog(connection: &Connection, requested_locale: &str) -> Result<HashMap<String, String>, String> {
     let localization =
         Localization::load(
             connection,
@@ -102,42 +108,33 @@ pub fn initialize_runtime(
         );
     }
 
-
-    RUNTIME_TEXT
-        .set(
-            runtime_text
-        )
-        .map_err(
-            |_| {
-                "Runtime localization catalog was initialized more than once."
-                    .to_string()
-            }
-        )
+    Ok(runtime_text)
 }
 
+/// Swap a fully loaded catalog atomically; return the previous catalog for rollback.
+pub fn swap_runtime_catalog(catalog: HashMap<String, String>) -> HashMap<String, String> {
+    let lock = RUNTIME_TEXT.get_or_init(|| RwLock::new(HashMap::new()));
+    let mut guard = lock.write().unwrap_or_else(|e| e.into_inner());
+    std::mem::replace(&mut *guard, catalog)
+}
 
-pub fn runtime_text(
-    key: &str,
-) -> String {
+/// Resolve Maker text even in the render worker, which has no runtime catalog.
+pub(crate) fn runtime_text_or_factory_english(key: &str) -> String {
+    let text = runtime_text(key);
+    if text == format!("[{key}]") {
+        if let Some(entry) = crate::database_factory::FACTORY_TRANSLATION_KEYS.iter()
+            .find(|entry| entry.key == key)
+        {
+            return entry.english_text.to_owned();
+        }
+    }
+    text
+}
 
-    RUNTIME_TEXT
-        .get()
-        .and_then(
-            |catalog| {
-                catalog.get(
-                    key
-                )
-            }
-        )
-        .cloned()
-        .unwrap_or_else(
-            || {
-                format!(
-                    "[{}]",
-                    key,
-                )
-            }
-        )
+pub fn runtime_text(key: &str) -> String {
+    RUNTIME_TEXT.get().and_then(|lock| {
+        lock.read().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+    }).unwrap_or_else(|| format!("[{}]", key))
 }
 
 
@@ -172,7 +169,7 @@ pub fn runtime_text_with_params(
 /// Literal braces may be written as `{{` and `}}`. A placeholder is replaced
 /// only when its exact name is present in `parameters`; otherwise the original
 /// `{name}` text is preserved as a visible development diagnostic.
-fn format_named_parameters(
+pub(crate) fn format_named_parameters(
     template: &str,
     parameters: &[(&str, &str)],
 ) -> String {

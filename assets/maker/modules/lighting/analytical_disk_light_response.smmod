@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.analytical_disk_light_response",
+  "name": "Analytical Disk Light Response",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#847100",
+  "description": "One-sided disk emitter approximation with twelve equal-area deterministic samples; no shadows.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(0)"
+    },
+    {
+      "id": "light_position",
+      "name": "Light Position",
+      "type": "vec3",
+      "default": "vec3(0,0,2)"
+    },
+    {
+      "id": "axis",
+      "name": "Axis",
+      "type": "vec3",
+      "default": "vec3(0,0,-1)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 4,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "distance_floor",
+      "name": "Distance Floor",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 2
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "irradiance",
+      "name": "Irradiance",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_analytical_disk_light_response {vec3 color;float irradiance;};\nMakerAD_analytical_disk_light_response maker_ad_analytical_disk_light_response(vec3 surface_normal,vec3 position,vec3 light_position,vec3 axis,vec3 light_color,float radius,float strength,float distance_floor){vec3 n=surface_normal/max(length(surface_normal),1e-6),a=axis/max(length(axis),1e-6);if(length(a)<.5)return MakerAD_analytical_disk_light_response(vec3(0),0.);vec3 t=normalize(cross(a,abs(a.z)<.9?vec3(0,0,1):vec3(0,1,0))),b=cross(a,t);float e=0.;for(int i=0;i<12;i++){float r=radius*sqrt((float(i)+.5)/12.),p=float(i)*2.39996323;vec3 q=light_position+r*(cos(p)*t+sin(p)*b)-position;float d=length(q);vec3 l=q/max(d,1e-6);e+=max(dot(n,l),0.)*max(dot(a,-l),0.)/max(d*d,distance_floor*distance_floor);}e*=strength/12.;return MakerAD_analytical_disk_light_response(light_color*e,e);\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_analytical_disk_light_response({surface_normal},{position},{light_position},{axis},{light_color},{radius},{strength},{distance_floor}).color",
+    "irradiance": "maker_ad_analytical_disk_light_response({surface_normal},{position},{light_position},{axis},{light_color},{radius},{strength},{distance_floor}).irradiance"
+  }
+}

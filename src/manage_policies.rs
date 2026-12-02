@@ -60,10 +60,7 @@ impl PolicyTarget {
 
             other => {
                 Err(
-                    format!(
-                        "Unknown policy target '{}'; supported targets: screensaver, wallpaper, windowshader, unassigned",
-                        other,
-                    )
+                    crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("policy.validation.unknown_policy_target_target_supported_targets_screensaver_wallpaper_windowshader_unassigned"), &[("target", other)])
                 )
             }
         }
@@ -413,7 +410,7 @@ pub fn assign_unassigned_policies_by_id(
     destination_target: PolicyTarget,
 ) -> Result<usize, String> {
     if destination_target == PolicyTarget::Unassigned {
-        return Err("Unassigned policies must be assigned to Screensaver, Wallpaper, or Windowshader".to_string());
+        return Err(crate::manage_localization::runtime_text_or_factory_english("policy.validation.unassigned_policies_must_be_assigned_to_screensaver_wallpaper_or_windowshader"));
     }
 
     let mut connection = crate::open_database::open()

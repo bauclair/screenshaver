@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.noise.procedural_impulse_noise_2d",
+  "name": "Procedural Impulse Noise 2D",
+  "category": "Noise",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#763699",
+  "description": "Sparse randomly sized compact spots with independent amplitude and nearest active center distance.",
+  "uses": "Stateless procedural texture and flow.",
+  "notes": "Bounded procedural evaluation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "vec2(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 3,
+      "min": 0.05,
+      "max": 32
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "occupancy",
+      "name": "Occupancy",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.01,
+      "max": 0.5
+    }
+  ],
+  "outputs": [
+    {
+      "id": "noise",
+      "name": "Noise",
+      "type": "float"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized",
+      "type": "float"
+    },
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float"
+    }
+  ],
+  "helpers": "float maker_ag_procedural_impulse_noise_2d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_procedural_impulse_noise_2d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_procedural_impulse_noise_2d_H(i+b,s);}return 2.*r-1.;}\nstruct MakerAG_procedural_impulse_noise_2d {float noise;float normalized;float distance;};\nMakerAG_procedural_impulse_noise_2d maker_ag_procedural_impulse_noise_2d(vec2 position,float scale,float seed,float occupancy,float radius){vec2 p=clamp(position*scale,vec2(-1e4),vec2(1e4)),c=floor(p);float n=0.,d=3.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 k=c+vec2(x,y);vec3 q=vec3(k,0);if(maker_ag_procedural_impulse_noise_2d_H(q,seed)>occupancy)continue;vec2 center=k+vec2(maker_ag_procedural_impulse_noise_2d_H(q,seed+1.),maker_ag_procedural_impulse_noise_2d_H(q,seed+2.));float r=length(p-center),s=radius*mix(.3,1.,maker_ag_procedural_impulse_noise_2d_H(q,seed+3.));d=min(d,r);n=max(n,(1.-smoothstep(.5*s,s,r))*maker_ag_procedural_impulse_noise_2d_H(q,seed+4.));}return MakerAG_procedural_impulse_noise_2d(n,n,d/scale);\n}",
+  "glsl_outputs": {
+    "noise": "maker_ag_procedural_impulse_noise_2d({position},{scale},{seed},{occupancy},{radius}).noise",
+    "normalized": "maker_ag_procedural_impulse_noise_2d({position},{scale},{seed},{occupancy},{radius}).normalized",
+    "distance": "maker_ag_procedural_impulse_noise_2d({position},{scale},{seed},{occupancy},{radius}).distance"
+  }
+}

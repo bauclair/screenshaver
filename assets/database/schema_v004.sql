@@ -676,6 +676,14 @@ CREATE TABLE app_defaults (
                             DEFAULT 0
                             CHECK (lyrics_enabled IN (0, 1)),
 
+    -- Interface locale is independent of the lyrics translation destination.
+    interface_language      TEXT NOT NULL DEFAULT 'en-US'
+                            REFERENCES languages(locale),
+    translate_lyrics        TEXT DEFAULT NULL
+                            REFERENCES translation_languages(language_code),
+    show_original_lyrics    INTEGER NOT NULL DEFAULT 1
+                            CHECK (show_original_lyrics IN (0, 1)),
+
     rendered_fps            INTEGER NOT NULL
                             DEFAULT 30
                             CHECK (
@@ -919,6 +927,21 @@ CREATE TABLE languages (
 );
 
 
+-- Independent lyrics translation catalog; NULL selection means no translation.
+CREATE TABLE translation_languages (
+    language_code TEXT NOT NULL PRIMARY KEY CHECK (length(trim(language_code)) > 0),
+    english_name TEXT NOT NULL CHECK (length(trim(english_name)) > 0),
+    native_name TEXT NOT NULL CHECK (length(trim(native_name)) > 0),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1))
+);
+
+CREATE TABLE translation_provider_languages (
+    language_code TEXT NOT NULL REFERENCES translation_languages(language_code) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL CHECK (length(trim(provider_id)) > 0),
+    provider_language_code TEXT NOT NULL CHECK (length(trim(provider_language_code)) > 0),
+    PRIMARY KEY (language_code, provider_id)
+);
+
 -- ---------------------------------------------------------------------------
 -- translation_keys
 -- ---------------------------------------------------------------------------
@@ -995,9 +1018,9 @@ COMMIT;
 --        color_precision         = 'auto'
 --        render_scale            = 1.0
 --
---   4. Insert TWO target_defaults rows:
+--   4. Insert THREE target_defaults rows:
 --        screensaver:
---          idle_timeout_value = 10
+--          idle_timeout_value = 5
 --          idle_timeout_unit = 'minutes'
 --          animation_speed      = 1.0
 --          texture_mode         = 'random'
@@ -1015,6 +1038,9 @@ COMMIT;
 --          texture_primitives   = 64
 --          palette_mode         = 'random'
 --          palette_color        = NULL
+--
+--        windowshader:
+--          Same defaults as wallpaper except animation_speed = 0.30.
 --
 --      Primitive count is NEVER randomized. Random texture mode chooses only
 --      the texture family and continues using the stored primitive count.
@@ -1058,16 +1084,12 @@ COMMIT;
 --        flip_vertical    = 0
 --        hue_rotation     = 0.0
 --
---   9. Insert THREE runtime_targets rows using the exact policy_id values
---      created above:
---        screensaver -> display_mode = 'single', single_policy_id = the
---                       screensaver default policy
---        wallpaper   -> display_mode = 'single', single_policy_id = the
---                       wallpaper default policy
---        windowshader -> display_mode = 'single', single_policy_id = the
---                        windowshader default policy
---      playlist_id is NULL for all three initial rows. No user playlists or
---      playlist memberships are created during factory initialization.
+--   9. Insert THREE runtime_targets rows in Random mode:
+--        screensaver -> interval_seconds = 60
+--        wallpaper   -> interval_seconds = 300
+--        windowshader -> interval_seconds = 180
+--      single_policy_id and playlist_id are NULL for all three rows.
+--      No user playlists or playlist memberships are created initially.
 --
 --   10. Insert schema_metadata LAST:
 --        metadata_id              = 1

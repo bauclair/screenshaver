@@ -722,7 +722,7 @@ impl WallpaperBackend for X11WallpaperBackend {
         control: WallpaperRuntimeControl,
     ) -> Result<(), String> {
         if runtime.display_format != crate::manage_configuration::WallpaperDisplayFormat::FullScreen {
-            return Err("X11 Wallpaper backend requires FullScreen display format".to_string());
+            return Err(crate::manage_localization::runtime_text_or_factory_english("wallpaper.backend.x11_format"));
         }
         runtime.tray_status
             .set_starting();

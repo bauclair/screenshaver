@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.clearcoat_layer_lighting",
+  "name": "Clearcoat Layer Lighting",
+  "category": "Materials",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#96704D",
+  "description": "Approximate dielectric coat over supplied base shading with Fresnel attenuation and GGX highlight.",
+  "uses": "Analytical stateless lighting and artistic shading.",
+  "notes": "Linear RGB where applicable; directions point away from the surface. No full light transport.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "light_direction",
+      "name": "Light Direction",
+      "type": "vec3",
+      "default": "vec3(0.4,0.5,1)"
+    },
+    {
+      "id": "view_direction",
+      "name": "View Direction",
+      "type": "vec3",
+      "default": "vec3(0,0,1)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1)"
+    },
+    {
+      "id": "base_color",
+      "name": "Base Color",
+      "type": "vec3",
+      "default": "vec3(.3,.1,.05)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "roughness",
+      "name": "Roughness",
+      "type": "float",
+      "default": 0.15,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "coat_weight",
+      "name": "Coat Weight",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3"
+    },
+    {
+      "id": "coat_specular",
+      "name": "Coat Specular",
+      "type": "float"
+    },
+    {
+      "id": "base_transmission",
+      "name": "Base Transmission",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAD_clearcoat_layer_lighting {vec3 color;float coat_specular;float base_transmission;};\nMakerAD_clearcoat_layer_lighting maker_ad_clearcoat_layer_lighting(vec3 surface_normal,vec3 light_direction,vec3 view_direction,vec3 light_color,vec3 base_color,float roughness,float coat_weight){vec3 n=surface_normal/max(length(surface_normal),1e-6),l=light_direction/max(length(light_direction),1e-6),v=view_direction/max(length(view_direction),1e-6);float nl=max(dot(n,l),0.),nv=max(dot(n,v),0.);float fv=.04+.96*pow(1.-nv,5.),fl=.04+.96*pow(1.-nl,5.);float tr=(1.-coat_weight*fv)*(1.-coat_weight*fl),s=0.;if(nl>0.&&nv>0.){vec3 h=normalize(l+v);float nh=max(dot(n,h),0.),vh=max(dot(v,h),0.),a=roughness*roughness,a2=a*a,d=nh*nh*(a2-1.)+1.;float g1=2.*nl/(nl+sqrt(a2+(1.-a2)*nl*nl)),g2=2.*nv/(nv+sqrt(a2+(1.-a2)*nv*nv));s=min(64.,coat_weight*a2*g1*g2*(.04+.96*pow(1.-vh,5.))/(3.14159265*max(d*d,1e-10)*4.*nv));}return MakerAD_clearcoat_layer_lighting(base_color*tr+light_color*s,s,tr);\n}",
+  "glsl_outputs": {
+    "color": "maker_ad_clearcoat_layer_lighting({surface_normal},{light_direction},{view_direction},{light_color},{base_color},{roughness},{coat_weight}).color",
+    "coat_specular": "maker_ad_clearcoat_layer_lighting({surface_normal},{light_direction},{view_direction},{light_color},{base_color},{roughness},{coat_weight}).coat_specular",
+    "base_transmission": "maker_ad_clearcoat_layer_lighting({surface_normal},{light_direction},{view_direction},{light_color},{base_color},{roughness},{coat_weight}).base_transmission"
+  }
+}

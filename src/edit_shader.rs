@@ -1,8 +1,8 @@
-//! Full-screen interactive shader-edit rendering session.
+//! Windowed interactive shader-edit rendering session.
 //!
 //! This checkpoint renders one optional shader continuously beneath an empty
 //! movable and resizable egui editor window. When no shader is supplied, the
-//! session displays a black full-screen background. Ordinary keyboard and mouse
+//! session displays a black rendering background. Ordinary keyboard and mouse
 //! activity do not terminate edit mode.
 
 use std::collections::VecDeque;
@@ -16,12 +16,8 @@ use std::time::{
 };
 
 use sdl2::event::Event;
-use sdl2::keyboard::{
-    Keycode,
-    Scancode,
-};
+use sdl2::keyboard::Scancode;
 use sdl2::video::{
-    FullscreenType,
     GLProfile,
 };
 use crate::parse_texture_specification::TextureSpecification;
@@ -52,6 +48,22 @@ macro_rules! localized_edit {
         localized_edit_values($key, &[$($value.to_string()),+])
     }};
 }
+
+// Window foundation.  The editor dock and canvas viewport will be separated
+// in the next layout checkpoint; do not scale the existing UI to fit the window.
+// Owns the SDL window and its GL context across the transition from the
+// policy-list Control Center to the shader editor. The compositor sees one
+// unchanged native window ID throughout the transition.
+struct ControlCenterSession {
+    sdl: sdl2::Sdl,
+    video: sdl2::VideoSubsystem,
+    window: sdl2::video::Window,
+    gl_context: sdl2::video::GLContext,
+}
+
+const CONTROL_CENTER_INITIAL_WIDTH: u32 = 1440;
+const CONTROL_CENTER_INITIAL_HEIGHT: u32 = 720;
+const CONTROL_CENTER_DOCK_WIDTH: u32 = 665;
 
 const FPS_AVERAGE_WINDOW: Duration =
 Duration::from_secs(5);
@@ -809,7 +821,8 @@ pub fn run(
                 None,
                 audio_bands,
                 true,
-            )
+            None
+        )
         }
 
         crate::preview_shader_directory::PreviewTarget::Directory(
@@ -857,7 +870,8 @@ pub fn run_wallpaper_only(
         None,
         audio_bands,
         true,
-    )
+            None
+        )
 }
 
 
@@ -888,7 +902,8 @@ pub fn run_wallpaper_only_prepaused(
         None,
         audio_bands,
         false,
-    )
+            None
+        )
 }
 
 
@@ -913,7 +928,8 @@ pub fn run_windowshader_only_prepaused(
         None,
         audio_bands,
         false,
-    )
+            None
+        )
 }
 
 
@@ -940,7 +956,8 @@ pub fn run_screensaver_only(
         None,
         audio_bands,
         false,
-    )
+            None
+        )
 }
 
 // Hold both presentation transactions for the entire competing-renderer
@@ -1091,11 +1108,11 @@ fn run_empty_session_impl_with_assignments(
     video
     .window(
         &localized_edit!("edit.control_center"),
-        0,
-        0,
+        CONTROL_CENTER_INITIAL_WIDTH,
+        CONTROL_CENTER_INITIAL_HEIGHT,
     )
-    .fullscreen_desktop()
-    .borderless()
+    .position_centered()
+    .resizable()
     .opengl()
     .build()
     .map_err(
@@ -1109,6 +1126,8 @@ fn run_empty_session_impl_with_assignments(
         }
     )?;
 
+
+    let _ = window.set_minimum_size(1100, 700);
 
     let gl_context =
     window
@@ -1126,11 +1145,6 @@ fn run_empty_session_impl_with_assignments(
 
 
     window.raise();
-
-    let _ =
-    window.set_fullscreen(
-        FullscreenType::Desktop
-    );
 
 
     gl::load_with(
@@ -1314,7 +1328,7 @@ fn run_empty_session_impl_with_assignments(
                 if editor_output.manage_assignments_open_requested {
                     match crate::assign_shader_policies::load_managed_assignments() {
                         Ok(rows) => edit_window.begin_manage_assignments(rows),
-                        Err(error) => edit_window.set_status_message(format!("Unable to load shader assignments: {error}")),
+                        Err(error) => edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error)),
                     }
                 }
                 if let Some(rows) = editor_output.manage_assignments_create_requested.as_ref() {
@@ -1324,14 +1338,14 @@ fn run_empty_session_impl_with_assignments(
                                 Ok(reloaded) => {
                                     config = reloaded.config;
                                     policy_display_rows = build_policy_display_rows(&config);
-                                    edit_window.set_status_message(format!("Shader policies updated: {} added, {} deleted. Verified backup: {}", counts.additions(), counts.deletions(), archive.display()));
+                                    edit_window.set_status_message(localized_edit!("editor.status.policies_updated", counts.additions(), counts.deletions(), archive.display()));
                                 }
-                                Err(error) => edit_window.set_status_message(format!("Policy changes committed ({} added, {} deleted); verified backup: {}. Refresh failed: {error}", counts.additions(), counts.deletions(), archive.display())),
+                                Err(error) => edit_window.set_status_message(localized_edit!("editor.status.policies_refresh_failed", counts.additions(), counts.deletions(), archive.display(), error)),
                             }
                         }
                         Err(error) => {
                             edit_window.begin_manage_assignments(rows.clone());
-                            edit_window.set_status_message(format!("Shader policy changes were not applied: {error}"));
+                            edit_window.set_status_message(localized_edit!("editor.status.policies_not_applied", error));
                         }
                     }
                 }
@@ -2413,38 +2427,10 @@ process_export_destination_browse_request(
     edit_window.destroy();
 
 
-    // The empty Control Center session owns SDL's single EventPump.
-    // Drop it, along with the empty-session window/context objects,
-    // before starting a shader-loaded Control Center session.
-    drop(
-        event_pump
-    );
-
-
-    drop(
-        gl_context
-    );
-
-
-    drop(
-        window
-    );
-
-
-    drop(
-        video
-    );
-
-
-    drop(
-        sdl
-    );
-
-
-    drop(
-        presentation_pause_guards
-    );
-
+    // Release the only EventPump before the shader editor creates its own.
+    // Keep the SDL window and GL context alive so Mango retains the tile.
+    drop(event_pump);
+    drop(presentation_pause_guards);
 
     if let Some((
         shader_path,
@@ -2469,6 +2455,7 @@ process_export_destination_browse_request(
             policy_name,
             audio_bands,
             false,
+            Some(ControlCenterSession { sdl, video, window, gl_context })
         );
     }
 
@@ -2623,52 +2610,20 @@ fn process_restore_archive_browse_request(
 }
 
 
+// Legacy name retained for existing file-dialog call sites.  Dialogs must never
+// switch the Control Center back into fullscreen mode.
 fn restore_editor_fullscreen(
     window: &mut sdl2::video::Window,
 ) -> Result<(), String> {
-
-    window
-    .set_fullscreen(
-        FullscreenType::Desktop
-    )
-    .map_err(
-        |error| {
-            localized_edit!(
-"edit.unable_to_restore_control_center_fullscreen_state",
-
-                error,
-            
-)
-        }
-    )?;
-
-
     window.raise();
-
-
     Ok(())
 }
 
 
-fn edit_session_should_close(
-    event: &Event,
-) -> bool {
-
-    matches!(
-        event,
-        Event::Quit {
-            ..
-        }
-        | Event::KeyDown {
-            keycode:
-            Some(
-                Keycode::Escape
-                | Keycode::Q
-            ),
-            repeat: false,
-            ..
-        }
-    )
+fn edit_session_should_close(event: &Event) -> bool {
+    // A windowed Control Center closes through the window manager or its
+    // explicit UI controls, not ordinary Esc/Q keyboard input.
+    matches!(event, Event::Quit { .. })
 }
 
 fn run_paths(
@@ -2688,6 +2643,7 @@ fn run_paths(
     audio_bands:
     Option<crate::audio_backend::SharedAudioBands>,
     acquire_wallpaper_pause: bool,
+    existing_session: Option<ControlCenterSession>,
 ) -> Result<(), String> {
     let _renderer_status_guard = ControlCenterStatusGuard::begin();
 
@@ -2791,8 +2747,7 @@ fn run_paths(
                     // Wallpaper availability slots. Do not silently map
                     // Windowshader to Wallpaper.
                     return Err(
-                        "Windowshader policy editing is not yet supported by this editor session"
-                            .to_string()
+                        localized_edit!("editor.status.windowshader_unsupported")
                     );
                 }
 
@@ -2958,7 +2913,7 @@ fn run_paths(
 
             let startup_status =
             match initial_editor_target {
-                Some(crate::editor_layout::PolicyTarget::Windowshader) => { "Windowshader policy selected; using Windowshader target settings.".to_string() },
+                Some(crate::editor_layout::PolicyTarget::Windowshader) => { localized_edit!("editor.status.windowshader_selected") },
 
                 Some(
                     crate::editor_layout::PolicyTarget::Wallpaper
@@ -3052,6 +3007,12 @@ fn run_paths(
                 };
 
 
+            let ControlCenterSession { sdl, video, mut window, gl_context } =
+                if let Some(session) = existing_session {
+                    // The existing SDL window remains mapped and tiled. Never
+                    // raise or reposition it when opening a shader.
+                    session
+                } else {
             let sdl =
             sdl2::init()
             .map_err(
@@ -3101,11 +3062,11 @@ fn run_paths(
             video
             .window(
                 &localized_edit!("edit.control_center"),
-                0,
-                0,
+                CONTROL_CENTER_INITIAL_WIDTH,
+                CONTROL_CENTER_INITIAL_HEIGHT,
             )
-            .fullscreen_desktop()
-            .borderless()
+            .position_centered()
+            .resizable()
             .opengl()
             .build()
             .map_err(
@@ -3119,6 +3080,11 @@ fn run_paths(
                 }
             )?;
 
+
+            // Match the normal Edit entry point. A fixed-height maximum can
+            // cause tiling compositors to classify this window as floating.
+            // The full-height egui dock follows the actual client height.
+            let _ = window.set_minimum_size(1100, 700);
 
             let gl_context =
             window
@@ -3138,12 +3104,6 @@ fn run_paths(
             window.raise();
 
 
-            let _ =
-            window.set_fullscreen(
-                FullscreenType::Desktop
-            );
-
-
             gl::load_with(
                 |symbol| {
                     video.gl_get_proc_address(
@@ -3158,6 +3118,9 @@ fn run_paths(
                 0
             );
 
+
+                    ControlCenterSession { sdl, video, window, gl_context }
+                };
 
             // Diagnostic overlays are owned by this Control Center GL context.
             // Empty sessions and bulk-edit's black frame do not claim Rendering.
@@ -3249,7 +3212,13 @@ fn run_paths(
                 width,
                  height,
             ) =
-            window.size();
+            window.drawable_size();
+
+            let dock_pixels = ((CONTROL_CENTER_DOCK_WIDTH as f64)
+
+                * (width as f64 / window.size().0.max(1) as f64)).round() as u32;
+
+            let width = width.saturating_sub(dock_pixels).max(1);
 
 
             let (
@@ -3595,7 +3564,7 @@ fn run_paths(
                 if editor_output.manage_assignments_open_requested {
                     match crate::assign_shader_policies::load_managed_assignments() {
                         Ok(rows) => edit_window.begin_manage_assignments(rows),
-                        Err(error) => edit_window.set_status_message(format!("Unable to load shader assignments: {error}")),
+                        Err(error) => edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error)),
                     }
                 }
                 if let Some(rows) = editor_output.manage_assignments_create_requested.as_ref() {
@@ -3605,14 +3574,14 @@ fn run_paths(
                                 Ok(reloaded) => {
                                     config = reloaded.config;
                                     policy_display_rows = build_policy_display_rows(&config);
-                                    edit_window.set_status_message(format!("Shader policies updated: {} added, {} deleted. Verified backup: {}", counts.additions(), counts.deletions(), archive.display()));
+                                    edit_window.set_status_message(localized_edit!("editor.status.policies_updated", counts.additions(), counts.deletions(), archive.display()));
                                 }
-                                Err(error) => edit_window.set_status_message(format!("Policy changes committed ({} added, {} deleted); verified backup: {}. Refresh failed: {error}", counts.additions(), counts.deletions(), archive.display())),
+                                Err(error) => edit_window.set_status_message(localized_edit!("editor.status.policies_refresh_failed", counts.additions(), counts.deletions(), archive.display(), error)),
                             }
                         }
                         Err(error) => {
                             edit_window.begin_manage_assignments(rows.clone());
-                            edit_window.set_status_message(format!("Shader policy changes were not applied: {error}"));
+                            edit_window.set_status_message(localized_edit!("editor.status.policies_not_applied", error));
                         }
                     }
                 }
@@ -4253,7 +4222,13 @@ process_export_destination_browse_request(
                                 width,
                                  height,
                             ) =
-                            window.size();
+                            window.drawable_size();
+
+                            let dock_pixels = ((CONTROL_CENTER_DOCK_WIDTH as f64)
+
+                                * (width as f64 / window.size().0.max(1) as f64)).round() as u32;
+
+                            let width = width.saturating_sub(dock_pixels).max(1);
 
 
                             let elapsed =
@@ -4492,8 +4467,12 @@ process_export_destination_browse_request(
 
 
                                 postprocess
-                                .present_scene_with_bloom_diagnostic(
-                                    bloom_diagnostic
+                                .present_scene_in_viewport(
+                                    bloom_diagnostic,
+                                    ((CONTROL_CENTER_DOCK_WIDTH as f32)
+                                        * (window.drawable_size().0 as f32 / window.size().0.max(1) as f32))
+                                        .round() as i32,
+                                    0,
                                 );
 
 
@@ -4800,7 +4779,7 @@ process_export_destination_browse_request(
                 if editor_output.manage_assignments_open_requested {
                     match crate::assign_shader_policies::load_managed_assignments() {
                         Ok(rows) => edit_window.begin_manage_assignments(rows),
-                        Err(error) => edit_window.set_status_message(format!("Unable to load shader assignments: {error}")),
+                        Err(error) => edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error)),
                     }
                 }
                 if let Some(rows) = editor_output.manage_assignments_create_requested.as_ref() {
@@ -4810,14 +4789,14 @@ process_export_destination_browse_request(
                                 Ok(reloaded) => {
                                     config = reloaded.config;
                                     policy_display_rows = build_policy_display_rows(&config);
-                                    edit_window.set_status_message(format!("Shader policies updated: {} added, {} deleted. Verified backup: {}", counts.additions(), counts.deletions(), archive.display()));
+                                    edit_window.set_status_message(localized_edit!("editor.status.policies_updated", counts.additions(), counts.deletions(), archive.display()));
                                 }
-                                Err(error) => edit_window.set_status_message(format!("Policy changes committed ({} added, {} deleted); verified backup: {}. Refresh failed: {error}", counts.additions(), counts.deletions(), archive.display())),
+                                Err(error) => edit_window.set_status_message(localized_edit!("editor.status.policies_refresh_failed", counts.additions(), counts.deletions(), archive.display(), error)),
                             }
                         }
                         Err(error) => {
                             edit_window.begin_manage_assignments(rows.clone());
-                            edit_window.set_status_message(format!("Shader policy changes were not applied: {error}"));
+                            edit_window.set_status_message(localized_edit!("editor.status.policies_not_applied", error));
                         }
                     }
                 }
@@ -5628,7 +5607,7 @@ process_export_destination_browse_request(
 
                                                                     let load_status =
                                                                     match new_editor_target {
-                                                                        Some(crate::editor_layout::PolicyTarget::Windowshader) => { "Windowshader policy selected; using Windowshader target settings.".to_string() },
+                                                                        Some(crate::editor_layout::PolicyTarget::Windowshader) => { localized_edit!("editor.status.windowshader_selected") },
 
                                                                         Some(
                                                                             crate::editor_layout::PolicyTarget::Wallpaper
@@ -6190,7 +6169,7 @@ process_export_destination_browse_request(
                                                                             }
 
                                                                             crate::editor_layout::PolicyTarget::Windowshader => {
-                                                                                "Windowshader policy editing is not available in this editing session.".to_string()
+                                                                                localized_edit!("editor.status.windowshader_unavailable")
                                                                             }
 
                                                                             crate::editor_layout::PolicyTarget::Unassigned => {
@@ -10784,8 +10763,8 @@ fn load_control_center_state() -> ControlCenterState {
 fn save_control_center_state(state: &ControlCenterState) -> Result<(), String> {
     let updated = serde_json::to_value(state).map_err(|error| error.to_string())?;
     crate::manage_runtime_state::update_state(|root| {
-        let destination = root.as_object_mut().ok_or("Runtime state root is not an object")?;
-        let source = updated.as_object().ok_or("Control Center state is not an object")?;
+        let destination = root.as_object_mut().ok_or_else(|| localized_edit!("editor.status.runtime_root"))?;
+        let source = updated.as_object().ok_or_else(|| localized_edit!("editor.status.control_state"))?;
         // Never replace Ordered-mode continuity with a stale Control Center snapshot.
         for key in ["recent_shaders", "policy_list", "window"] {
             if let Some(value) = source.get(key) {
@@ -11302,7 +11281,7 @@ fn save_control_configuration(
         ("Windowshader", control.windowshader_enabled, &control.windowshader_display, control.windowshader_single_policy_id),
     ] {
         if enabled && display == "single" && !policy_id.is_some_and(|id| id > 0) {
-            return Err(format!("{} Single mode requires a selected Shader Policy", target));
+            return Err(localized_edit!("editor.status.single_mode_policy", crate::manage_localization::runtime_text(match target { "Screensaver" => "target.screensaver", "Wallpaper" => "target.wallpaper", _ => "target.windowshader" })));
         }
     }
 
@@ -11350,6 +11329,8 @@ fn save_control_configuration(
         subtitle_placement: control.subtitle_placement.clone(),
         wallpaper_notifications: control.notifications,
         lyrics_enabled: control.lyrics_enabled,
+        translate_lyrics: control.translate_lyrics.clone(),
+        show_original_lyrics: control.show_original_lyrics,
         rendered_fps: control.rendered_fps,
         anti_aliasing: control.anti_aliasing.clone(),
         dithering: control.dithering.clone(),

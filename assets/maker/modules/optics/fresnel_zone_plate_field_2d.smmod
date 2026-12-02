@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.fresnel_zone_plate_field_2d",
+  "name": "Fresnel Zone Plate Field 2D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3465A4",
+  "description": "Fresnel Zone Plate Field 2D",
+  "uses": "Procedural optical patterns and color composition.",
+  "notes": "Paraxial quadratic phase plate and binary amplitude aperture. Does not calculate propagated diffraction.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*2.0",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "zone_density",
+      "name": "Zone Density",
+      "type": "float",
+      "default": 16,
+      "min": 1,
+      "max": 128
+    },
+    {
+      "id": "aperture_radius",
+      "name": "Aperture Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "phase_offset",
+      "name": "Phase Offset",
+      "type": "float",
+      "default": 0,
+      "min": -6.283,
+      "max": 6.283
+    }
+  ],
+  "outputs": [
+    {
+      "id": "transmission",
+      "name": "Transmission",
+      "type": "float"
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float"
+    },
+    {
+      "id": "complex_transmission",
+      "name": "Complex Transmission",
+      "type": "vec2"
+    },
+    {
+      "id": "zone_index",
+      "name": "Zone Index",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAC_fresnel_zone_plate_field_2d{float transmission;float phase;vec2 complex_transmission;float zone_index;};\nMakerAC_fresnel_zone_plate_field_2d maker_ac_fresnel_zone_plate_field_2d(vec2 position,float zone_density,float aperture_radius,float phase_offset){\nvec2 q=clamp(position,-100.,100.);float r2=dot(q,q);float z=zone_density*r2;float a=3.14159265*z+phase_offset;float mask=step(r2,aperture_radius*aperture_radius);return MakerAC_fresnel_zone_plate_field_2d(mask*step(0.,cos(a)),a,mask*vec2(cos(a),sin(a)),floor(z));\n}",
+  "glsl_outputs": {
+    "transmission": "maker_ac_fresnel_zone_plate_field_2d({position},{zone_density},{aperture_radius},{phase_offset}).transmission",
+    "phase": "maker_ac_fresnel_zone_plate_field_2d({position},{zone_density},{aperture_radius},{phase_offset}).phase",
+    "complex_transmission": "maker_ac_fresnel_zone_plate_field_2d({position},{zone_density},{aperture_radius},{phase_offset}).complex_transmission",
+    "zone_index": "maker_ac_fresnel_zone_plate_field_2d({position},{zone_density},{aperture_radius},{phase_offset}).zone_index"
+  }
+}

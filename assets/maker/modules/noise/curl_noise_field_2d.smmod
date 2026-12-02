@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.noise.curl_noise_field_2d",
+  "name": "Curl Noise Field 2D",
+  "category": "Noise",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#763699",
+  "description": "Perpendicular central-difference gradient of smooth random scalar potential; approximately divergence-free.",
+  "uses": "Stateless procedural texture and flow.",
+  "notes": "Bounded procedural evaluation; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "vec2(0)"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 3,
+      "min": 0.05,
+      "max": 32
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1000
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "outputs": [
+    {
+      "id": "velocity",
+      "name": "Velocity",
+      "type": "vec2"
+    },
+    {
+      "id": "speed",
+      "name": "Speed",
+      "type": "float"
+    },
+    {
+      "id": "potential",
+      "name": "Potential",
+      "type": "float"
+    }
+  ],
+  "helpers": "float maker_ag_curl_noise_field_2d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_curl_noise_field_2d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_curl_noise_field_2d_H(i+b,s);}return 2.*r-1.;}\nstruct MakerAG_curl_noise_field_2d {vec2 velocity;float speed;float potential;};\nMakerAG_curl_noise_field_2d maker_ag_curl_noise_field_2d(vec2 position,float scale,float seed,float strength){vec3 p=vec3(clamp(position*scale,vec2(-1e4),vec2(1e4)),0);float h=.01;vec2 g=vec2(maker_ag_curl_noise_field_2d_V(p+vec3(h,0,0),seed)-maker_ag_curl_noise_field_2d_V(p-vec3(h,0,0),seed),maker_ag_curl_noise_field_2d_V(p+vec3(0,h,0),seed)-maker_ag_curl_noise_field_2d_V(p-vec3(0,h,0),seed))/(2.*h);vec2 v=strength*scale*vec2(g.y,-g.x);return MakerAG_curl_noise_field_2d(v,length(v),maker_ag_curl_noise_field_2d_V(p,seed));\n}",
+  "glsl_outputs": {
+    "velocity": "maker_ag_curl_noise_field_2d({position},{scale},{seed},{strength}).velocity",
+    "speed": "maker_ag_curl_noise_field_2d({position},{scale},{seed},{strength}).speed",
+    "potential": "maker_ag_curl_noise_field_2d({position},{scale},{seed},{strength}).potential"
+  }
+}

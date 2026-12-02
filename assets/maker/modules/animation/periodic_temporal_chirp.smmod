@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.animation.periodic_temporal_chirp",
+  "name": "Periodic Temporal Chirp",
+  "category": "Animation",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#993966",
+  "description": "Smooth periodic frequency modulation with analytic integrated phase.",
+  "uses": "Stateless temporal modulation.",
+  "notes": "Time is in seconds unless otherwise specified; no persistent state.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "carrier_cycles",
+      "name": "Carrier Cycles",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "cycle_duration",
+      "name": "Cycle Duration",
+      "type": "float",
+      "default": 4,
+      "min": 0.1,
+      "max": 30
+    },
+    {
+      "id": "depth",
+      "name": "Depth",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Value",
+      "type": "float"
+    },
+    {
+      "id": "instantaneous_frequency",
+      "name": "Instantaneous Frequency",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerAH_periodic_temporal_chirp {float value;float instantaneous_frequency;};\nMakerAH_periodic_temporal_chirp maker_ah_periodic_temporal_chirp(float time,float carrier_cycles,float cycle_duration,float depth){float n=floor(carrier_cycles+.5),p=fract(time/cycle_duration),a=6.2831853*p;return MakerAH_periodic_temporal_chirp(sin(n*(a+depth*sin(a))),n/cycle_duration*(1.+depth*cos(a)));\n}",
+  "glsl_outputs": {
+    "value": "maker_ah_periodic_temporal_chirp({time},{carrier_cycles},{cycle_duration},{depth}).value",
+    "instantaneous_frequency": "maker_ah_periodic_temporal_chirp({time},{carrier_cycles},{cycle_duration},{depth}).instantaneous_frequency"
+  }
+}

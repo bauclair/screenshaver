@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.hexagonal_dendritic_snowflake_field_2d",
+  "name": "Hexagonal Dendritic Snowflake Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#16877F",
+  "description": "Sixfold symmetric geometric snowflake with hierarchical paired side branches; not a crystal growth simulation.",
+  "uses": "Procedural geometry, masks and coloration.",
+  "notes": "Bounded stateless evaluation; finite neighborhoods and procedural approximations.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "(maker_uv-vec2(0.5))*4.0"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 1.5,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "branch_count",
+      "name": "Branch Count",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "branch_length",
+      "name": "Branch Length",
+      "type": "float",
+      "default": 0.35,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.15
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float"
+    },
+    {
+      "id": "generation",
+      "name": "Generation",
+      "type": "float"
+    }
+  ],
+  "helpers": "struct MakerZ_hexagonal_dendritic_snowflake_field_2d{float distance;float mask;float generation;};\nMakerZ_hexagonal_dendritic_snowflake_field_2d maker_z_hexagonal_dendritic_snowflake_field_2d(vec2 position,float radius,float branch_count,float branch_length,float width){\nfloat a=atan(position.y,position.x);float r=length(position);float t=mod(a+0.5235987756,1.0471975512)-0.5235987756;vec2 p=r*vec2(cos(t),abs(sin(t)));float best=length(p-vec2(clamp(p.x,0.,radius),0));float gen=0.;int n=int(clamp(floor(branch_count+.5),1.,8.));for(int i=1;i<=8;i++){if(i>n)break;float f=float(i)/float(n+1);vec2 q=vec2(radius*f,0);vec2 v=radius*branch_length*(1.-.65*f)*vec2(.5,.8660254);float h=clamp(dot(p-q,v)/max(dot(v,v),1e-10),0.,1.);float d=length(p-q-h*v);if(d<best){best=d;gen=1.;}for(int j=1;j<=2;j++){vec2 b=q+v*float(j)/3.;vec2 w=vec2(length(v)*.28,0);float k=clamp(dot(p-b,w)/max(dot(w,w),1e-10),0.,1.);d=length(p-b-k*w);if(d<best){best=d;gen=2.;}}}return MakerZ_hexagonal_dendritic_snowflake_field_2d(best,1.-smoothstep(width,width*1.5,best),gen);\n}",
+  "glsl_outputs": {
+    "distance": "maker_z_hexagonal_dendritic_snowflake_field_2d({position},{radius},{branch_count},{branch_length},{width}).distance",
+    "mask": "maker_z_hexagonal_dendritic_snowflake_field_2d({position},{radius},{branch_count},{branch_length},{width}).mask",
+    "generation": "maker_z_hexagonal_dendritic_snowflake_field_2d({position},{radius},{branch_count},{branch_length},{width}).generation"
+  }
+}

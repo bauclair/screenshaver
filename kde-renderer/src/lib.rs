@@ -8,6 +8,8 @@
 
 #[path = "../../src/load_config.rs"]
 mod load_config;
+#[path = "../../src/language_preferences.rs"]
+mod language_preferences;
 #[path = "../../src/logger.rs"]
 mod logger;
 #[path = "../../src/parse_mode.rs"]
@@ -43,6 +45,18 @@ mod manage_runtime_state;
 
 #[path = "../../src/manage_policies.rs"]
 mod manage_policies;
+#[path = "../../src/localization_catalog/mod.rs"]
+mod localization_catalog;
+#[path = "../../src/manage_localization.rs"]
+mod manage_localization;
+
+// Shared playlist errors use the factory English catalog when the library
+// has no runtime catalog. The application owns catalog synchronization.
+mod database_factory {
+    pub(crate) use crate::localization_catalog::keys::TRANSLATION_KEYS
+        as FACTORY_TRANSLATION_KEYS;
+}
+
 #[path = "../../src/manage_playlists.rs"]
 mod manage_playlists;
 #[path = "../../src/manage_lyrics.rs"]
