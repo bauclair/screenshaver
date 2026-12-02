@@ -2,6 +2,10 @@ use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const BUNDLED_SHADERS: &[(&str, &[u8])] =
+    include!(concat!(env!("OUT_DIR"), "/bundled_shaders.rs"));
 
 const DEFAULT_CONFIG: &str = r#"# Screenshaver configuration
 
@@ -131,6 +135,40 @@ fn create_file_if_missing(path: &Path, contents: &str) -> io::Result<bool> {
     }
 }
 
+/// Publish a complete shader without replacing an existing user copy.
+fn install_bundled_shader(directory: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
+    let destination = directory.join(name);
+    match fs::symlink_metadata(&destination) {
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+    let (temporary, mut file) = loop {
+        let sequence = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+        let path = directory.join(format!(".screenshaver-seed-{}-{}.tmp", std::process::id(), sequence));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => break (path, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+
+    let result = (|| {
+        file.write_all(contents)?;
+        file.sync_all()?;
+        match fs::hard_link(&temporary, &destination) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            Err(error) => Err(error),
+        }
+    })();
+    drop(file);
+    let cleanup = fs::remove_file(temporary);
+    result.and(cleanup)
+}
+
 /// Ensures that all required Screenshaver user directories and files exist.
 ///
 /// Existing directories and files are preserved unchanged.
@@ -149,6 +187,43 @@ pub fn initialize() -> io::Result<PathBuf> {
     create_file_if_missing(&config_file, DEFAULT_CONFIG)?;
     create_file_if_missing(&default_shader_file, DEFAULT_SHADER)?;
 
+    if !BUNDLED_SHADERS.is_empty() {
+        // Reconciliation and the policy dialog use the managed shader directory.
+        let managed_shaders = crate::locate_paths::shader_dir();
+        fs::create_dir_all(&managed_shaders)?;
+        for &(name, contents) in BUNDLED_SHADERS {
+            install_bundled_shader(&managed_shaders, name, contents).map_err(|error| {
+                io::Error::new(error.kind(), format!("{}: {}", managed_shaders.join(name).display(), error))
+            })?;
+        }
+    }
+
     Ok(config_dir)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installs_new_shader_and_preserves_existing_copy() -> io::Result<()> {
+        let directory = env::temp_dir().join(format!("screenshaver-shader-seed-{}", std::process::id()));
+        fs::create_dir(&directory)?;
+        let result = (|| {
+            let name = "seed-test.glsl";
+            let path = directory.join(name);
+            install_bundled_shader(&directory, name, b"first")?;
+            assert_eq!(fs::read(&path)?, b"first");
+            fs::write(&path, b"user edit")?;
+            install_bundled_shader(&directory, name, b"second")?;
+            install_bundled_shader(&directory, "new-test.glsl", b"new")?;
+            assert_eq!(fs::read(&path)?, b"user edit");
+            assert_eq!(fs::read(directory.join("new-test.glsl"))?, b"new");
+            assert_eq!(fs::read_dir(&directory)?.count(), 2);
+            Ok(())
+        })();
+        let cleanup = fs::remove_dir_all(directory);
+        result.and(cleanup)
+    }
+}
