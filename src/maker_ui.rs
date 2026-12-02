@@ -2,7 +2,7 @@
 use std::{sync::Arc, time::Instant};
 use sdl2::{event::Event, mouse::MouseButton};
 
-use crate::maker_graph::{Graph, NodeId};
+use crate::maker_graph::{Connection, Graph, NodeId};
 use crate::maker_compiler::{ExportFormat, FRACTURED_DIELECTRIC, GRAVITATIONAL_BENDING, INTERNAL_REFLECTION, LIT_VOLUMETRIC_FOG};
 #[path = "maker_routing.rs"]
 mod maker_routing;
@@ -1918,6 +1918,338 @@ fn maker_browser_entries(directory:&std::path::Path)->Result<Vec<(String,bool)>,
 }
 
 
+#[derive(Clone, Copy)]
+enum WireDrag {
+    New(NodeId, usize),
+    Existing(Connection),
+}
+
+impl WireDrag {
+    fn source(self) -> (NodeId, usize) {
+        match self {
+            Self::New(id, port) => (id, port),
+            Self::Existing(wire) => (wire.from, wire.from_port),
+        }
+    }
+}
+
+// One timeline per project. Each entry exchanges only the state it owns.
+struct WireSnapshot {
+    connections: Vec<Connection>,
+    unresolved: Vec<Value>,
+}
+
+impl WireSnapshot {
+    fn capture(graph: &Graph) -> Self {
+        Self { connections: graph.connections.clone(), unresolved: graph.unresolved_connections.clone() }
+    }
+
+    fn matches(&self, graph: &Graph) -> bool {
+        self.connections == graph.connections && self.unresolved == graph.unresolved_connections
+    }
+
+    fn exchange(&mut self, graph: &mut Graph) {
+        std::mem::swap(&mut self.connections, &mut graph.connections);
+        std::mem::swap(&mut self.unresolved, &mut graph.unresolved_connections);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditAction { Parameter, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
+
+impl EditAction {
+    fn key(self, redo: bool) -> &'static str {
+        match (self, redo) {
+            (Self::Parameter, false) => "maker.history.undo_parameter",
+            (Self::Parameter, true) => "maker.history.redo_parameter",
+            (Self::Wire, false) => "maker.wire.undo",
+            (Self::Wire, true) => "maker.wire.redo",
+            (Self::AddModule, false) => "maker.history.undo_add_module",
+            (Self::AddModule, true) => "maker.history.redo_add_module",
+            (Self::AddModules, false) => "maker.history.undo_add_modules",
+            (Self::AddModules, true) => "maker.history.redo_add_modules",
+            (Self::RemoveModule, false) => "maker.history.undo_remove_module",
+            (Self::RemoveModule, true) => "maker.history.redo_remove_module",
+            (Self::RemoveOrphans, false) => "maker.history.undo_remove_orphans",
+            (Self::RemoveOrphans, true) => "maker.history.redo_remove_orphans",
+            (Self::Clear, false) => "maker.history.undo_clear",
+            (Self::Clear, true) => "maker.history.redo_clear",
+            (Self::Optimize, false) => "maker.history.undo_optimize",
+            (Self::Optimize, true) => "maker.history.redo_optimize",
+            (Self::Center, false) => "maker.history.undo_center",
+            (Self::Center, true) => "maker.history.redo_center",
+            (Self::Zoom, false) => "maker.history.undo_zoom",
+            (Self::Zoom, true) => "maker.history.redo_zoom",
+            (Self::ZoomFit, false) => "maker.history.undo_zoom_fit",
+            (Self::ZoomFit, true) => "maker.history.redo_zoom_fit",
+        }
+    }
+}
+
+enum EditState {
+    Parameter { node: NodeId, parameter: String, previous: Value },
+    Wires(WireSnapshot),
+    Graph { previous: Graph, orphan_pending: bool },
+    Layout { positions: Vec<(NodeId, [f32; 2])>, pan: egui::Vec2, min: [f32; 2], max: [f32; 2] },
+    Pan(egui::Vec2),
+    Zoom(ZoomView),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ZoomView {
+    scale: f32,
+    pan: egui::Vec2,
+    min: [f32; 2],
+    max: [f32; 2],
+}
+
+impl ZoomView {
+    fn exchange(&mut self, scale: &mut f32, pan: &mut egui::Vec2, min: &mut [f32; 2], max: &mut [f32; 2]) {
+        std::mem::swap(&mut self.scale, scale);
+        std::mem::swap(&mut self.pan, pan);
+        std::mem::swap(&mut self.min, min);
+        std::mem::swap(&mut self.max, max);
+    }
+}
+
+fn history_text(key: &str, values: &[(&str, &str)]) -> String {
+    crate::manage_localization::format_named_parameters(&runtime_text_or_factory_english(key), values)
+}
+
+fn history_node_label(graph: &Graph, id: NodeId) -> String {
+    graph.node(id).map_or_else(|| format!("#{}", id), |node| format!("{} #{}", node.display_name(), id))
+}
+
+fn history_pairs(x: f32, y: f32) -> String {
+    format!("{:.1}, {:.1}", x, y)
+}
+
+fn parameter_history_value(parameter: &crate::maker_module::Parameter, value: &Value) -> String {
+    if parameter.ty == "choice" {
+        if let Some(choice) = value.as_f64().and_then(|index| parameter.options.get(index as usize)) {
+            return choice.clone();
+        }
+    }
+    if let Some(number) = value.as_f64() { return (number as f32).to_string(); }
+    if let Some(values) = value.as_array() {
+        return values.iter().map(|value| value.as_f64().map_or_else(|| value.to_string(), |number| (number as f32).to_string()))
+            .collect::<Vec<_>>().join(", ");
+    }
+    value.to_string()
+}
+
+impl EditState {
+    fn tooltip(&self, graph: &Graph, pan: egui::Vec2, zoom: f32) -> String {
+        match self {
+            Self::Parameter { node, parameter, previous } => {
+                let Some(item) = graph.node(*node) else { return String::new() };
+                let module = item.definition();
+                let Some(def) = module.parameters.iter().find(|def| def.id == *parameter) else { return String::new() };
+                let Some(current) = item.parameters.get(parameter) else { return String::new() };
+                history_text("maker.history.detail_parameter", &[
+                    ("module", &history_node_label(graph, *node)),
+                    ("parameter", &module_control_label(module, "parameter", &def.id, &def.name)),
+                    ("current", &parameter_history_value(def, current)),
+                    ("previous", &parameter_history_value(def, previous)),
+                ])
+            }
+            Self::Wires(previous) => {
+                let describe = |wire: &Connection| {
+                    let port = |id, index, output| {
+                        graph.node(id).and_then(|node| {
+                            (if output { node.output_port(index) } else { node.input_port(index) })
+                                .map(|port| module_control_label(node.definition(), if output { "output" } else { "input" }, &port.id, &port.name).into_owned())
+                        }).unwrap_or_else(|| format!("#{}", index))
+                    };
+                    format!("{} · {} → {} · {}",
+                        history_node_label(graph, wire.from), port(wire.from, wire.from_port, true),
+                        history_node_label(graph, wire.to), port(wire.to, wire.to_port, false))
+                };
+                let removed = graph.connections.iter().filter(|wire| !previous.connections.contains(wire)).map(describe)
+                    .chain(graph.unresolved_connections.iter().filter(|wire| !previous.unresolved.contains(wire))
+                        .map(|wire| graph.saved_wire_message("maker.project.unresolved_wire", wire)));
+                let added = previous.connections.iter().filter(|wire| !graph.connections.contains(wire)).map(describe)
+                    .chain(previous.unresolved.iter().filter(|wire| !graph.unresolved_connections.contains(wire))
+                        .map(|wire| graph.saved_wire_message("maker.project.unresolved_wire", wire)));
+                history_change_list(removed, added)
+            }
+            Self::Graph { previous, .. } => {
+                let removed = graph.nodes.iter().filter(|node| previous.node(node.id).is_none())
+                    .map(|node| history_node_label(graph, node.id));
+                let added = previous.nodes.iter().filter(|node| graph.node(node.id).is_none())
+                    .map(|node| history_node_label(previous, node.id));
+                let mut details = history_change_list(removed, added);
+                let removed_wires = graph.connections.iter().filter(|wire| !previous.connections.contains(wire)).count();
+                let added_wires = previous.connections.iter().filter(|wire| !graph.connections.contains(wire)).count();
+                if removed_wires > 0 || added_wires > 0 {
+                    if !details.is_empty() { details.push('\n'); }
+                    details.push_str(&history_text("maker.history.detail_wires_count",
+                        &[("removed", &removed_wires.to_string()), ("added", &added_wires.to_string())]));
+                }
+                details
+            }
+            Self::Layout { positions, pan: previous, .. } => {
+                let moved = positions.iter().filter_map(|(id, position)| {
+                    let node = graph.node(*id)?;
+                    (node.pos != *position).then(|| history_text("maker.history.detail_position",
+                        &[("module", &history_node_label(graph, *id)),
+                          ("current", &history_pairs(node.pos[0], node.pos[1])),
+                          ("previous", &history_pairs(position[0], position[1]))]))
+                });
+                let mut details = history_short_list(moved);
+                if !details.is_empty() { details.push('\n'); }
+                details.push_str(&history_text("maker.history.detail_pan",
+                    &[("current", &history_pairs(pan.x, pan.y)), ("previous", &history_pairs(previous.x, previous.y))]));
+                details
+            }
+            Self::Zoom(previous) => {
+                let zoom_change = history_text("maker.history.detail_zoom",
+                    &[("current", &format!("{:.1}", zoom * 100.0)), ("previous", &format!("{:.1}", previous.scale * 100.0))]);
+                let pan_change = history_text("maker.history.detail_pan",
+                    &[("current", &history_pairs(pan.x, pan.y)), ("previous", &history_pairs(previous.pan.x, previous.pan.y))]);
+                format!("{}\n{}", zoom_change, pan_change)
+            }
+            Self::Pan(previous) => history_text("maker.history.detail_pan",
+                &[("current", &history_pairs(pan.x, pan.y)), ("previous", &history_pairs(previous.x, previous.y))]),
+        }
+    }
+}
+
+fn history_short_list(mut items: impl Iterator<Item = String>) -> String {
+    let mut list = items.by_ref().take(8).collect::<Vec<_>>();
+    let remaining = items.count();
+    if remaining > 0 {
+        list.push(history_text("maker.history.detail_more", &[("count", &remaining.to_string())]));
+    }
+    list.join("\n")
+}
+
+fn history_change_list(removed: impl Iterator<Item = String>, added: impl Iterator<Item = String>) -> String {
+    let removed = history_short_list(removed);
+    let added = history_short_list(added);
+    let mut parts = Vec::new();
+    if !removed.is_empty() { parts.push(history_text("maker.history.detail_remove", &[("items", &removed)])); }
+    if !added.is_empty() { parts.push(history_text("maker.history.detail_add", &[("items", &added)])); }
+    parts.join("\n")
+}
+
+#[derive(Default)]
+struct EditHistory {
+    undo: Vec<(EditAction, EditState)>,
+    redo: Vec<(EditAction, EditState)>,
+    parameter_gesture: Option<(NodeId, String)>,
+    last_wheel_zoom: Option<Instant>,
+}
+
+impl EditHistory {
+    fn label(&self, redo: bool) -> String {
+        let stack = if redo { &self.redo } else { &self.undo };
+        let key = stack.last().map(|(action, _)| action.key(redo))
+            .unwrap_or(if redo { "maker.history.redo" } else { "maker.history.undo" });
+        runtime_text_or_factory_english(key)
+    }
+
+    fn tooltip(&self, redo: bool, graph: &Graph, pan: egui::Vec2, zoom: f32) -> String {
+        let stack = if redo { &self.redo } else { &self.undo };
+        stack.last().map_or_else(String::new, |(_, state)| state.tooltip(graph, pan, zoom))
+    }
+
+    fn record_parameter(&mut self, node: NodeId, parameter: &str, previous: Value, merge: bool) {
+        if merge && self.parameter_gesture.as_ref().is_some_and(|(id, key)| *id == node && key == parameter) {
+            return;
+        }
+        self.push(EditAction::Parameter, EditState::Parameter { node, parameter: parameter.to_owned(), previous });
+        if merge { self.parameter_gesture = Some((node, parameter.to_owned())); }
+    }
+
+    fn record_zoom(&mut self, action: EditAction, before: ZoomView, wheel_at: Option<Instant>) {
+        let coalesce = wheel_at.zip(self.last_wheel_zoom).is_some_and(|(now, last)| {
+            now.saturating_duration_since(last) <= std::time::Duration::from_millis(250)
+        });
+        if !coalesce {
+            self.push(action, EditState::Zoom(before));
+        }
+        self.last_wheel_zoom = wheel_at;
+    }
+
+    fn push(&mut self, action: EditAction, state: EditState) {
+        self.parameter_gesture = None;
+        self.last_wheel_zoom = None;
+        if self.undo.len() == 32 { self.undo.remove(0); }
+        self.undo.push((action, state));
+        self.redo.clear();
+    }
+
+    fn record_wires(&mut self, before: WireSnapshot, graph: &Graph) -> bool {
+        if before.matches(graph) { return false; }
+        self.push(EditAction::Wire, EditState::Wires(before));
+        true
+    }
+
+    fn step(&mut self, redo: bool, exchange: impl FnOnce(EditAction, &mut EditState)) -> Option<EditAction> {
+        self.parameter_gesture = None;
+        self.last_wheel_zoom = None;
+        let (source, destination) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        let (action, mut state) = source.pop()?;
+        exchange(action, &mut state);
+        destination.push((action, state));
+        Some(action)
+    }
+}
+
+fn exchange_graph_edit(graph: &mut Graph, previous: &mut Graph, action: EditAction) {
+    // Preserve unrelated parameter changes and node movement on retained nodes.
+    if action != EditAction::Clear {
+        for node in &mut previous.nodes {
+            if let Some(live) = graph.node(node.id).filter(|live| live.module_id == node.module_id) {
+                node.pos = live.pos;
+                node.expanded = live.expanded;
+                node.parameters.clone_from(&live.parameters);
+            }
+        }
+    }
+    std::mem::swap(graph, previous);
+}
+
+fn commit_wire(
+    graph: &mut Graph,
+    history: &mut EditHistory,
+    old: Option<Connection>,
+    next: Connection,
+) -> Result<bool, String> {
+    if let Some(old) = old {
+        if graph.input_connection(old.to, old.to_port) != Some(old) {
+            return Err(runtime_text_or_factory_english("maker.wire.changed_during_drag"));
+        }
+        if old == next { return Ok(false); }
+    }
+    let before = WireSnapshot::capture(graph);
+    // Validate before changing any wiring, including at the original input.
+    graph.connect(next.from, next.from_port, next.to, next.to_port)?;
+    if let Some(old) = old {
+        if (old.to, old.to_port) != (next.to, next.to_port) {
+            graph.disconnect_input(old.to, old.to_port);
+        }
+    }
+    Ok(history.record_wires(before, graph))
+}
+
+// Use the closest painted connector, with a stable node/port tiebreaker.
+fn wire_drop_port(
+    centers: &HashMap<(NodeId, usize), egui::Pos2>,
+    pointer: egui::Pos2,
+    zoom: f32,
+) -> Option<(NodeId, usize)> {
+    centers.iter()
+        .filter(|(_, center)| egui::Rect::from_center_size(**center, egui::vec2(22.0 * zoom, 22.0 * zoom)).contains(pointer))
+        .min_by(|(a, pa), (b, pb)| pa.distance_sq(pointer).total_cmp(&pb.distance_sq(pointer)).then_with(|| a.cmp(b)))
+        .map(|(&port, _)| port)
+}
+
 // A tab owns its entire editable workspace, including discovery and undo history.
 // Inactive tabs retain their GPU thumbnail texture handles and canonical DFS checkpoints.
 struct MakerProjectTab {
@@ -1930,12 +2262,12 @@ struct MakerProjectTab {
     selected: Option<NodeId>,
     parameter_popup: Option<NodeId>,
     pending_source: Option<(NodeId, usize)>,
-    dragging_wire: Option<(NodeId, usize)>,
+    edit_history: EditHistory,
     preview_active: bool,
     routes: Routes,
     canvas_pan: egui::Vec2,
     canvas_zoom: f32,
-    pending_zoom: Option<f32>,
+    pending_zoom: Option<(f32, Option<egui::Pos2>)>,
     pending_zoom_to_fit: bool,
     pinpoint_next: HashMap<String, NodeId>,
     pinpoint_target: Option<NodeId>,
@@ -1943,8 +2275,6 @@ struct MakerProjectTab {
     pinpoint_boxes: BTreeMap<NodeId, Box2>,
     workspace_min: [f32;2],
     workspace_max: [f32;2],
-    routing_undo: Vec<(Graph,Routes)>,
-    routing_redo: Vec<(Graph,Routes)>,
     candidate_sort: u8,
     max_wire_connections: usize,
     min_wire_connections: usize,
@@ -1956,8 +2286,6 @@ struct MakerProjectTab {
     candidate_base: Option<Graph>,
     candidate_selected: Option<usize>,
     candidate_undo: Vec<Graph>,
-    orphan_undo: Vec<Graph>,
-    orphan_redo: Vec<Graph>,
     orphan_restore_pending: bool,
     candidate_notice: String,
     connection_search: Option<ConnectionSearch>,
@@ -1988,7 +2316,7 @@ impl MakerProjectTab {
             selected: None,
             parameter_popup: None,
             pending_source: None,
-            dragging_wire: None,
+            edit_history: EditHistory::default(),
             preview_active: true,
             routes: Routes::new(),
             canvas_pan: egui::Vec2::ZERO,
@@ -2001,8 +2329,6 @@ impl MakerProjectTab {
             pinpoint_boxes: BTreeMap::new(),
             workspace_min: [-1000.0,-1000.0],
             workspace_max: [2000.0,2000.0],
-            routing_undo: Vec::new(),
-            routing_redo: Vec::new(),
             candidate_sort: 0,
             max_wire_connections: max_wire_connections,
             min_wire_connections: min_wire_connections,
@@ -2014,8 +2340,6 @@ impl MakerProjectTab {
             candidate_base: None,
             candidate_selected: None,
             candidate_undo: Vec::new(),
-            orphan_undo: Vec::new(),
-            orphan_redo: Vec::new(),
             orphan_restore_pending: false,
             candidate_notice: String::new(),
             connection_search: None,
@@ -2063,7 +2387,8 @@ pub struct MakerUi {
     selected: Option<NodeId>,
     parameter_popup: Option<NodeId>,
     pending_source: Option<(NodeId, usize)>,
-    dragging_wire: Option<(NodeId, usize)>,
+    dragging_wire: Option<WireDrag>,
+    edit_history: EditHistory,
 
     status: String,
     menu_icon: egui::TextureHandle,
@@ -2076,7 +2401,7 @@ pub struct MakerUi {
     routes: Routes,
     canvas_pan: egui::Vec2,
     canvas_zoom: f32,
-    pending_zoom: Option<f32>,
+    pending_zoom: Option<(f32, Option<egui::Pos2>)>,
     pending_zoom_to_fit: bool,
     pending_menu_command: Option<&'static str>,
     pending_tools_action: Option<&'static str>,
@@ -2088,8 +2413,6 @@ pub struct MakerUi {
     pinpoint_boxes: BTreeMap<NodeId, Box2>,
     workspace_min: [f32;2],
     workspace_max: [f32;2],
-    routing_undo: Vec<(Graph,Routes)>,
-    routing_redo: Vec<(Graph,Routes)>,
     candidate_sort: u8,
     max_wire_connections: usize,
     min_wire_connections: usize,
@@ -2101,8 +2424,6 @@ pub struct MakerUi {
     candidate_base: Option<Graph>,
     candidate_selected: Option<usize>,
     candidate_undo: Vec<Graph>,
-    orphan_undo: Vec<Graph>,
-    orphan_redo: Vec<Graph>,
     delete_project_confirm: bool,
     orphan_restore_pending: bool,
     candidate_notice: String,
@@ -2137,7 +2458,10 @@ impl MakerUi {
         std::mem::swap(&mut self.selected, &mut tab.selected);
         std::mem::swap(&mut self.parameter_popup, &mut tab.parameter_popup);
         std::mem::swap(&mut self.pending_source, &mut tab.pending_source);
-        std::mem::swap(&mut self.dragging_wire, &mut tab.dragging_wire);
+        self.dragging_wire = None;
+        std::mem::swap(&mut self.edit_history, &mut tab.edit_history);
+        self.edit_history.last_wheel_zoom = None;
+        tab.edit_history.last_wheel_zoom = None;
         std::mem::swap(&mut self.preview_active, &mut tab.preview_active);
         std::mem::swap(&mut self.routes, &mut tab.routes);
         std::mem::swap(&mut self.canvas_pan, &mut tab.canvas_pan);
@@ -2150,8 +2474,6 @@ impl MakerUi {
         std::mem::swap(&mut self.pinpoint_boxes, &mut tab.pinpoint_boxes);
         std::mem::swap(&mut self.workspace_min, &mut tab.workspace_min);
         std::mem::swap(&mut self.workspace_max, &mut tab.workspace_max);
-        std::mem::swap(&mut self.routing_undo, &mut tab.routing_undo);
-        std::mem::swap(&mut self.routing_redo, &mut tab.routing_redo);
         std::mem::swap(&mut self.candidate_sort, &mut tab.candidate_sort);
         std::mem::swap(&mut self.max_wire_connections, &mut tab.max_wire_connections);
         std::mem::swap(&mut self.min_wire_connections, &mut tab.min_wire_connections);
@@ -2163,8 +2485,6 @@ impl MakerUi {
         std::mem::swap(&mut self.candidate_base, &mut tab.candidate_base);
         std::mem::swap(&mut self.candidate_selected, &mut tab.candidate_selected);
         std::mem::swap(&mut self.candidate_undo, &mut tab.candidate_undo);
-        std::mem::swap(&mut self.orphan_undo, &mut tab.orphan_undo);
-        std::mem::swap(&mut self.orphan_redo, &mut tab.orphan_redo);
         std::mem::swap(&mut self.orphan_restore_pending, &mut tab.orphan_restore_pending);
         std::mem::swap(&mut self.candidate_notice, &mut tab.candidate_notice);
         std::mem::swap(&mut self.connection_search, &mut tab.connection_search);
@@ -2269,6 +2589,7 @@ impl MakerUi {
         // Advance from the graph currently shown instead.
         candidate_graph.revision = self.graph.revision.wrapping_add(1);
         self.graph = candidate_graph;
+        self.edit_history = EditHistory::default();
         self.project_name = "Thumbnail".into();
         self.thumbnail_workspace = true;
         self.thumbnail_hash = Some(hash);
@@ -2278,8 +2599,6 @@ impl MakerUi {
         self.pending_source = None;
         self.dragging_wire = None;
         self.routes.clear();
-        self.routing_undo.clear();
-        self.routing_redo.clear();
         self.candidate_undo.clear();
         self.canvas_pan = egui::Vec2::ZERO;
         self.canvas_zoom = 1.0;
@@ -2401,12 +2720,12 @@ impl MakerUi {
             egui::TextureOptions::LINEAR,
         );
         Ok(Self{inactive_tabs:Vec::new(),close_all_running:false,active_tab:0,project_tab_scroll_x:0.0,project_open:true,next_tab_epoch:1,context,painter,events:Vec::new(),pointer:egui::Pos2::ZERO,
-            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,
+            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
             status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
-            preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],routing_undo:Vec::new(),routing_redo:Vec::new(),candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
+            preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),orphan_undo:Vec::new(),orphan_redo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -2624,8 +2943,15 @@ impl MakerUi {
             }
             Event::MouseWheel { x, y, .. } => {
                 if self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
-                    && self.glsl_export_dialog.is_none()
+                    && self.glsl_export_dialog.is_none() && self.project_dialog.is_none() && self.unsaved_action.is_none()
                     && !(self.parameter_popup.is_some() && self.parameter_wheel_rect.contains(self.pointer)) {
+                    if self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.shift && *y != 0 {
+                        let current = self.pending_zoom.filter(|(_, anchor)| anchor.is_some())
+                            .map_or(self.canvas_zoom, |(scale, _)| scale);
+                        self.pending_zoom = Some(((current * 1.2_f32.powf(*y as f32)).clamp(0.4, 2.0), Some(self.pointer)));
+                        return;
+                    }
+                    self.edit_history.last_wheel_zoom = None;
                     let delta = if self.modifiers.shift { *y as f32 + *x as f32 }
                                 else { *y as f32 };
                     let axis=if self.modifiers.shift {0} else {1};
@@ -2663,10 +2989,22 @@ impl MakerUi {
                 if *repeat { return; }
                 if matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
                     match *key {
-                        Keycode::Equals | Keycode::Plus | Keycode::KpPlus => self.pending_zoom=Some(self.canvas_zoom*1.2),
-                        Keycode::Minus | Keycode::KpMinus => self.pending_zoom=Some(self.canvas_zoom/1.2),
-                        Keycode::Num0 | Keycode::Kp0 => self.pending_zoom=Some(1.0),
-                        Keycode::F if self.modifiers.shift => self.pending_zoom_to_fit=true,
+                        Keycode::Equals | Keycode::Plus | Keycode::KpPlus => self.pending_menu_command=Some("zoom_in"),
+                        Keycode::Minus | Keycode::KpMinus => self.pending_menu_command=Some("zoom_out"),
+                        Keycode::Num0 | Keycode::Kp0 => self.pending_menu_command=Some("zoom_reset"),
+                        Keycode::F if self.modifiers.shift => self.pending_menu_command=Some("zoom_fit"),
+                        Keycode::Z | Keycode::Y | Keycode::G if !self.modifiers.alt
+                            && self.project_dialog.is_none() && self.unsaved_action.is_none()
+                            && self.glsl_export_dialog.is_none() && self.examine_module.is_none()
+                            && !self.delete_project_confirm => {
+                            self.pending_menu_command = match (*key, self.modifiers.shift) {
+                                (Keycode::Z, false) => Some("undo_edit"),
+                                (Keycode::Y, false) => Some("redo_edit"),
+                                (Keycode::G, false) => Some("center"),
+                                (Keycode::G, true) => Some("clear"),
+                                _ => self.pending_menu_command,
+                            };
+                        }
                         Keycode::N if !self.modifiers.shift => self.pending_menu_command=Some("new"),
                         Keycode::O if !self.modifiers.shift => self.pending_menu_command=Some("open"),
                         Keycode::S if self.modifiers.shift => self.pending_menu_command=Some("save_as"),
@@ -2789,6 +3127,7 @@ impl MakerUi {
         let parameter_wheel_rect=&mut self.parameter_wheel_rect;
         let pending=&mut self.pending_source;
         let dragging_wire=&mut self.dragging_wire;
+        let edit_history=&mut self.edit_history;
         let menu_icon=&self.menu_icon;
         let branding_texture=&self.branding_texture;
         let branding_aspect_ratio=self.branding_aspect_ratio;
@@ -2812,8 +3151,6 @@ impl MakerUi {
         let pointer_position=self.pointer;
         let workspace_min=&mut self.workspace_min;
         let workspace_max=&mut self.workspace_max;
-        let routing_undo=&mut self.routing_undo;
-        let routing_redo=&mut self.routing_redo;
         let candidate_sort=&mut self.candidate_sort;
         let max_wire_connections=&mut self.max_wire_connections;
         let min_wire_connections=&mut self.min_wire_connections;
@@ -2825,8 +3162,6 @@ impl MakerUi {
         let candidate_base=&mut self.candidate_base;
         let candidate_selected=&mut self.candidate_selected;
         let candidate_undo=&mut self.candidate_undo;
-        let orphan_undo=&mut self.orphan_undo;
-        let orphan_redo=&mut self.orphan_redo;
         let delete_project_confirm=&mut self.delete_project_confirm;
         let orphan_restore_pending=&mut self.orphan_restore_pending;
         let candidate_notice=&mut self.candidate_notice;
@@ -2848,8 +3183,12 @@ impl MakerUi {
         let library_search=&mut self.library_search;
         let mut optimize_requested=false;
         let mut fit_requested=false;
+        let mut zoom_fit_requested = false;
         let mut editor_anchor: Option<(NodeId, egui::Pos2)> = None;
         let output=self.context.run(input,|ctx|{
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                edit_history.parameter_gesture = None;
+            }
             if *reset_enumeration_confirm {
                 egui::Window::new(maker_text("maker.ui.5c2959a878b9", "Reset Enumeration?")).collapsible(false).resizable(false).show(ctx,|ui|{
                     ui.label(maker_text("maker.interface4.15", "Reset enumeration for {0}–{1} wire connections?").replace("{0}", &(*min_wire_connections).to_string()).replace("{1}", &(*max_wire_connections).to_string()));
@@ -3099,6 +3438,7 @@ impl MakerUi {
                     if ui.add_enabled(can_add_all,egui::Button::new(maker_text("maker.ui.ea99302e4c7a", "+Add All Modules to Node Graph")))
                         .on_hover_text(maker_text("maker.ui.f840e5b2e31e", "Add missing modules (excluding Universal Test) without connecting wires"))
                         .clicked(){
+                    let previous = graph.clone();
                     let mut added=0usize;
                     for module_id in modules {
                         let index=graph.nodes.len().saturating_sub(1);
@@ -3107,7 +3447,10 @@ impl MakerUi {
                         if graph.add(&module_id,[40.0+col as f32*265.0,40.0+row as f32*200.0]).is_ok(){added+=1;}
                     }
                     *selected=None;*parameter_popup=None;*pending=None;*dragging_wire=None;
-                    routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
+                    if added > 0 {
+                        edit_history.push(EditAction::AddModules, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
+                    }
+                    routes.clear();*orphan_restore_pending=false;
                     candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;*candidate_base=None;
                     candidate_undo.clear();*candidate_selected=None;candidate_notice.clear();
                     *status=maker_text("maker.audit.added_bulk", "Added {0} modules without connections").replace("{0}", &added.to_string());
@@ -3322,8 +3665,11 @@ impl MakerUi {
                         );
                     if add_response.clicked() && !is_unresolved{
                         let count=graph.nodes.len();
+                        let previous = graph.clone();
                         match graph.add(&module.id,[80.0+(count%3) as f32*45.0,180.0+(count%4) as f32*42.0]){
-                            Ok(id)=>{*selected=Some(id);*status=maker_text("maker.audit.module_added", "Added {0} #{1}").replace("{0}", &module.name).replace("{1}", &id.to_string());},
+                            Ok(id)=>{
+                                edit_history.push(EditAction::AddModule, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
+                                *selected=Some(id);*status=maker_text("maker.audit.module_added", "Added {0} #{1}").replace("{0}", &module.name).replace("{1}", &id.to_string());},
                             Err(e)=>*status=e,
                         }
                     }
@@ -3332,6 +3678,7 @@ impl MakerUi {
                     });}
                 }
                 if let Some((display,modules))=category_bulk_add {
+                    let previous = graph.clone();
                     let mut added=0usize;
                     for module_id in modules {
                         let index=graph.nodes.len().saturating_sub(1);
@@ -3340,7 +3687,10 @@ impl MakerUi {
                         if graph.add(&module_id,[40.0+col as f32*265.0,40.0+row as f32*200.0]).is_ok(){added+=1;}
                     }
                     *selected=None;*parameter_popup=None;*pending=None;*dragging_wire=None;
-                    routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
+                    if added > 0 {
+                        edit_history.push(EditAction::AddModules, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
+                    }
+                    routes.clear();*orphan_restore_pending=false;
                     candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;*candidate_base=None;
                     candidate_undo.clear();*candidate_selected=None;candidate_notice.clear();
                     *status=maker_text("maker.audit.added_category", "Added {0} {1} modules without connections").replace("{0}", &added.to_string()).replace("{1}", &display);
@@ -3535,28 +3885,26 @@ impl MakerUi {
                     });
                     ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
                         for (label, action, enabled) in [
+                            (edit_history.label(false), "undo_edit", !edit_history.undo.is_empty()),
+                            (edit_history.label(true), "redo_edit", !edit_history.redo.is_empty()),
                             (maker_text("maker.ui.f991560c865e", "Remove Orphan Modules    Ctrl+>"), "remove_orphans", !graph.orphan_ids().is_empty()),
-                            (maker_text("maker.ui.995d94a6cc6a", "Undo Remove"), "undo_remove", !orphan_undo.is_empty()),
-                            (maker_text("maker.ui.f4dd4abf7ae7", "Redo Remove"), "redo_remove", !orphan_redo.is_empty()),
                             (maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"), "optimize", true),
-                            (maker_text("maker.ui.6fbe242c5247", "Undo Routing"), "undo_routing", !routing_undo.is_empty()),
-                            (maker_text("maker.ui.4a6602f5cb2b", "Redo Routing"), "redo_routing", !routing_redo.is_empty()),
                             (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
                             (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
                         ] {
-                            if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
-                                command = Some(action); ui.close_menu();
+                            let shortcut = match action {
+                                "undo_edit" => "Ctrl+Z",
+                                "redo_edit" => "Ctrl+Y",
+                                "center" => "Ctrl+G",
+                                "clear" => "Ctrl+Shift+G",
+                                _ => "",
+                            };
+                            let mut response = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut));
+                            if enabled && response.hovered() && matches!(action, "undo_edit" | "redo_edit") {
+                                response = response.on_hover_text(edit_history.tooltip(action == "redo_edit", graph, *canvas_pan, *canvas_zoom));
                             }
-                        }
-                    });
-                    ui.menu_button(maker_text("maker.ui.ea93d6a262ec", "Tools"), |ui| {
-                        for (label, action) in [
-                            (maker_text("maker.ui.d4e9a8e12111", "Start Screenshaver"), "start_screenshaver"),
-                            (maker_text("maker.ui.5149b043ada2", "Open Effects Manager"), "open_control_center"),
-                        ] {
-                            if ui.button(label).clicked() {
-                                command = Some(action);
-                                ui.close_menu();
+                            if response.clicked() {
+                                command = Some(action); ui.close_menu();
                             }
                         }
                     });
@@ -3569,6 +3917,17 @@ impl MakerUi {
                         ] {
                             if ui.button(label).clicked() {
                                 command = Some(action); ui.close_menu();
+                            }
+                        }
+                    });
+                    ui.menu_button(maker_text("maker.ui.ea93d6a262ec", "Tools"), |ui| {
+                        for (label, action) in [
+                            (maker_text("maker.ui.d4e9a8e12111", "Start Screenshaver"), "start_screenshaver"),
+                            (maker_text("maker.ui.5149b043ada2", "Open Effects Manager"), "open_control_center"),
+                        ] {
+                            if ui.button(label).clicked() {
+                                command = Some(action);
+                                ui.close_menu();
                             }
                         }
                     });
@@ -3740,9 +4099,12 @@ impl MakerUi {
                     Some("delete")=>*delete_project_confirm=true,
                     Some("exit")=>*open=false,
                     Some("clear")=>{
-                        let revision=graph.revision;*graph=Graph::blank();graph.revision=revision.wrapping_add(1);
+                        let revision = graph.revision;
+                        let previous = std::mem::replace(graph, Graph::blank());
+                        graph.revision = revision.wrapping_add(1);
+                        edit_history.push(EditAction::Clear, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
                         *selected=None;*parameter_popup=None;*pending=None;*dragging_wire=None;
-                        routes.clear();routing_undo.clear();routing_redo.clear();orphan_undo.clear();orphan_redo.clear();*orphan_restore_pending=false;
+                        routes.clear();*orphan_restore_pending=false;
                         candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;
                         *candidate_base=None;candidate_undo.clear();*candidate_selected=None;
                         *status=maker_text("maker.dynamic.6", "Graph cleared; Output Color retained");
@@ -3751,62 +4113,74 @@ impl MakerUi {
                         let previous=graph.clone();
                         let removed=graph.remove_orphans();
                         if !removed.is_empty(){
-                            orphan_undo.push(previous);
-                            if orphan_undo.len()>32{orphan_undo.remove(0);}
+                            edit_history.push(EditAction::RemoveOrphans, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
                             if selected.is_some_and(|id|removed.contains(&id)){*selected=None;}
                             if parameter_popup.is_some_and(|id|removed.contains(&id)){*parameter_popup=None;}
                             *pending=None;*dragging_wire=None;
-                            routes.clear();routing_undo.clear();routing_redo.clear();
-                            // Keep existing thumbnails and their discovery snapshot. The most
-                            // recent undo entry is the exact pre-removal graph for reactivation.
+                            routes.clear();
+                            // Keep existing thumbnails and their discovery snapshot.
                             *orphan_restore_pending=true;
                             *candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;
                             *candidate_selected=None;
                             *status=maker_text("maker.audit.removed_orphans", "Orphan modules removed: {0}. Thumbnails retained (click to restore).").replace("{0}", &removed.len().to_string());
                         }
-                        orphan_redo.clear();
-                    }
-                    Some("undo_remove")=>{
-                        let before=graph.clone();
-                        if let Some(mut previous)=orphan_undo.pop(){
-                            previous.revision=graph.revision.wrapping_add(1);
-                            *graph=previous;
-                            routes.clear();routing_undo.clear();routing_redo.clear();
-                            *orphan_restore_pending=false;
-                            *candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;
-                            *candidate_selected=None;
-                            *pending=None;*dragging_wire=None;
-                            *status=maker_text("maker.dynamic.7", "Restored removed orphan modules; thumbnails retained");
-                        }
-                        orphan_redo.push(before);
-                    }
-                    Some("redo_remove")=>{
-                        if let Some(mut next)=orphan_redo.pop(){
-                            orphan_undo.push(graph.clone());next.revision=graph.revision.wrapping_add(1);*graph=next;
-                            routes.clear();routing_undo.clear();routing_redo.clear();
-                            *orphan_restore_pending=false;*candidate_epoch=candidate_epoch.wrapping_add(1);
-                            candidate_jobs.clear();*connection_search=None;*candidate_selected=None;
-                            *pending=None;*dragging_wire=None;*status=maker_text("maker.dynamic.8", "Reapplied orphan removal");
-                        }
                     }
                     Some("optimize")=>optimize_requested=true,
                     Some("center")=>fit_requested=true,
-                    Some("zoom_fit")=>*pending_zoom_to_fit=true,
-                    Some("zoom_in")=>*pending_zoom=Some(*canvas_zoom*1.2),
-                    Some("zoom_out")=>*pending_zoom=Some(*canvas_zoom/1.2),
-                    Some("zoom_reset")=>*pending_zoom=Some(1.0),
-                    Some("undo_routing")=>{
-                        if let Some((previous,old_routes))=routing_undo.pop(){
-                            routing_redo.push((graph.clone(),routes.clone()));
-                            *graph=previous;*routes=old_routes;graph.revision+=1;
-                            *status=maker_text("maker.dynamic.9", "Restored previous routing layout");
-                        }
-                    }
-                    Some("redo_routing")=>{
-                        if let Some((next,next_routes))=routing_redo.pop(){
-                            routing_undo.push((graph.clone(),routes.clone()));
-                            *graph=next;*routes=next_routes;graph.revision+=1;
-                            *status=maker_text("maker.dynamic.10", "Reapplied routing layout");
+                    Some("zoom_fit") => { *pending_zoom = None; zoom_fit_requested = true; }
+                    Some("zoom_in") => *pending_zoom = Some((*canvas_zoom * 1.2, None)),
+                    Some("zoom_out") => *pending_zoom = Some((*canvas_zoom / 1.2, None)),
+                    Some("zoom_reset") => *pending_zoom = Some((1.0, None)),
+                    Some("undo_edit" | "redo_edit") => {
+                        let redo = command == Some("redo_edit");
+                        *pending_zoom = None;
+                        if let Some(action) = edit_history.step(redo, |action, state| {
+                            let revision = graph.revision;
+                            match state {
+                                EditState::Parameter { node, parameter, previous } => {
+                                    if let Some(value) = graph.node_mut(*node).and_then(|item| item.parameters.get_mut(parameter.as_str())) {
+                                        std::mem::swap(value, previous);
+                                    }
+                                    graph.revision = revision.wrapping_add(1);
+                                    return;
+                                }
+                                EditState::Wires(previous) => previous.exchange(graph),
+                                EditState::Graph { previous, orphan_pending } => {
+                                    exchange_graph_edit(graph, previous, action);
+                                    std::mem::swap(orphan_pending, orphan_restore_pending);
+                                    *candidate_epoch = candidate_epoch.wrapping_add(1);
+                                    candidate_jobs.clear();
+                                    *connection_search = None;
+                                    *candidate_selected = None;
+                                }
+                                EditState::Layout { positions, pan, min, max } => {
+                                    for (id, pos) in positions {
+                                        if let Some(node) = graph.node_mut(*id) { std::mem::swap(&mut node.pos, pos); }
+                                    }
+                                    std::mem::swap(pan, canvas_pan);
+                                    std::mem::swap(min, workspace_min);
+                                    std::mem::swap(max, workspace_max);
+                                }
+                                EditState::Zoom(view) => {
+                                    view.exchange(canvas_zoom, canvas_pan, workspace_min, workspace_max);
+                                    *pending_zoom = None;
+                                    *pending_zoom_to_fit = false;
+                                    routes.clear();
+                                    return;
+                                }
+                                EditState::Pan(pan) => {
+                                    std::mem::swap(pan, canvas_pan);
+                                    return;
+                                }
+                            }
+                            graph.revision = revision.wrapping_add(1);
+                            routes.clear();
+                            if selected.is_some_and(|id| graph.node(id).is_none()) { *selected = None; }
+                            if parameter_popup.is_some_and(|id| graph.node(id).is_none()) { *parameter_popup = None; }
+                        }) {
+                            *pending = None;
+                            *dragging_wire = None;
+                            *status = runtime_text_or_factory_english(action.key(redo));
                         }
                     }
                     _=>{}
@@ -4203,7 +4577,9 @@ impl MakerUi {
                             });
                         });
                     if let Some(index) = discard {
+                        let before = WireSnapshot::capture(graph);
                         graph.discard_saved_wire(index);
+                        edit_history.record_wires(before, graph);
                     }
                 }
                 let available=ui.available_rect_before_wrap();
@@ -4229,19 +4605,22 @@ impl MakerUi {
                         *canvas_pan = canvas.size()*0.5-center* *canvas_zoom;
                     }
                 }
-                if let Some(requested)=pending_zoom.take() {
+                if let Some((requested, pointer_anchor)) = pending_zoom.take() {
                     let next=requested.clamp(0.4,2.0);
                     if (next-*canvas_zoom).abs()>0.0001 {
-                        let anchor=canvas.center();
+                        let before = ZoomView { scale: *canvas_zoom, pan: *canvas_pan, min: *workspace_min, max: *workspace_max };
+                        let anchor = pointer_anchor.filter(|p| canvas.contains(*p)).unwrap_or_else(|| canvas.center());
                         let graph_at_center=(anchor-canvas.min-*canvas_pan)/ *canvas_zoom;
                         *canvas_zoom=next;
                         *canvas_pan=anchor-canvas.min-graph_at_center*next;
                         // Invalidate routes together with the viewport transform.
                         routes.clear();
+                        edit_history.record_zoom(EditAction::Zoom, before, pointer_anchor.map(|_| Instant::now()));
                     }
                 }
-                if *pending_zoom_to_fit {
+                if *pending_zoom_to_fit || zoom_fit_requested {
                     *pending_zoom_to_fit=false;
+                    let before = ZoomView { scale: *canvas_zoom, pan: *canvas_pan, min: *workspace_min, max: *workspace_max };
                     if !graph.nodes.is_empty() {
                         // Graph-space bounds: node frames and all routed wire points.
                         // A fit changes only zoom and pan, never graph coordinates.
@@ -4275,13 +4654,15 @@ impl MakerUi {
                             *canvas_pan=egui::vec2(
                                 canvas.width()*0.5-(left+right)*0.5* *canvas_zoom,
                                 canvas.height()*0.5-(top+bottom)*0.5* *canvas_zoom);
+                            if zoom_fit_requested && (before.scale != *canvas_zoom || before.pan != *canvas_pan) {
+                                edit_history.record_zoom(EditAction::ZoomFit, before, None);
+                            }
                         }
                     }
                 }
                 if fit_requested && !graph.nodes.is_empty() {
                     // Center the *complete* existing layout, including routed
-                    // wires. This is a translation only: graph coordinates and
-                    // the user's routing Undo history remain untouched.
+                    // wires. Only the view position changes.
                     let mut left=f32::INFINITY;
                     let mut top=f32::INFINITY;
                     let mut right=f32::NEG_INFINITY;
@@ -4302,9 +4683,13 @@ impl MakerUi {
                         }
                     }
                     if left.is_finite() && right.is_finite() {
+                        let previous_pan = *canvas_pan;
                         *canvas_pan=egui::vec2(
                             (canvas.width()-(right-left)* *canvas_zoom)*0.5-left* *canvas_zoom,
                             (canvas.height()-(bottom-top)* *canvas_zoom)*0.5-top* *canvas_zoom);
+                        if *canvas_pan != previous_pan {
+                            edit_history.push(EditAction::Center, EditState::Pan(previous_pan));
+                        }
                     }
                 }
                 // Areas are independent egui layers. Clipping their painting to
@@ -4317,7 +4702,6 @@ impl MakerUi {
                 let origin=canvas.min+*canvas_pan;
 
                 let mut input_ports=std::collections::HashMap::new();
-                let mut input_hit_rects=std::collections::HashMap::new();
                 let mut output_ports=std::collections::HashMap::new();
                 let mut module_boxes:BTreeMap<NodeId,Box2>=BTreeMap::new();
                 let mut active_node_drag=false;
@@ -4457,20 +4841,29 @@ impl MakerUi {
                                         let hit = egui::Rect::from_center_size(center, egui::vec2(22.0* *canvas_zoom, 22.0* *canvas_zoom));
                                         let response = ui.interact(hit, ui.id().with((id, "input", row)), egui::Sense::click_and_drag());
                                         input_ports.insert((id,row), center);
-                                        input_hit_rects.insert((id,row), hit);
                                         // Connector disk is painted on this node's own layer after its frame.
                                         ui.painter().text(center + egui::vec2(11.0* *canvas_zoom, 0.0), egui::Align2::LEFT_CENTER,
                                             &*name, egui::TextStyle::Small.resolve(ui.style()), ui.visuals().text_color());
-                                        let response = response.on_hover_text(port_hint(graph,id,row,*pending,*dragging_wire));
+                                        let response = response.on_hover_text(port_hint(graph,id,row,*pending,dragging_wire.map(WireDrag::source)));
+                                        if response.drag_started_by(egui::PointerButton::Primary) {
+                                            if let Some(wire) = graph.input_connection(id, row) {
+                                                *dragging_wire = Some(WireDrag::Existing(wire));
+                                                *pending = None;
+                                            }
+                                        }
                                         if response.clicked() && dragging_wire.is_none() {
                                             if let Some((from, from_port)) = pending.take() {
-                                                match graph.connect(from,from_port,id,row) {
-                                                    Ok(()) => *status = maker_text("maker.audit.wire_connected", "Connected #{0}:{1} to #{2}:{3}").replace("{0}", &from.to_string()).replace("{1}", &from_port.to_string()).replace("{2}", &id.to_string()).replace("{3}", &row.to_string()),
+                                                let next = Connection { from, from_port, to: id, to_port: row };
+                                                match commit_wire(graph, edit_history, None, next) {
+                                                    Ok(_) => *status = maker_text("maker.audit.wire_connected", "Connected #{0}:{1} to #{2}:{3}").replace("{0}", &from.to_string()).replace("{1}", &from_port.to_string()).replace("{2}", &id.to_string()).replace("{3}", &row.to_string()),
                                                     Err(e) => *status = maker_text("maker.dynamic.24", "Connection rejected: {0}").replace("{0}", &(e).to_string()),
                                                 }
                                             } else {
+                                                let before = WireSnapshot::capture(graph);
                                                 graph.disconnect_input(id,row);
-                                                *status = maker_text("maker.audit.input_disconnected", "Disconnected input #{0}:{1}").replace("{0}", &id.to_string()).replace("{1}", &row.to_string());
+                                                if edit_history.record_wires(before, graph) {
+                                                    *status = maker_text("maker.audit.input_disconnected", "Disconnected input #{0}:{1}").replace("{0}", &id.to_string()).replace("{1}", &row.to_string());
+                                                }
                                             }
                                             *selected = Some(id);
                                         }
@@ -4496,8 +4889,8 @@ impl MakerUi {
                                         ui.painter().text(center - egui::vec2(11.0* *canvas_zoom,0.0), egui::Align2::RIGHT_CENTER,
                                             &*name, egui::TextStyle::Small.resolve(ui.style()),ui.visuals().text_color());
                                         let response = response.on_hover_text(maker_text("maker.interface4.24", "{0} output ({1})\nMultiple destinations allowed. Click or drag to an input.").replace("{0}", name.as_ref()).replace("{1}", ty));
-                                        if response.drag_started() {
-                                            *dragging_wire = Some((id,output_index));
+                                        if response.drag_started_by(egui::PointerButton::Primary) {
+                                            *dragging_wire = Some(WireDrag::New(id,output_index));
                                             *pending = None;
                                             *selected = Some(id);
                                             *status = maker_text("maker.audit.drag_output", "Drag {0} output to a compatible input").replace("{0}", &ty.to_string());
@@ -4570,14 +4963,6 @@ impl MakerUi {
                     for (&(port_node, _), center) in output_ports.iter_mut() {
                         if port_node == id { center.x = wall.right(); }
                     }
-                    // Keep drop targeting centered on the same visible connector.
-                    for (&(port_node, port_row), hit) in input_hit_rects.iter_mut() {
-                        if port_node == id {
-                            if let Some(center) = input_ports.get(&(port_node, port_row)) {
-                                *hit = egui::Rect::from_center_size(*center, egui::vec2(22.0* *canvas_zoom, 22.0* *canvas_zoom));
-                            }
-                        }
-                    }
                     // Draw on the node's own layer so later Areas still occlude
                     // earlier nodes. The disc center straddles the actual border.
                     let disc_painter=ctx.layer_painter(area.response.layer_id).with_clip_rect(canvas);
@@ -4592,10 +4977,16 @@ impl MakerUi {
                         if owner==id {
                             if let Some(port)=graph.node(id).and_then(|n|n.output_port(row)) {
                                 disc_painter.circle_filled(center,5.0* *canvas_zoom,port_color(&port.ty));
+                                if let Some(WireDrag::Existing(wire)) = *dragging_wire {
+                                    let compatible = graph.check_connection(id, row, wire.to, wire.to_port).is_ok();
+                                    disc_painter.circle_stroke(center, 10.0 * *canvas_zoom,
+                                        egui::Stroke::new(1.5 * *canvas_zoom,
+                                            if compatible { egui::Color32::GREEN } else { egui::Color32::RED }));
+                                }
                             }
                         }
                     }
-                    if let Some((from,from_port))=(*dragging_wire).or(*pending) {
+                    if let Some((from,from_port))=dragging_wire.map(WireDrag::source).or(*pending) {
                         for (&(owner,to_port),&center) in &input_ports {
                             if owner==id {
                                 let compatible=graph.check_connection(from,from_port,id,to_port).is_ok();
@@ -4620,12 +5011,14 @@ impl MakerUi {
                     *examine_module = Some(module_id);
                 }
                 if let Some(id) = context_remove_node {
+                    let previous = graph.clone();
                     match graph.remove(id) {
                         Ok(()) => {
                             if *selected == Some(id) { *selected = None; }
                             if *parameter_popup == Some(id) { *parameter_popup = None; }
                             *pending = None;
                             *dragging_wire = None;
+                            edit_history.push(EditAction::RemoveModule, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
                             *status = maker_text("maker.audit.module_removed", "Removed module #{0}").replace("{0}", &id.to_string());
                         }
                         Err(error) => *status = error,
@@ -4634,27 +5027,46 @@ impl MakerUi {
                 // Resolve a wire drop after collecting all port rectangles. This also
                 // supports dropping on a port in a node drawn earlier in the frame.
                 let pointer_pos = ctx.input(|i| i.pointer.interact_pos());
-                let pointer_released = ctx.input(|i| i.pointer.any_released());
-                if let Some((from, from_port)) = *dragging_wire {
-                    if pointer_released {
-                        let target = pointer_pos.and_then(|p| {
-                            input_ports.iter().find_map(|(&(id, port), &center)| {
-                                // The visible port is a small button, not just its center.
-                                input_hit_rects.get(&(id,port)).is_some_and(|hit|hit.contains(p))
-                                    .then_some((id,port))
-                            })
-                        });
-                        if let Some((to, to_port)) = target {
-                            match graph.connect(from, from_port, to, to_port) {
-                                Ok(()) => *status = maker_text("maker.audit.wire_connected_arrow", "Connected #{0}:{1} → #{2}:{3}").replace("{0}", &from.to_string()).replace("{1}", &from_port.to_string()).replace("{2}", &to.to_string()).replace("{3}", &to_port.to_string()),
-                                Err(error) => *status = maker_text("maker.dynamic.24", "Connection rejected: {0}").replace("{0}", &error.to_string()),
-                            }
-                            *selected = Some(to);
+                let pointer_released = ctx.input(|i| i.pointer.button_released(egui::PointerButton::Primary));
+                let drop_point = pointer_pos.filter(|p| canvas.contains(*p));
+                let output_drop = match *dragging_wire {
+                    Some(WireDrag::Existing(_)) => drop_point.and_then(|p| wire_drop_port(&output_ports, p, *canvas_zoom)),
+                    _ => None,
+                };
+                if dragging_wire.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    *dragging_wire = None;
+                    *status = runtime_text_or_factory_english("maker.wire.drag_cancelled");
+                } else if pointer_released {
+                    if let Some(drag) = dragging_wire.take() {
+                        let old = match drag { WireDrag::Existing(wire) => Some(wire), _ => None };
+                        let next = if let (Some(wire), Some((from, from_port))) = (old, output_drop) {
+                            Some(Connection { from, from_port, ..wire })
                         } else {
-                            *status = maker_text("maker.dynamic.18", "Wire drag cancelled (release over an input port)");
+                            drop_point.and_then(|p| wire_drop_port(&input_ports, p, *canvas_zoom))
+                                .map(|(to, to_port)| {
+                                    let (from, from_port) = drag.source();
+                                    Connection { from, from_port, to, to_port }
+                                })
+                        };
+                        if let Some(next) = next {
+                            match commit_wire(graph, edit_history, old, next) {
+                                Ok(true) => {
+                                    *selected = Some(next.to);
+                                    *status = if old.is_some() {
+                                        runtime_text_or_factory_english("maker.wire.moved")
+                                    } else {
+                                        maker_text("maker.audit.wire_connected_arrow", "Connected #{0}:{1} → #{2}:{3}").replace("{0}", &next.from.to_string()).replace("{1}", &next.from_port.to_string()).replace("{2}", &next.to.to_string()).replace("{3}", &next.to_port.to_string())
+                                    };
+                                }
+                                Ok(false) => *status = runtime_text_or_factory_english("maker.wire.drag_cancelled"),
+                                Err(error) => *status = maker_text("maker.dynamic.24", "Connection rejected: {0}").replace("{0}", &error),
+                            }
+                        } else {
+                            *status = runtime_text_or_factory_english("maker.wire.drag_cancelled");
                         }
-                        *dragging_wire = None;
                     }
+                } else if !ctx.input(|i| i.pointer.primary_down()) {
+                    *dragging_wire = None;
                 }
                 // Measure actual port locations after drawing modules; never guess
                 // their offsets from the JSON module definitions.
@@ -4667,7 +5079,10 @@ impl MakerUi {
                 };
                 let boxes_now:Vec<_>=module_boxes.iter().map(|(&id,&rect)|(id,rect)).collect();
                 if optimize_requested {
-                    let original=graph.clone();
+                    let saved_layout = EditState::Layout {
+                        positions: graph.nodes.iter().map(|node| (node.id, node.pos)).collect(),
+                        pan: *canvas_pan, min: *workspace_min, max: *workspace_max,
+                    };
                     let sizes:BTreeMap<_,_>=module_boxes.iter().map(|(&id,b)|(id,[b.max[0]-b.min[0],b.max[1]-b.min[1]])).collect();
                     // Evaluate several deterministic row widths using the real router.
                     // The footprint includes every routed wire, not just module boxes.
@@ -4743,9 +5158,7 @@ impl MakerUi {
                         }
                     }
                     if let Some((_,proposed,new_routes))=best {
-                        routing_undo.push((original,routes.clone()));
-                        if routing_undo.len()>32{routing_undo.remove(0);}
-                        routing_redo.clear();
+                        edit_history.push(EditAction::Optimize, saved_layout);
                         *graph=proposed;*routes=new_routes;graph.revision+=1;
                         // Refit the virtual workspace to the optimized layout.
                         // The routing operation must never inherit previously
@@ -4853,6 +5266,7 @@ impl MakerUi {
                 }
                 let painter=ctx.layer_painter(egui::LayerId::new(egui::Order::Background,egui::Id::new("maker_wire_layer"))).with_clip_rect(canvas);
                 let wire_paths: Vec<(Vec<egui::Pos2>,egui::Color32)> = graph.connections.iter().filter_map(|c| {
+                    if matches!(*dragging_wire, Some(WireDrag::Existing(wire)) if wire == *c) { return None; }
                     let a=*output_ports.get(&(c.from,c.from_port))?;
                     let b=*input_ports.get(&(c.to,c.to_port))?;
                     let ty=graph.node(c.from)?.output_port(c.from_port)?.ty;
@@ -4869,9 +5283,12 @@ impl MakerUi {
                 }
                 // Compatibility rings are drawn in a separate foreground pass below.
                 // Drawing them on the Middle wire layer hides them behind node bodies.
-                // Live wire follows the pointer while the source port is dragged.
-                if let Some((id, port)) = *dragging_wire {
-                    if let (Some(&start), Some(end)) = (output_ports.get(&(id, port)), pointer_pos) {
+                if let (Some(drag), Some(pointer)) = (*dragging_wire, pointer_pos) {
+                    let endpoints = match (drag, output_drop) {
+                        (WireDrag::Existing(old), Some(_)) => input_ports.get(&(old.to, old.to_port)).map(|&end| (pointer, end)),
+                        _ => output_ports.get(&drag.source()).map(|&start| (start, pointer)),
+                    };
+                    if let Some((start, end)) = endpoints {
                         painter.add(egui::Shape::line(
                             orthogonal_wire(start, end),
                             egui::Stroke::new(2.5, egui::Color32::from_rgb(255, 196, 92)),
@@ -5058,7 +5475,7 @@ impl MakerUi {
                                                     (c.from == id && graph.node(c.to).is_some_and(|n| n.module_id == "screenshaver.test.universal_test")) ||
                                                     (c.to == id && graph.node(c.from).is_some_and(|n| n.module_id == "screenshaver.test.universal_test"))
                                                 }) && graph.node(id).is_some_and(|n| n.module_id != "screenshaver.test.universal_test");
-                                                if let Some(node) = graph.node_mut(id) { edit_parameters(ui, node, exploration); }
+                                                if let Some(node) = graph.node_mut(id) { edit_parameters(ui, node, exploration, edit_history); }
 
                                             }
                                         });
@@ -5070,6 +5487,9 @@ impl MakerUi {
             }
             if parameter_popup.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 *parameter_popup = None;
+            }
+            if parameter_popup.is_none() || !ctx.input(|i| i.pointer.primary_down()) {
+                edit_history.parameter_gesture = None;
             }
             // The code viewer is read-only and uses the original JSON loaded by
             // Maker (including bundled official definitions), not reconstructed GLSL.
@@ -5223,12 +5643,14 @@ impl MakerUi {
 
     pub fn destroy(&mut self){self.painter.destroy();}
 }
-fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool){
+fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool, history: &mut EditHistory){
     let module=node.definition();
     if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
     if exploration {ui.small(maker_text("maker.interface4.12", "Test exploration: expanded numeric range (3×), Shift for fine adjustment."));}
     for p in &module.parameters {
         let Some(value)=node.parameters.get_mut(&p.id) else {continue};
+        let before = value.clone();
+        let mut merge = false;
         match p.ty.as_str(){
             "choice"=>{
                 let mut selected=value.as_f64().unwrap_or(0.0) as usize;
@@ -5286,7 +5708,10 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 } else {
                     ui.ctx().data_mut(|d|d.remove::<(f32,f32,bool)>(state_id));
                 }
-                if (next-previous).abs()>f32::EPSILON {*value=serde_json::json!(next);}
+                if (next-previous).abs()>f32::EPSILON {
+                    *value=serde_json::json!(next);
+                    merge = response.dragged();
+                }
                 let fraction=((next-low)/(high-low).max(f32::EPSILON)).clamp(0.0,1.0);
                 let visuals=if response.dragged(){&ui.visuals().widgets.active}
                     else if response.hovered(){&ui.visuals().widgets.hovered}
@@ -5302,11 +5727,17 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                     if a.len()==3{
                         let mut rgb=[a[0].as_f64().unwrap_or(0.0) as f32,a[1].as_f64().unwrap_or(0.0) as f32,a[2].as_f64().unwrap_or(0.0) as f32];
                         ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
-                        if ui.color_edit_button_rgb(&mut rgb).changed(){*value=serde_json::json!(rgb);}
+                        if ui.color_edit_button_rgb(&mut rgb).changed(){
+                            *value=serde_json::json!(rgb);
+                            merge = ui.input(|i| i.pointer.primary_down() || i.pointer.button_released(egui::PointerButton::Primary));
+                        }
                     }
                 }
             }
             _=>{}
+        }
+        if before != *value {
+            history.record_parameter(node.id, &p.id, before, merge);
         }
     }
 }
@@ -5394,7 +5825,10 @@ fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     let ty = port.ty.as_str();
     let occupied = graph.input_connection(to, to_port).is_some();
     let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", name.as_ref()).replace("{1}", ty);
-    if occupied { hint.push_str(&maker_text("maker.interface4.25", "\nCurrently connected.")); }
+    if occupied {
+        hint.push_str(&maker_text("maker.interface4.25", "\nCurrently connected."));
+        hint.push_str(&runtime_text_or_factory_english("maker.wire.drag_hint"));
+    }
     if let Some((from, from_port)) = dragging.or(pending) {
         match graph.check_connection(from, from_port, to, to_port) {
             Ok(()) => hint.push_str(&maker_text("maker.interface4.26", "\nCompatible: connect here.")),
@@ -5725,6 +6159,132 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
 #[cfg(test)]
 mod callable_quality_regression {
     use super::*;
+    #[test]
+    fn edit_history_handles_moves_replacements_and_rejected_drops() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let module = "screenshaver.color.angular_wave_background";
+        let source = graph.add(module, [0.0; 2]).unwrap();
+        let replacement = graph.add(module, [0.0; 2]).unwrap();
+        let former_target = graph.add(module, [0.0; 2]).unwrap();
+        let target = graph.nodes.iter().find(|n| n.definition().terminal).unwrap().id;
+        let mut history = EditHistory::default();
+        let first = Connection { from: source, from_port: 0, to: former_target, to_port: 0 };
+        let occupied = Connection { from: replacement, from_port: 0, to: target, to_port: 0 };
+        assert!(commit_wire(&mut graph, &mut history, None, first).unwrap());
+        assert!(commit_wire(&mut graph, &mut history, None, occupied).unwrap());
+
+        let snapshot = WireSnapshot::capture(&graph);
+        let invalid = Connection { to: source, ..first };
+        assert!(commit_wire(&mut graph, &mut history, Some(first), invalid).is_err());
+        assert!(snapshot.matches(&graph));
+        assert!(!commit_wire(&mut graph, &mut history, Some(first), first).unwrap());
+        assert_eq!(history.undo.len(), 2);
+
+        let moved = Connection { to: target, ..first };
+        assert!(commit_wire(&mut graph, &mut history, Some(first), moved).unwrap());
+        assert_eq!(graph.connections, vec![moved]);
+        graph.node_mut(source).unwrap().pos = [42.0, 18.0];
+        assert!(history.step(false, |_, state| { if let EditState::Wires(wires) = state { wires.exchange(&mut graph); } }).is_some());
+        assert_eq!(graph.connections, vec![first, occupied]);
+        assert_eq!(graph.node(source).unwrap().pos, [42.0, 18.0]);
+        assert!(history.step(true, |_, state| { if let EditState::Wires(wires) = state { wires.exchange(&mut graph); } }).is_some());
+        assert_eq!(graph.connections, vec![moved]);
+
+        assert!(history.step(false, |_, state| { if let EditState::Wires(wires) = state { wires.exchange(&mut graph); } }).is_some());
+        let rewired = Connection { from: replacement, ..first };
+        assert!(commit_wire(&mut graph, &mut history, Some(first), rewired).unwrap());
+        assert_eq!(graph.input_connection(former_target, 0), Some(rewired));
+        assert!(history.redo.is_empty());
+        let before = WireSnapshot::capture(&graph);
+        graph.disconnect_input(former_target, 0);
+        assert!(history.record_wires(before, &graph));
+        assert!(history.step(false, |_, state| { if let EditState::Wires(wires) = state { wires.exchange(&mut graph); } }).is_some());
+        assert_eq!(graph.input_connection(former_target, 0), Some(rewired));
+    }
+
+    #[test]
+    fn edit_history_steps_through_mixed_actions_in_order() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let module = "screenshaver.color.angular_wave_background";
+        let source = graph.add(module, [0.0; 2]).unwrap();
+        let orphan = graph.add(module, [0.0; 2]).unwrap();
+        let target = graph.nodes.iter().find(|node| node.definition().terminal).unwrap().id;
+        let wire = Connection { from: source, from_port: 0, to: target, to_port: 0 };
+        let mut history = EditHistory::default();
+        assert!(commit_wire(&mut graph, &mut history, None, wire).unwrap());
+        let before_remove = graph.clone();
+        assert_eq!(graph.remove_orphans(), vec![orphan]);
+        history.push(EditAction::RemoveOrphans, EditState::Graph { previous: before_remove, orphan_pending: false });
+        let mut pan = egui::vec2(100.0, 80.0);
+        history.push(EditAction::Center, EditState::Pan(egui::Vec2::ZERO));
+
+        let mut step = |redo| history.step(redo, |action, state| match state {
+            EditState::Wires(wires) => wires.exchange(&mut graph),
+            EditState::Graph { previous, .. } => exchange_graph_edit(&mut graph, previous, action),
+            EditState::Pan(previous) => std::mem::swap(previous, &mut pan),
+            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::Zoom(_) => unreachable!(),
+        });
+        assert_eq!(step(false), Some(EditAction::Center));
+        assert_eq!(step(false), Some(EditAction::RemoveOrphans));
+        assert_eq!(step(false), Some(EditAction::Wire));
+        assert_eq!(step(false), None);
+        assert_eq!(step(true), Some(EditAction::Wire));
+        assert_eq!(step(true), Some(EditAction::RemoveOrphans));
+        assert_eq!(step(true), Some(EditAction::Center));
+        assert_eq!(step(true), None);
+        assert_eq!(pan, egui::vec2(100.0, 80.0));
+        assert!(graph.node(orphan).is_none());
+        assert_eq!(graph.connections, vec![wire]);
+    }
+
+    #[test]
+    fn wheel_zoom_groups_steps_and_restores_view() {
+        let mut history = EditHistory::default();
+        let initial = ZoomView { scale: 1.0, pan: egui::vec2(20.0, -30.0), min: [-100.0; 2], max: [200.0; 2] };
+        let middle = ZoomView { scale: 1.2, pan: egui::vec2(12.0, -54.0), ..initial };
+        let final_view = ZoomView { scale: 1.44, pan: egui::vec2(4.0, -72.0), max: [300.0; 2], ..initial };
+        let now = Instant::now();
+        history.record_zoom(EditAction::Zoom, initial, Some(now));
+        history.record_zoom(EditAction::Zoom, middle, Some(now + std::time::Duration::from_millis(100)));
+        assert_eq!(history.undo.len(), 1);
+        let ZoomView { mut scale, mut pan, mut min, mut max } = final_view;
+        assert_eq!(history.step(false, |_, state| {
+            if let EditState::Zoom(view) = state { view.exchange(&mut scale, &mut pan, &mut min, &mut max); }
+        }), Some(EditAction::Zoom));
+        assert_eq!(ZoomView { scale, pan, min, max }, initial);
+        assert_eq!(history.step(true, |_, state| {
+            if let EditState::Zoom(view) = state { view.exchange(&mut scale, &mut pan, &mut min, &mut max); }
+        }), Some(EditAction::Zoom));
+        assert_eq!(ZoomView { scale, pan, min, max }, final_view);
+        history.record_zoom(EditAction::ZoomFit, final_view, None);
+        assert_eq!(history.undo.last().unwrap().0, EditAction::ZoomFit);
+    }
+
+    #[test]
+    fn parameter_gestures_share_history_with_other_edits() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let id = graph.add("screenshaver.color.angular_wave_background", [0.0; 2]).unwrap();
+        let mut history = EditHistory::default();
+        let first = graph.node_mut(id).unwrap().parameters.insert("speed".into(), serde_json::json!(2.0)).unwrap();
+        history.record_parameter(id, "speed", first.clone(), true);
+        let previous = graph.node_mut(id).unwrap().parameters.insert("speed".into(), serde_json::json!(3.0)).unwrap();
+        history.record_parameter(id, "speed", previous, true);
+        assert_eq!(history.undo.len(), 1);
+        history.push(EditAction::Center, EditState::Pan(egui::Vec2::ZERO));
+        let mut step = |redo| history.step(redo, |_, state| {
+            if let EditState::Parameter { node, parameter, previous } = state {
+                std::mem::swap(graph.node_mut(*node).unwrap().parameters.get_mut(parameter.as_str()).unwrap(), previous);
+            }
+        });
+        assert_eq!(step(false), Some(EditAction::Center));
+        assert_eq!(step(false), Some(EditAction::Parameter));
+        assert_eq!(graph.node(id).unwrap().parameters["speed"], first);
+        assert_eq!(history.redo.last().unwrap().0, EditAction::Parameter);
+    }
+
     #[test]
     fn lit_fog_compiles_with_optional_shadow_field() {
         let _ = crate::maker_library::initialize();
