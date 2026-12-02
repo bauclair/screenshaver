@@ -2,6 +2,9 @@
 
 Screenshaver is distributed as source code and built locally on the target Linux system. The repository includes an installation script that detects the Linux distribution, installs the required build dependencies, installs Rust when necessary, builds Screenshaver, and installs the program.
 
+> [!NOTE]
+> Screenshaver is currently **beta software**. Stable is the recommended beta channel. Nightly includes development changes that may still be undergoing testing. Desktop integration depends on your Linux session.
+
 ## Supported systems
 
 The installer currently supports:
@@ -45,16 +48,24 @@ nix-shell -p git
 
 The automated installer handles the remaining build dependencies on supported conventional Linux distributions. On NixOS, it uses the repository's Nix flake.
 
-## 1. Clone the public GitHub repository
+## 1. Get the source
 
-Choose a directory in which to keep the source code, then clone the repository.
+Choose a channel or a specific release.
+
+| Source | Use it for | Download |
+| --- | --- | --- |
+| Stable | The recommended beta channel | [Stable source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/stable.zip) |
+| Nightly | Current development changes | [Nightly source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/nightly.zip) |
+| Public Beta 1 | A fixed release you can reinstall later | [v0.5.7-beta.1 release](https://github.com/bauclair/screenshaver/releases/tag/v0.5.7-beta.1) |
+
+To clone Stable with Git:
 
 ```bash
-git clone https://github.com/<repository-owner>/screenshaver.git
+git clone --branch stable https://github.com/bauclair/screenshaver.git
 cd screenshaver
 ```
 
-Replace `<repository-owner>` with the GitHub account or organization that owns the public Screenshaver repository.
+Use `--branch nightly` to clone Nightly or `--branch v0.5.7-beta.1` to check out that exact release. If you download a ZIP, extract the complete archive and open its top-level directory before running the installer.
 
 HTTPS cloning does not require a GitHub account or SSH key for a public repository.
 
@@ -72,7 +83,7 @@ You can also display its command-line options:
 ./scripts/install-linux.sh --help
 ```
 
-If the script is not executable after cloning, restore its executable permission:
+If the scripts are not executable after cloning or extracting an archive, restore their executable permissions:
 
 ```bash
 chmod +x scripts/install-linux.sh scripts/uninstall-linux.sh
@@ -88,13 +99,13 @@ Run the installer as your normal user:
 
 Do **not** run the entire script with `sudo`. On conventional Linux distributions, the installer requests `sudo` only when it needs to install system packages or copy files under `/usr/local`. Rust is installed for the current user rather than for the root account.
 
-For an unattended installation that accepts the installer's confirmation prompts:
+To skip the usual prompts for installing system packages or Rust:
 
 ```bash
 ./scripts/install-linux.sh --yes
 ```
 
-The `--yes` option answers the Screenshaver installer's prompts automatically. The operating system's package manager may still display messages or require authorization according to the system's configuration.
+The package manager may still require authorization, and the installer asks separately before editing APT source files.
 
 ## What the installer does
 
@@ -108,7 +119,7 @@ On Debian, Ubuntu, Fedora, Enterprise Linux, Arch Linux, openSUSE, Void Linux, a
 4. Builds Screenshaver in release mode with:
 
    ```bash
-   cargo build --release --locked
+   cargo build --release --locked --features libdecor-bridge
    ```
 
 5. Installs the executable as:
@@ -131,6 +142,10 @@ On Debian, Ubuntu, Fedora, Enterprise Linux, Arch Linux, openSUSE, Void Linux, a
 
 8. Refreshes the desktop application and icon caches when the corresponding utilities are available.
 9. Validates the desktop launcher and checks the installed executable for unresolved shared libraries.
+
+### Desktop integration
+
+The conventional installer detects the desktop and can install additional KDE Plasma, Xfce, or MATE components. GNOME requires the `gnome-extensions` command when the installer detects GNOME. If the installer reports an updated KDE QML module while Plasma is running, log out and back in before testing wallpaper activation. Successful installation alone does not verify that a shader appears on the lock screen or that secure locking works in the current session.
 
 ### CentOS, RHEL, Rocky Linux, and AlmaLinux
 
@@ -176,11 +191,15 @@ The installer invokes Nix with the `nix-command` and `flakes` experimental featu
 
 ## 4. Launch Screenshaver
 
-After a conventional Linux installation, launch Screenshaver from the desktop application menu or run:
+Launch Screenshaver from the desktop application menu or use one of these commands:
 
-```bash
-screenshaver
-```
+| Command | Opens |
+| --- | --- |
+| `screenshaver` | Screenshaver and its enabled desktop effects |
+| `screenshaver --effects` | Effects Manager |
+| `screenshaver --maker` | Maker |
+
+See the [Screenshaver and Maker User Manual (PDF)](https://github.com/bauclair/screenshaver/blob/main/docs/Screenshaver_and_Maker_User_Manual.pdf) for configuration and usage.
 
 The installed command should resolve to:
 
@@ -204,30 +223,20 @@ source "$HOME/.cargo/env"
 
 ## Updating Screenshaver
 
-Return to the cloned repository and download the latest source changes:
+Save your work and stop any running Screenshaver session with `screenshaver --stop`. If you cloned Stable or Nightly, check for local changes, update that branch, and rerun the installer:
 
 ```bash
 cd /path/to/screenshaver
+git status -sb
 git pull --ff-only
-```
-
-Then rerun the installer:
-
-```bash
 ./scripts/install-linux.sh
 ```
 
-The new release build replaces the previously installed Screenshaver executable, desktop launcher, and icons.
-
-Before updating, preserve any uncommitted changes in the repository. Check the working tree with:
-
-```bash
-git status
-```
+Preserve any local changes before pulling. If you installed from a fixed release tag or ZIP, get the newer release in a separate directory and run its installer there. On NixOS, if the installer reports a conflict with an existing profile entry, use `nix profile list` to identify Screenshaver and remove only that entry before rerunning the installer. Update a declarative NixOS installation through your NixOS configuration.
 
 ## Uninstalling Screenshaver
 
-From the cloned repository, run the uninstaller as your normal user:
+Stop Screenshaver with `screenshaver --stop`. On KDE Plasma, verify that your usual wallpaper and lock screen have been restored. From the complete source directory, run the uninstaller as your normal user:
 
 ```bash
 ./scripts/uninstall-linux.sh
@@ -245,7 +254,7 @@ On conventional Linux distributions, the uninstaller removes:
 - `/usr/local/share/applications/screenshaver.desktop`
 - Screenshaver icons under `/usr/local/share/icons/hicolor`
 
-On NixOS, it removes Screenshaver from the current user's Nix profile.
+It also cleans up applicable Screenshaver desktop-integration files. On NixOS, it removes Screenshaver from the current user's Nix profile. Remove a declarative system installation through your NixOS configuration.
 
 The uninstaller intentionally preserves:
 
@@ -264,9 +273,9 @@ These resources may have existed before Screenshaver was installed or may be req
 Developers who already have Rust and all required native development libraries can build Screenshaver without running the installer:
 
 ```bash
-git clone https://github.com/<repository-owner>/screenshaver.git
+git clone --branch stable https://github.com/bauclair/screenshaver.git
 cd screenshaver
-cargo build --release --locked
+cargo build --release --locked --features libdecor-bridge
 ```
 
 The resulting executable is:
@@ -281,7 +290,7 @@ Run it directly with:
 ./target/release/screenshaver
 ```
 
-This does not install the executable, desktop launcher, or icons under `/usr/local`.
+This builds the main executable only. The installer also provides the conventional desktop launcher, icons, and applicable desktop-integration components. On NixOS, use the flake installer for the packaged build.
 
 ## Troubleshooting
 
@@ -297,7 +306,7 @@ The script invokes `sudo` internally only when required.
 
 ### `Cargo.toml` was not found
 
-The installer must remain in the repository's `scripts` directory and must be run from a complete clone of the Screenshaver repository. Do not copy the script by itself into another directory.
+The installer must remain in the repository's `scripts` directory and needs a complete checkout or extracted source archive. Do not copy the script by itself into another directory.
 
 ### Rust was installed, but Cargo is unavailable
 
@@ -331,7 +340,7 @@ dnf repoquery --available libXScrnSaver-devel
 For openSUSE:
 
 ```bash
-zypper refresh
+sudo zypper refresh
 zypper search -s SDL2-devel
 zypper search -s SDL2_ttf-devel
 ```
