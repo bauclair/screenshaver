@@ -11,7 +11,7 @@ Categories=Graphics;
 Keywords=screensaver;shader;GLSL;Wayland;OpenGL;desktop;
 StartupNotify=false
 StartupWMClass=Screenshaver
-Actions=Start;Stop;Maker;
+Actions=Start;Stop;EffectsManager;Maker;
 
 [Desktop Action Start]
 Name=Start Screenshaver
@@ -21,7 +21,7 @@ Exec=screenshaver --start
 Name=Stop Screenshaver
 Exec=screenshaver --stop
 
-[Desktop Action Effects Manager]
+[Desktop Action EffectsManager]
 Name=Start Effects Manager
 Exec=screenshaver --effects
 
