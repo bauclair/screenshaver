@@ -661,6 +661,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.lighting.two_tone_gooch_shading" => (4096, 1),
         "screenshaver.lighting.anisotropic_microfacet_lighting" => (8192, 1),
         "screenshaver.lighting.birefringent_retardation_color" => (8192, 1),
+        "screenshaver.optics.projected_water_caustics" => (4096, 1),
         "screenshaver.fields.analytical_optical_caustic_field" => (262144, 1),
         "screenshaver.lighting.diffraction_grating_spectrum" => (65536, 1),
         "screenshaver.geometry.enneper_surface_mapping_3d" => (8192, 1),
@@ -5626,6 +5627,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
+            "screenshaver.optics.projected_water_caustics" => "maker.optics.projected_water_caustics",
             LIT_VOLUMETRIC_FOG => "maker.volumetrics.lit_fog",
             FRACTURED_DIELECTRIC => "maker.optics.fractured_dielectric",
             GRAVITATIONAL_BENDING => "maker.optics.gravitational_bending",

@@ -140,6 +140,7 @@ impl Library {
         ("dynamics/volume_preserving_flow_transformation_3d.smmod", include_str!("../assets/maker/modules/dynamics/volume_preserving_flow_transformation_3d.smmod")),
         ("dynamics/divergence_free_procedural_flow_field_2d.smmod", include_str!("../assets/maker/modules/dynamics/divergence_free_procedural_flow_field_2d.smmod")),
         ("optics/birefringent_retardation_color.smmod", include_str!("../assets/maker/modules/optics/birefringent_retardation_color.smmod")),
+        ("optics/projected_water_caustics.smmod", include_str!("../assets/maker/modules/optics/projected_water_caustics.smmod")),
         ("optics/analytical_optical_caustic_field.smmod", include_str!("../assets/maker/modules/optics/analytical_optical_caustic_field.smmod")),
         ("optics/diffraction_grating_spectrum.smmod", include_str!("../assets/maker/modules/optics/diffraction_grating_spectrum.smmod")),
         ("geometry/catastrophe_geometry_field.smmod", include_str!("../assets/maker/modules/geometry/catastrophe_geometry_field.smmod")),
