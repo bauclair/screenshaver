@@ -1,98 +1,45 @@
-For complete installation instructions, including cloning the repository from GitHub and installing on all supported Linux distributions, see **[INSTALL.md](INSTALL.md)**.
-
-For information on how to start your own collection of beautiful GL shaders from websites like https://shadertoy.com and https://isf.video,
-read **[Collecting_GL_Shaders_for_Screenshaver.md](Collecting_GL_Shaders_for_Screenshaver.md)**.
-
-> [!CAUTION]
-> Screenshaver is beta software. Configuration syntax, shader compatibility,
-> installation procedures, and command-line options may change before version 1.0.
-
 # Screenshaver
-<img width="128" height="128" alt="screenshaver" src="https://github.com/user-attachments/assets/9ecad862-dbc8-446c-a3e4-48be86738df8" />
 
-## *Screensavers, reinvented.*
+<img width="128" height="128" alt="Screenshaver logo" src="https://github.com/user-attachments/assets/9ecad862-dbc8-446c-a3e4-48be86738df8" />
 
-Screenshaver is a modern, ISF- and ShaderToy-compatible screensaver and wallpaper manager for Linux that brings GPU-accelerated procedural graphics to the desktop.
+Screenshaver brings real-time OpenGL shader effects to the Linux desktop. It runs native GLSL and compatible Shadertoy and ISF shaders as screensavers, live wallpaper, or animated windows.
 
-Rather than displaying static images or pre-rendered animations, Screenshaver renders visual effects in real time using OpenGL fragment shaders. Every frame is generated live by your GPU, creating an effectively limitless variety of animated imagery.
+> [!NOTE]
+> Screenshaver is currently **beta software**. The Stable channel is the recommended beta for most users. Features and compatibility may change before 1.0.
 
-## Why Screenshaver?
+## Screenshaver, Effects Manager, and Maker
 
-Screenshaver was created with a simple philosophy:
+| Tool | What it does | Launch |
+| --- | --- | --- |
+| **Screenshaver** | Runs shaders on the desktop, with idle activation for screensavers and optional rotation through effects. Desktop integration depends on your Linux session. | `screenshaver` |
+| **Effects Manager** | Organizes and previews shaders, assigns them to screensavers, wallpaper, or windows, and manages playlists. Tune rendering, textures, palettes, and post-processing per effect. | `screenshaver --effects` |
+| **Maker** | Builds shaders visually by wiring reusable modules. Adjust parameters in a live preview, explore compositions with Shader Discovery, save editable projects, and export GLSL. | `screenshaver --maker` |
 
-> A screensaver should be more than something that prevents screen burn-in.
-> It should be a living gallery of procedural art.
-> Wallpaper should be more than a static image.
+## Downloads
 
-Screenshaver is designed to make discovering, rendering, and sharing shader-based artwork easy while remaining highly configurable and friendly to both casual users and developers.
+| Channel | What you get | Links |
+| --- | --- | --- |
+| **Stable** | The recommended beta source. Choose the tagged release to install a fixed version. | [Public Beta 1](https://github.com/bauclair/screenshaver/releases/tag/v0.5.7-beta.1) · [Stable source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/stable.zip) |
+| **Nightly** | The latest development source, which may include changes still being tested. | [Nightly branch](https://github.com/bauclair/screenshaver/tree/nightly) · [Nightly source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/nightly.zip) |
 
-## Features
+## Install on Linux
 
-- ISF- and ShaderToy-compatible shader rendering
-- Automatic GLSL preprocessing and compatibility pipeline
-- Native Wayland support
-- Full-screen GPU-accelerated rendering
-- Configurable idle activation
-- Automatic exit on mouse or keyboard activity
-- Deterministic procedural texture generation
-- Multiple built-in texture families
-- Multiple color palettes
-- Shader-specific texture overrides
-- Extensive runtime logging
-- Developer-friendly command-line tools
-- Designed specifically for Linux
+With Git installed, clone the Stable branch, review the installer, and run it as your regular user. Use `--branch nightly` for the development channel or `--branch v0.5.7-beta.1` for Public Beta 1.
 
-## Procedural Textures
+```bash
+git clone --branch stable https://github.com/bauclair/screenshaver.git
+cd screenshaver
+less scripts/install-linux.sh
+./scripts/install-linux.sh
+```
 
-Many shaders require texture inputs.
+After installation, launch Screenshaver from your application menu or use the commands above. See the [installation guide](INSTALL.md) for supported distributions, NixOS, manual builds, updates, and removal.
 
-Instead of relying on external image files, Screenshaver can generate textures procedurally at runtime.
+## Documentation
 
-Current texture families include:
+- **Screenshaver and Maker User Manual (PDF)** · [View on GitHub](https://github.com/bauclair/screenshaver/blob/main/docs/Screenshaver_and_Maker_User_Manual.pdf) · [Download PDF](https://raw.githubusercontent.com/bauclair/screenshaver/main/docs/Screenshaver_and_Maker_User_Manual.pdf)
+- [Collecting Third-Party Shaders for Screenshaver](Collecting_GL_Shaders_for_Screenshaver.md)
 
-- Bricks
-- Cells
-- Clouds
-- Hexagons
-- Facets
-- Marble
-- Mesh
-- Noise
-- Radial
+For bug reports and feature requests, email [screenshaver@proton.me](mailto:screenshaver@proton.me). For a bug report, include the Screenshaver version, Linux distribution, desktop environment, and steps to reproduce it.
 
-## Designed for Exploration
-
-Screenshaver is intended to be enjoyable outside of normal screensaver use.
-
-Built-in preview commands allow users to experiment with procedural textures, palettes, and shaders, making it easy to discover interesting combinations before using them as part of a screensaver configuration.
-
-## Open Source
-
-Screenshaver is an open-source project built in Rust.
-
-The project emphasizes:
-
-- clean architecture
-- deterministic rendering
-- modular design
-- high performance
-- maintainable code
-- extensive documentation
-
-## Status
-
-Screenshaver is currently under active development.
-
-Features, command-line options, configuration syntax, and procedural texture algorithms may evolve before the first stable release.
-
-## Contributing
-
-Bug reports, feature requests, testing, and pull requests are always welcome.
-
-Community feedback plays an important role in helping Screenshaver grow into the best procedural screensaver and dynamic wallpaper manager available for Linux.
-Please send all Screenshaver bug reports and feature requests to screenshaver@proton.me.
-
----
-
-**Screenshaver** -- It's not your parents' screensaver. And your wallpaper has never been more alive.
-
+Screenshaver is open source under the [GNU General Public License v3](LICENSE).
