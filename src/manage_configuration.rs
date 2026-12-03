@@ -62,7 +62,6 @@ pub struct ConfigurationUpdates {
     // Independent Windowshader startup toggle (TOML, not SQLite).
     pub windowshader_enabled: bool,
 
-    pub mymemory_email: String,
 
     pub notifications: bool,
 
@@ -131,7 +130,6 @@ impl ConfigurationUpdates {
             windowshader_enabled:
                 config.windowshader_enabled,
 
-            mymemory_email: config.mymemory_email.clone().unwrap_or_default(),
 
             notifications:
                 config.wallpaper.notifications,
@@ -205,8 +203,6 @@ pub struct AppDefaults {
     pub subtitle_placement: String,
     pub wallpaper_notifications: bool,
     pub lyrics_enabled: bool,
-    pub translate_lyrics: Option<String>,
-    pub show_original_lyrics: bool,
     pub rendered_fps: i64,
     pub anti_aliasing: String,
     pub dithering: String,
@@ -260,7 +256,7 @@ pub fn load_app_defaults() -> Result<AppDefaults, String> {
                  anti_aliasing,
                  dithering,
                  color_precision,
-                 render_scale, translate_lyrics, show_original_lyrics
+                 render_scale
              FROM app_defaults
              WHERE defaults_id = 1",
             [],
@@ -287,8 +283,6 @@ pub fn load_app_defaults() -> Result<AppDefaults, String> {
                             row.get(8)?,
                         render_scale:
                             row.get(9)?,
-                        translate_lyrics: row.get(10)?,
-                        show_original_lyrics: row.get::<_, i64>(11)? != 0,
                     }
                 )
             },
@@ -593,9 +587,7 @@ pub fn save_app_defaults(
                      anti_aliasing = ?7,
                      dithering = ?8,
                      color_precision = ?9,
-                     render_scale = ?10,
-                     translate_lyrics = ?11,
-                     show_original_lyrics = ?12
+                     render_scale = ?10
                  WHERE defaults_id = 1",
                 rusqlite::params![
                     defaults.show_splash,
@@ -608,8 +600,6 @@ pub fn save_app_defaults(
                     defaults.dithering,
                     defaults.color_precision,
                     defaults.render_scale,
-                    defaults.translate_lyrics,
-                    defaults.show_original_lyrics,
                 ],
             )
             .map_err(
@@ -1627,16 +1617,6 @@ pub fn save_configuration(
     {
         let windowshader = section_table_mut(&mut document, "windowshader")?;
         windowshader["enabled"] = value(updates.windowshader_enabled);
-    }
-
-    let email = updates.mymemory_email.trim();
-    if !email.is_empty() || document.get("lyrics").is_some() {
-        let lyrics = section_table_mut(&mut document, "lyrics")?;
-        if email.is_empty() {
-            lyrics.remove("mymemory_email");
-        } else {
-            lyrics["mymemory_email"] = value(email);
-        }
     }
 
     save_document(

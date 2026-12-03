@@ -79,11 +79,6 @@ struct DebugSection {
 }
 
 
-#[derive(Debug, Default, Deserialize)]
-struct LyricsSection {
-    mymemory_email: Option<String>,
-}
-
 #[derive(Debug, Deserialize)]
 struct RawToml {
 
@@ -97,9 +92,6 @@ struct RawToml {
     locking: LockingSection,
 
     debug: DebugSection,
-
-    #[serde(default)]
-    lyrics: LyricsSection,
 
 }
 
@@ -1065,13 +1057,6 @@ pub struct Config {
 
     pub locale: String,
 
-    // None means translation is disabled; no caching is performed.
-    pub translate_lyrics: Option<String>,
-
-    pub show_original_lyrics: bool,
-
-    pub mymemory_email: Option<String>,
-
     pub debug_log: bool,
 
     pub log_level: u8,
@@ -1150,7 +1135,6 @@ pub fn load_config(
         crate::manage_configuration::load_app_defaults()?;
     let language_connection = crate::open_database::open()?;
     let locale = crate::language_preferences::interface_locale(&language_connection)?;
-    let (translate_lyrics, show_original_lyrics) = crate::language_preferences::lyrics(&language_connection)?;
     drop(language_connection);
 
 
@@ -1630,9 +1614,6 @@ pub fn load_config(
                 raw.locking.screen_lock_enabled,
 
             locale,
-            translate_lyrics,
-            show_original_lyrics,
-            mymemory_email: raw.lyrics.mymemory_email,
 
             debug_log:
                 raw.debug.debug_log,
@@ -1676,16 +1657,6 @@ pub fn load_config(
             format!(
                 "[CONFIG] app_defaults.locale = {}",
                 config.locale,
-            ),
-
-            format!(
-                "[CONFIG] app_defaults.translate_lyrics = {}",
-                config.translate_lyrics.as_deref().unwrap_or("disabled"),
-            ),
-
-            format!(
-                "[CONFIG] app_defaults.show_original_lyrics = {}",
-                config.show_original_lyrics,
             ),
 
             format!(

@@ -334,9 +334,6 @@ pub struct ControlConfiguration {
     pub windowshader_enabled: bool,
     pub notifications: bool,
     pub lyrics_enabled: bool,
-    pub translate_lyrics: Option<String>,
-    pub show_original_lyrics: bool,
-    pub mymemory_email: String,
     pub wallpaper_display_format:
         crate::manage_configuration::WallpaperDisplayFormat,
     pub windowshader_display: String,
@@ -467,9 +464,6 @@ impl ControlConfiguration {
             windowshader_global_palette: target_palette(windowshader_defaults.as_ref(), "random".to_string()),
             notifications: app_defaults.as_ref().map(|d| d.wallpaper_notifications).unwrap_or(config.wallpaper.notifications),
             lyrics_enabled: app_defaults.as_ref().map(|d| d.lyrics_enabled).unwrap_or(config.lyrics_enabled),
-            translate_lyrics: app_defaults.as_ref().map(|d| d.translate_lyrics.clone()).unwrap_or_else(|| config.translate_lyrics.clone()),
-            show_original_lyrics: app_defaults.as_ref().map(|d| d.show_original_lyrics).unwrap_or(config.show_original_lyrics),
-            mymemory_email: config.mymemory_email.clone().unwrap_or_default(),
             // Legacy presentation compatibility until the independent target editor lands.
             // Schema v004 no longer stores this field in app_defaults.
             wallpaper_display_format: config.wallpaper_display_format,
