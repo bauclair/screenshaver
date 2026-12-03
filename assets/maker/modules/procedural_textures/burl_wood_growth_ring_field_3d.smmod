@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.procedural_textures.burl_wood_growth_ring_field_3d",
+  "name": "Burl Wood Growth Ring Field 3D",
+  "category": "Procedural Textures",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#657C37",
+  "terminal": false,
+  "description": "Creates concentric wood growth rings, two knot eyes and fine longitudinal grain in 3D.",
+  "uses": "Sample at a 3D hit position and colorize Ring Bands. Use Knot Mask to darken knots and Grain Direction for anisotropic lighting.",
+  "notes": "The trunk follows local Z. Scale, ring frequency, and knot strength control the grain. The pattern stays fixed in the supplied coordinates.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.18)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Grain Height",
+      "type": "float"
+    },
+    {
+      "id": "bands",
+      "name": "Ring Bands",
+      "type": "float"
+    },
+    {
+      "id": "knots",
+      "name": "Knot Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "grain_direction",
+      "name": "Grain Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 1.4,
+      "min": 0.1,
+      "max": 12
+    },
+    {
+      "id": "frequency",
+      "name": "Ring Frequency",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 28
+    },
+    {
+      "id": "knot_strength",
+      "name": "Knot Strength",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "grain_strength",
+      "name": "Fine Grain",
+      "type": "float",
+      "default": 0.32,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "struct MakerBurlWood { float height; float bands; float knots; vec3 grain_direction; };\n\nMakerBurlWood maker_burl_wood(vec3 position, float scale, float frequency, float knot_strength, float grain_strength) {\n    vec3 p = position*max(scale,0.001);\n    vec2 center = 0.16*vec2(sin(0.71*p.z),sin(1.06*p.z+1.3));\n    vec2 drift = 0.16*vec2(0.71*cos(0.71*p.z),1.06*cos(1.06*p.z+1.3));\n    vec2 q = p.xy-center;\n\n    vec2 eye_a = vec2(-0.58,0.27)+vec2(0.10,-0.04)*p.z;\n    vec2 eye_b = vec2(0.54,-0.34)+vec2(-0.08,0.06)*p.z;\n    vec2 a = (q-eye_a)*vec2(1.0,1.45);\n    vec2 b = (q-eye_b)*vec2(1.4,1.0);\n    float wa = exp(-2.3*dot(a,a)-0.29*pow(p.z-0.55,2.0));\n    float wb = exp(-2.9*dot(b,b)-0.36*pow(p.z+0.72,2.0));\n    float knot = clamp(knot_strength,0.0,1.0);\n    float ka = 0.9*knot*wa;\n    float kb = 0.9*knot*wb;\n    float radius = length(q*vec2(1.0,1.19));\n    radius = mix(radius,0.44+length(a),ka);\n    radius = mix(radius,0.63+length(b),kb);\n    radius += 0.026*sin(dot(p,vec3(5.8,3.7,0.73))) + 0.010*sin(dot(p,vec3(12.2,-9.4,1.17)));\n    float rings = 0.5+0.5*cos(6.2831853*max(frequency,0.001)*radius);\n    float latewood = smoothstep(0.46,0.92,rings);\n    float fibers = sin(dot(q,vec2(68,41))+2.1*sin(dot(p,vec3(8,-6,0.9)))) *\n                   sin(dot(q,vec2(-28,54))+0.8*sin(p.z*0.65));\n    float bands = clamp(0.18+0.68*latewood+0.17*grain_strength*fibers,0.0,1.0);\n    float mask = clamp(knot*(wa*wa+wb*wb),0.0,1.0);\n    float height = clamp(0.19+0.70*bands-0.19*mask,0.0,1.0);\n    vec3 direction = normalize(vec3(drift+ka*vec2(0.1,-0.04)+kb*vec2(-0.08,0.06),1.0));\n    return MakerBurlWood(height,bands,mask,direction);\n}\n",
+  "glsl_outputs": {
+    "height": "maker_burl_wood({position},{scale},{frequency},{knot_strength},{grain_strength}).height",
+    "bands": "maker_burl_wood({position},{scale},{frequency},{knot_strength},{grain_strength}).bands",
+    "knots": "maker_burl_wood({position},{scale},{frequency},{knot_strength},{grain_strength}).knots",
+    "grain_direction": "maker_burl_wood({position},{scale},{frequency},{knot_strength},{grain_strength}).grain_direction"
+  }
+}

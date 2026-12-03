@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.curve_stitching_field_3d",
+  "name": "Curve Stitching Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Connects two curved rails with a family of tubular stitches in 3D.",
+  "uses": "Connect Field 3D to SDF Ray March. Colorize Stitch Progress to show the ordering of the threads.",
+  "notes": "The bend vectors offset the quadratic control points. Pairing values at or above 0.5 reverse Rail B. At most 48 capsules; overlapping tubes use the minimum distance.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec3",
+      "name": "Position",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "a_start",
+      "type": "vec3",
+      "name": "Rail A Start",
+      "default": "vec3(-0.65,-0.58,-0.48)"
+    },
+    {
+      "id": "a_end",
+      "type": "vec3",
+      "name": "Rail A End",
+      "default": "vec3(-0.65,0.58,0.48)"
+    },
+    {
+      "id": "a_bend",
+      "type": "vec3",
+      "name": "Rail A Bend",
+      "default": "vec3(-0.25,0.0,0.15)"
+    },
+    {
+      "id": "b_start",
+      "type": "vec3",
+      "name": "Rail B Start",
+      "default": "vec3(0.65,-0.58,0.48)"
+    },
+    {
+      "id": "b_end",
+      "type": "vec3",
+      "name": "Rail B End",
+      "default": "vec3(0.65,0.58,-0.48)"
+    },
+    {
+      "id": "b_bend",
+      "type": "vec3",
+      "name": "Rail B Bend",
+      "default": "vec3(0.25,0.0,-0.15)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "type": "float",
+      "name": "Tube Distance",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "name": "Stitch Progress"
+    },
+    {
+      "id": "along",
+      "type": "float",
+      "name": "Along Stitch"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Interior Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "type": "float",
+      "name": "Stitch Count",
+      "default": 22,
+      "min": 2,
+      "max": 48
+    },
+    {
+      "id": "reverse_b",
+      "type": "float",
+      "name": "Reverse Rail B (0 or 1)",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "spacing",
+      "type": "float",
+      "name": "Rail B Spacing Exponent",
+      "default": 1,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "tube_radius",
+      "type": "float",
+      "name": "Tube Radius",
+      "default": 0.015,
+      "min": 0.001,
+      "max": 0.15
+    }
+  ],
+  "helpers": "struct MakerSpatialStitches { float distance; float progress; float along; float mask; };\n\nvec3 maker_stitch_rail_3d(vec3 a, vec3 control, vec3 b, float t) {\n    return mix(mix(a,control,t),mix(control,b,t),t);\n}\n\nMakerSpatialStitches maker_spatial_stitches(vec3 position, vec3 a_start, vec3 a_end, vec3 a_bend,\n        vec3 b_start, vec3 b_end, vec3 b_bend, float count, float reverse_b,\n        float spacing, float tube_radius) {\n    int n = int(clamp(round(count),2.0,48.0));\n    vec3 a_control = (a_start+a_end)*0.5+a_bend;\n    vec3 b_control = (b_start+b_end)*0.5+b_bend;\n    float exponent = clamp(spacing,0.25,4.0);\n    float best = 1e30;\n    float progress = 0.0;\n    float along = 0.0;\n    for (int i=0; i<n; ++i) {\n        float t = float(i)/float(n-1);\n        float u = pow(reverse_b >= 0.5 ? 1.0-t : t,exponent);\n        vec3 a = maker_stitch_rail_3d(a_start,a_control,a_end,t);\n        vec3 b = maker_stitch_rail_3d(b_start,b_control,b_end,u);\n        vec3 d = b-a;\n        float along_stitch = clamp(dot(position-a,d)/max(dot(d,d),1e-12),0.0,1.0);\n        vec3 residual = position-a-along_stitch*d;\n        float squared = dot(residual,residual);\n        if (squared < best) {\n            best = squared;\n            progress = t;\n            along = along_stitch;\n        }\n    }\n    float distance = sqrt(best)-max(tube_radius,0.0001);\n    return MakerSpatialStitches(distance,progress,along,step(distance,0.0));\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).distance",
+    "progress": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).progress",
+    "along": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).along",
+    "mask": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).mask"
+  }
+}

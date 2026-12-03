@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.pursuit_polygon_stack_3d",
+  "name": "Pursuit Polygon Stack 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Stacks successive pursuit polygons in 3D and optionally joins matching vertices with tubular struts.",
+  "uses": "Connect Field 3D to SDF Ray March. Animate Rotation or Pursuit Fraction for a rotating cage, and colorize Layer Progress for depth bands.",
+  "notes": "Each new vertex moves a fraction toward its next neighbor in the preceding polygon. Negative fractions reverse the direction. Layers are centered along Z. Struts use the same radius as the rings.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec3",
+      "name": "Position",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "center",
+      "type": "vec3",
+      "name": "Center",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "rotation",
+      "type": "float",
+      "name": "Rotation (Radians)",
+      "default": "u_time * 0.25",
+      "semantic_role": "angle"
+    },
+    {
+      "id": "pursuit",
+      "type": "float",
+      "name": "Pursuit Fraction",
+      "default": "0.18"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "type": "float",
+      "name": "Tube Distance",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "layer",
+      "type": "float",
+      "name": "Layer Progress"
+    },
+    {
+      "id": "strut",
+      "type": "float",
+      "name": "Nearest Strut Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Interior Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "sides",
+      "type": "float",
+      "name": "Polygon Sides",
+      "default": 5,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "layers",
+      "type": "float",
+      "name": "Layer Count",
+      "default": 8,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "name": "Base Radius",
+      "default": 0.75,
+      "min": 0.02,
+      "max": 3
+    },
+    {
+      "id": "spacing",
+      "type": "float",
+      "name": "Layer Spacing",
+      "default": 0.16,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "connect",
+      "type": "float",
+      "name": "Connect Layers (0 or 1)",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tube_radius",
+      "type": "float",
+      "name": "Tube Radius",
+      "default": 0.015,
+      "min": 0.001,
+      "max": 0.15
+    }
+  ],
+  "helpers": "struct MakerPursuitStack { float distance; float layer; float strut; float mask; };\n\nvec2 maker_pursuit_turn(vec2 p, vec2 rotation) {\n    return vec2(p.x*rotation.x-p.y*rotation.y,p.x*rotation.y+p.y*rotation.x);\n}\n\nvec2 maker_pursuit_segment(vec3 p, vec3 a, vec3 b) {\n    vec3 line = b-a;\n    float fraction = clamp(dot(p-a,line)/max(dot(line,line),1e-12),0.0,1.0);\n    vec3 residual = p-a-line*fraction;\n    return vec2(dot(residual,residual),fraction);\n}\n\nMakerPursuitStack maker_pursuit_stack(vec3 position, vec3 center, float rotation, float pursuit,\n        float sides, float layers, float radius, float spacing, float connect, float tube_radius) {\n    int vertex_count = int(clamp(round(sides),3.0,12.0));\n    int layer_count = int(clamp(round(layers),1.0,12.0));\n    float sector = 6.28318530718/float(vertex_count);\n    vec2 turn = vec2(cos(sector),sin(sector));\n    float t = clamp(abs(pursuit),0.0,1.0);\n    vec2 pursuit_step = mix(vec2(1,0),vec2(turn.x,pursuit < 0.0 ? -turn.y : turn.y),t);\n    vec2 first = max(radius,0.001)*vec2(cos(rotation),sin(rotation));\n    float dz = max(spacing,0.001);\n    float best = 1e30;\n    float layer_index = 0.0;\n    float strut = 0.0;\n    vec3 p = position-center;\n    float z = -0.5*float(layer_count-1)*dz;\n\n    for (int layer=0; layer<layer_count; ++layer) {\n        // Every segment from this layer lies between z and upper_z.\n        bool connect_up = connect >= 0.5 && layer+1 < layer_count;\n        float upper_z = z+(connect_up ? dz : 0.0);\n        float axial_gap = max(max(z-p.z,p.z-upper_z),0.0);\n        if (axial_gap*axial_gap < best) {\n            vec2 current = first;\n            for (int vertex=0; vertex<vertex_count; ++vertex) {\n                vec2 next = maker_pursuit_turn(current,turn);\n                if (vertex+1 == vertex_count) next = first;\n                vec3 a = vec3(current,z);\n                vec2 edge = maker_pursuit_segment(p,a,vec3(next,z));\n                if (edge.x < best) {\n                    best = edge.x;\n                    layer_index = float(layer);\n                    strut = 0.0;\n                }\n                if (connect_up) {\n                    vec3 b = vec3(maker_pursuit_turn(current,pursuit_step),upper_z);\n                    vec2 connector = maker_pursuit_segment(p,a,b);\n                    if (connector.x < best) {\n                        best = connector.x;\n                        layer_index = float(layer)+connector.y;\n                        strut = 1.0;\n                    }\n                }\n                current = next;\n            }\n        }\n        first = maker_pursuit_turn(first,pursuit_step);\n        z += dz;\n    }\n    float distance = sqrt(best)-max(tube_radius,0.0001);\n    return MakerPursuitStack(distance,layer_index/max(float(layer_count-1),1.0),strut,step(distance,0.0));\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).distance",
+    "layer": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).layer",
+    "strut": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).strut",
+    "mask": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).mask"
+  }
+}
