@@ -2301,28 +2301,6 @@ fn draw_lyrics(
     .on_hover_text(
         crate::manage_localization::runtime_text("lyrics.display_help")
     );
-    ui.horizontal(|ui| {
-        ui.label(crate::manage_localization::runtime_text_or_factory_english("lyrics.mymemory_email"));
-        ui.add(egui::TextEdit::singleline(&mut configuration.mymemory_email).desired_width(240.0))
-            .on_hover_text(crate::manage_localization::runtime_text_or_factory_english("lyrics.mymemory_email.help"));
-    });
-    match crate::open_database::open().map_err(|e| e.to_string()).and_then(|db| crate::language_preferences::translation_choices(&db)) {
-        Ok(choices) => {
-            let none = crate::manage_localization::runtime_text("lyrics.no_translation");
-            let selected = configuration.translate_lyrics.as_ref().and_then(|code| choices.iter().find(|(c, _)| c == code)).map(|(_, name)| name.clone()).unwrap_or_else(|| none.clone());
-            ui.add_enabled_ui(configuration.lyrics_enabled, |ui| {
-                ui.label(crate::manage_localization::runtime_text("lyrics.translation_language"));
-                egui::ComboBox::from_id_source("lyrics_translation_language").selected_text(selected).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut configuration.translate_lyrics, None, none);
-                    for (code, name) in choices {
-                        ui.selectable_value(&mut configuration.translate_lyrics, Some(code), name);
-                    }
-                });
-                ui.add_enabled(configuration.translate_lyrics.is_some(), egui::Checkbox::new(&mut configuration.show_original_lyrics, crate::manage_localization::runtime_text("lyrics.show_original")));
-            });
-        }
-        Err(error) => { ui.label(error); }
-    }
 }
 
 

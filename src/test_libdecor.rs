@@ -617,11 +617,10 @@ mod rust_gl_diagnostic {
                         // Destroy the previous texture/program before creating a new one.
                         r.lyrics_overlay.take();
                         r.lyrics_overlay_state = None;
-                        let constructed = crate::construct_text_overlay::construct_lyrics_panel_bilingual_with_navigation(
+                        let constructed = crate::construct_text_overlay::construct_lyrics_panel_with_navigation(
                             lyrics.previous.as_deref(),
                             lyrics.current.as_deref(),
                             lyrics.next.as_deref(),
-                            lyrics.secondary_current.as_deref(),
                             width as u32, height as u32,
                             lyrics.can_go_previous, lyrics.can_go_next,
                         );

@@ -8,13 +8,6 @@ pub fn interface_locale(connection: &Connection) -> Result<String, String> {
     ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.unable_to_load_interface_language_error"), &[("error", &e.to_string())]))
 }
 
-pub fn lyrics(connection: &Connection) -> Result<(Option<String>, bool), String> {
-    connection.query_row(
-        "SELECT (SELECT language_code FROM translation_languages WHERE language_code = a.translate_lyrics AND enabled = 1), show_original_lyrics FROM app_defaults a WHERE defaults_id = 1",
-        [], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-    ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.unable_to_load_lyrics_preferences_error"), &[("error", &e.to_string())]))
-}
-
 fn enabled_locales(connection: &Connection) -> Result<Vec<String>, String> {
     let mut stmt = connection.prepare("SELECT locale FROM languages WHERE enabled = 1 ORDER BY locale").map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0)).map_err(|e| e.to_string())?;
@@ -70,29 +63,6 @@ mod tests {
             assert_eq!(choose_locale(&[input.into()], &locales), expected);
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct TranslationMapping {
-    pub mymemory: String,
-    pub google: String,
-}
-
-pub fn translation_mapping(connection: &Connection, code: &str) -> Result<TranslationMapping, String> {
-    connection.query_row(
-        "SELECT m.provider_language_code, g.provider_language_code FROM translation_languages l
-         JOIN translation_provider_languages m ON m.language_code = l.language_code AND m.provider_id = 'mymemory'
-         JOIN translation_provider_languages g ON g.language_code = l.language_code AND g.provider_id = 'google'
-         WHERE l.language_code = ?1 AND l.enabled = 1",
-        [code], |row| Ok(TranslationMapping { mymemory: row.get(0)?, google: row.get(1)? }),
-    ).map_err(|e| crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("language.preferences.no_enabled_translation_mapping_for_code_error"), &[("code", code), ("error", &e.to_string())]))
-}
-
-/// Enabled lyrics destinations with mappings for both production providers.
-pub fn translation_choices(connection: &Connection) -> Result<Vec<(String, String)>, String> {
-    let mut stmt = connection.prepare("SELECT l.language_code, l.english_name || ' / ' || l.native_name FROM translation_languages l WHERE l.enabled = 1 AND EXISTS (SELECT 1 FROM translation_provider_languages m WHERE m.language_code = l.language_code AND m.provider_id = 'mymemory') AND EXISTS (SELECT 1 FROM translation_provider_languages g WHERE g.language_code = l.language_code AND g.provider_id = 'google') ORDER BY l.english_name COLLATE NOCASE, l.language_code").map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
 /// Enabled interface languages, with language-independent bilingual names.

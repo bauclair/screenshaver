@@ -2934,11 +2934,10 @@ fn compose_target_frame_overlays(
                     );
     
             if needs_rebuild {
-                match crate::construct_text_overlay::construct_lyrics_panel_bilingual_with_navigation(
+                match crate::construct_text_overlay::construct_lyrics_panel_with_navigation(
                     lyrics_state.previous.as_deref(),
                     lyrics_state.current.as_deref(),
                     lyrics_state.next.as_deref(),
-                    lyrics_state.secondary_current.as_deref(),
                     target_width,
                     target_height,
                     lyrics_state.can_go_previous,
