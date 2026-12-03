@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.trochoidal_curve_accumulation_2d",
+  "name": "Trochoidal Curve Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Layers colored trochoids with different pen offsets, radii and orientations.",
+  "uses": "Connect Color to Output Color for animated rosettes. Use Line Mask to recolor or composite the strokes.",
+  "notes": "The rolling ratio is rounded to close each trace after one revolution. At most six layers and 96 segments per layer. RGB adds at overlaps.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "type": "vec2",
+      "name": "Center",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "rotation",
+      "type": "float",
+      "name": "Rotation (Radians)",
+      "default": "u_time * 0.18",
+      "semantic_role": "angle"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "type": "vec3",
+      "name": "Color",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "type": "float",
+      "name": "Base Radius",
+      "default": 0.62,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "ratio",
+      "type": "float",
+      "name": "Rolling Ratio",
+      "default": 5,
+      "min": 2,
+      "max": 8
+    },
+    {
+      "id": "outside",
+      "type": "float",
+      "name": "Roll Outside (0 or 1)",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "offset",
+      "type": "float",
+      "name": "Pen Offset",
+      "default": 0.86,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "offset_step",
+      "type": "float",
+      "name": "Pen Offset Step",
+      "default": 0.12,
+      "min": -0.4,
+      "max": 0.4
+    },
+    {
+      "id": "layers",
+      "type": "float",
+      "name": "Layer Count",
+      "default": 4,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "samples",
+      "type": "float",
+      "name": "Segments per Layer",
+      "default": 72,
+      "min": 32,
+      "max": 96
+    },
+    {
+      "id": "scale_step",
+      "type": "float",
+      "name": "Scale per Layer",
+      "default": 0.92,
+      "min": 0.5,
+      "max": 1.2
+    },
+    {
+      "id": "rotation_step",
+      "type": "float",
+      "name": "Rotation Step (Radians)",
+      "default": 0.21,
+      "min": -3.14,
+      "max": 3.14
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Line Half Width",
+      "default": 0.005,
+      "min": 0.0005,
+      "max": 0.08
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "name": "Edge Softness",
+      "default": 0.003,
+      "min": 0.0001,
+      "max": 0.04
+    },
+    {
+      "id": "hue",
+      "type": "float",
+      "name": "Hue Offset",
+      "default": 0.04,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "hue_step",
+      "type": "float",
+      "name": "Hue Step",
+      "default": 0.16,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "fade",
+      "type": "float",
+      "name": "Layer Fade",
+      "default": 0.88,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec2 maker_trochoid_product(vec2 a, vec2 b) {\n    return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);\n}\n\nvec4 maker_trochoid_accum(vec2 position, vec2 center, float rotation, float radius,\n        float ratio, float outside, float offset, float offset_step, float layers,\n        float samples, float scale_step, float rotation_step, float width, float softness,\n        float hue, float hue_step, float fade) {\n    float k = clamp(round(ratio),2.0,8.0);\n    int count = int(clamp(round(layers),1.0,6.0));\n    int segments = int(clamp(round(samples),32.0,96.0));\n    float dt = 6.28318530718/float(segments);\n    float sign_roll = outside >= 0.5 ? 1.0 : -1.0;\n    float spin = (1.0+sign_roll*k)*dt;\n    vec2 orbit_step = vec2(cos(dt),sin(dt));\n    vec2 wheel_step = vec2(cos(spin),sin(spin));\n    float best_scale = max(radius,0.001);\n    vec3 rgb = vec3(0);\n    float mask = 0.0;\n    float weight = 1.0;\n    for (int layer=0; layer<count; ++layer) {\n        float a = rotation+float(layer)*rotation_step;\n        vec2 p = maker_trochoid_product(position-center,vec2(cos(a),-sin(a)));\n        float r = best_scale/k;\n        float orbit_radius = best_scale+sign_roll*r;\n        float pen_radius = -sign_roll*r*clamp(offset+float(layer)*offset_step,0.0,2.5);\n        // The complete curve lies within these radial bounds.\n        float bound = width+max(softness,1e-5);\n        float radial = length(p);\n        float inner = orbit_radius*cos(0.5*dt)-abs(pen_radius)-bound;\n        float outer = orbit_radius+abs(pen_radius)+bound;\n        if (radial >= inner && radial <= outer) {\n            vec2 orbit = vec2(1,0), wheel = vec2(1,0);\n            vec2 first = vec2(orbit_radius+pen_radius,0);\n            vec2 previous = first;\n            float nearest = 1e30;\n            for (int s=1; s<=segments; ++s) {\n                orbit = maker_trochoid_product(orbit,orbit_step);\n                wheel = maker_trochoid_product(wheel,wheel_step);\n                vec2 point = s==segments ? first : orbit_radius*orbit+pen_radius*wheel;\n                vec2 delta = point-previous;\n                float t = clamp(dot(p-previous,delta)/max(dot(delta,delta),1e-12),0.0,1.0);\n                vec2 error = p-previous-t*delta;\n                nearest = min(nearest,dot(error,error));\n                previous = point;\n            }\n            float stroke = 1.0-smoothstep(width,bound,sqrt(nearest));\n            float h = hue+float(layer)*hue_step;\n            vec3 tint = clamp(abs(fract(vec3(h)+vec3(0,0.666667,0.333333))*6.0-3.0)-1.0,0.0,1.0);\n            rgb += weight*stroke*tint;\n            mask = max(mask,stroke);\n        }\n        best_scale *= clamp(scale_step,0.5,1.2);\n        weight *= clamp(fade,0.0,1.0);\n    }\n    return vec4(rgb,mask);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_trochoid_accum({position},{center},{rotation},{radius},{ratio},{outside},{offset},{offset_step},{layers},{samples},{scale_step},{rotation_step},{width},{softness},{hue},{hue_step},{fade}).rgb",
+    "mask": "maker_trochoid_accum({position},{center},{rotation},{radius},{ratio},{outside},{offset},{offset_step},{layers},{samples},{scale_step},{rotation_step},{width},{softness},{hue},{hue_step},{fade}).a"
+  }
+}
