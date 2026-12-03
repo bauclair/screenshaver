@@ -34,9 +34,6 @@ pub enum Command {
 
     TestMateLock,
 
-    TestLyricTranslation {
-        locale: String,
-    },
 
     TestLocalization,
     Localization { locale: String },
@@ -250,16 +247,6 @@ pub fn parse() -> Result<Command, String> {
         }
 
 
-        "--test-lyric-translation" => {
-            if args.len() != 2 {
-                return Err("--test-lyric-translation requires exactly one target locale (for example, fr-FR)".to_string());
-            }
-            let locale = args[1].trim();
-            if !valid_translation_locale(locale) {
-                return Err(format!("Invalid lyric translation locale: '{}'. Expected a language code such as fr or fr-FR.", locale));
-            }
-            Ok(Command::TestLyricTranslation { locale: locale.to_string() })
-        }
 
         "--localization" => {
             if args.len() != 2 || args[1].trim().is_empty() {
@@ -1060,10 +1047,6 @@ pub fn print_help() {
          \n\
              --test-lyrics\n\
                  Run the synchronized-lyrics development test and exit.\n\
-         \n\
-             --test-lyric-translation <LOCALE>\n\
-                 Translate synchronized lyrics from the playing MPRIS track.\n\
-                 Set SCREENSHAVER_M2M100_MODEL to test offline translation (see docs/LYRICS_OFFLINE_TEST.md).\n\
          \n\
              --localization <LOCALE>\n\
                  Persist the interface language and exit.\n\

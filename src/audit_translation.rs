@@ -2063,10 +2063,8 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             r#"--test-kde-wallpaper accepts at most one shader path"#,
             r#"--test-kde-wallpaper requires a valid shader path"#,
             r#"--test-libdecor accepts only the optional argument 'bridge'"#,
-            r#"--test-lyric-translation requires exactly one target locale (for example, fr-FR)"#,
             r#"--test-reverse-animation requires a valid shader filename or path"#,
             r#"--test-reverse-animation requires exactly one shader filename or path"#,
-            r#"Invalid lyric translation locale: '{}'. Expected a language code such as fr or fr-FR."#,
         ],
         Some("manage_screen_lock_mate.rs") => &[
             r#"Desktop renderers did not acknowledge pause before MATE screen lock"#,
@@ -2117,8 +2115,6 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
         ],
         Some("load_config.rs") => &[
             r#"[CONFIG] app_defaults.locale = {}"#,
-            r#"[CONFIG] app_defaults.show_original_lyrics = {}"#,
-            r#"[CONFIG] app_defaults.translate_lyrics = {}"#,
         ],
         Some("tray_icon_x11.rs") => &[
             // XEmbed diagnostic X window name, separate from tray text.
@@ -2356,7 +2352,7 @@ fn scan_file(
     // These modules, including the v004 reader used by schema reconstruction,
     // are reached only through explicit developer commands.
     if [
-        "test_lyric_translation.rs", "test_kde_wallpaper.rs",
+        "test_kde_wallpaper.rs",
         "test_lyrics.rs", "test_render_benchmark.rs", "test_schema_reconstruction.rs",
         "test_mate_lock.rs", "maker_palette.rs",
     ].iter().any(|name| path.ends_with(*name))
