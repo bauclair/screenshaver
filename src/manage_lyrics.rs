@@ -1582,34 +1582,62 @@ fn translate_production_lines_incrementally(
     }
 }
 
-// Shared across tracks and workers in this process. A date-form or invalid
-// Retry-After conservatively blocks the provider for the rest of the process.
+// Shared across tracks and workers in this process.
 static GOOGLE_COOLDOWN: Mutex<Option<Instant>> = Mutex::new(None);
 static MYMEMORY_COOLDOWN: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn provider_available(gate: &Mutex<Option<Instant>>) -> bool {
-    gate.lock().map(|until| until.map_or(true, |t| Instant::now() >= t)).unwrap_or(false)
+fn cooldown_remaining(gate: &Mutex<Option<Instant>>) -> Option<Duration> {
+    let deadline = *gate.lock().unwrap_or_else(|error| error.into_inner());
+    deadline.map(|time| time.saturating_duration_since(Instant::now()))
+        .filter(|remaining| !remaining.is_zero())
+}
+
+fn retry_after_delay(value: &str, now: std::time::SystemTime) -> Option<Duration> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+
+    let value = std::ffi::CString::new(value).ok()?;
+    let format = b"%a, %d %b %Y %H:%M:%S GMT\0";
+    // strptime fills a C tm from the NUL-terminated HTTP-date string.
+    // timegm interprets the result as UTC, independent of the local time zone.
+    let timestamp = unsafe {
+        let mut parsed: libc::tm = std::mem::zeroed();
+        let end = libc::strptime(value.as_ptr(), format.as_ptr().cast(), &mut parsed);
+        if end.is_null() || *end != 0 {
+            return None;
+        }
+        libc::timegm(&mut parsed)
+    };
+    let deadline = std::time::UNIX_EPOCH.checked_add(Duration::from_secs(timestamp.try_into().ok()?))?;
+    Some(deadline.duration_since(now).unwrap_or_default())
 }
 
 fn provider_status(response: &reqwest::blocking::Response, gate: &Mutex<Option<Instant>>) -> Result<(), String> {
     let status = response.status();
     if status.as_u16() == 429 || status.as_u16() == 503 {
-        let delay = match response.headers().get("retry-after") {
-            None => Duration::from_secs(900),
-            Some(value) => value.to_str().ok().and_then(|s| s.trim().parse::<u64>().ok())
-                .map(|n| Duration::from_secs(n.max(60)))
-                .unwrap_or(Duration::from_secs(365 * 24 * 3600)),
-        };
-        if let Ok(mut until) = gate.lock() {
-            *until = Instant::now().checked_add(delay).or_else(|| Instant::now().checked_add(Duration::from_secs(365 * 24 * 3600)));
-        }
+        let default_delay = Duration::from_secs(900);
+        let delay = response.headers().get("retry-after")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| retry_after_delay(value, std::time::SystemTime::now()))
+            .unwrap_or(default_delay)
+            .max(Duration::from_secs(60));
+        let now = Instant::now();
+        let deadline = now.checked_add(delay).unwrap_or(now + default_delay);
+        let mut current = gate.lock().unwrap_or_else(|error| error.into_inner());
+        let deadline = current.map_or(deadline, |existing| existing.max(deadline));
+        *current = Some(deadline);
+        return Err(format!("HTTP {status}; cooldown set for {}s", deadline.duration_since(now).as_secs()));
     }
     if status.is_success() { Ok(()) } else { Err(format!("HTTP {}", status)) }
 }
 
 fn translate_chunk(client: &reqwest::blocking::Client, source: &str, target: &crate::language_preferences::TranslationMapping, expected: usize, cancelled: &AtomicBool, detected_source: &mut Option<String>) -> Result<(String, String), String> {
     let mut errors = Vec::new();
-    if provider_available(&GOOGLE_COOLDOWN) {
+    if let Some(remaining) = cooldown_remaining(&GOOGLE_COOLDOWN) {
+        errors.push(format!("Google: cooldown active ({}s remaining)", remaining.as_secs_f64().ceil()));
+    } else {
         match google_detected(client, source, "auto", &target.google) {
             Ok((text, detected)) => {
                 if detected.is_some() { *detected_source = detected; }
@@ -1619,14 +1647,18 @@ fn translate_chunk(client: &reqwest::blocking::Client, source: &str, target: &cr
             Err(e) => errors.push(format!("Google: {}", e)),
         }
         log_warning(&format!("[LYRICS] {}", errors.last().unwrap()));
-    } else { errors.push("Google: cooldown active".into()); }
+    }
     if cancelled.load(Ordering::Acquire) { return Err("Translation cancelled".into()); }
     // Restore the historical English-source fallback only for non-English
     // destinations when detection is unavailable. Do not guess a source for
     // translation into English, or override a known non-English source.
     let english_source = detected_source.as_deref() == Some("en")
         || (detected_source.is_none() && target.mymemory != "en");
-    if english_source && target.mymemory != "en" && provider_available(&MYMEMORY_COOLDOWN) {
+    if !english_source || target.mymemory == "en" {
+        errors.push("MyMemory: no eligible English-to-target language pair".into());
+    } else if let Some(remaining) = cooldown_remaining(&MYMEMORY_COOLDOWN) {
+        errors.push(format!("MyMemory: cooldown active ({}s remaining)", remaining.as_secs_f64().ceil()));
+    } else {
         if detected_source.is_none() {
             log_information("[LYRICS] MyMemory fallback: assuming English source (automatic detection unavailable)");
         }
@@ -1635,7 +1667,7 @@ fn translate_chunk(client: &reqwest::blocking::Client, source: &str, target: &cr
             Ok(_) => errors.push("MyMemory: line alignment mismatch".into()),
             Err(e) => errors.push(format!("MyMemory: {}", e)),
         }
-    } else { errors.push("MyMemory: cooldown active or no usable source/destination pair".into()); }
+    }
     Err(errors.join("; "))
 }
 
