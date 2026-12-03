@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.polygonal_roulette_curve_field_2d",
+  "name": "Polygonal Roulette Curve Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Traces a point on a circle rolling around the outside of a regular polygon.",
+  "uses": "Colorize Line Mask or use Travel Progress to shade along the curve. Set Pen Offset to one for a point on the wheel rim.",
+  "notes": "The wheel rolls without slipping and pivots about each corner. Integer wheel turns per perimeter close the curve after one lap. Distance uses a sampled polyline.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "type": "vec2",
+      "name": "Center",
+      "default": "vec2(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "type": "float",
+      "name": "Centerline Distance",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "name": "Travel Progress"
+    },
+    {
+      "id": "corner",
+      "type": "float",
+      "name": "Corner Segment Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "sides",
+      "type": "float",
+      "name": "Polygon Sides",
+      "default": 5,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "radius",
+      "type": "float",
+      "name": "Polygon Circumradius",
+      "default": 0.36,
+      "min": 0.04,
+      "max": 2
+    },
+    {
+      "id": "turns",
+      "type": "float",
+      "name": "Wheel Turns per Perimeter",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "pen_offset",
+      "type": "float",
+      "name": "Pen Offset",
+      "default": 0.82,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "pen_phase",
+      "type": "float",
+      "name": "Pen Phase (Degrees)",
+      "default": 30,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "orientation",
+      "type": "float",
+      "name": "Orientation (Degrees)",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "laps",
+      "type": "float",
+      "name": "Polygon Laps",
+      "default": 1,
+      "min": 1,
+      "max": 2
+    },
+    {
+      "id": "samples",
+      "type": "float",
+      "name": "Samples per Edge",
+      "default": 12,
+      "min": 4,
+      "max": 24
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Line Half Width",
+      "default": 0.007,
+      "min": 0.0005,
+      "max": 0.08
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "name": "Edge Softness",
+      "default": 0.003,
+      "min": 0.0001,
+      "max": 0.04
+    }
+  ],
+  "helpers": "struct MakerPolygonRoulette { float distance; float mask; float progress; float corner; };\n\nvec2 maker_roulette_direction(float angle) {\n    return vec2(cos(angle),sin(angle));\n}\n\nvoid maker_roulette_segment(vec2 p, vec2 a, vec2 b, float t0, float t1, float corner,\n        inout float best, inout float progress, inout float nearest_corner) {\n    vec2 delta = b-a;\n    float u = clamp(dot(p-a,delta)/max(dot(delta,delta),1e-12),0.0,1.0);\n    vec2 error = p-(a+u*delta);\n    float squared = dot(error,error);\n    if (squared < best) {\n        best = squared;\n        progress = mix(t0,t1,u);\n        nearest_corner = corner;\n    }\n}\n\nMakerPolygonRoulette maker_polygon_roulette(vec2 position, vec2 center, float sides, float radius,\n        float turns, float pen_offset, float pen_phase, float orientation, float laps, float samples,\n        float width, float softness) {\n    int edges = int(clamp(round(sides),3.0,12.0));\n    int lap_count = int(clamp(round(laps),1.0,2.0));\n    int edge_samples = int(clamp(round(samples),4.0,24.0));\n    float sector = 6.28318530718/float(edges);\n    float outer_radius = max(radius,0.001);\n    float edge_length = 2.0*outer_radius*sin(0.5*sector);\n    float edge_spin = sector*clamp(turns,1.0,8.0);\n    float wheel_radius = edge_length/edge_spin;\n    float pen_radius = pen_offset*wheel_radius;\n    float base_angle = radians(orientation);\n    float pen_start = base_angle+0.5*sector+3.14159265359+radians(pen_phase);\n    float total_spin = float(edges*lap_count)*(edge_spin+sector);\n    float best = 1e30;\n    float progress = 0.0;\n    float corner = 0.0;\n    vec2 p = position-center;\n\n    for (int edge=0; edge<edges*lap_count; ++edge) {\n        float angle = base_angle + float(edge % edges)*sector;\n        vec2 a = outer_radius*maker_roulette_direction(angle);\n        vec2 b = outer_radius*maker_roulette_direction(angle+sector);\n        float normal_angle = angle+0.5*sector;\n        vec2 normal = maker_roulette_direction(normal_angle);\n        float spin = float(edge)*(edge_spin+sector);\n        vec2 previous = a+wheel_radius*normal+pen_radius*maker_roulette_direction(pen_start+spin);\n        float previous_spin = spin;\n        for (int j=1; j<=edge_samples; ++j) {\n            float t = float(j)/float(edge_samples);\n            float current_spin = spin+t*edge_spin;\n            vec2 point = mix(a,b,t)+wheel_radius*normal+pen_radius*maker_roulette_direction(pen_start+current_spin);\n            maker_roulette_segment(p,previous,point,previous_spin/total_spin,current_spin/total_spin,\n                0.0,best,progress,corner);\n            previous = point;\n            previous_spin = current_spin;\n        }\n        for (int j=1; j<=4; ++j) {\n            float turn = 0.25*float(j)*sector;\n            float current_spin = spin+edge_spin+turn;\n            vec2 point = b+wheel_radius*maker_roulette_direction(normal_angle+turn)\n                         +pen_radius*maker_roulette_direction(pen_start+current_spin);\n            maker_roulette_segment(p,previous,point,previous_spin/total_spin,current_spin/total_spin,\n                1.0,best,progress,corner);\n            previous = point;\n            previous_spin = current_spin;\n        }\n    }\n    float distance = sqrt(best);\n    float mask = 1.0-smoothstep(width,width+max(softness,1e-5),distance);\n    return MakerPolygonRoulette(distance,mask,progress,corner*mask);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_polygon_roulette({position},{center},{sides},{radius},{turns},{pen_offset},{pen_phase},{orientation},{laps},{samples},{width},{softness}).distance",
+    "mask": "maker_polygon_roulette({position},{center},{sides},{radius},{turns},{pen_offset},{pen_phase},{orientation},{laps},{samples},{width},{softness}).mask",
+    "progress": "maker_polygon_roulette({position},{center},{sides},{radius},{turns},{pen_offset},{pen_phase},{orientation},{laps},{samples},{width},{softness}).progress",
+    "corner": "maker_polygon_roulette({position},{center},{sides},{radius},{turns},{pen_offset},{pen_phase},{orientation},{laps},{samples},{width},{softness}).corner"
+  }
+}
