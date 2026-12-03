@@ -11407,13 +11407,26 @@ fn save_control_configuration(
         palette_color: windowshader_palette_color,
     };
 
+    let email = control.mymemory_email.trim();
+    if !email.is_empty() {
+        let valid = email.split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && domain.contains('.') && !domain.contains('@')
+                && domain.split('.').all(|label| !label.is_empty())
+                && !email.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+                && email.len() <= 254
+        });
+        if !valid {
+            return Err(crate::manage_localization::runtime_text_or_factory_english("lyrics.mymemory_email.invalid"));
+        }
+    }
+
     crate::manage_configuration::save_app_defaults(&app_defaults)?;
     crate::manage_configuration::save_target_defaults(&screensaver_defaults)?;
     crate::manage_configuration::save_target_defaults(&wallpaper_defaults)?;
     crate::manage_configuration::save_target_defaults(&windowshader_defaults)?;
 
     // Runtime target state is database-backed.  The TOML writer invoked below
-    // retains only startup/recovery settings (currently the two enabled flags).
+    // retains local settings, including the optional MyMemory contact address.
     let updates =
     crate::manage_configuration::ConfigurationUpdates {
         screensaver_enabled: control.screensaver_enabled,
@@ -11433,6 +11446,7 @@ fn save_control_configuration(
         screensaver_global_palette: None,
         wallpaper_enabled: control.wallpaper_enabled,
         windowshader_enabled: control.windowshader_enabled,
+        mymemory_email: email.to_owned(),
         notifications: control.notifications,
         wallpaper_mode,
         windowshader_mode,

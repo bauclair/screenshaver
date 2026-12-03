@@ -19,6 +19,9 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "lyrics.no_translation", english_text: "No translation", translator_context: "Lyrics configuration control." },
     FactoryTranslationKey { key: "lyrics.translation_language", english_text: "Translation language", translator_context: "Lyrics configuration control." },
     FactoryTranslationKey { key: "lyrics.show_original", english_text: "Show original lyrics alongside translation", translator_context: "Lyrics configuration control." },
+    FactoryTranslationKey { key: "lyrics.mymemory_email", english_text: "MyMemory contact email (optional)", translator_context: "Lyrics configuration control." },
+    FactoryTranslationKey { key: "lyrics.mymemory_email.help", english_text: "Sent to MyMemory with translation requests. Leave blank for anonymous use.", translator_context: "Lyrics configuration control." },
+    FactoryTranslationKey { key: "lyrics.mymemory_email.invalid", english_text: "Enter a valid MyMemory contact email or leave the field blank.", translator_context: "Lyrics configuration control." },
     FactoryTranslationKey {
         key: "app.name",
         english_text: "Screenshaver",

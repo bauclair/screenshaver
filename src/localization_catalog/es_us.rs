@@ -16,6 +16,9 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "lyrics.no_translation", translated_text: "Sin traducción" },
     FactoryTranslation { locale: "es-US", key: "lyrics.translation_language", translated_text: "Idioma de traducción" },
     FactoryTranslation { locale: "es-US", key: "lyrics.show_original", translated_text: "Mostrar la letra original junto a la traducción" },
+    FactoryTranslation { locale: "es-US", key: "lyrics.mymemory_email", translated_text: "Correo de contacto de MyMemory (opcional)" },
+    FactoryTranslation { locale: "es-US", key: "lyrics.mymemory_email.help", translated_text: "Se envía a MyMemory con las solicitudes de traducción. Déjelo en blanco para usar el servicio de forma anónima." },
+    FactoryTranslation { locale: "es-US", key: "lyrics.mymemory_email.invalid", translated_text: "Introduzca un correo de contacto válido o deje el campo en blanco." },
     FactoryTranslation {
         locale: "es-US",
         key: "target.screensaver",
