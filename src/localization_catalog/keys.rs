@@ -8646,7 +8646,7 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.input.b_end", english_text: "Rail B End XYZ", translator_context: "Maker geometry module metadata or control." },
     FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.input.b_bend", english_text: "Rail B Bend XYZ", translator_context: "Maker geometry module metadata or control." },
     FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.input.xw_angle", english_text: "XW Rotation (Radians)", translator_context: "Maker geometry module metadata or control." },
-    FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.input.zw_angle", english_text: "ZW Rotation (Radians)", translator_context: "Maker geometry module metadata or control." },
+    FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.parameter.zw_angle", english_text: "ZW Rotation (Radians)", translator_context: "Maker geometry module metadata or control." },
     FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.output.distance", english_text: "Tube Distance", translator_context: "Maker geometry module metadata or control." },
     FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.output.progress", english_text: "Stitch Progress", translator_context: "Maker geometry module metadata or control." },
     FactoryTranslationKey { key: "maker.geometry.projected_curve_stitching_field_4d.output.along", english_text: "Along Projected Stitch", translator_context: "Maker geometry module metadata or control." },
