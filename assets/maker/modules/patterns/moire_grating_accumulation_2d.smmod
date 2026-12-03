@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.moire_grating_accumulation_2d",
+  "name": "Moiré Grating Accumulation 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#63589B",
+  "terminal": false,
+  "description": "Combines two line gratings with a broad interference envelope.",
+  "uses": "Connect Color to Output Color. Animate Angle Difference or Phase Offset to move the broad bands. Use Crossing Mask to tint only intersections.",
+  "notes": "Frequency Ratio scales the second grating frequency. Line widths are fractions of a cycle. The beat envelope follows the difference between the two phases.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "type": "vec2",
+      "name": "Center",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "angle",
+      "type": "float",
+      "name": "Angle (Radians)",
+      "default": "0.12",
+      "semantic_role": "angle"
+    },
+    {
+      "id": "delta",
+      "type": "float",
+      "name": "Angle Difference (Radians)",
+      "default": "0.12 + 0.10*sin(u_time*0.37)",
+      "semantic_role": "angle"
+    },
+    {
+      "id": "phase",
+      "type": "float",
+      "name": "Phase Offset (Cycles)",
+      "default": "u_time*0.12"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "type": "vec3",
+      "name": "Color",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "crossing",
+      "type": "float",
+      "name": "Crossing Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "type": "float",
+      "name": "Line Frequency",
+      "default": 17,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "ratio",
+      "type": "float",
+      "name": "Frequency Ratio",
+      "default": 1.06,
+      "min": 0.5,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Line Half Width",
+      "default": 0.08,
+      "min": 0.01,
+      "max": 0.35
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "name": "Edge Softness",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.15
+    },
+    {
+      "id": "beat",
+      "type": "float",
+      "name": "Beat Strength",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "first_color",
+      "type": "color3",
+      "name": "First Grating Color",
+      "default": [
+        0.09,
+        0.63,
+        0.9
+      ]
+    },
+    {
+      "id": "second_color",
+      "type": "color3",
+      "name": "Second Grating Color",
+      "default": [
+        0.94,
+        0.24,
+        0.54
+      ]
+    }
+  ],
+  "helpers": "struct MakerMoireGrating { vec3 color; float mask; float crossing; };\n\nfloat maker_moire_line(float phase, float width, float softness) {\n    float d = abs(fract(phase+0.5)-0.5);\n    return 1.0-smoothstep(width,min(width+max(softness,0.001),0.5),d);\n}\n\nMakerMoireGrating maker_moire_accum(vec2 position, vec2 center, float angle, float delta,\n        float phase, float density, float ratio, float width, float softness,\n        float beat, vec3 first_color, vec3 second_color) {\n    vec2 p = (position-center)*max(density,0.001);\n    float u = dot(p,vec2(cos(angle),sin(angle)));\n    float v = max(ratio,0.01)*dot(p,vec2(cos(angle+delta),sin(angle+delta)))+phase;\n    float a = maker_moire_line(u,width,softness);\n    float b = maker_moire_line(v,width,softness);\n    float envelope = 0.5+0.5*cos(6.28318530718*fract(u-v));\n    float gain = mix(1.0,0.2+0.8*envelope,clamp(beat,0.0,1.0));\n    vec3 rgb = gain*(a*first_color+b*second_color);\n    return MakerMoireGrating(rgb,max(a,b),a*b);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_moire_accum({position},{center},{angle},{delta},{phase},{density},{ratio},{width},{softness},{beat},{first_color},{second_color}).color",
+    "mask": "maker_moire_accum({position},{center},{angle},{delta},{phase},{density},{ratio},{width},{softness},{beat},{first_color},{second_color}).mask",
+    "crossing": "maker_moire_accum({position},{center},{angle},{delta},{phase},{density},{ratio},{width},{softness},{beat},{first_color},{second_color}).crossing"
+  }
+}
