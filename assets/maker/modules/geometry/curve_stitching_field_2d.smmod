@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.curve_stitching_field_2d",
+  "name": "Curve Stitching Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Draws a family of straight stitches between two independently curved rails.",
+  "uses": "Colorize Line Mask for string art. Use Stitch Progress to vary the color across the fan. Set both bends to zero for classic stitching between straight rails.",
+  "notes": "The bends offset the quadratic control points perpendicular to the rails. Pairing values at or above 0.5 reverse Rail B. Stitch count is rounded and bounded to 64.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "a_start",
+      "type": "vec2",
+      "name": "Rail A Start",
+      "default": "vec2(-0.68,-0.62)"
+    },
+    {
+      "id": "a_end",
+      "type": "vec2",
+      "name": "Rail A End",
+      "default": "vec2(-0.68,0.68)"
+    },
+    {
+      "id": "b_start",
+      "type": "vec2",
+      "name": "Rail B Start",
+      "default": "vec2(-0.68,-0.62)"
+    },
+    {
+      "id": "b_end",
+      "type": "vec2",
+      "name": "Rail B End",
+      "default": "vec2(0.68,-0.62)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "type": "float",
+      "name": "Centerline Distance",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "progress",
+      "type": "float",
+      "name": "Stitch Progress"
+    },
+    {
+      "id": "along",
+      "type": "float",
+      "name": "Along Stitch"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "type": "float",
+      "name": "Stitch Count",
+      "default": 24,
+      "min": 2,
+      "max": 64
+    },
+    {
+      "id": "a_bend",
+      "type": "float",
+      "name": "Rail A Bend",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "b_bend",
+      "type": "float",
+      "name": "Rail B Bend",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "reverse_b",
+      "type": "float",
+      "name": "Reverse Rail B (0 or 1)",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "spacing",
+      "type": "float",
+      "name": "Rail B Spacing Exponent",
+      "default": 1,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Line Half Width",
+      "default": 0.007,
+      "min": 0.0005,
+      "max": 0.08
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "name": "Edge Softness",
+      "default": 0.003,
+      "min": 0.0001,
+      "max": 0.04
+    }
+  ],
+  "helpers": "struct MakerCurveStitches { float distance; float mask; float progress; float along; };\n\nvec2 maker_stitch_control(vec2 a, vec2 b, float bend) {\n    vec2 delta = b - a;\n    return (a+b)*0.5 + vec2(-delta.y,delta.x)*bend/max(length(delta),1e-6);\n}\n\nvec2 maker_stitch_rail(vec2 a, vec2 control, vec2 b, float t) {\n    return mix(mix(a,control,t),mix(control,b,t),t);\n}\n\nMakerCurveStitches maker_curve_stitches(vec2 position, vec2 a_start, vec2 a_end,\n        vec2 b_start, vec2 b_end, float count, float a_bend, float b_bend,\n        float reverse_b, float spacing, float width, float softness) {\n    int n = int(clamp(round(count),2.0,64.0));\n    vec2 a_control = maker_stitch_control(a_start,a_end,a_bend);\n    vec2 b_control = maker_stitch_control(b_start,b_end,b_bend);\n    float best = 1e30;\n    float progress = 0.0;\n    float along = 0.0;\n    for (int i=0; i<n; ++i) {\n        float t = float(i)/float(n-1);\n        float u = pow(reverse_b >= 0.5 ? 1.0-t : t,clamp(spacing,0.25,4.0));\n        vec2 a = maker_stitch_rail(a_start,a_control,a_end,t);\n        vec2 b = maker_stitch_rail(b_start,b_control,b_end,u);\n        vec2 d = b-a;\n        float f = clamp(dot(position-a,d)/max(dot(d,d),1e-12),0.0,1.0);\n        vec2 error = position-(a+d*f);\n        float squared = dot(error,error);\n        if (squared < best) {\n            best = squared;\n            progress = t;\n            along = f;\n        }\n    }\n    float distance = sqrt(best);\n    float mask = 1.0-smoothstep(width,width+max(softness,1e-5),distance);\n    return MakerCurveStitches(distance,mask,progress,along);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_curve_stitches({position},{a_start},{a_end},{b_start},{b_end},{count},{a_bend},{b_bend},{reverse_b},{spacing},{width},{softness}).distance",
+    "mask": "maker_curve_stitches({position},{a_start},{a_end},{b_start},{b_end},{count},{a_bend},{b_bend},{reverse_b},{spacing},{width},{softness}).mask",
+    "progress": "maker_curve_stitches({position},{a_start},{a_end},{b_start},{b_end},{count},{a_bend},{b_bend},{reverse_b},{spacing},{width},{softness}).progress",
+    "along": "maker_curve_stitches({position},{a_start},{a_end},{b_start},{b_end},{count},{a_bend},{b_bend},{reverse_b},{spacing},{width},{softness}).along"
+  }
+}

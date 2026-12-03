@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.polytope_cross_section_4d",
+  "name": "4D Polytope Cross-Section",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Slices a rotating four-dimensional hypercube or 16-cell into a solid with planar facets.",
+  "uses": "Connect Conservative Distance as a callable 3D field to SDF Ray March. Animate Slice Offset or Rotation Angle to expose different facets.",
+  "notes": "Family 0 is the hypercube and family 1 is the 16-cell. The maximum normalized plane violation is conservative outside, with an exact face normal away from seams. Tangent slices have no solid interior.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "slice_offset",
+      "name": "Slice Offset",
+      "type": "float",
+      "default": "0.22"
+    },
+    {
+      "id": "angle",
+      "name": "Rotation Angle",
+      "type": "float",
+      "default": "u_time * 0.35",
+      "semantic_role": "angle"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Conservative Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "facet_normal",
+      "name": "Facet Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "facet_index",
+      "name": "Facet Index",
+      "type": "float"
+    },
+    {
+      "id": "valid_slice",
+      "name": "Valid Slice",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "size",
+      "name": "Size",
+      "type": "float",
+      "default": 0.85,
+      "min": 0.05,
+      "max": 5.0
+    },
+    {
+      "id": "family",
+      "name": "Family (0 Hypercube, 1 16-Cell)",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "struct MakerPolytopeSlice { float distance; vec3 facet_normal; float facet_index; float valid_slice; };\n\nvec4 maker_slice_rotate(vec4 p, float angle) {\n    float a = angle;\n    float b = angle * 0.61 + 0.43;\n    float c = angle * 0.37 + 0.21;\n    p.xw = mat2(cos(a), sin(a), -sin(a), cos(a)) * p.xw;\n    p.yw = mat2(cos(b), sin(b), -sin(b), cos(b)) * p.yw;\n    p.zw = mat2(cos(c), sin(c), -sin(c), cos(c)) * p.zw;\n    return p;\n}\n\nMakerPolytopeSlice maker_polytope_slice(vec3 position, float slice_offset, float angle, float size, float family) {\n    float extent = max(size, 0.001);\n    vec4 ex = maker_slice_rotate(vec4(1,0,0,0), angle);\n    vec4 ey = maker_slice_rotate(vec4(0,1,0,0), angle);\n    vec4 ez = maker_slice_rotate(vec4(0,0,1,0), angle);\n    vec4 ew = maker_slice_rotate(vec4(0,0,0,1), angle);\n    vec4 w = abs(ew);\n    bool cross_polytope = family >= 0.5;\n    float support = extent * (cross_polytope ? max(max(w.x,w.y),max(w.z,w.w)) : dot(w,vec4(1)));\n    if (abs(slice_offset) >= support - 0.00001)\n        return MakerPolytopeSlice(1000.0, vec3(0), -1.0, 0.0);\n\n    vec4 q = ex*position.x + ey*position.y + ez*position.z + ew*slice_offset;\n    MakerPolytopeSlice result = MakerPolytopeSlice(-1e20, vec3(0), -1.0, 1.0);\n    for (int i = 0; i < 16; ++i) {\n        vec4 n = vec4(0);\n        if (cross_polytope) {\n            n = vec4((i & 1)==0 ? -1.0 : 1.0, (i & 2)==0 ? -1.0 : 1.0,\n                     (i & 4)==0 ? -1.0 : 1.0, (i & 8)==0 ? -1.0 : 1.0);\n        } else {\n            if (i >= 8) break;\n            n[i / 2] = (i & 1)==0 ? -1.0 : 1.0;\n        }\n        vec3 normal = vec3(dot(n,ex), dot(n,ey), dot(n,ez));\n        float length_n = length(normal);\n        if (length_n <= 1e-7) continue;\n        float d = (dot(n,q) - extent) / length_n;\n        if (d > result.distance) {\n            result.distance = d;\n            result.facet_normal = normal / length_n;\n            result.facet_index = float(i);\n        }\n    }\n    return result;\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_polytope_slice({position},{slice_offset},{angle},{size},{family}).distance",
+    "facet_normal": "maker_polytope_slice({position},{slice_offset},{angle},{size},{family}).facet_normal",
+    "facet_index": "maker_polytope_slice({position},{slice_offset},{angle},{size},{family}).facet_index",
+    "valid_slice": "maker_polytope_slice({position},{slice_offset},{angle},{size},{family}).valid_slice"
+  }
+}
