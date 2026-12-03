@@ -8755,4 +8755,5 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "maker.patterns.moire_grating_accumulation_2d.parameter.beat", english_text: "Beat Strength", translator_context: "Maker accumulation module metadata or control." },
     FactoryTranslationKey { key: "maker.patterns.moire_grating_accumulation_2d.parameter.first_color", english_text: "First Grating Color", translator_context: "Maker accumulation module metadata or control." },
     FactoryTranslationKey { key: "maker.patterns.moire_grating_accumulation_2d.parameter.second_color", english_text: "Second Grating Color", translator_context: "Maker accumulation module metadata or control." },
+    FactoryTranslationKey { key: "maker.audit.saved_recent_history_failed", english_text: "Saved project {path}, but recent-project history could not be saved: {error}", translator_context: "Maker project save succeeded but updating recent-project history failed." },
 ];

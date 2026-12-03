@@ -218,6 +218,26 @@ fn maker_record_recent_project(path:&std::path::Path)->Result<Vec<std::path::Pat
     result.map(|()|recent)
 }
 
+fn maker_project_saved_status(
+    path: &std::path::Path,
+    recent_projects: &mut Vec<std::path::PathBuf>,
+) -> String {
+    let display = path.display().to_string();
+    match maker_record_recent_project(path) {
+        Ok(updated) => {
+            *recent_projects = updated;
+            maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &display)
+        }
+        Err(error) => crate::manage_localization::format_named_parameters(
+            &maker_text(
+                "maker.audit.saved_recent_history_failed",
+                "Saved project {path}, but recent-project history could not be saved: {error}",
+            ),
+            &[("path", &display), ("error", &error)],
+        ),
+    }
+}
+
 /// Thumbnail-only visual descriptors; computed once after rendering.
 #[derive(Clone, Copy, Default)]
 struct VisualMetrics { interest:f32, complexity:f32, contrast:f32, entropy:f32, vibrancy:f32 }
@@ -3332,16 +3352,10 @@ impl MakerUi {
                         if *thumbnail_workspace { saved_thumbnail_this_frame=true; }
                         *thumbnail_workspace=false;
                         *thumbnail_hash=None;
-                        *status=maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &(path.display()).to_string());
+                        *status=maker_project_saved_status(&path,recent_projects);
                         if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                     }
                     if !was_open {*project_name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Untitled").to_owned();}
-                    if was_open {
-                        match maker_record_recent_project(&path){
-                            Ok(updated)=>*recent_projects=updated,
-                            Err(e)=>*status=maker_text("maker.audit.recent_history_failed", "Opened project {0}, but recent-project history could not be saved: {1}").replace("{0}", &(path.display()).to_string()).replace("{1}", &(e).to_string()),
-                        }
-                    }
                     if !was_open {*project_path=Some(path);}
                     close=true;
                 }
@@ -4043,7 +4057,7 @@ impl MakerUi {
                 // Compare persisted graph data, not revision counters (which also change
                 // for transient operations and do not reliably represent file changes).
                 if let Some(action)=command {
-                    let destructive=matches!(action,"close"|"exit"|"clear") || action.starts_with("recent_");
+                    let destructive=matches!(action,"close"|"exit"|"clear");
                     let approved=*discard_approved==Some(action);
                     if approved {*discard_approved=None;}
                     if destructive && !approved && !*thumbnail_workspace && serde_json::json!(crate::maker::graph_to_wire(graph))!=*saved_graph_snapshot {
@@ -4065,10 +4079,6 @@ impl MakerUi {
                                     Ok(loaded)=>{
                                         requested_open_project=Some((path.clone(),loaded));
                                         *status=maker_text("maker.dynamic.33", "Opening recent project {0}").replace("{0}", &(path.display()).to_string());
-                                        match maker_record_recent_project(&path){
-                                            Ok(updated)=>*recent_projects=updated,
-                                            Err(e)=>*status=maker_text("maker.audit.recent_history_update", "Opened project, but recent history update failed: {0}").replace("{0}", &e.to_string()),
-                                        }
                                     }
                                     Err(e)=>*status=maker_text("maker.audit.open_recent_failed", "Unable to open recent project {0}: {1}").replace("{0}", &path.display().to_string()).replace("{1}", &e.to_string()),
                                 }
@@ -4083,7 +4093,7 @@ impl MakerUi {
                                     *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
                                     *thumbnail_workspace=false;
                                     *thumbnail_hash=None;
-                                    *status=maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &(path.display()).to_string());
+                                    *status=maker_project_saved_status(&path,recent_projects);
                                     if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                                 },
                                 Err(e)=>{if *after_save_action==Some("close_all") {*close_all_running=false;} *after_save_action=None;*status=maker_text("maker.dynamic.19", "Save failed: {0}").replace("{0}", &(e).to_string())},
@@ -5618,7 +5628,16 @@ impl MakerUi {
         if requested_start_close_all {self.close_all_running=true;}
         if let Some(graph)=requested_candidate_tab {self.show_candidate_thumbnail(graph);}
         else if requested_close_tab {self.close_active_project_tab();}
-        else if let Some((path,graph))=requested_open_project {self.open_project_in_tab(path,graph);}
+        else if let Some((path,graph))=requested_open_project {
+            self.open_project_in_tab(path.clone(),graph);
+            match maker_record_recent_project(&path) {
+                Ok(updated) => self.recent_projects = updated,
+                Err(error) => self.status = maker_text(
+                    "maker.audit.recent_history_failed",
+                    "Opened project {0}, but recent-project history could not be saved: {1}",
+                ).replace("{0}", &path.display().to_string()).replace("{1}", &error),
+            }
+        }
         else if requested_new_tab {self.create_project_tab();}
         else if let Some(index)=requested_tab {self.switch_project_tab(index);}
         self.advance_close_all();

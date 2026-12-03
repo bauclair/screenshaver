@@ -8726,4 +8726,5 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "maker.patterns.moire_grating_accumulation_2d.parameter.beat", translated_text: "Intensidad del batido" },
     FactoryTranslation { locale: "es-US", key: "maker.patterns.moire_grating_accumulation_2d.parameter.first_color", translated_text: "Color de la primera trama" },
     FactoryTranslation { locale: "es-US", key: "maker.patterns.moire_grating_accumulation_2d.parameter.second_color", translated_text: "Color de la segunda trama" },
+    FactoryTranslation { locale: "es-US", key: "maker.audit.saved_recent_history_failed", translated_text: "Se guardó el proyecto {path}, pero no se pudo guardar el historial de proyectos recientes: {error}" },
 ];
