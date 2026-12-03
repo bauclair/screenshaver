@@ -2301,6 +2301,11 @@ fn draw_lyrics(
     .on_hover_text(
         crate::manage_localization::runtime_text("lyrics.display_help")
     );
+    ui.horizontal(|ui| {
+        ui.label(crate::manage_localization::runtime_text_or_factory_english("lyrics.mymemory_email"));
+        ui.add(egui::TextEdit::singleline(&mut configuration.mymemory_email).desired_width(240.0))
+            .on_hover_text(crate::manage_localization::runtime_text_or_factory_english("lyrics.mymemory_email.help"));
+    });
     match crate::open_database::open().map_err(|e| e.to_string()).and_then(|db| crate::language_preferences::translation_choices(&db)) {
         Ok(choices) => {
             let none = crate::manage_localization::runtime_text("lyrics.no_translation");

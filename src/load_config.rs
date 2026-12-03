@@ -79,6 +79,11 @@ struct DebugSection {
 }
 
 
+#[derive(Debug, Default, Deserialize)]
+struct LyricsSection {
+    mymemory_email: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct RawToml {
 
@@ -92,6 +97,9 @@ struct RawToml {
     locking: LockingSection,
 
     debug: DebugSection,
+
+    #[serde(default)]
+    lyrics: LyricsSection,
 
 }
 
@@ -1062,6 +1070,8 @@ pub struct Config {
 
     pub show_original_lyrics: bool,
 
+    pub mymemory_email: Option<String>,
+
     pub debug_log: bool,
 
     pub log_level: u8,
@@ -1622,6 +1632,7 @@ pub fn load_config(
             locale,
             translate_lyrics,
             show_original_lyrics,
+            mymemory_email: raw.lyrics.mymemory_email,
 
             debug_log:
                 raw.debug.debug_log,

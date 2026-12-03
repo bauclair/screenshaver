@@ -217,10 +217,14 @@ impl LyricsManager {
     }
 
     pub fn start_with_translation(target_locale: Option<String>) -> Result<Self, String> {
-        Self::start_with_translation_options(target_locale, false)
+        Self::start_with_translation_options(target_locale, false, None)
     }
 
-    pub fn start_with_translation_options(target_locale: Option<String>, show_original_lyrics: bool) -> Result<Self, String> {
+    pub fn start_with_translation_options(
+        target_locale: Option<String>,
+        show_original_lyrics: bool,
+        mymemory_email: Option<String>,
+    ) -> Result<Self, String> {
         // Verify that the session D-Bus is reachable before reporting a
         // successfully started manager. The worker owns all later MPRIS access.
         PlayerFinder::new().map_err(|error| {
@@ -242,7 +246,7 @@ impl LyricsManager {
         let worker = thread::Builder::new()
             .name("screenshaver-lyrics".to_string())
             .spawn(move || {
-                run_worker(worker_state, worker_vocal_timing_state, worker_running, seek_receiver, navigation_receiver, target_locale, show_original_lyrics);
+                run_worker(worker_state, worker_vocal_timing_state, worker_running, seek_receiver, navigation_receiver, target_locale, show_original_lyrics, mymemory_email);
             })
             .map_err(|error| format!("Unable to start lyrics worker: {}", error))?;
 
@@ -418,6 +422,7 @@ fn run_worker(
     navigation_receiver: mpsc::Receiver<NavigationRequest>,
     target_locale: Option<String>,
     show_original_lyrics: bool,
+    mymemory_email: Option<String>,
 ) {
     let target_language = target_locale.as_deref().and_then(|code| {
         match crate::open_database::open().and_then(|connection| {
@@ -943,6 +948,7 @@ fn run_worker(
                     let sender = translation_tx.clone();
                     let generation = translation_generation;
                     let target = target.clone();
+                    let mymemory_email = mymemory_email.clone();
                     // Prioritize the current lyric and the next few lines, not
                     // necessarily the beginning of the track after a seek.
                     let start_index = last_trusted_position
@@ -954,7 +960,7 @@ fn run_worker(
                         }).unwrap_or(0);
                     match thread::Builder::new().name("screenshaver-lyric-translation".into()).spawn(move || {
                         translate_production_lines_incrementally(
-                            &source, &target, &cancelled, start_index, |batch| {
+                            &source, &target, &cancelled, start_index, mymemory_email.as_deref(), |batch| {
                                 let _ = sender.send((generation, batch));
                             });
                     }) {
@@ -1510,12 +1516,27 @@ fn log_warning(message: &str) {
 }
 
 
+#[derive(Default)]
+struct TranslationRequests {
+    google: usize,
+    mymemory: usize,
+}
+
+impl Drop for TranslationRequests {
+    fn drop(&mut self) {
+        log_information(&format!(
+            "[LYRICS] Track translation requests: Google={}, MyMemory={}",
+            self.google, self.mymemory
+        ));
+    }
+}
+
 // No persistent translation cache. Translate the active lyric first, followed
 // by the next four, then the remaining lines in playback order. Publish each
 // successful request independently; a failed request never discards earlier work.
 fn translate_production_lines_incrementally(
     source: &[String], target: &crate::language_preferences::TranslationMapping, cancelled: &AtomicBool,
-    start_index: usize, mut publish: impl FnMut(Result<Vec<(usize, String)>, String>),
+    start_index: usize, mymemory_email: Option<&str>, mut publish: impl FnMut(Result<Vec<(usize, String)>, String>),
 ) {
     const MAX_CHUNK_BYTES: usize = 380;
     const PRIORITY_LINES: usize = 5;
@@ -1533,6 +1554,7 @@ fn translate_production_lines_incrementally(
     // Subsequent requests can use the full byte budget.
     let mut priority_remaining = PRIORITY_LINES;
     let mut detected_source: Option<String> = None;
+    let mut requests = TranslationRequests::default();
     while !order.is_empty() {
         if cancelled.load(Ordering::Acquire) { return; }
         let limit = if priority_remaining > 0 { priority_remaining } else { usize::MAX };
@@ -1559,7 +1581,7 @@ fn translate_production_lines_incrementally(
         if batch.is_empty() { continue; }
         priority_remaining = priority_remaining.saturating_sub(batch.len());
         let input = batch.iter().map(|&i| protected[i].core.as_str()).collect::<Vec<_>>().join("\n");
-        match translate_chunk(&client, &input, target, batch.len(), cancelled, &mut detected_source) {
+        match translate_chunk(&client, &input, target, batch.len(), cancelled, &mut detected_source, mymemory_email, &mut requests) {
             Ok((response, provider)) => {
                 log_information(&format!("[LYRICS] Translation batch received from {} ({} lines)", provider, batch.len()));
                 if cancelled.load(Ordering::Acquire) { return; }
@@ -1633,40 +1655,80 @@ fn provider_status(response: &reqwest::blocking::Response, gate: &Mutex<Option<I
     if status.is_success() { Ok(()) } else { Err(format!("HTTP {}", status)) }
 }
 
-fn translate_chunk(client: &reqwest::blocking::Client, source: &str, target: &crate::language_preferences::TranslationMapping, expected: usize, cancelled: &AtomicBool, detected_source: &mut Option<String>) -> Result<(String, String), String> {
-    let mut errors = Vec::new();
-    if let Some(remaining) = cooldown_remaining(&GOOGLE_COOLDOWN) {
-        errors.push(format!("Google: cooldown active ({}s remaining)", remaining.as_secs_f64().ceil()));
-    } else {
-        match google_detected(client, source, "auto", &target.google) {
-            Ok((text, detected)) => {
-                if detected.is_some() { *detected_source = detected; }
-                if valid_line_count(&text, expected) { return Ok((text, "Google".into())); }
-                errors.push("Google: line alignment mismatch".to_string());
-            }
-            Err(e) => errors.push(format!("Google: {}", e)),
+// Keep Google requests serialized across tracks and preserve the one-second
+// quiet period introduced for the rate-limit investigation.
+static GOOGLE_REQUEST_GATE: Mutex<Option<Instant>> = Mutex::new(None);
+const GOOGLE_WAIT_POLL: Duration = Duration::from_millis(50);
+
+fn paced_google_translation(
+    client: &reqwest::blocking::Client, source: &str, target: &str, cancelled: &AtomicBool,
+    requests: &mut TranslationRequests,
+) -> Result<(String, Option<String>), String> {
+    loop {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Translation cancelled".into());
         }
-        log_warning(&format!("[LYRICS] {}", errors.last().unwrap()));
+        let wait = match GOOGLE_REQUEST_GATE.try_lock() {
+            Ok(mut next) => {
+                if let Some(remaining) = cooldown_remaining(&GOOGLE_COOLDOWN) {
+                    return Err(format!("cooldown active ({}s remaining)", remaining.as_secs_f64().ceil()));
+                }
+                let delay = next.map(|deadline| deadline.saturating_duration_since(Instant::now()))
+                    .unwrap_or_default();
+                if delay.is_zero() {
+                    if cancelled.load(Ordering::Acquire) {
+                        return Err("Translation cancelled".into());
+                    }
+                    requests.google += 1;
+                    let result = google_detected(client, source, "auto", target);
+                    *next = Some(Instant::now() + Duration::from_secs(1));
+                    return result;
+                }
+                delay.min(GOOGLE_WAIT_POLL)
+            }
+            Err(std::sync::TryLockError::WouldBlock) => GOOGLE_WAIT_POLL,
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err("request gate unavailable".into()),
+        };
+        thread::sleep(wait);
     }
+}
+
+fn translate_chunk(
+    client: &reqwest::blocking::Client, source: &str,
+    target: &crate::language_preferences::TranslationMapping, expected: usize,
+    cancelled: &AtomicBool, detected_source: &mut Option<String>, mymemory_email: Option<&str>,
+    requests: &mut TranslationRequests,
+) -> Result<(String, String), String> {
     if cancelled.load(Ordering::Acquire) { return Err("Translation cancelled".into()); }
-    // Restore the historical English-source fallback only for non-English
-    // destinations when detection is unavailable. Do not guess a source for
-    // translation into English, or override a known non-English source.
-    let english_source = detected_source.as_deref() == Some("en")
-        || (detected_source.is_none() && target.mymemory != "en");
-    if !english_source || target.mymemory == "en" {
-        errors.push("MyMemory: no eligible English-to-target language pair".into());
+    let mut errors = Vec::new();
+    // MyMemory requires an explicit source. Use the historical English default
+    // until Google identifies the track's language on a fallback request.
+    let from = detected_source.as_deref().unwrap_or("en");
+    if from == target.mymemory {
+        errors.push("MyMemory: no eligible source-to-target language pair".into());
     } else if let Some(remaining) = cooldown_remaining(&MYMEMORY_COOLDOWN) {
         errors.push(format!("MyMemory: cooldown active ({}s remaining)", remaining.as_secs_f64().ceil()));
     } else {
-        if detected_source.is_none() {
-            log_information("[LYRICS] MyMemory fallback: assuming English source (automatic detection unavailable)");
-        }
-        match mymemory(client, source, "en", &target.mymemory) {
+        requests.mymemory += 1;
+        match mymemory(client, source, from, &target.mymemory, mymemory_email) {
             Ok(text) if valid_line_count(&text, expected) => return Ok((text, "MyMemory".into())),
             Ok(_) => errors.push("MyMemory: line alignment mismatch".into()),
-            Err(e) => errors.push(format!("MyMemory: {}", e)),
+            Err(error) => errors.push(format!("MyMemory: {error}")),
         }
+    }
+    let result = paced_google_translation(client, source, &target.google, cancelled, requests);
+    if cancelled.load(Ordering::Acquire) { return Err("Translation cancelled".into()); }
+    match result {
+        Ok((text, detected)) => {
+            if let Some(code) = detected.filter(|code| {
+                (2..=3).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_lowercase())
+            }) {
+                *detected_source = Some(code);
+            }
+            if valid_line_count(&text, expected) { return Ok((text, "Google".into())); }
+            errors.push("Google: line alignment mismatch".into());
+        }
+        Err(error) => errors.push(format!("Google: {error}")),
     }
     Err(errors.join("; "))
 }
@@ -1675,13 +1737,18 @@ fn valid_line_count(text: &str, count: usize) -> bool {
     text.split('\n').count() == count && text.split('\n').all(|line| !line.trim().is_empty())
 }
 
-fn mymemory(client: &reqwest::blocking::Client, source: &str, from: &str, to: &str) -> Result<String, String> {
+fn mymemory(
+    client: &reqwest::blocking::Client, source: &str, from: &str, to: &str, email: Option<&str>,
+) -> Result<String, String> {
     let pair = format!("{}|{}", from, to);
-    let response = client.get("https://api.mymemory.translated.net/get")
-        .query(&[("q", source), ("langpair", pair.as_str())])
-        .send().map_err(|e| e.to_string())?;
+    let mut request = client.get("https://api.mymemory.translated.net/get")
+        .query(&[("q", source), ("langpair", pair.as_str())]);
+    if let Some(email) = email.map(str::trim).filter(|email| !email.is_empty()) {
+        request = request.query(&[("de", email)]);
+    }
+    let response = request.send().map_err(|error| error.without_url().to_string())?;
     provider_status(&response, &MYMEMORY_COOLDOWN)?;
-    let data: serde_json::Value = response.json().map_err(|e| e.to_string())?;
+    let data: serde_json::Value = response.json().map_err(|e| e.without_url().to_string())?;
     let status = data.get("responseStatus").and_then(|v| v.as_i64()).unwrap_or(0);
     if status != 200 {
         if status == 429 || status == 403 {
@@ -1689,7 +1756,7 @@ fn mymemory(client: &reqwest::blocking::Client, source: &str, from: &str, to: &s
                 *until = Instant::now().checked_add(Duration::from_secs(24 * 3600));
             }
         }
-        return Err(format!("provider status {}: {}", status, data["responseDetails"]));
+        return Err(format!("provider status {status}"));
     }
     data.pointer("/responseData/translatedText").and_then(|v| v.as_str())
         .filter(|s| !s.trim().is_empty()).map(str::to_owned)
@@ -1701,7 +1768,7 @@ fn google_detected(client: &reqwest::blocking::Client, source: &str, from: &str,
         .query(&[("client", "gtx"), ("sl", from), ("tl", to), ("dt", "t"), ("q", source)])
         .send().map_err(|e| e.to_string())?;
     provider_status(&response, &GOOGLE_COOLDOWN)?;
-    let data: serde_json::Value = response.json().map_err(|e| e.to_string())?;
+    let data: serde_json::Value = response.json().map_err(|e| e.without_url().to_string())?;
     let segments = data.get(0).and_then(|v| v.as_array()).ok_or("missing translation segments")?;
     let output: String = segments.iter().filter_map(|segment| segment.get(0).and_then(|v| v.as_str())).collect();
     if output.trim().is_empty() { Err("empty translation".into()) } else { Ok((output, data.get(2).and_then(|v| v.as_str()).map(str::to_owned))) }

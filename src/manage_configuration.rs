@@ -62,6 +62,8 @@ pub struct ConfigurationUpdates {
     // Independent Windowshader startup toggle (TOML, not SQLite).
     pub windowshader_enabled: bool,
 
+    pub mymemory_email: String,
+
     pub notifications: bool,
 
     /// Canonical Wallpaper runtime-mode string backed by runtime_targets.
@@ -128,6 +130,8 @@ impl ConfigurationUpdates {
 
             windowshader_enabled:
                 config.windowshader_enabled,
+
+            mymemory_email: config.mymemory_email.clone().unwrap_or_default(),
 
             notifications:
                 config.wallpaper.notifications,
@@ -1623,6 +1627,16 @@ pub fn save_configuration(
     {
         let windowshader = section_table_mut(&mut document, "windowshader")?;
         windowshader["enabled"] = value(updates.windowshader_enabled);
+    }
+
+    let email = updates.mymemory_email.trim();
+    if !email.is_empty() || document.get("lyrics").is_some() {
+        let lyrics = section_table_mut(&mut document, "lyrics")?;
+        if email.is_empty() {
+            lyrics.remove("mymemory_email");
+        } else {
+            lyrics["mymemory_email"] = value(email);
+        }
     }
 
     save_document(
