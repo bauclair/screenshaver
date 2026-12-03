@@ -6068,6 +6068,8 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.polytope_cross_section_4d" => "maker.geometry.polytope_cross_section_4d",
             "screenshaver.geometry.pursuit_polygon_stack_3d" => "maker.geometry.pursuit_polygon_stack_3d",
             "screenshaver.geometry.curve_stitching_field_3d" => "maker.geometry.curve_stitching_field_3d",
+            "screenshaver.geometry.projected_curve_stitching_field_4d" => "maker.geometry.projected_curve_stitching_field_4d",
+            "screenshaver.geometry.projected_pursuit_polygon_field_4d" => "maker.geometry.projected_pursuit_polygon_field_4d",
             "screenshaver.geometry.polygonal_roulette_curve_field_2d" => "maker.geometry.polygonal_roulette_curve_field_2d",
             "screenshaver.geometry.curve_stitching_field_2d" => "maker.geometry.curve_stitching_field_2d",
             "screenshaver.patterns.edge_matched_ribbon_tiling_2d" => "maker.patterns.edge_matched_ribbon_tiling_2d",

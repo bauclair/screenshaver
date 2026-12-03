@@ -227,6 +227,8 @@ impl Library {
         ("geometry/rotational_segment_network_field_2d.smmod", include_str!("../assets/maker/modules/geometry/rotational_segment_network_field_2d.smmod")),
         ("geometry/curve_stitching_field_2d.smmod", include_str!("../assets/maker/modules/geometry/curve_stitching_field_2d.smmod")),
         ("geometry/curve_stitching_field_3d.smmod", include_str!("../assets/maker/modules/geometry/curve_stitching_field_3d.smmod")),
+        ("geometry/projected_curve_stitching_field_4d.smmod", include_str!("../assets/maker/modules/geometry/projected_curve_stitching_field_4d.smmod")),
+        ("geometry/projected_pursuit_polygon_field_4d.smmod", include_str!("../assets/maker/modules/geometry/projected_pursuit_polygon_field_4d.smmod")),
         ("artistic_rendition/gradient_compensated_contour_field.smmod", include_str!("../assets/maker/modules/artistic_rendition/gradient_compensated_contour_field.smmod")),
         ("fields/scalar_band_envelope.smmod", include_str!("../assets/maker/modules/fields/scalar_band_envelope.smmod")),
         ("coordinates/hyperbolic_translation_3d.smmod", include_str!("../assets/maker/modules/coordinates/hyperbolic_translation_3d.smmod")),
