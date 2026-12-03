@@ -92,6 +92,7 @@ impl Library {
         ("patterns/hexagonal_dendritic_snowflake_field_2d.smmod", include_str!("../assets/maker/modules/patterns/hexagonal_dendritic_snowflake_field_2d.smmod")),
         ("patterns/quasicrystalline_interference_field_3d.smmod", include_str!("../assets/maker/modules/patterns/quasicrystalline_interference_field_3d.smmod")),
         ("patterns/reciprocal_lattice_interference_field_2d.smmod", include_str!("../assets/maker/modules/patterns/reciprocal_lattice_interference_field_2d.smmod")),
+        ("patterns/moire_grating_accumulation_2d.smmod", include_str!("../assets/maker/modules/patterns/moire_grating_accumulation_2d.smmod")),
         ("patterns/diamond_crystal_lattice_field_3d.smmod", include_str!("../assets/maker/modules/patterns/diamond_crystal_lattice_field_3d.smmod")),
         ("patterns/generalized_bravais_lattice_field_3d.smmod", include_str!("../assets/maker/modules/patterns/generalized_bravais_lattice_field_3d.smmod")),
         ("geometry/generalized_ruled_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/generalized_ruled_surface_mapping_3d.smmod")),
@@ -152,6 +153,7 @@ impl Library {
         ("geometry/regular_polytope_spatial_projection_field_3d.smmod", include_str!("../assets/maker/modules/geometry/regular_polytope_spatial_projection_field_3d.smmod")),
         ("geometry/polytope_cross_section_4d.smmod", include_str!("../assets/maker/modules/geometry/polytope_cross_section_4d.smmod")),
         ("geometry/pursuit_polygon_stack_3d.smmod", include_str!("../assets/maker/modules/geometry/pursuit_polygon_stack_3d.smmod")),
+        ("geometry/pursuit_polygon_color_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/pursuit_polygon_color_accumulation_2d.smmod")),
         ("geometry/projective_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/projective_surface_mapping_3d.smmod")),
         ("geometry/dini_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/dini_surface_mapping_3d.smmod")),
         ("geometry/enneper_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/enneper_surface_mapping_3d.smmod")),
@@ -208,7 +210,9 @@ impl Library {
         ("geometry/superquadric_surface_field_3d.smmod", include_str!("../assets/maker/modules/geometry/superquadric_surface_field_3d.smmod")),
         ("geometry/trochoidal_curve_field_2d.smmod", include_str!("../assets/maker/modules/geometry/trochoidal_curve_field_2d.smmod")),
         ("geometry/polygonal_roulette_curve_field_2d.smmod", include_str!("../assets/maker/modules/geometry/polygonal_roulette_curve_field_2d.smmod")),
+        ("geometry/trochoidal_curve_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/trochoidal_curve_accumulation_2d.smmod")),
         ("geometry/cassini_oval_field_2d.smmod", include_str!("../assets/maker/modules/geometry/cassini_oval_field_2d.smmod")),
+        ("geometry/cassini_oval_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/cassini_oval_accumulation_2d.smmod")),
 
         ("fields/triangular_lattice_cellular_field_2d.smmod", include_str!("../assets/maker/modules/fields/triangular_lattice_cellular_field_2d.smmod")),
 

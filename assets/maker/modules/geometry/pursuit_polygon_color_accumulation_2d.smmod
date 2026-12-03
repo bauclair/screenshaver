@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.pursuit_polygon_color_accumulation_2d",
+  "name": "Pursuit Polygon Color Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Accumulates successive pursuit polygon outlines with a separate hue for each layer.",
+  "uses": "Connect Color to Output Color for a rotating polygon spiral. Animate Pursuit Fraction to change the twist and spacing together.",
+  "notes": "Each vertex moves toward its neighbor in the preceding polygon. Negative fractions reverse the direction. Glow contributes only to Color. RGB adds at overlaps.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "type": "vec2",
+      "name": "Center",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "rotation",
+      "type": "float",
+      "name": "Rotation (Radians)",
+      "default": "u_time * 0.18",
+      "semantic_role": "angle"
+    },
+    {
+      "id": "pursuit",
+      "type": "float",
+      "name": "Pursuit Fraction",
+      "default": "0.18"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "type": "vec3",
+      "name": "Color",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "type": "float",
+      "name": "Base Radius",
+      "default": 0.62,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "sides",
+      "type": "float",
+      "name": "Polygon Sides",
+      "default": 5,
+      "min": 3,
+      "max": 16
+    },
+    {
+      "id": "layers",
+      "type": "float",
+      "name": "Layer Count",
+      "default": 12,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Line Half Width",
+      "default": 0.005,
+      "min": 0.0005,
+      "max": 0.08
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "name": "Edge Softness",
+      "default": 0.003,
+      "min": 0.0001,
+      "max": 0.04
+    },
+    {
+      "id": "hue",
+      "type": "float",
+      "name": "Hue Offset",
+      "default": 0.04,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "hue_step",
+      "type": "float",
+      "name": "Hue Step",
+      "default": 0.16,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "fade",
+      "type": "float",
+      "name": "Layer Fade",
+      "default": 0.88,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glow",
+      "type": "float",
+      "name": "Glow Strength",
+      "default": 0.18,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec4 maker_pursuit_color_accum(vec2 position, vec2 center, float rotation, float pursuit,\n        float radius, float sides, float layers, float width, float softness,\n        float hue, float hue_step, float fade, float glow) {\n    float sector = 6.28318530718/clamp(round(sides),3.0,16.0);\n    float half_sector = 0.5*sector;\n    float signed_sine = (pursuit < 0.0 ? -1.0 : 1.0)*sin(sector);\n    vec2 step_value = mix(vec2(1,0),vec2(cos(sector),signed_sine),clamp(abs(pursuit),0.0,1.0));\n    float shrink = length(step_value);\n    float step_angle = atan(step_value.y,step_value.x);\n    float current_radius = max(radius,0.001);\n    vec2 p = position-center;\n    float r = length(p);\n    float angle = r>1e-8 ? atan(p.y,p.x) : 0.0;\n    float relative = angle-rotation;\n    float apothem_factor = cos(half_sector);\n    float edge_factor = sin(half_sector);\n    int count = int(clamp(round(layers),1.0,24.0));\n    vec3 rgb = vec3(0);\n    float mask = 0.0;\n    float weight = 1.0;\n    for (int layer=0; layer<count; ++layer) {\n        float local = mod(relative,sector)-half_sector;\n        float normal = r*cos(local)-current_radius*apothem_factor;\n        float along = max(abs(r*sin(local))-current_radius*edge_factor,0.0);\n        float d = length(vec2(normal,along));\n        float stroke = 1.0-smoothstep(width,width+max(softness,1e-5),d);\n        float halo = clamp(glow,0.0,1.0)*exp(-d/max(width*4.0,0.001));\n        float h = hue+float(layer)*hue_step;\n        vec3 tint = clamp(abs(fract(vec3(h)+vec3(0,0.666667,0.333333))*6.0-3.0)-1.0,0.0,1.0);\n        rgb += weight*(stroke+halo)*tint;\n        mask = max(mask,stroke);\n        current_radius *= shrink;\n        relative -= step_angle;\n        weight *= clamp(fade,0.0,1.0);\n    }\n    return vec4(rgb,mask);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_pursuit_color_accum({position},{center},{rotation},{pursuit},{radius},{sides},{layers},{width},{softness},{hue},{hue_step},{fade},{glow}).rgb",
+    "mask": "maker_pursuit_color_accum({position},{center},{rotation},{pursuit},{radius},{sides},{layers},{width},{softness},{hue},{hue_step},{fade},{glow}).a"
+  }
+}
