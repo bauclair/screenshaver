@@ -8617,7 +8617,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.input.b_end", translated_text: "Fin XYZ de guía B" },
     FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.input.b_bend", translated_text: "Curvatura XYZ de guía B" },
     FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.input.xw_angle", translated_text: "Rotación XW (radianes)" },
-    FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.input.zw_angle", translated_text: "Rotación ZW (radianes)" },
+    FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.parameter.zw_angle", translated_text: "Rotación ZW (radianes)" },
     FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.output.distance", translated_text: "Distancia a los tubos" },
     FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.output.progress", translated_text: "Progreso de puntada" },
     FactoryTranslation { locale: "es-US", key: "maker.geometry.projected_curve_stitching_field_4d.output.along", translated_text: "Posición en la puntada proyectada" },
