@@ -96,6 +96,68 @@ fn translate_forward(
     Ok(ForwardResult { request_id, translated, providers, elapsed: started.elapsed() })
 }
 
+#[derive(serde::Deserialize)]
+struct OfflineReport {
+    lines: Vec<String>,
+    load_seconds: f64,
+    first_batch_seconds: Option<f64>,
+    total_seconds: f64,
+    peak_kib: u64,
+}
+
+fn translate_offline(
+    protected: &[ProtectedLine], target: &str, request_id: u64, cancelled: &AtomicBool,
+    model: &std::path::Path, source: &str,
+) -> Result<ForwardResult, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    if cancelled.load(Ordering::Acquire) {
+        return Err("Translation superseded by another track".into());
+    }
+    let active: Vec<_> = protected.iter().map(|line| &line.core)
+        .filter(|core| !core.trim().is_empty()).collect();
+    let input = serde_json::to_vec(&active).map_err(|error| error.to_string())?;
+    let helper = std::env::var_os("SCREENSHAVER_M2M100_HELPER")
+        .unwrap_or_else(|| "scripts/test-lyrics-m2m100.py".into());
+    let python = std::env::var_os("SCREENSHAVER_M2M100_PYTHON")
+        .unwrap_or_else(|| "python3".into());
+    let started = Instant::now();
+    let mut child = Command::new(python).arg(helper).arg(model).args([source, target])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
+        .map_err(|error| format!("Could not start M2M100 helper: {error}"))?;
+    let write_result = child.stdin.take().expect("piped stdin").write_all(&input);
+    if let Err(error) = write_result {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("Could not send lyrics to M2M100 helper: {error}"));
+    }
+    let output = child.wait_with_output().map_err(|error| error.to_string())?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err("Translation superseded by another track".into());
+    }
+    if !output.status.success() {
+        return Err(format!("M2M100 helper exited with {}", output.status));
+    }
+    let report: OfflineReport = serde_json::from_slice(&output.stdout)
+        .map_err(|error| format!("Invalid M2M100 helper response: {error}"))?;
+    if report.lines.len() != active.len()
+        || report.lines.iter().any(|line| line.trim().is_empty() || line.contains(['\r', '\n']))
+    {
+        return Err("M2M100 returned missing or misaligned lyric lines".into());
+    }
+    println!("[M2M100] Load {:.3}s | first batch {:?}s | total {:.3}s | helper peak RSS {:.1} MiB",
+             report.load_seconds, report.first_batch_seconds, report.total_seconds,
+             report.peak_kib as f64 / 1024.0);
+    let mut output_lines = report.lines.iter();
+    let translated = protected.iter().map(|line| {
+        if line.core.trim().is_empty() { line.original.clone() }
+        else { line.restore(output_lines.next().expect("validated line count").trim()) }
+    }).collect();
+    Ok(ForwardResult { request_id, translated, providers: vec!["M2M100 INT8".into()],
+                       elapsed: started.elapsed() })
+}
+
 // Snapshot both player ownership and track metadata. A changed or unreadable
 // identity fails closed: the original lyrics remain available, but no stale
 // translation is published. Do not compare playback position (it changes).
@@ -146,13 +208,13 @@ impl Drop for WorkerSlot {
     fn drop(&mut self) { self.0.fetch_sub(1, Ordering::AcqRel); }
 }
 
-fn print_original(lines: &[(String, String)]) {
+fn print_original(lines: &[(String, String)], source: &str) {
     println!("\nORIGINAL LYRICS READY (translation has not blocked presentation)");
-    for (stamp, original) in lines { println!("{} EN: {}", stamp, original); }
+    for (stamp, original) in lines { println!("{} {}: {}", stamp, source.to_uppercase(), original); }
 }
 
 fn print_translation(lines: &[(String, String)], protected: &[ProtectedLine],
-                     target: &str, forward: ForwardResult) {
+                     source: &str, target: &str, forward: ForwardResult, live: bool) {
     let active_count = protected.iter().filter(|p| !p.core.trim().is_empty()).count();
     let protected_only = protected.iter().filter(|p| p.is_vocal_only).count();
     let protected_mixed = protected.iter().filter(|p| p.is_mixed).count();
@@ -161,10 +223,10 @@ fn print_translation(lines: &[(String, String)], protected: &[ProtectedLine],
     } else {
         println!("\\n[FOREGROUND] Validated translation published for request {}", forward.request_id);
     }
-    println!("\nFORWARD TRANSLATION (en → {})", target);
+    println!("\nFORWARD TRANSLATION ({} → {})", source, target);
     println!("=============================================");
     for (i, (stamp, original)) in lines.iter().enumerate() {
-        println!("{} EN: {}", stamp, original);
+        println!("{} {}: {}", stamp, source.to_uppercase(), original);
         if !original.trim().is_empty() {
             println!("{} {}: {}", stamp, target.to_uppercase(), forward.translated[i]);
         }
@@ -178,14 +240,36 @@ fn print_translation(lines: &[(String, String)], protected: &[ProtectedLine],
     }
     println!("Providers per chunk: {}", forward.providers.join(", "));
     println!("Timestamp alignment: PASS (exact positional mapping and line count)");
-    println!("Track-change safety: PASS (live identity checked before publication)");
+    if live { println!("Track-change safety: PASS (live identity checked before publication)"); }
 }
 
 pub fn run(target_locale: &str) -> Result<(), String> {
     let target = target_locale.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
-    if target.is_empty() || !target.chars().all(|c| c.is_ascii_alphabetic()) || target == "en" {
-        return Err(format!("Stage 5C requires a non-English target locale: {}", target_locale));
+    let model = std::env::var_os("SCREENSHAVER_M2M100_MODEL").map(std::path::PathBuf::from);
+    let source = if model.is_some() {
+        std::env::var("SCREENSHAVER_M2M100_SOURCE")
+            .map_err(|_| "Set SCREENSHAVER_M2M100_SOURCE to the source language code")?
+            .to_ascii_lowercase()
+    } else { "en".into() };
+    if target.is_empty() || !target.chars().all(|c| c.is_ascii_alphabetic())
+        || source.is_empty() || !source.chars().all(|c| c.is_ascii_alphabetic()) || target == source
+    {
+        return Err(format!("Choose different source and target language codes: {source} → {target_locale}"));
     }
+    if let Some(path) = std::env::var_os("SCREENSHAVER_LYRICS_FIXTURE") {
+        let model = model.as_deref().ok_or("Fixture mode requires SCREENSHAVER_M2M100_MODEL")?;
+        let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+        let lines: Vec<(String, String)> = serde_json::from_reader(file)
+            .map_err(|error| format!("Invalid lyric fixture: {error}"))?;
+        if lines.is_empty() { return Err("Lyric fixture is empty".into()); }
+        let protected: Vec<_> = lines.iter().map(|(_, text)| protect_vocalizations(text)).collect();
+        print_original(&lines, &source);
+        let result = translate_offline(&protected, &target, 1, &AtomicBool::new(false), model, &source)?;
+        print_translation(&lines, &protected, &source, &target, result, false);
+        return Ok(());
+    }
+    let worker_limit = if model.is_some() { 1 } else { MAX_IN_FLIGHT_WORKERS };
+    println!("Translation backend: {}", if model.is_some() { "local M2M100 INT8" } else { "online reference" });
     println!("Screenshaver Lyric Translation Test — Stage 6 (continuous handling + in-memory translation cache)");
     println!("Requested target locale: {}", target_locale);
     println!("Press Ctrl+C to stop. Skip songs while translation is in progress.");
@@ -230,7 +314,7 @@ pub fn run(target_locale: &str) -> Result<(), String> {
             // Next iteration will detect the newly active track.
             continue;
         }
-        print_original(&lines);
+        print_original(&lines, &source);
         let protected: Vec<ProtectedLine> = lines.iter()
             .map(|(_, text)| protect_vocalizations(text)).collect();
         let key = cache_key(&target, &lines);
@@ -243,7 +327,7 @@ pub fn run(target_locale: &str) -> Result<(), String> {
                     providers: hit.providers.clone(),
                     elapsed: Duration::ZERO,
                 };
-                print_translation(&lines, &protected, &target, result);
+                print_translation(&lines, &protected, &source, &target, result, true);
                 println!("[CACHE] Reused {} synchronized entries.", lines.len());
             } else {
                 println!("[CACHE] Track changed before cached translation publication; discarded.");
@@ -253,9 +337,9 @@ pub fn run(target_locale: &str) -> Result<(), String> {
         println!("[CACHE] MISS — translating {} synchronized entries.", lines.len());
         // Limit detached network workers. An old request can finish its current
         // blocking HTTP call, but cancellation stops it before the next chunk.
-        while in_flight.load(Ordering::Acquire) >= MAX_IN_FLIGHT_WORKERS {
+        while in_flight.load(Ordering::Acquire) >= worker_limit {
             if ensure_current(&current).is_err() { break; }
-            println!("[FOREGROUND] Waiting for an obsolete HTTP worker slot...");
+            println!("[FOREGROUND] Waiting for an obsolete translation worker slot...");
             std::thread::sleep(Duration::from_millis(250));
         }
         if ensure_current(&current).is_err() {
@@ -270,12 +354,19 @@ pub fn run(target_locale: &str) -> Result<(), String> {
         let worker_lines = lines.clone();
         let worker_protected = protected.clone();
         let worker_target = target.clone();
+        let worker_source = source.clone();
+        let worker_model = model.clone();
         in_flight.fetch_add(1, Ordering::AcqRel);
         let spawn = std::thread::Builder::new().name("lyric-translation-test".into())
             .spawn(move || {
                 let _slot = WorkerSlot(worker_count);
-                let result = translate_forward(&worker_lines, &worker_protected,
-                                               &worker_target, request_id, &worker_cancelled);
+                let result = if let Some(model) = worker_model.as_deref() {
+                    translate_offline(&worker_protected, &worker_target, request_id,
+                                      &worker_cancelled, model, &worker_source)
+                } else {
+                    translate_forward(&worker_lines, &worker_protected, &worker_target,
+                                      request_id, &worker_cancelled)
+                };
                 let _ = tx.send(result);
             });
         if let Err(error) = spawn {
@@ -307,7 +398,7 @@ pub fn run(target_locale: &str) -> Result<(), String> {
                         });
                         println!("[CACHE] STORED — {} synchronized entries; {} cached songs.",
                                  lines.len(), cache.len());
-                        print_translation(&lines, &protected, &target, result);
+                        print_translation(&lines, &protected, &source, &target, result, true);
                     }
                     break;
                 }

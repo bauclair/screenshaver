@@ -1062,8 +1062,8 @@ pub fn print_help() {
                  Run the synchronized-lyrics development test and exit.\n\
          \n\
              --test-lyric-translation <LOCALE>\n\
-                 Retrieve and print synchronized lyrics for the playing MPRIS track.\n\
-                 Translation requests are not enabled in this first-stage test.\n\
+                 Translate synchronized lyrics from the playing MPRIS track.\n\
+                 Set SCREENSHAVER_M2M100_MODEL to test offline translation (see docs/LYRICS_OFFLINE_TEST.md).\n\
          \n\
              --localization <LOCALE>\n\
                  Persist the interface language and exit.\n\

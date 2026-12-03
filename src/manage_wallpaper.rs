@@ -631,10 +631,10 @@ pub(crate) fn run_with_backend_for_target(
             // Translation applies only to visible Windowpaper lyrics. Audio Motion
             // managers elsewhere continue to use the untranslated start() path.
             // If configuration cannot be reloaded here, retain original lyrics.
-            let (translation_target, show_original_lyrics) = match crate::load_config::load_config(
+            let (translation_target, show_original_lyrics, mymemory_email) = match crate::load_config::load_config(
                 &crate::locate_paths::config_path(),
             ) {
-                Ok(result) => (result.config.translate_lyrics, result.config.show_original_lyrics),
+                Ok(result) => (result.config.translate_lyrics, result.config.show_original_lyrics, result.config.mymemory_email),
                 Err(error) => {
                     crate::logger::warning(
                         &crate::locate_paths::runtime_log_path(),
@@ -643,11 +643,11 @@ pub(crate) fn run_with_backend_for_target(
                             error,
                         ),
                     );
-                    (None, false)
+                    (None, false, None)
                 }
             };
 
-            match crate::manage_lyrics::LyricsManager::start_with_translation_options(translation_target, show_original_lyrics) {
+            match crate::manage_lyrics::LyricsManager::start_with_translation_options(translation_target, show_original_lyrics, mymemory_email) {
                 Ok(manager) => {
                     println!(
                         "{}",
