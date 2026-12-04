@@ -560,7 +560,7 @@ struct SharedFrameRuntimeState {
     shader: SharedActiveShaderState,
     controls: SharedFrameRuntimeControls,
     pacing: SharedFramePacingState,
-    notifications: crate::notify_wallpaper::WallpaperNotificationState,
+    notifications: Option<crate::notify_wallpaper::WallpaperNotificationState>,
 }
 
 impl SharedFrameRuntimeState {
@@ -569,6 +569,7 @@ impl SharedFrameRuntimeState {
         animation_speed: f32,
         audio_required: bool,
         initial_timing: FrameLoopInitialTiming,
+        is_wallpaper: bool,
     ) -> Self {
         Self {
             clock: SharedFrameClockState::new(),
@@ -576,7 +577,7 @@ impl SharedFrameRuntimeState {
             shader: SharedActiveShaderState::new(shader),
             controls: SharedFrameRuntimeControls::new(animation_speed, audio_required),
             pacing: SharedFramePacingState::new(initial_timing),
-            notifications: crate::notify_wallpaper::WallpaperNotificationState::new(),
+            notifications: is_wallpaper.then(crate::notify_wallpaper::WallpaperNotificationState::new),
         }
     }
 }
@@ -1805,17 +1806,17 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
             "audio" | "spectral" | "loudness"
         ) || initial_postprocess_profile.audio_motion.is_enabled();
 
+    let is_wallpaper =
+        runtime.display_format != crate::manage_configuration::WallpaperDisplayFormat::Windowed;
     let mut frame_runtime = SharedFrameRuntimeState::new(
         active_shader.clone(),
         initial_animation_speed,
         initial_audio_required,
         initial_timing,
+        is_wallpaper,
     );
 
-    // Windowshader never inherits Wallpaper's desktop notification setting.
-    // This does not affect FPS monitoring, status, or diagnostic logging.
-    let wallpaper_notifications_enabled = runtime.notifications
-        && runtime.display_format != crate::manage_configuration::WallpaperDisplayFormat::Windowed;
+    let wallpaper_notifications_enabled = runtime.notifications;
 
     notify_active_wallpaper(
         &mut frame_runtime.notifications,
@@ -3246,7 +3247,7 @@ pub(crate) fn frame_duration_for_fps(
 
 fn notify_active_wallpaper(
     notification_state:
-        &mut crate::notify_wallpaper::WallpaperNotificationState,
+        &mut Option<crate::notify_wallpaper::WallpaperNotificationState>,
     shader_changed: bool,
     enabled: bool,
     shader: &ActiveWallpaperShader,
@@ -3255,6 +3256,10 @@ fn notify_active_wallpaper(
     animation_speed: f32,
     warning_state: crate::fps_monitor::FpsWarningState,
 ) {
+
+    let Some(notification_state) = notification_state.as_mut() else {
+        return;
+    };
 
     let selection =
         texture_manager.active_specification_selection();

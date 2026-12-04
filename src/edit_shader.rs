@@ -8179,7 +8179,7 @@ fn editor_policy_context_for_path(
          policies,
     ) =
     match target {
-        Some(crate::editor_layout::PolicyTarget::Windowshader) => { (config.wallpaper_fps_policy.global_rendered_fps, &config.wallpaper_texture_policy, &config.wallpaper_postprocess_policy, config.wallpaper_speed_policy.global_speed, &config.windowshader_policies) },
+        Some(crate::editor_layout::PolicyTarget::Windowshader) => { (config.wallpaper_fps_policy.global_rendered_fps, &config.wallpaper_texture_policy, &config.wallpaper_postprocess_policy, config.windowshader_speed_policy.global_speed, &config.windowshader_policies) },
 
         Some(
             crate::editor_layout::PolicyTarget::Wallpaper

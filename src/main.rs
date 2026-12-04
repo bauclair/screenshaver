@@ -2965,8 +2965,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                 crate::manage_configuration::WallpaperDisplayFormat::Windowed,
             monitor_mode:
                 cfg.wallpaper.monitor_mode,
-            notifications:
-                cfg.wallpaper.notifications,
+            notifications: false,
             lyrics_enabled:
                 cfg.lyrics_enabled,
             lyrics_state:

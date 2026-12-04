@@ -1376,7 +1376,7 @@ pub fn load_config(
             windowshader_defaults.animation_speed as f32,
             crate::define_constants::WALLPAPER_SPEED_MIN,
             crate::define_constants::WALLPAPER_SPEED_MAX,
-            crate::define_constants::WALLPAPER_SPEED_DEFAULT,
+            0.30,
             "windowshader.global_speed",
         );
 
