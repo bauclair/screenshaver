@@ -30,6 +30,8 @@ pub(crate) const FRACTURED_DIELECTRIC: &str = "screenshaver.optics.fractured_die
 
 pub(crate) const LIT_VOLUMETRIC_FOG: &str = "screenshaver.volumetrics.lit_volumetric_fog_3d";
 
+const HEIGHT_FIELD_INTERSECTION: &str = "screenshaver.geometry.height_field_ray_intersection_3d";
+
 pub fn fragment_source(graph:&Graph)->Result<String,String>{
  fragment_source_impl(graph, "", None, false)
 }
@@ -87,6 +89,7 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
   src.push('\n');
  }
  src.push_str(" */\n");
+ if production { src.push_str(&crate::deconstruct_shader::export_comment(graph)?); }
  match format {
   None=>src.push_str("out vec4 fragColor;\nuniform vec2 u_resolution;\nuniform vec2 u_viewport_origin;\nuniform float u_time;\n"),
   Some(ExportFormat::Native)=>src.push_str("out vec4 fragColor;\nuniform vec3 iResolution;\nuniform float iTime;\n#define u_resolution (iResolution.xy)\n#define u_time (iTime)\n"),
@@ -233,6 +236,16 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     }
    }
    src.push_str(&callable.source());
+  for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == HEIGHT_FIELD_INTERSECTION) {
+   let connection = graph.input_connection(n.id, 0).ok_or_else(||
+    format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.requires_callable"),
+     &[("module", &n.definition().name), ("input", &n.definition().inputs[0].name)])
+   )?;
+   let sample = format!("maker_field2d_{}_{}", connection.from, connection.from_port);
+   src.push_str(&include_str!("../assets/maker/modules/geometry/height_field_ray_intersection_3d.glsl")
+    .replace("_ID", &format!("_{}", n.id))
+    .replace("HEIGHT_SAMPLE", &sample));
+  }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && matches!(n.module_id.as_str(), INTERNAL_REFLECTION | FRACTURED_DIELECTRIC)) {
    let required = |port: usize| graph.input_connection(n.id, port).ok_or_else(|| {
     format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"),
@@ -785,6 +798,19 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   vars.insert(p.id.clone(),expression);
  }
  for p in &m.parameters{vars.insert(p.id.clone(),format!("u_n{}_{}",id,p.id));}
+ if m.id == HEIGHT_FIELD_INTERSECTION {
+  let temporary = format!("maker_height_hit_{id}");
+  src.push_str(&format!(
+   "  MakerHeightHit {temporary}=maker_height_intersection_{id}({},{},{},{},{},{});\n",
+   vars["origin"], vars["direction"], vars["height_bound"], vars["max_distance"],
+   vars["samples"], vars["normal_step"],
+  ));
+  for (index, port) in m.outputs.iter().enumerate() {
+   src.push_str(&format!("  {} v{id}_p{index}={temporary}.{};\n", port.ty, port.id));
+  }
+  emitted.insert(id);
+  return Ok(());
+ }
  if m.id == LIT_VOLUMETRIC_FOG {
   src.push_str(&format!("  vec3 v{id}_p0; float v{id}_p1;\n"));
   src.push_str(&format!("  maker_lit_fog_{id}_integrate({},{},{},{},{},v{id}_p0,v{id}_p1);\n",

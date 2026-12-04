@@ -14,6 +14,7 @@ mod maker_ui;
 mod maker_preview;
 mod maker_graph;
 mod maker_compiler;
+mod deconstruct_shader;
 mod maker_watermark;
 mod maker_module;
 mod maker_library;
@@ -334,6 +335,15 @@ fn main() {
 
             crate::parse_arguments::print_version();
 
+            return;
+        }
+
+
+        crate::parse_arguments::Command::DeconstructShader { path } => {
+            if let Err(error) = crate::deconstruct_shader::run(std::path::Path::new(path)) {
+                eprintln!("[SHADER DECONSTRUCTION] {error}");
+                std::process::exit(1);
+            }
             return;
         }
 
@@ -1859,6 +1869,7 @@ Screen locking will be disabled for this Screenshaver launch only; your saved co
         | crate::parse_arguments::Command::TestLocalization
         | crate::parse_arguments::Command::TestReverseAnimation { .. }
         | crate::parse_arguments::Command::AuditTranslation { .. }
+        | crate::parse_arguments::Command::DeconstructShader { .. }
         | crate::parse_arguments::Command::TestSchemaReader { .. }
         | crate::parse_arguments::Command::TestSchemaReconstruction { .. }
         | crate::parse_arguments::Command::TestSchemaMigrationFailures { .. }

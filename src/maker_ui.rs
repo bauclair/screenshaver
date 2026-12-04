@@ -218,6 +218,26 @@ fn maker_record_recent_project(path:&std::path::Path)->Result<Vec<std::path::Pat
     result.map(|()|recent)
 }
 
+fn maker_project_saved_status(
+    path: &std::path::Path,
+    recent_projects: &mut Vec<std::path::PathBuf>,
+) -> String {
+    let display = path.display().to_string();
+    match maker_record_recent_project(path) {
+        Ok(updated) => {
+            *recent_projects = updated;
+            maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &display)
+        }
+        Err(error) => crate::manage_localization::format_named_parameters(
+            &maker_text(
+                "maker.audit.saved_recent_history_failed",
+                "Saved project {path}, but recent-project history could not be saved: {error}",
+            ),
+            &[("path", &display), ("error", &error)],
+        ),
+    }
+}
+
 /// Thumbnail-only visual descriptors; computed once after rendering.
 #[derive(Clone, Copy, Default)]
 struct VisualMetrics { interest:f32, complexity:f32, contrast:f32, entropy:f32, vibrancy:f32 }
@@ -715,6 +735,10 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.coordinates.hyperbolic_model_conversion_3d" => (4096, 1),
         "screenshaver.coordinates.hyperbolic_translation_3d" => (8192, 1),
         "screenshaver.fields.gradient_compensated_contour_field" => (2048, 1),
+        "screenshaver.geometry.height_field_ray_intersection_3d" => (640, 43),
+        "screenshaver.dynamics.binary_merger_wave_field_2d" => (220, 1),
+        "screenshaver.artistic_rendition.engraved_contour_accumulation_2d" => (224, 1),
+        "screenshaver.patterns.edge_matched_ribbon_accumulation_2d" => (1536, 1),
         "screenshaver.geometry.rotational_segment_network_field_2d" => (262144, 1),
         "screenshaver.geometry.projected_polyhedral_array_field_2d" => (4194304, 1),
         "screenshaver.geometry.analytical_sphere_projection_2d" => (4096, 1),
@@ -1959,13 +1983,15 @@ impl WireSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EditAction { Parameter, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
+enum EditAction { Parameter, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
 
 impl EditAction {
     fn key(self, redo: bool) -> &'static str {
         match (self, redo) {
             (Self::Parameter, false) => "maker.history.undo_parameter",
             (Self::Parameter, true) => "maker.history.redo_parameter",
+            (Self::Alias, false) => "maker.history.undo_alias",
+            (Self::Alias, true) => "maker.history.redo_alias",
             (Self::Wire, false) => "maker.wire.undo",
             (Self::Wire, true) => "maker.wire.redo",
             (Self::AddModule, false) => "maker.history.undo_add_module",
@@ -1992,6 +2018,7 @@ impl EditAction {
 
 enum EditState {
     Parameter { node: NodeId, parameter: String, previous: Value },
+    Alias { node: NodeId, previous: Option<Value> },
     Wires(WireSnapshot),
     Graph { previous: Graph, orphan_pending: bool },
     Layout { positions: Vec<(NodeId, [f32; 2])>, pan: egui::Vec2, min: [f32; 2], max: [f32; 2] },
@@ -2018,6 +2045,17 @@ impl ZoomView {
 
 fn history_text(key: &str, values: &[(&str, &str)]) -> String {
     crate::manage_localization::format_named_parameters(&runtime_text_or_factory_english(key), values)
+}
+
+fn node_alias(node: &crate::maker_graph::Node) -> Option<&str> {
+    node.extra.get("alias").and_then(Value::as_str).map(str::trim).filter(|alias| !alias.is_empty())
+}
+
+fn replace_node_alias(node: &mut crate::maker_graph::Node, alias: Option<Value>) -> Option<Value> {
+    match alias {
+        Some(value) => node.extra.insert("alias".into(), value),
+        None => node.extra.remove("alias"),
+    }
 }
 
 fn history_node_label(graph: &Graph, id: NodeId) -> String {
@@ -2057,6 +2095,14 @@ impl EditState {
                     ("previous", &parameter_history_value(def, previous)),
                 ])
             }
+            Self::Alias { node, previous } => history_text(
+                "maker.history.detail_alias",
+                &[
+                    ("module", &history_node_label(graph, *node)),
+                    ("current", graph.node(*node).and_then(node_alias).unwrap_or("—")),
+                    ("previous", previous.as_ref().and_then(Value::as_str).unwrap_or("—")),
+                ],
+            ),
             Self::Wires(previous) => {
                 let describe = |wire: &Connection| {
                     let port = |id, index, output| {
@@ -3189,6 +3235,7 @@ impl MakerUi {
         let mut fit_requested=false;
         let mut zoom_fit_requested = false;
         let mut editor_anchor: Option<(NodeId, egui::Pos2)> = None;
+        let alias_editor_id = egui::Id::new("maker_parameter_alias_draft");
         let output=self.context.run(input,|ctx|{
             if ctx.input(|i| i.pointer.primary_pressed()) {
                 edit_history.parameter_gesture = None;
@@ -3332,16 +3379,10 @@ impl MakerUi {
                         if *thumbnail_workspace { saved_thumbnail_this_frame=true; }
                         *thumbnail_workspace=false;
                         *thumbnail_hash=None;
-                        *status=maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &(path.display()).to_string());
+                        *status=maker_project_saved_status(&path,recent_projects);
                         if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                     }
                     if !was_open {*project_name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Untitled").to_owned();}
-                    if was_open {
-                        match maker_record_recent_project(&path){
-                            Ok(updated)=>*recent_projects=updated,
-                            Err(e)=>*status=maker_text("maker.audit.recent_history_failed", "Opened project {0}, but recent-project history could not be saved: {1}").replace("{0}", &(path.display()).to_string()).replace("{1}", &(e).to_string()),
-                        }
-                    }
                     if !was_open {*project_path=Some(path);}
                     close=true;
                 }
@@ -4043,7 +4084,7 @@ impl MakerUi {
                 // Compare persisted graph data, not revision counters (which also change
                 // for transient operations and do not reliably represent file changes).
                 if let Some(action)=command {
-                    let destructive=matches!(action,"close"|"exit"|"clear") || action.starts_with("recent_");
+                    let destructive=matches!(action,"close"|"exit"|"clear");
                     let approved=*discard_approved==Some(action);
                     if approved {*discard_approved=None;}
                     if destructive && !approved && !*thumbnail_workspace && serde_json::json!(crate::maker::graph_to_wire(graph))!=*saved_graph_snapshot {
@@ -4065,10 +4106,6 @@ impl MakerUi {
                                     Ok(loaded)=>{
                                         requested_open_project=Some((path.clone(),loaded));
                                         *status=maker_text("maker.dynamic.33", "Opening recent project {0}").replace("{0}", &(path.display()).to_string());
-                                        match maker_record_recent_project(&path){
-                                            Ok(updated)=>*recent_projects=updated,
-                                            Err(e)=>*status=maker_text("maker.audit.recent_history_update", "Opened project, but recent history update failed: {0}").replace("{0}", &e.to_string()),
-                                        }
                                     }
                                     Err(e)=>*status=maker_text("maker.audit.open_recent_failed", "Unable to open recent project {0}: {1}").replace("{0}", &path.display().to_string()).replace("{1}", &e.to_string()),
                                 }
@@ -4083,7 +4120,7 @@ impl MakerUi {
                                     *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
                                     *thumbnail_workspace=false;
                                     *thumbnail_hash=None;
-                                    *status=maker_text("maker.dynamic.31", "Saved project {0}").replace("{0}", &(path.display()).to_string());
+                                    *status=maker_project_saved_status(&path,recent_projects);
                                     if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                                 },
                                 Err(e)=>{if *after_save_action==Some("close_all") {*close_all_running=false;} *after_save_action=None;*status=maker_text("maker.dynamic.19", "Save failed: {0}").replace("{0}", &(e).to_string())},
@@ -4146,6 +4183,12 @@ impl MakerUi {
                                         std::mem::swap(value, previous);
                                     }
                                     graph.revision = revision.wrapping_add(1);
+                                    return;
+                                }
+                                EditState::Alias { node, previous } => {
+                                    if let Some(node) = graph.node_mut(*node) {
+                                        *previous = replace_node_alias(node, previous.take());
+                                    }
                                     return;
                                 }
                                 EditState::Wires(previous) => previous.exchange(graph),
@@ -4717,6 +4760,7 @@ impl MakerUi {
                     // The closure also needs mutable access to the graph.
                     let Some(node) = graph.node(id) else { continue };
                     let module = node.definition();
+                    let alias = node_alias(node).map(str::to_owned);
                     let is_unresolved = node.unresolved();
                     let unresolved_display_name = if is_unresolved { Some(node.display_name().to_owned()) } else { None };
                     let pos = node.pos;
@@ -4791,9 +4835,14 @@ impl MakerUi {
                                         +egui::vec2(title_left_padding,0.0),
                                     egui::Align2::LEFT_CENTER,display_title,title_font,
                                     if is_unresolved {egui::Color32::WHITE} else {node_header_foreground(module)});
-                                let header_response=header_response.on_hover_text(
-                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string())
-                                );
+                                let mut tooltip =
+                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string());
+                                if let Some(alias) = &alias {
+                                    let alias_line = history_text("maker.alias.tooltip", &[("alias", alias)]);
+                                    let title_end = tooltip.find('\n').unwrap_or(tooltip.len());
+                                    tooltip.insert_str(title_end, &format!("\n{alias_line}"));
+                                }
+                                let header_response = header_response.on_hover_text(tooltip);
                                 if header_response.clicked() {
                                     *selected=Some(id);
                                     if *parameter_popup==Some(id) { *parameter_popup=None; }
@@ -4803,15 +4852,11 @@ impl MakerUi {
                                     let delta=ui.ctx().input(|i|i.pointer.delta());
                                     if let Some(n)=graph.node_mut(id){n.pos[0]+=delta.x/ *canvas_zoom;n.pos[1]+=delta.y/ *canvas_zoom;}
                                 }
-                                // All editable values live exclusively in the attached editor.
-                                // The compact node exposes only a Parameters link.
-                                if !module.parameters.is_empty() {
-                                    let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
-                                        .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
-                                    if response.clicked() {
-                                        *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
-                                        *selected = Some(id);
-                                    }
+                                let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
+                                    .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
+                                if response.clicked() {
+                                    *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
+                                    *selected = Some(id);
                                 }
                                 // Keep a compact, consistent minimum body height;
                                 // extra connector rows may expand it as required.
@@ -5427,6 +5472,8 @@ impl MakerUi {
                 if graph.node(id).is_none() { *parameter_popup = None; }
             }
             *parameter_wheel_rect = egui::Rect::NOTHING;
+            let mut alias_editor = ctx.data(|data| data.get_temp::<(usize, NodeId, String, String)>(alias_editor_id))
+                .filter(|(tab, node, _, _)| *tab == active_tab_index && *parameter_popup == Some(*node));
             if let Some(id) = *parameter_popup {
                 if let Some((anchor_id, anchor_pos)) = editor_anchor {
                     if anchor_id == id {
@@ -5479,7 +5526,20 @@ impl MakerUi {
                                                     (c.from == id && graph.node(c.to).is_some_and(|n| n.module_id == "screenshaver.test.universal_test")) ||
                                                     (c.to == id && graph.node(c.from).is_some_and(|n| n.module_id == "screenshaver.test.universal_test"))
                                                 }) && graph.node(id).is_some_and(|n| n.module_id != "screenshaver.test.universal_test");
-                                                if let Some(node) = graph.node_mut(id) { edit_parameters(ui, node, exploration, edit_history); }
+                                                if let Some(node) = graph.node_mut(id) {
+                                                    let current = node_alias(node).unwrap_or_default();
+                                                    let (_, _, saved, draft) = alias_editor.get_or_insert_with(|| {
+                                                        (active_tab_index, id, current.to_owned(), current.to_owned())
+                                                    });
+                                                    // Refresh after Undo/Redo or another change to the stored alias.
+                                                    if saved.as_str() != current {
+                                                        *saved = current.to_owned();
+                                                        draft.clone_from(saved);
+                                                    }
+                                                    edit_module_alias(ui, node, id, saved, draft, edit_history);
+                                                    ui.separator();
+                                                    edit_parameters(ui, node, exploration, edit_history);
+                                                }
 
                                             }
                                         });
@@ -5492,6 +5552,13 @@ impl MakerUi {
             if parameter_popup.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 *parameter_popup = None;
             }
+            ctx.data_mut(|data| {
+                if let Some(draft) = alias_editor.filter(|(_, node, _, _)| *parameter_popup == Some(*node)) {
+                    data.insert_temp(alias_editor_id, draft);
+                } else {
+                    data.remove::<(usize, NodeId, String, String)>(alias_editor_id);
+                }
+            });
             if parameter_popup.is_none() || !ctx.input(|i| i.pointer.primary_down()) {
                 edit_history.parameter_gesture = None;
             }
@@ -5618,7 +5685,16 @@ impl MakerUi {
         if requested_start_close_all {self.close_all_running=true;}
         if let Some(graph)=requested_candidate_tab {self.show_candidate_thumbnail(graph);}
         else if requested_close_tab {self.close_active_project_tab();}
-        else if let Some((path,graph))=requested_open_project {self.open_project_in_tab(path,graph);}
+        else if let Some((path,graph))=requested_open_project {
+            self.open_project_in_tab(path.clone(),graph);
+            match maker_record_recent_project(&path) {
+                Ok(updated) => self.recent_projects = updated,
+                Err(error) => self.status = maker_text(
+                    "maker.audit.recent_history_failed",
+                    "Opened project {0}, but recent-project history could not be saved: {1}",
+                ).replace("{0}", &path.display().to_string()).replace("{1}", &error),
+            }
+        }
         else if requested_new_tab {self.create_project_tab();}
         else if let Some(index)=requested_tab {self.switch_project_tab(index);}
         self.advance_close_all();
@@ -5647,6 +5723,36 @@ impl MakerUi {
 
     pub fn destroy(&mut self){self.painter.destroy();}
 }
+fn edit_module_alias(
+    ui: &mut egui::Ui,
+    node: &mut crate::maker_graph::Node,
+    id: NodeId,
+    saved: &mut String,
+    draft: &mut String,
+    history: &mut EditHistory,
+) {
+    ui.strong(maker_text("maker.alias.label", "Module Alias"));
+    let editor = ui.add(egui::TextEdit::singleline(draft)
+        .hint_text(maker_text("maker.alias.label", "Module Alias"))
+        .desired_width(ui.available_width()));
+    let enter = editor.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let (save, clear) = ui.horizontal(|ui| {
+        let save = ui.button(maker_text("maker.ui.1509f561f241", "Save")).clicked();
+        let clear = ui.button(maker_text("maker.alias.clear", "Clear Alias")).clicked();
+        (save || enter, clear)
+    }).inner;
+    if save || clear {
+        let alias = if clear { "" } else { draft.trim() };
+        let value = (!alias.is_empty()).then_some(alias);
+        if node_alias(node) != value {
+            let previous = replace_node_alias(node, value.map(|value| Value::String(value.to_owned())));
+            history.push(EditAction::Alias, EditState::Alias { node: id, previous });
+        }
+        *saved = alias.to_owned();
+        draft.clone_from(saved);
+    }
+}
+
 fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool, history: &mut EditHistory){
     let module=node.definition();
     if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
@@ -5660,11 +5766,18 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 let mut selected=value.as_f64().unwrap_or(0.0) as usize;
                 selected=selected.min(p.options.len().saturating_sub(1));
                 ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let option_label = |index, label: &str| {
+                    if module.id == "screenshaver.dynamics.binary_merger_wave_field_2d" && p.id == "playback_mode" {
+                        maker_text(&format!("maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.{index}"), label)
+                    } else {
+                        label.to_owned()
+                    }
+                };
                 egui::ComboBox::from_id_salt((node.id,&p.id,"choice"))
-                    .selected_text(p.options.get(selected).cloned().unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
+                    .selected_text(p.options.get(selected).map(|label| option_label(selected,label)).unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
                     .show_ui(ui,|ui|{
                         for (index,label) in p.options.iter().enumerate(){
-                            ui.selectable_value(&mut selected,index,label);
+                            ui.selectable_value(&mut selected,index,option_label(index,label));
                         }
                     });
                 if value.as_f64()!=Some(selected as f64){*value=serde_json::json!(selected as f64);}
@@ -6081,6 +6194,10 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.polygonal_roulette_curve_field_2d" => "maker.geometry.polygonal_roulette_curve_field_2d",
             "screenshaver.geometry.curve_stitching_field_2d" => "maker.geometry.curve_stitching_field_2d",
             "screenshaver.patterns.edge_matched_ribbon_tiling_2d" => "maker.patterns.edge_matched_ribbon_tiling_2d",
+            "screenshaver.geometry.height_field_ray_intersection_3d" => "maker.geometry.height_field_ray_intersection_3d",
+            "screenshaver.dynamics.binary_merger_wave_field_2d" => "maker.dynamics.binary_merger_wave_field_2d",
+            "screenshaver.artistic_rendition.engraved_contour_accumulation_2d" => "maker.artistic_rendition.engraved_contour_accumulation_2d",
+            "screenshaver.patterns.edge_matched_ribbon_accumulation_2d" => "maker.patterns.edge_matched_ribbon_accumulation_2d",
             "screenshaver.procedural_textures.burl_wood_growth_ring_field_3d" => "maker.procedural_textures.burl_wood_growth_ring_field_3d",
             "screenshaver.procedural_textures.ceramic_glaze_crackle_2d" => "maker.procedural_textures.ceramic_glaze_crackle_2d",
             LIT_VOLUMETRIC_FOG => "maker.volumetrics.lit_fog",
@@ -6241,7 +6358,7 @@ mod callable_quality_regression {
             EditState::Wires(wires) => wires.exchange(&mut graph),
             EditState::Graph { previous, .. } => exchange_graph_edit(&mut graph, previous, action),
             EditState::Pan(previous) => std::mem::swap(previous, &mut pan),
-            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::Zoom(_) => unreachable!(),
+            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::Alias { .. } | EditState::Zoom(_) => unreachable!(),
         });
         assert_eq!(step(false), Some(EditAction::Center));
         assert_eq!(step(false), Some(EditAction::RemoveOrphans));

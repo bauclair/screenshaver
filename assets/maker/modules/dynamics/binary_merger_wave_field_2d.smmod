@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.dynamics.binary_merger_wave_field_2d",
+  "name": "Binary Merger Wave Field 2D",
+  "category": "Dynamics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#864D60",
+  "terminal": false,
+  "description": "Animates an orbiting pair, a traveling spiral wave and an outgoing merger pulse.",
+  "uses": "Connect Field 2D to Height Field Ray Intersection 3D. Body positions and Secondary Visibility track the same timeline.",
+  "notes": "Artistic wave model. In Looping Merger, Cycle Duration covers expansion and return. The bodies merge at the widest wave radius and separate when the pulse reaches the center. In Steady Orbit, Cycle Duration is one orbit and the bodies stay separated. Wave Speed governs outward propagation. XY is the wave plane and Z is height.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "type": "float",
+      "name": "Time",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "type": "float",
+      "name": "Height"
+    },
+    {
+      "id": "crest",
+      "type": "float",
+      "name": "Crest Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "primary",
+      "type": "vec3",
+      "name": "Primary Body Position",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "secondary",
+      "type": "vec3",
+      "name": "Secondary Body Position",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "visibility",
+      "type": "float",
+      "name": "Secondary Visibility",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "merged",
+      "type": "float",
+      "name": "Merger Progress",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "cycle",
+      "type": "float",
+      "name": "Cycle Duration",
+      "default": 15,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "separation",
+      "type": "float",
+      "name": "Initial Separation",
+      "default": 0.72,
+      "min": 0.05,
+      "max": 2
+    },
+    {
+      "id": "speed",
+      "type": "float",
+      "name": "Wave Speed",
+      "default": 0.9,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "amplitude",
+      "type": "float",
+      "name": "Spiral Height",
+      "default": 0.12,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "pulse_height",
+      "type": "float",
+      "name": "Pulse Height",
+      "default": 0.48,
+      "min": 0,
+      "max": 1.4
+    },
+    {
+      "id": "pulse_width",
+      "type": "float",
+      "name": "Pulse Width",
+      "default": 0.62,
+      "min": 0.1,
+      "max": 2
+    },
+    {
+      "id": "body_z",
+      "type": "float",
+      "name": "Body Elevation",
+      "default": 0.12,
+      "min": -0.4,
+      "max": 1
+    },
+    {
+      "id": "playback_mode",
+      "name": "Playback Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Looping Merger",
+        "Steady Orbit"
+      ]
+    }
+  ],
+  "helpers": "struct MakerMergerWave { float height; float crest; vec3 primary; vec3 secondary; float visibility; float merged; };\n\nfloat maker_merger_phase(float u) {\n    return 6.28318530718*(0.8*u+1.65*u*u);\n}\n\n// Round off both reversals without lingering near the center.\nfloat maker_merger_loop_time(float time, float duration) {\n    float half_cycle = 0.5*duration;\n    float phase = mod(time,duration);\n    float leg_time = min(phase,duration-phase);\n    bool at_center = leg_time < 0.5*half_cycle;\n    float ease_time = min(at_center ? 0.12 : 0.45,0.25*half_cycle);\n    float near_end = at_center ? leg_time : half_cycle-leg_time;\n    if (near_end >= ease_time) return leg_time;\n    float u = near_end/ease_time;\n    float eased = ease_time*u*u*(2.0-u);\n    return at_center ? eased : half_cycle-eased;\n}\n\nMakerMergerWave maker_binary_merger(vec2 position, float time, float cycle,\n        float separation, float speed, float amplitude, float pulse_height,\n        float pulse_width, float body_z, float playback_mode) {\n    float duration = max(cycle,1.0);\n    if (playback_mode >= 0.5) {\n        const float TAU = 6.28318530718;\n        float r = length(position);\n        float theta = r > 1e-5 ? atan(position.y,position.x) : 0.0;\n        float phase = mod(time,duration)/duration;\n        float angle = TAU*phase;\n        vec2 axis = vec2(cos(angle),sin(angle));\n        float delay = r/max(speed,0.001);\n        float incoming_phase = TAU*fract(phase-delay/duration);\n        float height = amplitude*smoothstep(0.10,0.55,r)\n            *cos(2.0*(theta-incoming_phase))/(1.0+0.18*r);\n        float crest = smoothstep(0.025,0.22,max(height,0.0));\n        return MakerMergerWave(height,crest,vec3(-0.42*separation*axis,body_z),\n            vec3(0.58*separation*axis,body_z),1.0,0.0);\n    }\n    float t = maker_merger_loop_time(time,duration);\n    float leg_duration = 0.5*duration;\n    float pulse_start = 0.48*leg_duration;\n    float orbit = clamp(t/leg_duration,0.0,1.0);\n    float merger = smoothstep(pulse_start,leg_duration,t);\n    float angle = maker_merger_phase(orbit);\n    vec2 axis = vec2(cos(angle),sin(angle));\n    float spread = separation*(1.0-merger);\n    float visibility = 1.0-smoothstep(0.65,1.0,merger);\n    float wave_speed = max(speed,0.001);\n    float r = length(position);\n    float input_time = t-r/wave_speed;\n    // Continue the pre-merger spiral through the loop boundary. Extend\n    // its phase linearly before the start so its angular speed stays smooth.\n    float retarded_orbit = min((input_time-0.05*leg_duration)/max(0.43*leg_duration,0.001),1.0);\n    float spiral_phase = maker_merger_phase(max(retarded_orbit,0.0))\n        + 6.28318530718*0.8*min(retarded_orbit,0.0);\n    float theta = r > 1e-5 ? atan(position.y,position.x) : 0.0;\n    float spiral_fill = smoothstep(0.10,0.55,r);\n    float spiral = amplitude*spiral_fill*cos(2.0*(theta-spiral_phase)+r*5.4);\n    spiral *= (1.0-smoothstep(pulse_start-0.45,pulse_start+0.55,input_time))/(1.0+0.18*r);\n    float pulse_age = t-pulse_start;\n    float relative = r-wave_speed*max(pulse_age,0.0);\n    float packet = relative/max(pulse_width,0.01);\n    float pulse = pulse_height*smoothstep(0.0,0.25,pulse_age)*exp(-packet*packet)\n        *cos(relative*13.0)/(1.0+0.12*r);\n    float height = spiral+pulse;\n    float crest = smoothstep(0.025,0.22,max(height,0.0));\n    return MakerMergerWave(height,crest,vec3(-0.42*spread*axis,body_z),\n        vec3(0.58*spread*axis,body_z),visibility,merger);\n}\n",
+  "glsl_outputs": {
+    "height": "maker_binary_merger({position},{time},{cycle},{separation},{speed},{amplitude},{pulse_height},{pulse_width},{body_z},{playback_mode}).height",
+    "crest": "maker_binary_merger({position},{time},{cycle},{separation},{speed},{amplitude},{pulse_height},{pulse_width},{body_z},{playback_mode}).crest",
+    "primary": "maker_binary_merger({position},{time},{cycle},{separation},{speed},{amplitude},{pulse_height},{pulse_width},{body_z},{playback_mode}).primary",
+    "secondary": "maker_binary_merger({position},{time},{cycle},{separation},{speed},{amplitude},{pulse_height},{pulse_width},{body_z},{playback_mode}).secondary",
+    "visibility": "maker_binary_merger({position},{time},{cycle},{separation},{speed},{amplitude},{pulse_height},{pulse_width},{body_z},{playback_mode}).visibility",
+    "merged": "maker_binary_merger({position},{time},{cycle},{separation},{speed},{amplitude},{pulse_height},{pulse_width},{body_z},{playback_mode}).merged"
+  }
+}

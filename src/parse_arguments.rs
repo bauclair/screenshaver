@@ -38,6 +38,8 @@ pub enum Command {
     TestLocalization,
     Localization { locale: String },
 
+    DeconstructShader { path: String },
+
     AuditTranslation {
         locale: Option<String>,
         module: Option<String>,
@@ -266,6 +268,14 @@ pub fn parse() -> Result<Command, String> {
             Ok(
                 Command::TestLocalization
             )
+        }
+
+
+        "--deconstruct-shader" => {
+            match &args[1..] {
+                [path] if !path.trim().is_empty() => Ok(Command::DeconstructShader { path: path.clone() }),
+                _ => Err("Usage: screenshaver --deconstruct-shader <file.glsl>".to_owned()),
+            }
         }
 
 
@@ -1053,6 +1063,9 @@ pub fn print_help() {
          \n\
              --test-localization\n\
                  Test locale selection, translation lookup, and English fallback.\n\
+         \n\
+             --deconstruct-shader <file.glsl>\n\
+                 Inspect native Maker module and port evidence without rendering.\n\
          \n\
              --audit-translation [LOCALE|--all] [MODULE]\n\
                  Audit Rust source for user-facing English text not covered by localization.\n\

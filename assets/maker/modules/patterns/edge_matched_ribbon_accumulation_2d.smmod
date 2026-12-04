@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.edge_matched_ribbon_accumulation_2d",
+  "name": "Edge-Matched Ribbon Accumulation 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#63589B",
+  "terminal": false,
+  "description": "Colors edge-matched ribbons, trim and raised overpasses.",
+  "uses": "Connect Color to Output Color for a complete ornament. Use Overpass Mask to highlight the raised ribbon.",
+  "notes": "The tile paths are sampled once per output evaluation. Shared anchors keep adjacent paths aligned. Trim Width is a fraction of the ribbon half width.",
+  "inputs": [
+    {
+      "id": "position",
+      "type": "vec2",
+      "name": "Position",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "type": "vec3",
+      "name": "Color",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "overpass",
+      "type": "float",
+      "name": "Overpass Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "type": "float",
+      "name": "Scale",
+      "default": 5,
+      "min": 0.25,
+      "max": 32
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Ribbon Half Width",
+      "default": 0.08,
+      "min": 0.01,
+      "max": 0.12
+    },
+    {
+      "id": "crossings",
+      "type": "float",
+      "name": "Crossing Fraction",
+      "default": 0.38,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "type": "float",
+      "name": "Seed",
+      "default": 0,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "trim_width",
+      "type": "float",
+      "name": "Trim Width",
+      "default": 0.24,
+      "min": 0,
+      "max": 0.8
+    },
+    {
+      "id": "core",
+      "type": "color3",
+      "name": "Ribbon Color",
+      "default": [
+        0.04,
+        0.55,
+        0.66
+      ]
+    },
+    {
+      "id": "trim",
+      "type": "color3",
+      "name": "Trim Color",
+      "default": [
+        0.92,
+        0.6,
+        0.21
+      ]
+    },
+    {
+      "id": "accent",
+      "type": "color3",
+      "name": "Overpass Color",
+      "default": [
+        0.24,
+        0.92,
+        0.82
+      ]
+    },
+    {
+      "id": "background",
+      "type": "color3",
+      "name": "Background Color",
+      "default": [
+        0.012,
+        0.02,
+        0.04
+      ]
+    }
+  ],
+  "helpers": "float maker_accum_ribbon_hash(ivec2 cell, uint seed, uint axis) {\n    uint h = uint(cell.x)*1597334677u ^ uint(cell.y)*3812015801u ^ seed*747796405u ^ axis*2891336453u;\n    h ^= h >> 16; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;\n    return float(h & 65535u) / 65536.0;\n}\n\nfloat maker_accum_ribbon_curve(vec2 p, vec2 a, vec2 b, vec2 c, vec2 d) {\n    vec2 previous = a;\n    float nearest = 2.0;\n    for (int i = 1; i <= 10; ++i) {\n        float t = float(i) / 10.0;\n        vec2 k = mix(mix(a,b,t),mix(b,c,t),t);\n        vec2 l = mix(mix(b,c,t),mix(c,d,t),t);\n        vec2 next = mix(k,l,t);\n        vec2 segment = next - previous;\n        float u = clamp(dot(p-previous,segment)/max(dot(segment,segment),1e-8),0.0,1.0);\n        vec2 error = p - previous - segment*u;\n        nearest = min(nearest,dot(error,error));\n        previous = next;\n    }\n    return sqrt(nearest);\n}\n\nvec4 maker_accum_ribbon_geometry(vec2 position, float scale, float width, float crossings, float seed_value) {\n    float repeats = max(scale,0.001);\n    vec2 q = clamp(position * repeats,vec2(-32760),vec2(32760));\n    ivec2 cell = ivec2(floor(q));\n    vec2 p = fract(q);\n    uint seed = uint(clamp(round(seed_value),0.0,65535.0));\n    vec2 west = vec2(0,mix(0.32,0.68,maker_accum_ribbon_hash(cell,seed,0u)));\n    vec2 east = vec2(1,mix(0.32,0.68,maker_accum_ribbon_hash(cell+ivec2(1,0),seed,0u)));\n    vec2 south = vec2(mix(0.32,0.68,maker_accum_ribbon_hash(cell,seed,1u)),0);\n    vec2 north = vec2(mix(0.32,0.68,maker_accum_ribbon_hash(cell+ivec2(0,1),seed,1u)),1);\n    vec2 dx = vec2(0.28,0);\n    vec2 dy = vec2(0,0.28);\n    float d1, d2;\n    bool crossing = maker_accum_ribbon_hash(cell,seed,2u) < crossings;\n    if (crossing) {\n        d1 = maker_accum_ribbon_curve(p,west,west+dx,east-dx,east);\n        d2 = maker_accum_ribbon_curve(p,south,south+dy,north-dy,north);\n    } else if (maker_accum_ribbon_hash(cell,seed,3u) < 0.5) {\n        d1 = maker_accum_ribbon_curve(p,west,west+dx,north-dy,north);\n        d2 = maker_accum_ribbon_curve(p,east,east-dx,south+dy,south);\n    } else {\n        d1 = maker_accum_ribbon_curve(p,west,west+dx,south+dy,south);\n        d2 = maker_accum_ribbon_curve(p,east,east-dx,north-dy,north);\n    }\n    float w = clamp(width,0.001,0.12);\n    float first = 1.0-smoothstep(0.0,w,d1);\n    float second = 1.0-smoothstep(0.0,w,d2);\n    float near_edge = min(min(p.x,1.0-p.x),min(p.y,1.0-p.y));\n    float bridge = crossing ? first*smoothstep(0.08,0.25,near_edge) : 0.0;\n    float d = min(d1,d2);\n    return vec4(max(first+0.5*bridge,second*(1.0-bridge)),(d-w)/repeats,\n                1.0-smoothstep(w*0.82,w,d),bridge);\n}\n\nstruct MakerColoredRibbons { vec3 color; float mask; float overpass; };\n\nMakerColoredRibbons maker_colored_ribbons(vec2 position, float scale, float width, float crossings,\n        float seed, float trim_width, vec3 core, vec3 trim, vec3 accent, vec3 background) {\n    vec4 geometry = maker_accum_ribbon_geometry(position,scale,width,crossings,seed);\n    float tile_scale = max(scale,0.001);\n    float w = clamp(width,0.001,0.12);\n    float edge = geometry.y*tile_scale;\n    float trim_size = w*clamp(trim_width,0.0,0.8);\n    float rim = trim_size > 0.0 ? smoothstep(-trim_size,-0.5*trim_size,edge) : 0.0;\n    float raised = clamp(geometry.w,0.0,1.0);\n    vec3 enamel = mix(core,accent,raised)*(0.72+0.28*clamp(geometry.x,0.0,1.0));\n    vec3 ribbon_color = mix(enamel,trim,rim);\n    return MakerColoredRibbons(mix(background,ribbon_color,geometry.z),geometry.z,raised*geometry.z);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_colored_ribbons({position},{scale},{width},{crossings},{seed},{trim_width},{core},{trim},{accent},{background}).color",
+    "mask": "maker_colored_ribbons({position},{scale},{width},{crossings},{seed},{trim_width},{core},{trim},{accent},{background}).mask",
+    "overpass": "maker_colored_ribbons({position},{scale},{width},{crossings},{seed},{trim_width},{core},{trim},{accent},{background}).overpass"
+  }
+}

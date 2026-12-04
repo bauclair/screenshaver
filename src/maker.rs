@@ -339,6 +339,10 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
         node.expanded=n["expanded"].as_bool().unwrap_or(true);
         if let Some(name)=n["module_name"].as_str(){node.module_name=name.into();}
         if let Some(params)=n["parameters"].as_object(){node.parameters=params.iter().map(|(k,v)|(k.clone(),v.clone())).collect();}
+        // Older binary merger projects predate the playback mode control.
+        if module == "screenshaver.dynamics.binary_merger_wave_field_2d" {
+            node.parameters.entry("playback_mode".into()).or_insert(serde_json::json!(0));
+        }
         if node.resolved_definition().is_some(){
             if let Some(def)=definition{node.saved_inputs=def.inputs.clone();node.saved_outputs=def.outputs.clone();}
         }
