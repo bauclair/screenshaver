@@ -48,7 +48,6 @@ use crate::manage_shader::ShaderManager;
 use crate::render_frame::{
     FrameRenderEngine,
     FrameRenderEvent,
-    FrameRenderMetadata,
     FrameRenderEvents,
 };
 use crate::manage_wallpaper_runtime::WallpaperRuntimeControl;
@@ -540,72 +539,18 @@ fn render_shared_engine_frame(
 }
 
 
-fn wallpaper_metadata(
-    metadata: &FrameRenderMetadata,
-) -> crate::notify_wallpaper::WallpaperMetadata {
-
-    crate::notify_wallpaper::WallpaperMetadata {
-        policy_name:
-            metadata.policy_name.clone(),
-        animation_speed:
-            metadata.animation_speed,
-        texture:
-            metadata.texture.clone(),
-        palette:
-            metadata.palette.clone(),
-        fps:
-            metadata.configured_fps.max(1),
-        warning_state:
-            metadata.warning_state,
-    }
-}
-
-
-fn notify_wallpaper_events(
-    enabled: bool,
+fn update_windowshader_tray(
     frame_events: FrameRenderEvents,
     tray_status: &crate::tray_icon::TrayStatusControl,
-    notification_state:
-        &mut crate::notify_wallpaper::WallpaperNotificationState,
 ) {
     for event in frame_events.events {
-        match event {
-            FrameRenderEvent::ShaderChanged(metadata) => {
-                if let Some(shader_path) = metadata.shader_path.clone() {
-                    tray_status.set_windowshader_active(
-                        metadata.policy_id,
-                        metadata.policy_name.clone(),
-                        shader_path,
-                    );
-                }
-
-                let wallpaper_metadata =
-                    wallpaper_metadata(
-                        &metadata
-                    );
-
-                notification_state
-                    .show_shader_changed(
-                        enabled,
-                        &wallpaper_metadata,
-                    );
-            }
-
-            FrameRenderEvent::PerformanceChanged(metadata) => {
-                if metadata.warning_state
-                    != crate::fps_monitor::FpsWarningState::Normal
-                {
-                    let wallpaper_metadata =
-                        wallpaper_metadata(
-                            &metadata
-                        );
-
-                    notification_state
-                        .show_update(
-                            enabled,
-                            &wallpaper_metadata,
-                        );
-                }
+        if let FrameRenderEvent::ShaderChanged(metadata) = event {
+            if let Some(shader_path) = metadata.shader_path {
+                tray_status.set_windowshader_active(
+                    metadata.policy_id,
+                    metadata.policy_name,
+                    shader_path,
+                );
             }
         }
     }
@@ -799,10 +744,7 @@ fn run_window_loop(
     runtime: &WallpaperRuntime,
     running: &AtomicBool,
     control: &WallpaperRuntimeControl,
-    notifications_enabled: bool,
     tray_status: &crate::tray_icon::TrayStatusControl,
-    notification_state:
-        &mut crate::notify_wallpaper::WallpaperNotificationState,
 ) {
     diagnostic("Entering continuous X11 wallpaper render loop...");
 
@@ -920,12 +862,7 @@ fn run_window_loop(
         refresh_windowshader_title(display, wallpaper_window.window, engine, runtime,
             title_monitor.as_ref(), &mut last_title);
 
-        notify_wallpaper_events(
-            notifications_enabled,
-            status,
-            tray_status,
-            notification_state,
-        );
+        update_windowshader_tray(status, tray_status);
 
         if paused {
             paused = false;
@@ -1078,23 +1015,6 @@ impl WallpaperBackend for X11WindowshaderBackend {
                 );
             }
 
-            let mut notification_state =
-                crate::notify_wallpaper::WallpaperNotificationState::new();
-
-
-            let initial_wallpaper_metadata =
-                wallpaper_metadata(
-                    &initial_metadata
-                );
-
-
-            notification_state
-                .show_shader_changed(
-                    runtime.notifications,
-                    &initial_wallpaper_metadata,
-                );
-
-
             run_window_loop(
                 display,
                 &mut wallpaper_window,
@@ -1102,9 +1022,7 @@ impl WallpaperBackend for X11WindowshaderBackend {
                 runtime,
                 running.as_ref(),
                 &control,
-                runtime.notifications,
                 &runtime.tray_status,
-                &mut notification_state,
             );
 
             // `engine` is dropped here while the GLX context is still current.
