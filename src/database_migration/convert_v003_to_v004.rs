@@ -43,7 +43,10 @@ pub fn convert(data: &mut MigrationData) -> Result<(), String> {
         "full_screen" => {
             data.runtime_configuration.windowshader =
                 MigrationDisplayMode::Single { policy: None };
-            data.target_defaults.windowshader = factory_wallpaper_defaults();
+            data.target_defaults.windowshader = MigrationTargetDefault {
+                animation_speed: 0.30,
+                ..factory_wallpaper_defaults()
+            };
         }
         "windowed" => {
             for policy in &mut data.policies {
