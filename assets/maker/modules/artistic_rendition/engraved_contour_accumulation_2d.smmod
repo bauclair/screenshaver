@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.artistic_rendition.engraved_contour_accumulation_2d",
+  "name": "Engraved Contour Accumulation 2D",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#864D60",
+  "terminal": false,
+  "description": "Turns a scalar field into colored engraving with bold index contours.",
+  "uses": "Connect a scalar field to Value and send Color to Output Color. The unconnected input previews an interference pattern.",
+  "notes": "Contour Frequency sets levels per value unit. Width is measured in fractions of a level interval, so visible spacing depends on the source slope. Index Every is rounded to an integer.",
+  "inputs": [
+    {
+      "id": "value",
+      "type": "float",
+      "name": "Value",
+      "default": "0.45*sin(maker_uv.x*8.0+0.45*u_time)+0.35*cos(maker_uv.y*9.0-0.25*u_time)+0.22*sin((maker_uv.x+maker_uv.y)*7.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "type": "vec3",
+      "name": "Color",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "type": "float",
+      "name": "Line Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "index_mask",
+      "type": "float",
+      "name": "Index Contour Mask",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "type": "float",
+      "name": "Contour Frequency",
+      "default": 11,
+      "min": 0.5,
+      "max": 48
+    },
+    {
+      "id": "phase",
+      "type": "float",
+      "name": "Contour Offset",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "index_every",
+      "type": "float",
+      "name": "Index Every",
+      "default": 5,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "width",
+      "type": "float",
+      "name": "Line Half Width",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.16
+    },
+    {
+      "id": "index_width",
+      "type": "float",
+      "name": "Index Half Width",
+      "default": 0.12,
+      "min": 0.01,
+      "max": 0.3
+    },
+    {
+      "id": "softness",
+      "type": "float",
+      "name": "Edge Softness",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.16
+    },
+    {
+      "id": "paper",
+      "type": "color3",
+      "name": "Paper Color",
+      "default": [
+        0.025,
+        0.038,
+        0.07
+      ]
+    },
+    {
+      "id": "band",
+      "type": "color3",
+      "name": "Band Color",
+      "default": [
+        0.07,
+        0.18,
+        0.2
+      ]
+    },
+    {
+      "id": "ink",
+      "type": "color3",
+      "name": "Fine Line Color",
+      "default": [
+        0.25,
+        0.67,
+        0.7
+      ]
+    },
+    {
+      "id": "accent",
+      "type": "color3",
+      "name": "Index Line Color",
+      "default": [
+        0.96,
+        0.66,
+        0.27
+      ]
+    }
+  ],
+  "helpers": "struct MakerEngravedContours { vec3 color; float mask; float index_mask; };\n\nMakerEngravedContours maker_engraved_contours(float value, float frequency, float phase,\n        float index_every, float width, float index_width, float softness,\n        vec3 paper, vec3 band, vec3 ink, vec3 accent) {\n    float level = value*max(frequency,0.001)+phase;\n    float nearest = floor(level+0.5);\n    float distance = abs(level-nearest);\n    float major = 1.0-step(0.5,mod(nearest,max(2.0,round(index_every))));\n    float half_width = mix(width,index_width,major);\n    float coverage = 1.0-smoothstep(half_width,half_width+max(softness,0.001),distance);\n    float wash = 0.5+0.5*sin(value*3.14159265359);\n    vec3 background = mix(paper,band,wash);\n    vec3 line_color = mix(ink,accent,major);\n    return MakerEngravedContours(mix(background,line_color,coverage),coverage,major*coverage);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_engraved_contours({value},{frequency},{phase},{index_every},{width},{index_width},{softness},{paper},{band},{ink},{accent}).color",
+    "mask": "maker_engraved_contours({value},{frequency},{phase},{index_every},{width},{index_width},{softness},{paper},{band},{ink},{accent}).mask",
+    "index_mask": "maker_engraved_contours({value},{frequency},{phase},{index_every},{width},{index_width},{softness},{paper},{band},{ink},{accent}).index_mask"
+  }
+}

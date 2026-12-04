@@ -735,6 +735,10 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.coordinates.hyperbolic_model_conversion_3d" => (4096, 1),
         "screenshaver.coordinates.hyperbolic_translation_3d" => (8192, 1),
         "screenshaver.fields.gradient_compensated_contour_field" => (2048, 1),
+        "screenshaver.geometry.height_field_ray_intersection_3d" => (640, 43),
+        "screenshaver.dynamics.binary_merger_wave_field_2d" => (220, 1),
+        "screenshaver.artistic_rendition.engraved_contour_accumulation_2d" => (224, 1),
+        "screenshaver.patterns.edge_matched_ribbon_accumulation_2d" => (1536, 1),
         "screenshaver.geometry.rotational_segment_network_field_2d" => (262144, 1),
         "screenshaver.geometry.projected_polyhedral_array_field_2d" => (4194304, 1),
         "screenshaver.geometry.analytical_sphere_projection_2d" => (4096, 1),
@@ -1979,13 +1983,15 @@ impl WireSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EditAction { Parameter, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
+enum EditAction { Parameter, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
 
 impl EditAction {
     fn key(self, redo: bool) -> &'static str {
         match (self, redo) {
             (Self::Parameter, false) => "maker.history.undo_parameter",
             (Self::Parameter, true) => "maker.history.redo_parameter",
+            (Self::Alias, false) => "maker.history.undo_alias",
+            (Self::Alias, true) => "maker.history.redo_alias",
             (Self::Wire, false) => "maker.wire.undo",
             (Self::Wire, true) => "maker.wire.redo",
             (Self::AddModule, false) => "maker.history.undo_add_module",
@@ -2012,6 +2018,7 @@ impl EditAction {
 
 enum EditState {
     Parameter { node: NodeId, parameter: String, previous: Value },
+    Alias { node: NodeId, previous: Option<Value> },
     Wires(WireSnapshot),
     Graph { previous: Graph, orphan_pending: bool },
     Layout { positions: Vec<(NodeId, [f32; 2])>, pan: egui::Vec2, min: [f32; 2], max: [f32; 2] },
@@ -2038,6 +2045,17 @@ impl ZoomView {
 
 fn history_text(key: &str, values: &[(&str, &str)]) -> String {
     crate::manage_localization::format_named_parameters(&runtime_text_or_factory_english(key), values)
+}
+
+fn node_alias(node: &crate::maker_graph::Node) -> Option<&str> {
+    node.extra.get("alias").and_then(Value::as_str).map(str::trim).filter(|alias| !alias.is_empty())
+}
+
+fn replace_node_alias(node: &mut crate::maker_graph::Node, alias: Option<Value>) -> Option<Value> {
+    match alias {
+        Some(value) => node.extra.insert("alias".into(), value),
+        None => node.extra.remove("alias"),
+    }
 }
 
 fn history_node_label(graph: &Graph, id: NodeId) -> String {
@@ -2077,6 +2095,14 @@ impl EditState {
                     ("previous", &parameter_history_value(def, previous)),
                 ])
             }
+            Self::Alias { node, previous } => history_text(
+                "maker.history.detail_alias",
+                &[
+                    ("module", &history_node_label(graph, *node)),
+                    ("current", graph.node(*node).and_then(node_alias).unwrap_or("—")),
+                    ("previous", previous.as_ref().and_then(Value::as_str).unwrap_or("—")),
+                ],
+            ),
             Self::Wires(previous) => {
                 let describe = |wire: &Connection| {
                     let port = |id, index, output| {
@@ -4158,6 +4184,12 @@ impl MakerUi {
                                     graph.revision = revision.wrapping_add(1);
                                     return;
                                 }
+                                EditState::Alias { node, previous } => {
+                                    if let Some(node) = graph.node_mut(*node) {
+                                        *previous = replace_node_alias(node, previous.take());
+                                    }
+                                    return;
+                                }
                                 EditState::Wires(previous) => previous.exchange(graph),
                                 EditState::Graph { previous, orphan_pending } => {
                                     exchange_graph_edit(graph, previous, action);
@@ -4722,11 +4754,13 @@ impl MakerUi {
                 let ids:Vec<NodeId>=graph.nodes.iter().map(|n|n.id).collect();
                 let mut context_remove_node: Option<NodeId> = None;
                 let mut context_examine_module: Option<String> = None;
+                let mut context_alias: Option<(NodeId, String)> = None;
                 for id in ids{
                     // Copy the immutable node fields before entering the UI closure.
                     // The closure also needs mutable access to the graph.
                     let Some(node) = graph.node(id) else { continue };
                     let module = node.definition();
+                    let alias = node_alias(node).map(str::to_owned);
                     let is_unresolved = node.unresolved();
                     let unresolved_display_name = if is_unresolved { Some(node.display_name().to_owned()) } else { None };
                     let pos = node.pos;
@@ -4801,9 +4835,14 @@ impl MakerUi {
                                         +egui::vec2(title_left_padding,0.0),
                                     egui::Align2::LEFT_CENTER,display_title,title_font,
                                     if is_unresolved {egui::Color32::WHITE} else {node_header_foreground(module)});
-                                let header_response=header_response.on_hover_text(
-                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string())
-                                );
+                                let mut tooltip =
+                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string());
+                                if let Some(alias) = &alias {
+                                    let alias_line = history_text("maker.alias.tooltip", &[("alias", alias)]);
+                                    let title_end = tooltip.find('\n').unwrap_or(tooltip.len());
+                                    tooltip.insert_str(title_end, &format!("\n{alias_line}"));
+                                }
+                                let header_response = header_response.on_hover_text(tooltip);
                                 if header_response.clicked() {
                                     *selected=Some(id);
                                     if *parameter_popup==Some(id) { *parameter_popup=None; }
@@ -4926,7 +4965,28 @@ impl MakerUi {
                     // The module's context menu is separate from its drag, port,
                     // and parameter interactions. Defer mutation until all nodes
                     // have been rendered so iteration and connector layout remain valid.
-                    area.response.context_menu(|ui| {
+                    let alias_draft_id = egui::Id::new(("maker_node_alias_draft", active_tab_index, id));
+                    let menu = area.response.context_menu(|ui| {
+                        ui.label(maker_text("maker.alias.label", "Alias"));
+                        let mut draft = ui.data(|data| data.get_temp::<String>(alias_draft_id))
+                            .unwrap_or_else(|| alias.clone().unwrap_or_default());
+                        let editor = ui.add(egui::TextEdit::singleline(&mut draft)
+                            .hint_text(maker_text("maker.alias.label", "Alias")).desired_width(180.0));
+                        let enter = editor.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                        ui.horizontal(|ui| {
+                            if ui.button(maker_text("maker.ui.1509f561f241", "Save")).clicked() || enter {
+                                context_alias = Some((id, draft.trim().to_owned()));
+                                ui.close_menu();
+                            }
+                            if ui.add_enabled(alias.is_some(), egui::Button::new(
+                                maker_text("maker.alias.clear", "Clear Alias"),
+                            )).clicked() {
+                                context_alias = Some((id, String::new()));
+                                ui.close_menu();
+                            }
+                        });
+                        ui.data_mut(|data| data.insert_temp(alias_draft_id, draft));
+                        ui.separator();
                         if ui.button(maker_text("maker.ui.3a025ccee39f", "Examine Module Code")).clicked() {
                             context_examine_module = Some(module.id.clone());
                             ui.close_menu();
@@ -4936,6 +4996,9 @@ impl MakerUi {
                             ui.close_menu();
                         }
                     });
+                    if menu.is_none() {
+                        ctx.data_mut(|data| data.remove::<String>(alias_draft_id));
+                    }
                     if let Some((pulse_id, started)) = pinpoint_pulse.as_ref() {
                         if *pulse_id == id {
                             let elapsed = started.elapsed().as_secs_f32();
@@ -5019,6 +5082,15 @@ impl MakerUi {
                     // child controls and wiring ports retain their own interactions.
                     if area.response.clicked() && *parameter_popup == Some(id) {
                         *parameter_popup = None;
+                    }
+                }
+                if let Some((id, alias)) = context_alias {
+                    if let Some(node) = graph.node_mut(id) {
+                        let value = (!alias.is_empty()).then_some(alias.as_str());
+                        if node_alias(node) != value {
+                            let previous = replace_node_alias(node, value.map(|alias| Value::String(alias.to_owned())));
+                            edit_history.push(EditAction::Alias, EditState::Alias { node: id, previous });
+                        }
                     }
                 }
                 if let Some(module_id) = context_examine_module {
@@ -5679,11 +5751,18 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 let mut selected=value.as_f64().unwrap_or(0.0) as usize;
                 selected=selected.min(p.options.len().saturating_sub(1));
                 ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let option_label = |index, label: &str| {
+                    if module.id == "screenshaver.dynamics.binary_merger_wave_field_2d" && p.id == "playback_mode" {
+                        maker_text(&format!("maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.{index}"), label)
+                    } else {
+                        label.to_owned()
+                    }
+                };
                 egui::ComboBox::from_id_salt((node.id,&p.id,"choice"))
-                    .selected_text(p.options.get(selected).cloned().unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
+                    .selected_text(p.options.get(selected).map(|label| option_label(selected,label)).unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
                     .show_ui(ui,|ui|{
                         for (index,label) in p.options.iter().enumerate(){
-                            ui.selectable_value(&mut selected,index,label);
+                            ui.selectable_value(&mut selected,index,option_label(index,label));
                         }
                     });
                 if value.as_f64()!=Some(selected as f64){*value=serde_json::json!(selected as f64);}
@@ -6100,6 +6179,10 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.polygonal_roulette_curve_field_2d" => "maker.geometry.polygonal_roulette_curve_field_2d",
             "screenshaver.geometry.curve_stitching_field_2d" => "maker.geometry.curve_stitching_field_2d",
             "screenshaver.patterns.edge_matched_ribbon_tiling_2d" => "maker.patterns.edge_matched_ribbon_tiling_2d",
+            "screenshaver.geometry.height_field_ray_intersection_3d" => "maker.geometry.height_field_ray_intersection_3d",
+            "screenshaver.dynamics.binary_merger_wave_field_2d" => "maker.dynamics.binary_merger_wave_field_2d",
+            "screenshaver.artistic_rendition.engraved_contour_accumulation_2d" => "maker.artistic_rendition.engraved_contour_accumulation_2d",
+            "screenshaver.patterns.edge_matched_ribbon_accumulation_2d" => "maker.patterns.edge_matched_ribbon_accumulation_2d",
             "screenshaver.procedural_textures.burl_wood_growth_ring_field_3d" => "maker.procedural_textures.burl_wood_growth_ring_field_3d",
             "screenshaver.procedural_textures.ceramic_glaze_crackle_2d" => "maker.procedural_textures.ceramic_glaze_crackle_2d",
             LIT_VOLUMETRIC_FOG => "maker.volumetrics.lit_fog",
@@ -6260,7 +6343,7 @@ mod callable_quality_regression {
             EditState::Wires(wires) => wires.exchange(&mut graph),
             EditState::Graph { previous, .. } => exchange_graph_edit(&mut graph, previous, action),
             EditState::Pan(previous) => std::mem::swap(previous, &mut pan),
-            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::Zoom(_) => unreachable!(),
+            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::Alias { .. } | EditState::Zoom(_) => unreachable!(),
         });
         assert_eq!(step(false), Some(EditAction::Center));
         assert_eq!(step(false), Some(EditAction::RemoveOrphans));
