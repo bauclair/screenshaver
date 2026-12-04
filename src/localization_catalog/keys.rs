@@ -8825,7 +8825,7 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "maker.dynamics.binary_merger_wave_field_2d.parameter.playback_mode", english_text: "Playback Mode", translator_context: "Binary Merger Wave Field playback mode." },
     FactoryTranslationKey { key: "maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.0", english_text: "Looping Merger", translator_context: "Binary Merger Wave Field playback mode." },
     FactoryTranslationKey { key: "maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.1", english_text: "Steady Orbit", translator_context: "Binary Merger Wave Field playback mode." },
-    FactoryTranslationKey { key: "maker.alias.label", english_text: "Alias", translator_context: "Maker workspace node alias." },
+    FactoryTranslationKey { key: "maker.alias.label", english_text: "Module Alias", translator_context: "Maker workspace node alias." },
     FactoryTranslationKey { key: "maker.alias.clear", english_text: "Clear Alias", translator_context: "Maker workspace node alias." },
     FactoryTranslationKey { key: "maker.alias.tooltip", english_text: "Alias: {alias}", translator_context: "Maker workspace node alias." },
     FactoryTranslationKey { key: "maker.history.undo_alias", english_text: "Undo Alias Change", translator_context: "Maker workspace node alias." },

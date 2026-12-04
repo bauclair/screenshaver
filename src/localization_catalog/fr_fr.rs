@@ -8591,7 +8591,7 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "fr-FR", key: "maker.dynamics.binary_merger_wave_field_2d.parameter.playback_mode", translated_text: "Mode de lecture" },
     FactoryTranslation { locale: "fr-FR", key: "maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.0", translated_text: "Fusion en boucle" },
     FactoryTranslation { locale: "fr-FR", key: "maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.1", translated_text: "Orbite constante" },
-    FactoryTranslation { locale: "fr-FR", key: "maker.alias.label", translated_text: "Alias" },
+    FactoryTranslation { locale: "fr-FR", key: "maker.alias.label", translated_text: "Alias du module" },
     FactoryTranslation { locale: "fr-FR", key: "maker.alias.clear", translated_text: "Effacer l’alias" },
     FactoryTranslation { locale: "fr-FR", key: "maker.alias.tooltip", translated_text: "Alias : {alias}" },
     FactoryTranslation { locale: "fr-FR", key: "maker.history.undo_alias", translated_text: "Annuler le changement d’alias" },

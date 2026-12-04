@@ -3235,6 +3235,7 @@ impl MakerUi {
         let mut fit_requested=false;
         let mut zoom_fit_requested = false;
         let mut editor_anchor: Option<(NodeId, egui::Pos2)> = None;
+        let alias_editor_id = egui::Id::new("maker_parameter_alias_draft");
         let output=self.context.run(input,|ctx|{
             if ctx.input(|i| i.pointer.primary_pressed()) {
                 edit_history.parameter_gesture = None;
@@ -4754,7 +4755,6 @@ impl MakerUi {
                 let ids:Vec<NodeId>=graph.nodes.iter().map(|n|n.id).collect();
                 let mut context_remove_node: Option<NodeId> = None;
                 let mut context_examine_module: Option<String> = None;
-                let mut context_alias: Option<(NodeId, String)> = None;
                 for id in ids{
                     // Copy the immutable node fields before entering the UI closure.
                     // The closure also needs mutable access to the graph.
@@ -4852,15 +4852,11 @@ impl MakerUi {
                                     let delta=ui.ctx().input(|i|i.pointer.delta());
                                     if let Some(n)=graph.node_mut(id){n.pos[0]+=delta.x/ *canvas_zoom;n.pos[1]+=delta.y/ *canvas_zoom;}
                                 }
-                                // All editable values live exclusively in the attached editor.
-                                // The compact node exposes only a Parameters link.
-                                if !module.parameters.is_empty() {
-                                    let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
-                                        .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
-                                    if response.clicked() {
-                                        *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
-                                        *selected = Some(id);
-                                    }
+                                let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
+                                    .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
+                                if response.clicked() {
+                                    *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
+                                    *selected = Some(id);
                                 }
                                 // Keep a compact, consistent minimum body height;
                                 // extra connector rows may expand it as required.
@@ -4965,28 +4961,7 @@ impl MakerUi {
                     // The module's context menu is separate from its drag, port,
                     // and parameter interactions. Defer mutation until all nodes
                     // have been rendered so iteration and connector layout remain valid.
-                    let alias_draft_id = egui::Id::new(("maker_node_alias_draft", active_tab_index, id));
-                    let menu = area.response.context_menu(|ui| {
-                        ui.label(maker_text("maker.alias.label", "Alias"));
-                        let mut draft = ui.data(|data| data.get_temp::<String>(alias_draft_id))
-                            .unwrap_or_else(|| alias.clone().unwrap_or_default());
-                        let editor = ui.add(egui::TextEdit::singleline(&mut draft)
-                            .hint_text(maker_text("maker.alias.label", "Alias")).desired_width(180.0));
-                        let enter = editor.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                        ui.horizontal(|ui| {
-                            if ui.button(maker_text("maker.ui.1509f561f241", "Save")).clicked() || enter {
-                                context_alias = Some((id, draft.trim().to_owned()));
-                                ui.close_menu();
-                            }
-                            if ui.add_enabled(alias.is_some(), egui::Button::new(
-                                maker_text("maker.alias.clear", "Clear Alias"),
-                            )).clicked() {
-                                context_alias = Some((id, String::new()));
-                                ui.close_menu();
-                            }
-                        });
-                        ui.data_mut(|data| data.insert_temp(alias_draft_id, draft));
-                        ui.separator();
+                    area.response.context_menu(|ui| {
                         if ui.button(maker_text("maker.ui.3a025ccee39f", "Examine Module Code")).clicked() {
                             context_examine_module = Some(module.id.clone());
                             ui.close_menu();
@@ -4996,9 +4971,6 @@ impl MakerUi {
                             ui.close_menu();
                         }
                     });
-                    if menu.is_none() {
-                        ctx.data_mut(|data| data.remove::<String>(alias_draft_id));
-                    }
                     if let Some((pulse_id, started)) = pinpoint_pulse.as_ref() {
                         if *pulse_id == id {
                             let elapsed = started.elapsed().as_secs_f32();
@@ -5082,15 +5054,6 @@ impl MakerUi {
                     // child controls and wiring ports retain their own interactions.
                     if area.response.clicked() && *parameter_popup == Some(id) {
                         *parameter_popup = None;
-                    }
-                }
-                if let Some((id, alias)) = context_alias {
-                    if let Some(node) = graph.node_mut(id) {
-                        let value = (!alias.is_empty()).then_some(alias.as_str());
-                        if node_alias(node) != value {
-                            let previous = replace_node_alias(node, value.map(|alias| Value::String(alias.to_owned())));
-                            edit_history.push(EditAction::Alias, EditState::Alias { node: id, previous });
-                        }
                     }
                 }
                 if let Some(module_id) = context_examine_module {
@@ -5509,6 +5472,8 @@ impl MakerUi {
                 if graph.node(id).is_none() { *parameter_popup = None; }
             }
             *parameter_wheel_rect = egui::Rect::NOTHING;
+            let mut alias_editor = ctx.data(|data| data.get_temp::<(usize, NodeId, String, String)>(alias_editor_id))
+                .filter(|(tab, node, _, _)| *tab == active_tab_index && *parameter_popup == Some(*node));
             if let Some(id) = *parameter_popup {
                 if let Some((anchor_id, anchor_pos)) = editor_anchor {
                     if anchor_id == id {
@@ -5561,7 +5526,20 @@ impl MakerUi {
                                                     (c.from == id && graph.node(c.to).is_some_and(|n| n.module_id == "screenshaver.test.universal_test")) ||
                                                     (c.to == id && graph.node(c.from).is_some_and(|n| n.module_id == "screenshaver.test.universal_test"))
                                                 }) && graph.node(id).is_some_and(|n| n.module_id != "screenshaver.test.universal_test");
-                                                if let Some(node) = graph.node_mut(id) { edit_parameters(ui, node, exploration, edit_history); }
+                                                if let Some(node) = graph.node_mut(id) {
+                                                    let current = node_alias(node).unwrap_or_default();
+                                                    let (_, _, saved, draft) = alias_editor.get_or_insert_with(|| {
+                                                        (active_tab_index, id, current.to_owned(), current.to_owned())
+                                                    });
+                                                    // Refresh after Undo/Redo or another change to the stored alias.
+                                                    if saved.as_str() != current {
+                                                        *saved = current.to_owned();
+                                                        draft.clone_from(saved);
+                                                    }
+                                                    edit_module_alias(ui, node, id, saved, draft, edit_history);
+                                                    ui.separator();
+                                                    edit_parameters(ui, node, exploration, edit_history);
+                                                }
 
                                             }
                                         });
@@ -5574,6 +5552,13 @@ impl MakerUi {
             if parameter_popup.is_some() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 *parameter_popup = None;
             }
+            ctx.data_mut(|data| {
+                if let Some(draft) = alias_editor.filter(|(_, node, _, _)| *parameter_popup == Some(*node)) {
+                    data.insert_temp(alias_editor_id, draft);
+                } else {
+                    data.remove::<(usize, NodeId, String, String)>(alias_editor_id);
+                }
+            });
             if parameter_popup.is_none() || !ctx.input(|i| i.pointer.primary_down()) {
                 edit_history.parameter_gesture = None;
             }
@@ -5738,6 +5723,36 @@ impl MakerUi {
 
     pub fn destroy(&mut self){self.painter.destroy();}
 }
+fn edit_module_alias(
+    ui: &mut egui::Ui,
+    node: &mut crate::maker_graph::Node,
+    id: NodeId,
+    saved: &mut String,
+    draft: &mut String,
+    history: &mut EditHistory,
+) {
+    ui.strong(maker_text("maker.alias.label", "Module Alias"));
+    let editor = ui.add(egui::TextEdit::singleline(draft)
+        .hint_text(maker_text("maker.alias.label", "Module Alias"))
+        .desired_width(ui.available_width()));
+    let enter = editor.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let (save, clear) = ui.horizontal(|ui| {
+        let save = ui.button(maker_text("maker.ui.1509f561f241", "Save")).clicked();
+        let clear = ui.button(maker_text("maker.alias.clear", "Clear Alias")).clicked();
+        (save || enter, clear)
+    }).inner;
+    if save || clear {
+        let alias = if clear { "" } else { draft.trim() };
+        let value = (!alias.is_empty()).then_some(alias);
+        if node_alias(node) != value {
+            let previous = replace_node_alias(node, value.map(|value| Value::String(value.to_owned())));
+            history.push(EditAction::Alias, EditState::Alias { node: id, previous });
+        }
+        *saved = alias.to_owned();
+        draft.clone_from(saved);
+    }
+}
+
 fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool, history: &mut EditHistory){
     let module=node.definition();
     if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
