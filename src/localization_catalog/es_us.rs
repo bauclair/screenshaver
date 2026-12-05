@@ -8811,4 +8811,8 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "maker.library.add.reset_random", translated_text: "Volver a sortear la cantidad de módulos" },
     FactoryTranslation { locale: "es-US", key: "maker.library.add.suffix", translated_text: "los módulos al grafo" },
     FactoryTranslation { locale: "es-US", key: "startup.notice.kde_lock_unavailable", translated_text: "El bloqueo de pantalla de Screenshaver no está disponible en esta sesión de KDE Plasma. Screenshaver continuará con el bloqueo desactivado durante este inicio. Use el bloqueo de pantalla integrado de Plasma para proteger su sesión." },
+    FactoryTranslation { locale: "es-US", key: "editor.quick_policy_filter.all", translated_text: "Todas las políticas" },
+    FactoryTranslation { locale: "es-US", key: "editor.quick_policy_filter.screensavers", translated_text: "Salvapantallas" },
+    FactoryTranslation { locale: "es-US", key: "editor.quick_policy_filter.wallpapers", translated_text: "Fondos de pantalla" },
+    FactoryTranslation { locale: "es-US", key: "editor.quick_policy_filter.windowshaders", translated_text: "Sombreadores en ventana" },
 ];

@@ -8840,4 +8840,8 @@ pub(crate) const TRANSLATION_KEYS: &[FactoryTranslationKey] = &[
     FactoryTranslationKey { key: "maker.library.add.reset_random", english_text: "Reset Random Modules", translator_context: "Maker Module Library bulk addition control." },
     FactoryTranslationKey { key: "maker.library.add.suffix", english_text: "Modules to Node Graph", translator_context: "Maker Module Library bulk addition control." },
     FactoryTranslationKey { key: "startup.notice.kde_lock_unavailable", english_text: "Screenshaver screen locking is unavailable in this KDE Plasma session. Screenshaver will continue with its locking feature disabled for this launch. Use Plasma’s built-in screen locker to secure your session.", translator_context: "KDE Plasma startup warning when native screen-lock integration fails." },
+    FactoryTranslationKey { key: "editor.quick_policy_filter.all", english_text: "All Policies", translator_context: "Effects Manager policy list quick filter." },
+    FactoryTranslationKey { key: "editor.quick_policy_filter.screensavers", english_text: "Screensavers", translator_context: "Effects Manager policy list quick filter." },
+    FactoryTranslationKey { key: "editor.quick_policy_filter.wallpapers", english_text: "Wallpapers", translator_context: "Effects Manager policy list quick filter." },
+    FactoryTranslationKey { key: "editor.quick_policy_filter.windowshaders", english_text: "Windowshaders", translator_context: "Effects Manager policy list quick filter." },
 ];
