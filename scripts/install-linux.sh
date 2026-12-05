@@ -30,6 +30,7 @@ FLAKE_PACKAGE_NAME="screenshaver"
 
 INSTALL_PREFIX="/usr/local"
 ASSUME_YES=false
+REPLACE_NIX_PROFILE=false
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
@@ -61,6 +62,7 @@ Build and install ${APP_NAME} from a cloned source repository.
 
 Options:
   -y, --yes       Do not ask before installing system packages or Rust
+      --replace   Replace an existing Screenshaver entry in the current Nix profile
       --skip-kde  Skip optional KDE-native integration on conventional Linux
   -h, --help      Show this help text
 
@@ -121,6 +123,10 @@ parse_arguments() {
         case "$arg" in
             -y|--yes)
                 ASSUME_YES=true
+                ;;
+
+            --replace)
+                REPLACE_NIX_PROFILE=true
                 ;;
 
             --skip-kde)
@@ -1584,27 +1590,50 @@ build_nixos_flake() {
         --no-write-lock-file
 }
 
+find_nixos_profile_entry() {
+    local profile_json
+    profile_json="$(nix_command profile list --json)" || return 1
+    SCREENSHAVER_PROFILE_JSON="$profile_json" nix_command eval --impure --raw --expr '
+        let
+            profile = builtins.fromJSON (builtins.getEnv "SCREENSHAVER_PROFILE_JSON");
+            matches = builtins.filter (name:
+                builtins.any (path:
+                    builtins.match "/nix/store/[0-9a-z]{32}-screenshaver-[0-9][^/]*" path != null
+                ) profile.elements.${name}.storePaths
+            ) (builtins.attrNames profile.elements);
+        in builtins.concatStringsSep "\n" (map (name:
+            name + "\t" + builtins.concatStringsSep " " profile.elements.${name}.storePaths
+        ) matches)
+    '
+}
+
 install_nixos_profile() {
+    local existing_entry="$1"
+    local current_entry name
+
+    current_entry="$(find_nixos_profile_entry)" ||
+        die "Could not verify the current Nix profile. No profile entry was removed."
+    [[ "$current_entry" == "$existing_entry" ]] ||
+        die "The Screenshaver profile entry changed during the build. Rerun the installer."
+
+    if [[ -n "$existing_entry" ]]; then
+        name="${existing_entry%%$'\t'*}"
+        [[ "$name" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] ||
+            die "Unexpected Nix profile entry name. Remove the entry manually."
+        log "Removing existing Screenshaver profile entry: $name"
+        nix_command profile remove "$name" || die "Could not remove the existing Screenshaver profile entry."
+    fi
+
     log "Installing ${APP_NAME} into the current user's Nix profile"
-
-    if nix_command \
-        profile install \
-        "path:${PROJECT_DIR}#${FLAKE_PACKAGE_NAME}" \
-        --no-write-lock-file; then
-
+    if nix_command profile install \
+        "path:${PROJECT_DIR}#${FLAKE_PACKAGE_NAME}" --no-write-lock-file; then
         return
     fi
 
-    die \
-        "Nix could not add ${APP_NAME} to the current user's profile.
-
-If Screenshaver is already installed, inspect the profile with:
-
-  nix profile list
-
-Remove the old profile entry if necessary, then run this installer again:
-
-  nix profile remove <index>"
+    if [[ -n "$existing_entry" ]]; then
+        die "Installation failed after removing the old entry. To restore the previous profile generation, run: nix profile rollback"
+    fi
+    die "Nix could not add ${APP_NAME} to the current user's profile. Review the Nix error above and inspect the profile with: nix profile list"
 }
 
 verify_nixos_installation() {
@@ -1655,10 +1684,28 @@ install_nixos() {
 
     verify_nix_available
     verify_flake_files
+
+    local existing_entry reply
+    existing_entry="$(find_nixos_profile_entry)" ||
+        die "Could not inspect the current Nix profile."
+    [[ "$existing_entry" != *$'\n'* ]] ||
+        die "Multiple Screenshaver profile entries found. Inspect them with: nix profile list"
+    if [[ -n "$existing_entry" ]] && ! $REPLACE_NIX_PROFILE; then
+        if $ASSUME_YES || [[ ! -t 0 ]]; then
+            die "Screenshaver is already installed in this profile. Rerun with --replace to authorize replacement."
+        fi
+        printf 'Existing Screenshaver profile entry: %s\n' "${existing_entry%%$'\t'*}"
+        if ! read -r -p "Replace this entry after the new build succeeds? [y/N] " reply ||
+            [[ "$reply" != [Yy] && "$reply" != [Yy][Ee][Ss] ]]; then
+            log "Installation canceled. The current profile is unchanged."
+            return
+        fi
+    fi
+
     show_nix_flake_package
     check_nixos_flake
-    build_nixos_flake
-    install_nixos_profile
+    build_nixos_flake || die "Screenshaver build failed. No profile entry was removed."
+    install_nixos_profile "$existing_entry"
     verify_nixos_installation
     print_nixos_success
 }
