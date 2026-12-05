@@ -833,7 +833,7 @@ install_kde_build_dependencies() {
         "${SUDO[@]}" pacman -S --needed --noconfirm cmake ninja qt6-base qt6-declarative
         install_kde_kscreen_package pacman libkscreen
     elif [[ "$DISTRO_ID" == opensuse-* || "$DISTRO_ID" == "sles" ]] || is_like suse; then
-        "${SUDO[@]}" zypper --non-interactive install cmake ninja libQt6Core6-devel libQt6DBus6-devel libQt6Gui6-devel libQt6Qml6-devel libQt6Quick6-devel
+        "${SUDO[@]}" zypper --non-interactive install cmake ninja qt6-base-devel qt6-declarative-devel
         install_kde_kscreen_package zypper libkscreen6-devel libkscreen-qt6-devel
     elif [[ "$DISTRO_ID" == "void" ]] || is_like void; then
         "${SUDO[@]}" xbps-install -y cmake ninja qt6-base-devel qt6-declarative-devel
