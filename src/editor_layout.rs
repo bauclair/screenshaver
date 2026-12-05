@@ -3397,7 +3397,7 @@ impl EditWindowOverlay {
                     let main_window_response =
                         egui::SidePanel::left("screenshaver_control_center_dock")
                             .resizable(false)
-                            .exact_width(665.0 * resolution_scale)
+                            .exact_width(crate::edit_shader::CONTROL_CENTER_DOCK_WIDTH as f32 * resolution_scale)
                             .frame(
                                 egui::Frame::side_top_panel(&context.style())
                                     .inner_margin(egui::Margin::same(8))
@@ -6520,37 +6520,32 @@ fn draw_policies_tab(
     manage_requested: &mut bool,
     pending_playlist_add_policy: &mut Option<PendingPlaylistAddPolicy>,
 ) {
-    let add_to_playlist = egui::ScrollArea::horizontal()
-        .id_salt("policy_actions")
-        .auto_shrink([true, true])
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (label, target) in [
-                    ("editor.quick_policy_filter.all", None),
-                    ("editor.quick_policy_filter.screensavers", Some(PolicyTarget::Screensaver)),
-                    ("editor.quick_policy_filter.wallpapers", Some(PolicyTarget::Wallpaper)),
-                    ("editor.quick_policy_filter.windowshaders", Some(PolicyTarget::Windowshader)),
-                ] {
-                    let active = qbe_policy_ids.is_none() && *quick_policy_target == target;
-                    if ui.selectable_label(active, crate::manage_localization::runtime_text(label)).clicked() {
-                        *quick_policy_target = target;
-                        *qbe_policy_ids = None;
-                        *qbe_total_count = policy_rows.len();
-                        *qbe_returned_count = policy_rows.iter()
-                            .filter(|row| target.is_none_or(|target| row.policy_target == target))
-                            .count();
-                        *status_message = editor_runtime_text_with_values(
-                            "editor.policy_query_returned_policies",
-                            &[qbe_returned_count.to_string(), qbe_total_count.to_string()],
-                        );
-                    }
-                }
-                if ui.button(crate::manage_localization::runtime_text("editor.status.manage_policies")).clicked() {
-                    *manage_requested = true;
-                }
-                ui.button(crate::manage_localization::runtime_text("editor.add_to_playlist_2")).clicked()
-            }).inner
-        }).inner;
+    let add_to_playlist = ui.horizontal(|ui| {
+        for (label, target) in [
+            ("editor.quick_policy_filter.all", None),
+            ("editor.quick_policy_filter.screensavers", Some(PolicyTarget::Screensaver)),
+            ("editor.quick_policy_filter.wallpapers", Some(PolicyTarget::Wallpaper)),
+            ("editor.quick_policy_filter.windowshaders", Some(PolicyTarget::Windowshader)),
+        ] {
+            let active = qbe_policy_ids.is_none() && *quick_policy_target == target;
+            if ui.selectable_label(active, crate::manage_localization::runtime_text(label)).clicked() {
+                *quick_policy_target = target;
+                *qbe_policy_ids = None;
+                *qbe_total_count = policy_rows.len();
+                *qbe_returned_count = policy_rows.iter()
+                    .filter(|row| target.is_none_or(|target| row.policy_target == target))
+                    .count();
+                *status_message = editor_runtime_text_with_values(
+                    "editor.policy_query_returned_policies",
+                    &[qbe_returned_count.to_string(), qbe_total_count.to_string()],
+                );
+            }
+        }
+        if ui.button(crate::manage_localization::runtime_text("editor.status.manage_policies")).clicked() {
+            *manage_requested = true;
+        }
+        ui.button(crate::manage_localization::runtime_text("editor.add_to_playlist_2")).clicked()
+    }).inner;
 
     fn header_text(
         label: &str,
