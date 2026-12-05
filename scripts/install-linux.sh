@@ -572,7 +572,8 @@ install_void_dependencies() {
         libglvnd-devel \
         wayland-devel \
         libdecor-devel \
-        clang \
+        clang21-devel \
+        libclang21 \
         pam-devel \
         openssl-devel \
         desktop-file-utils
