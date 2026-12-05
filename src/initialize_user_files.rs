@@ -44,13 +44,15 @@ const DEFAULT_CONFIG: &str = r#"# Screenshaver configuration
   # When enabled, the configured screensaver idle timeout must be
   # at least 60 seconds.
   screen_lock_enabled = false
+  # NOTE: You may need to disable the automatic screen lock feature on
+  # some Linux distributions for Screenshaver's lock screen to work.
 
 ################################
 # DEBUGGING
 ################################
 [debug]
   debug_log = true         # Enable screenshaver.log
-  log_level = 4
+  log_level = 1
 
 "#;
 
