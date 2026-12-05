@@ -63,7 +63,7 @@ struct ControlCenterSession {
 
 const CONTROL_CENTER_INITIAL_WIDTH: u32 = 1440;
 const CONTROL_CENTER_INITIAL_HEIGHT: u32 = 720;
-const CONTROL_CENTER_DOCK_WIDTH: u32 = 665;
+pub(crate) const CONTROL_CENTER_DOCK_WIDTH: u32 = 800;
 
 const FPS_AVERAGE_WINDOW: Duration =
 Duration::from_secs(5);
