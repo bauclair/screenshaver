@@ -1192,7 +1192,7 @@ impl WallpaperRuntimeManager {
 
 
         // Plasma full-screen wallpapers are presented inside Plasma itself.
-        // Never enter the legacy Wayland layer-shell/native-grant path here.
+        // Only X11 may use the external renderer when the native prerequisites fail.
         let kde_plasma = runtime.display_format
             == crate::manage_configuration::WallpaperDisplayFormat::FullScreen
             && std::env::var("XDG_SESSION_TYPE")
@@ -1207,7 +1207,22 @@ impl WallpaperRuntimeManager {
             std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
             std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
         ));
-        if kde_plasma {
+        let kde_x11 = kde_plasma && std::env::var("XDG_SESSION_TYPE")
+            .is_ok_and(|session| session.eq_ignore_ascii_case("x11"));
+        let use_kde_producer = if kde_x11 {
+            match crate::kde_producer_supervisor::ProducerSettings::from_environment() {
+                Ok(_) => true,
+                Err(error) => {
+                    crate::logger::warning(&logfile, &format!(
+                        "[KDE WALLPAPER] Native prerequisites unavailable; trying the existing X11 wallpaper path: {error}"
+                    ));
+                    false
+                }
+            }
+        } else {
+            kde_plasma
+        };
+        if use_kde_producer {
             let thread_running = Arc::clone(&running);
             let thread_logfile = logfile.clone();
             let thread_control = control.clone();
