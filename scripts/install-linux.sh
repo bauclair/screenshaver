@@ -223,6 +223,12 @@ detect_desktop_environment() {
     XFCE_INTEGRATION=false
     MATE_INTEGRATION=false
 
+    if ! $SKIP_KDE_INTEGRATION && [[ "$DISTRO_ID" == "opensuse-tumbleweed" ]] &&
+        rpm -q kwin6-x11 plasma6-session-x11 >/dev/null 2>&1; then
+        SKIP_KDE_INTEGRATION=true
+        log "Skipping optional KDE-native integration to preserve the installed Plasma X11 session."
+    fi
+
     if ! $SKIP_KDE_INTEGRATION && command -v plasmashell >/dev/null 2>&1; then
         KDE_INTEGRATION=true
     fi
