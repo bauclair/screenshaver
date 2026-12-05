@@ -8605,4 +8605,5 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "fr-FR", key: "maker.library.add.random", translated_text: "{0} au hasard" },
     FactoryTranslation { locale: "fr-FR", key: "maker.library.add.reset_random", translated_text: "Tirer un nouveau nombre de modules" },
     FactoryTranslation { locale: "fr-FR", key: "maker.library.add.suffix", translated_text: "les modules au graphe" },
+    FactoryTranslation { locale: "fr-FR", key: "startup.notice.kde_lock_unavailable", translated_text: "Le verrouillage de l’écran par Screenshaver est indisponible dans cette session KDE Plasma. Screenshaver poursuivra ce démarrage avec le verrouillage désactivé. Utilisez le verrouillage intégré à Plasma pour sécuriser votre session." },
 ];

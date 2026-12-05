@@ -2325,6 +2325,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
     // Do not select it here: the producer and presenter must be ready first.
 
     let mut kde_lock_integration = None;
+    let mut kde_lock_integration_failed = false;
 
     if desktop_environment.is_kde_plasma() {
         if cfg.screen_lock_enabled {
@@ -2361,8 +2362,19 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
                         ),
                     );
 
-                    drop(database_connection);
-                    return;
+                    cfg.screen_lock_enabled = false;
+                    kde_lock_integration_failed = true;
+                    let title = crate::manage_localization::runtime_text(
+                        "warning.screen_locking_unavailable_title",
+                    );
+                    let message = crate::manage_localization::runtime_text(
+                        "startup.notice.kde_lock_unavailable",
+                    );
+                    if let Err(error) = crate::display_message::show_warning(&title, &message) {
+                        crate::logger::warning(&logfile, &format!(
+                            "[LOCK] Unable to display KDE screen-lock warning: {error}"
+                        ));
+                    }
                 }
             }
         } else {
@@ -2392,6 +2404,7 @@ Screensaver and wallpaper functionality will remain available. Screen locking mu
 
     let _kde_idle_lock_inhibitor =
         if desktop_environment.is_kde_plasma()
+            && !kde_lock_integration_failed
             && (cfg.screensaver_enabled || cfg.screen_lock_enabled)
         {
 

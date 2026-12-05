@@ -8810,4 +8810,5 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "es-US", key: "maker.library.add.random", translated_text: "{0} al azar" },
     FactoryTranslation { locale: "es-US", key: "maker.library.add.reset_random", translated_text: "Volver a sortear la cantidad de módulos" },
     FactoryTranslation { locale: "es-US", key: "maker.library.add.suffix", translated_text: "los módulos al grafo" },
+    FactoryTranslation { locale: "es-US", key: "startup.notice.kde_lock_unavailable", translated_text: "El bloqueo de pantalla de Screenshaver no está disponible en esta sesión de KDE Plasma. Screenshaver continuará con el bloqueo desactivado durante este inicio. Use el bloqueo de pantalla integrado de Plasma para proteger su sesión." },
 ];
