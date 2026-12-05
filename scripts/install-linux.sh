@@ -1546,18 +1546,17 @@ NixOS normally provides this command as part of the operating system."
 }
 
 verify_flake_files() {
-    [[ -f "${PROJECT_DIR}/flake.nix" ]] ||
+    [[ -f "${PROJECT_DIR}/scripts/nix/flake.nix" ]] ||
         die \
-            "NixOS was detected, but flake.nix was not found in:
+            "NixOS was detected, but the installation flake was not found in:
 
-  ${PROJECT_DIR}
+  ${PROJECT_DIR}/scripts/nix
 
-Add the Screenshaver flake to the repository root before running this
-installer on NixOS."
+Restore the installation flake before running this installer on NixOS."
 
-    if [[ ! -f "${PROJECT_DIR}/flake.lock" ]]; then
+    if [[ ! -f "${PROJECT_DIR}/scripts/nix/flake.lock" ]]; then
         warn \
-            "flake.lock was not found. Nix may resolve the flake inputs without
+            "scripts/nix/flake.lock was not found. Nix may resolve the flake inputs without
 a committed lock file, but the build will not be pinned to the repository's
 intended input revisions."
     fi
@@ -1568,7 +1567,7 @@ show_nix_flake_package() {
 
     nix_command \
         flake show \
-        "path:${PROJECT_DIR}" \
+        "path:${PROJECT_DIR}?dir=scripts/nix" \
         --no-write-lock-file
 }
 
@@ -1577,7 +1576,7 @@ check_nixos_flake() {
 
     nix_command \
         flake check \
-        "path:${PROJECT_DIR}" \
+        "path:${PROJECT_DIR}?dir=scripts/nix" \
         --no-write-lock-file
 }
 
@@ -1586,7 +1585,7 @@ build_nixos_flake() {
 
     nix_command \
         build \
-        "path:${PROJECT_DIR}#${FLAKE_PACKAGE_NAME}" \
+        "path:${PROJECT_DIR}?dir=scripts/nix#${FLAKE_PACKAGE_NAME}" \
         --no-write-lock-file
 }
 
@@ -1626,7 +1625,7 @@ install_nixos_profile() {
 
     log "Installing ${APP_NAME} into the current user's Nix profile"
     if nix_command profile install \
-        "path:${PROJECT_DIR}#${FLAKE_PACKAGE_NAME}" --no-write-lock-file; then
+        "path:${PROJECT_DIR}?dir=scripts/nix#${FLAKE_PACKAGE_NAME}" --no-write-lock-file; then
         return
     fi
 
