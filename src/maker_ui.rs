@@ -7,7 +7,8 @@ use crate::maker_compiler::{ExportFormat, FRACTURED_DIELECTRIC, GRAVITATIONAL_BE
 #[path = "maker_routing.rs"]
 mod maker_routing;
 use maker_routing::{Box2, PortPair, Routes};
-use std::collections::{BTreeMap,HashMap};
+use std::collections::{BTreeMap,HashMap,hash_map::RandomState};
+use std::hash::BuildHasher;
 use serde_json::Value;
 use crate::maker_module::{Module, Trust};
 use crate::maker_library;
@@ -324,6 +325,19 @@ pub struct CandidateJob {
     pub source_revision: u64,
     pub connection_candidate: bool,
 }
+fn roll_library_random_count(available: usize, previous: usize) -> usize {
+    if available == 0 {
+        return 0;
+    }
+    let skip_previous = available > 1 && (1..=available).contains(&previous);
+    let choices = available - usize::from(skip_previous);
+    let mut count = 1 + (RandomState::new().hash_one("maker_bulk_count") % choices as u64) as usize;
+    if skip_previous && count >= previous {
+        count += 1;
+    }
+    count
+}
+
 // One independent color draw per editable color3 parameter, per GPU candidate.
 // The values live in the candidate graph, not in shader-frame randomness.
 fn randomize_candidate_colors(graph:&mut Graph, mut state:u64){
@@ -2442,6 +2456,7 @@ pub struct MakerUi {
 
     status: String,
     menu_icon: egui::TextureHandle,
+    about_open: bool,
     branding_texture: egui::TextureHandle,
     branding_aspect_ratio: f32,
     open: bool,
@@ -2479,6 +2494,8 @@ pub struct MakerUi {
     candidate_notice: String,
     library_expanded: HashMap<String,bool>,
     library_search: String,
+    library_add_random: bool,
+    library_next_random_count: usize,
     connection_search: Option<ConnectionSearch>,
     reset_enumeration_confirm:bool,
     candidate_evaluated: usize,
@@ -2771,11 +2788,11 @@ impl MakerUi {
         );
         Ok(Self{inactive_tabs:Vec::new(),close_all_running:false,active_tab:0,project_tab_scroll_x:0.0,project_open:true,next_tab_epoch:1,context,painter,events:Vec::new(),pointer:egui::Pos2::ZERO,
             modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
-            status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,branding_texture,branding_aspect_ratio,open:true,
+            status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,about_open:false,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_add_random:false,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -2992,7 +3009,7 @@ impl MakerUi {
                 self.events.push(egui::Event::PointerButton { pos: self.pointer, button, pressed, modifiers: self.modifiers });
             }
             Event::MouseWheel { x, y, .. } => {
-                if self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
+                if !self.about_open && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
                     && self.glsl_export_dialog.is_none() && self.project_dialog.is_none() && self.unsaved_action.is_none()
                     && !(self.parameter_popup.is_some() && self.parameter_wheel_rect.contains(self.pointer)) {
                     if self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.shift && *y != 0 {
@@ -3037,7 +3054,7 @@ impl MakerUi {
                     mac_cmd: false, command: keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD),
                 };
                 if *repeat { return; }
-                if matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
+                if !self.about_open && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
                     match *key {
                         Keycode::Equals | Keycode::Plus | Keycode::KpPlus => self.pending_menu_command=Some("zoom_in"),
                         Keycode::Minus | Keycode::KpMinus => self.pending_menu_command=Some("zoom_out"),
@@ -3054,6 +3071,12 @@ impl MakerUi {
                                 (Keycode::G, true) => Some("clear"),
                                 _ => self.pending_menu_command,
                             };
+                        }
+                        Keycode::R if self.modifiers.shift && !self.modifiers.alt
+                            && self.project_dialog.is_none() && self.unsaved_action.is_none()
+                            && self.glsl_export_dialog.is_none() && self.examine_module.is_none()
+                            && !self.delete_project_confirm => {
+                            self.pending_menu_command = Some("reset_random_modules");
                         }
                         Keycode::N if !self.modifiers.shift => self.pending_menu_command=Some("new"),
                         Keycode::O if !self.modifiers.shift => self.pending_menu_command=Some("open"),
@@ -3179,6 +3202,7 @@ impl MakerUi {
         let dragging_wire=&mut self.dragging_wire;
         let edit_history=&mut self.edit_history;
         let menu_icon=&self.menu_icon;
+        let about_open = &mut self.about_open;
         let branding_texture=&self.branding_texture;
         let branding_aspect_ratio=self.branding_aspect_ratio;
         let status=&mut self.status;
@@ -3231,6 +3255,8 @@ impl MakerUi {
         let candidate_rejections=&mut self.candidate_rejections;
         let library_expanded=&mut self.library_expanded;
         let library_search=&mut self.library_search;
+        let library_add_random = &mut self.library_add_random;
+        let library_next_random_count = &mut self.library_next_random_count;
         let mut optimize_requested=false;
         let mut fit_requested=false;
         let mut zoom_fit_requested = false;
@@ -3460,6 +3486,7 @@ impl MakerUi {
                     else{ui.label(status.as_str());}
                 });
             });
+            let mut available_bulk_modules = 0;
             egui::SidePanel::left("maker_library")
                 .resizable(false)
                 .default_width(library_dock_width)
@@ -3472,25 +3499,54 @@ impl MakerUi {
                 ui.horizontal(|ui|{
                     ui.small(maker_text("maker.interface4.19", "Modules: {0}").replace("{0}", &(maker_library::get().modules.values().filter(|m| !m.terminal).count()).to_string()));
                 });
-                ui.horizontal(|ui|{
-                    // Bulk addition excludes Universal Test and never duplicates modules
-                    // already represented in the graph. Availability follows graph state.
-                    let modules:Vec<String>=maker_library::get().modules.values()
-                        .filter(|m|!m.terminal && m.id!="screenshaver.test.universal_test")
-                        .filter(|m|!graph.nodes.iter().any(|n|n.module_id==m.id))
-                        .map(|m|m.id.clone()).collect();
-                    let can_add_all=!modules.is_empty();
-                    if ui.add_enabled(can_add_all,egui::Button::new(maker_text("maker.ui.ea99302e4c7a", "+Add All Modules to Node Graph")))
+                // Both bulk actions use the same pool of missing modules.
+                let library = maker_library::get();
+                let represented: std::collections::HashSet<_> = graph.nodes.iter()
+                    .map(|node| node.module_id.as_str()).collect();
+                let mut modules: Vec<_> = library.modules.values()
+                    .filter(|module| !module.terminal && module.id != "screenshaver.test.universal_test")
+                    .filter(|module| !represented.contains(module.id.as_str()))
+                    .map(|module| module.id.as_str())
+                    .collect();
+                available_bulk_modules = modules.len();
+                if *library_next_random_count == 0 {
+                    *library_next_random_count = roll_library_random_count(available_bulk_modules, *library_next_random_count);
+                }
+                let can_add_modules = available_bulk_modules > 0
+                    && (!*library_add_random || *library_next_random_count <= available_bulk_modules);
+                let add = ui.horizontal(|ui| {
+                    let add = ui.add_enabled(can_add_modules, egui::Button::new(
+                        maker_text("maker.library.add.button", "+ Add")))
                         .on_hover_text(maker_text("maker.ui.f840e5b2e31e", "Add missing modules (excluding Universal Test) without connecting wires"))
-                        .clicked(){
+                        .clicked();
+                    let all = maker_text("maker.library.add.all", "All");
+                    let random = maker_text("maker.library.add.random", "{0} Random")
+                        .replace("{0}", &library_next_random_count.to_string());
+                    egui::ComboBox::from_id_salt("maker_library_add_mode")
+                        .width(105.0)
+                        .selected_text(if *library_add_random { random.as_str() } else { all.as_str() })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(library_add_random, false, all.as_str());
+                            ui.selectable_value(library_add_random, true, random.as_str());
+                        });
+                    ui.label(maker_text("maker.library.add.suffix", "Modules to Node Graph"));
+                    add
+                }).inner;
+                if add {
+                    if *library_add_random {
+                        let random = RandomState::new();
+                        modules.sort_by_cached_key(|id| random.hash_one(*id));
+                        modules.truncate(*library_next_random_count);
+                    }
                     let previous = graph.clone();
                     let mut added=0usize;
                     for module_id in modules {
                         let index=graph.nodes.len().saturating_sub(1);
                         let col=index%4;
                         let row=index/4;
-                        if graph.add(&module_id,[40.0+col as f32*265.0,40.0+row as f32*200.0]).is_ok(){added+=1;}
+                        if graph.add(module_id,[40.0+col as f32*265.0,40.0+row as f32*200.0]).is_ok(){added+=1;}
                     }
+                    available_bulk_modules -= added;
                     *selected=None;*parameter_popup=None;*pending=None;*dragging_wire=None;
                     if added > 0 {
                         edit_history.push(EditAction::AddModules, EditState::Graph { previous, orphan_pending: *orphan_restore_pending });
@@ -3499,8 +3555,7 @@ impl MakerUi {
                     candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();*connection_search=None;*candidate_base=None;
                     candidate_undo.clear();*candidate_selected=None;candidate_notice.clear();
                     *status=maker_text("maker.audit.added_bulk", "Added {0} modules without connections").replace("{0}", &added.to_string());
-                    }
-                });
+                }
                 // Search is a temporary view: category expansion state is never changed
                 // by entering, editing, or clearing the query.
                 ui.horizontal(|ui| {
@@ -3936,12 +3991,15 @@ impl MakerUi {
                             (maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"), "optimize", true),
                             (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
                             (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
+                            (maker_text("maker.library.add.reset_random", "Reset Random Modules"), "reset_random_modules",
+                                available_bulk_modules > 1 || (available_bulk_modules == 1 && *library_next_random_count != 1)),
                         ] {
                             let shortcut = match action {
                                 "undo_edit" => "Ctrl+Z",
                                 "redo_edit" => "Ctrl+Y",
                                 "center" => "Ctrl+G",
                                 "clear" => "Ctrl+Shift+G",
+                                "reset_random_modules" => "Ctrl+Shift+R",
                                 _ => "",
                             };
                             let mut response = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut));
@@ -3974,6 +4032,12 @@ impl MakerUi {
                                 command = Some(action);
                                 ui.close_menu();
                             }
+                        }
+                    });
+                    ui.menu_button(maker_text("maker.help.menu", "Help"), |ui| {
+                        if ui.button(maker_text("maker.help.about", "About")).clicked() {
+                            *about_open = true;
+                            ui.close_menu();
                         }
                     });
                 });
@@ -4172,6 +4236,11 @@ impl MakerUi {
                     Some("zoom_in") => *pending_zoom = Some((*canvas_zoom * 1.2, None)),
                     Some("zoom_out") => *pending_zoom = Some((*canvas_zoom / 1.2, None)),
                     Some("zoom_reset") => *pending_zoom = Some((1.0, None)),
+                    Some("reset_random_modules") if available_bulk_modules > 0 => {
+                        *library_next_random_count = roll_library_random_count(
+                            available_bulk_modules, *library_next_random_count);
+                        ctx.request_repaint();
+                    }
                     Some("undo_edit" | "redo_edit") => {
                         let redo = command == Some("redo_edit");
                         *pending_zoom = None;
@@ -4760,7 +4829,12 @@ impl MakerUi {
                     // The closure also needs mutable access to the graph.
                     let Some(node) = graph.node(id) else { continue };
                     let module = node.definition();
-                    let alias = node_alias(node).map(str::to_owned);
+                    let supports_parameters = node.module_id != "screenshaver.output.color";
+                    let alias = if supports_parameters {
+                        node_alias(node).map(str::to_owned)
+                    } else {
+                        None
+                    };
                     let is_unresolved = node.unresolved();
                     let unresolved_display_name = if is_unresolved { Some(node.display_name().to_owned()) } else { None };
                     let pos = node.pos;
@@ -4852,11 +4926,13 @@ impl MakerUi {
                                     let delta=ui.ctx().input(|i|i.pointer.delta());
                                     if let Some(n)=graph.node_mut(id){n.pos[0]+=delta.x/ *canvas_zoom;n.pos[1]+=delta.y/ *canvas_zoom;}
                                 }
-                                let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
-                                    .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
-                                if response.clicked() {
-                                    *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
-                                    *selected = Some(id);
+                                if supports_parameters {
+                                    let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
+                                        .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
+                                    if response.clicked() {
+                                        *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
+                                        *selected = Some(id);
+                                    }
                                 }
                                 // Keep a compact, consistent minimum body height;
                                 // extra connector rows may expand it as required.
@@ -5447,13 +5523,18 @@ impl MakerUi {
                 // Scrollbar widgets must win hit testing over graph-node Areas.
                 // Keep their geometry and pan calculations unchanged; only their
                 // interaction/paint layer is elevated above node Areas.
+                let scrollbars_interactive = glsl_export_dialog.is_none() && !*about_open;
                 ui.with_layer_id(egui::LayerId::new(
-                    if project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() { egui::Order::Background } else { egui::Order::Foreground },
+                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() {
+                        egui::Order::Background
+                    } else {
+                        egui::Order::Foreground
+                    },
                     egui::Id::new("maker_graph_scrollbar_interaction")), |ui| {
                     graph_scrollbar(ui,canvas,available,true,canvas_pan,*canvas_zoom,
-                        workspace_min[0],workspace_max[0],glsl_export_dialog.is_none());
+                        workspace_min[0],workspace_max[0],scrollbars_interactive);
                     graph_scrollbar(ui,canvas,available,false,canvas_pan,*canvas_zoom,
-                        workspace_min[1],workspace_max[1],glsl_export_dialog.is_none());
+                        workspace_min[1],workspace_max[1],scrollbars_interactive);
                 });
                 ui.allocate_rect(available,egui::Sense::hover());
             });
@@ -5663,6 +5744,37 @@ impl MakerUi {
                     egui::Order::Foreground,
                     egui::Id::new("maker_unsaved_changes"),
                 ));
+            }
+
+            if *about_open {
+                let dialog = egui::Modal::new(egui::Id::new("maker_about")).show(ctx, |ui| {
+                    let available = ctx.content_rect().size();
+                    let width = (available.x - 48.0).clamp(1.0, 360.0);
+                    ui.set_width(width);
+                    egui::ScrollArea::vertical()
+                        .max_height((available.y - 48.0).max(1.0))
+                        .show(ui, |ui| {
+                            ui.heading(maker_text("maker.help.about", "About"));
+                            ui.add_space(8.0);
+                            let logo_width = width.min(110.0 * branding_aspect_ratio);
+                            ui.add(egui::Image::new((
+                                branding_texture.id(),
+                                egui::vec2(logo_width, logo_width / branding_aspect_ratio),
+                            )));
+                            ui.heading("Screenshaver Maker");
+                            ui.label(maker_text("maker.help.version", "Version {0}")
+                                .replace("{0}", env!("CARGO_PKG_VERSION")));
+                            ui.separator();
+                            ui.add(egui::Label::new("screenshaver@proton.me").selectable(true));
+                            ui.add(egui::Label::new("https://github.com/bauclair/screenshaver").selectable(true));
+                            ui.label(maker_text("maker.help.license", "Open source under the GNU General Public License, version 3 (GPLv3). See LICENSE for the full terms."));
+                            ui.add_space(8.0);
+                            ui.button(maker_text("maker.ui.7d9eb7acb13e", "Close")).clicked()
+                        }).inner
+                });
+                if dialog.inner || dialog.should_close() {
+                    *about_open = false;
+                }
             }
 
         });
