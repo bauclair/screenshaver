@@ -8606,4 +8606,8 @@ pub(crate) const TRANSLATIONS: &[FactoryTranslation] = &[
     FactoryTranslation { locale: "fr-FR", key: "maker.library.add.reset_random", translated_text: "Tirer un nouveau nombre de modules" },
     FactoryTranslation { locale: "fr-FR", key: "maker.library.add.suffix", translated_text: "les modules au graphe" },
     FactoryTranslation { locale: "fr-FR", key: "startup.notice.kde_lock_unavailable", translated_text: "Le verrouillage de l’écran par Screenshaver est indisponible dans cette session KDE Plasma. Screenshaver poursuivra ce démarrage avec le verrouillage désactivé. Utilisez le verrouillage intégré à Plasma pour sécuriser votre session." },
+    FactoryTranslation { locale: "fr-FR", key: "editor.quick_policy_filter.all", translated_text: "Toutes les politiques" },
+    FactoryTranslation { locale: "fr-FR", key: "editor.quick_policy_filter.screensavers", translated_text: "Écrans de veille" },
+    FactoryTranslation { locale: "fr-FR", key: "editor.quick_policy_filter.wallpapers", translated_text: "Fonds d’écran" },
+    FactoryTranslation { locale: "fr-FR", key: "editor.quick_policy_filter.windowshaders", translated_text: "Shaders en fenêtre" },
 ];
