@@ -45,6 +45,7 @@ DISTRO_NAME=""
 DESKTOP_ENVIRONMENT=""
 XFCE_INTEGRATION=false
 KDE_INTEGRATION=false
+SKIP_KDE_INTEGRATION=false
 KDE_QML_SESSION_REFRESH_NEEDED=false
 MATE_INTEGRATION=false
 XFCE_SAVER_DIR=""
@@ -59,6 +60,7 @@ Build and install ${APP_NAME} from a cloned source repository.
 
 Options:
   -y, --yes       Do not ask before installing system packages or Rust
+      --skip-kde  Skip optional KDE-native integration on conventional Linux
   -h, --help      Show this help text
 
 Conventional Linux installation may install:
@@ -118,6 +120,10 @@ parse_arguments() {
         case "$arg" in
             -y|--yes)
                 ASSUME_YES=true
+                ;;
+
+            --skip-kde)
+                SKIP_KDE_INTEGRATION=true
                 ;;
 
             -h|--help)
@@ -217,7 +223,7 @@ detect_desktop_environment() {
     XFCE_INTEGRATION=false
     MATE_INTEGRATION=false
 
-    if command -v plasmashell >/dev/null 2>&1; then
+    if ! $SKIP_KDE_INTEGRATION && command -v plasmashell >/dev/null 2>&1; then
         KDE_INTEGRATION=true
     fi
     if [[ -x /usr/bin/xfce4-screensaver ]]; then
