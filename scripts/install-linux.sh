@@ -348,6 +348,7 @@ install_fedora_dependencies() {
         gcc-c++ \
         make \
         pkgconf-pkg-config \
+        dbus-devel \
         curl \
         ca-certificates \
         SDL2-devel \
