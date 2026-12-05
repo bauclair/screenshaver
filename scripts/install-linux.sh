@@ -46,6 +46,7 @@ DESKTOP_ENVIRONMENT=""
 XFCE_INTEGRATION=false
 KDE_INTEGRATION=false
 SKIP_KDE_INTEGRATION=false
+KDE_USE_KSCREEN=ON
 KDE_QML_SESSION_REFRESH_NEEDED=false
 MATE_INTEGRATION=false
 XFCE_SAVER_DIR=""
@@ -223,10 +224,9 @@ detect_desktop_environment() {
     XFCE_INTEGRATION=false
     MATE_INTEGRATION=false
 
-    if ! $SKIP_KDE_INTEGRATION && [[ "$DISTRO_ID" == "opensuse-tumbleweed" ]] &&
+    if [[ "$DISTRO_ID" == "opensuse-tumbleweed" ]] &&
         rpm -q kwin6-x11 plasma6-session-x11 >/dev/null 2>&1; then
-        SKIP_KDE_INTEGRATION=true
-        log "Skipping optional KDE-native integration to preserve the installed Plasma X11 session."
+        KDE_USE_KSCREEN=OFF
     fi
 
     if ! $SKIP_KDE_INTEGRATION && command -v plasmashell >/dev/null 2>&1; then
@@ -845,8 +845,14 @@ install_kde_build_dependencies() {
         "${SUDO[@]}" pacman -S --needed --noconfirm cmake ninja qt6-base qt6-declarative
         install_kde_kscreen_package pacman libkscreen
     elif [[ "$DISTRO_ID" == opensuse-* || "$DISTRO_ID" == "sles" ]] || is_like suse; then
-        "${SUDO[@]}" zypper --non-interactive install cmake ninja qt6-base-devel qt6-declarative-devel
-        install_kde_kscreen_package zypper libkscreen6-devel libkscreen-qt6-devel
+        if [[ "$KDE_USE_KSCREEN" == OFF ]]; then
+            log "Using Qt display discovery to preserve the installed Plasma X11 session."
+            "${SUDO[@]}" zypper --non-interactive install cmake ninja \
+                'cmake(Qt6Core)' 'cmake(Qt6DBus)' 'cmake(Qt6Gui)' 'cmake(Qt6Qml)' 'cmake(Qt6Quick)'
+        else
+            "${SUDO[@]}" zypper --non-interactive install cmake ninja qt6-base-devel qt6-declarative-devel
+            install_kde_kscreen_package zypper libkscreen6-devel libkscreen-qt6-devel
+        fi
     elif [[ "$DISTRO_ID" == "void" ]] || is_like void; then
         "${SUDO[@]}" xbps-install -y cmake ninja qt6-base-devel qt6-declarative-devel
         install_kde_kscreen_package xbps libkscreen-devel libkscreen-qt6-devel
@@ -887,7 +893,7 @@ build_kde_native_integration() {
     # side effect into a disposable build-only XDG data home instead.
     local isolated_data_home
     isolated_data_home="$(mktemp -d)"
-    if ! XDG_DATA_HOME="$isolated_data_home" bash "${PROJECT_DIR}/kde-host/build_kde_host.sh" release "$PROJECT_DIR"; then
+    if ! XDG_DATA_HOME="$isolated_data_home" SCREENSHAVER_USE_KSCREEN="$KDE_USE_KSCREEN" bash "${PROJECT_DIR}/kde-host/build_kde_host.sh" release "$PROJECT_DIR"; then
         rm -rf -- "$isolated_data_home"
         die "KDE host release build failed."
     fi
@@ -1480,7 +1486,7 @@ install_conventional_linux() {
     verify_gnome_extension_prerequisite
     if $KDE_INTEGRATION; then
         install_kde_build_dependencies
-        verify_kde_kscreen_cmake
+        if [[ "$KDE_USE_KSCREEN" == ON ]]; then verify_kde_kscreen_cmake; fi
     fi
     install_rust_toolchain
     build_application
