@@ -322,6 +322,11 @@ repair_debian_cdrom_sources() {
 }
 
 install_debian_dependencies() {
+    local -a decoration_packages=()
+    if [[ "$DISTRO_ID" == "ubuntu" ]]; then
+        decoration_packages+=(libdecor-0-plugin-1-cairo)
+    fi
+
     repair_debian_cdrom_sources
     "${SUDO[@]}" apt-get update
 
@@ -338,6 +343,7 @@ install_debian_dependencies() {
         libegl-dev \
         libwayland-dev \
         libdecor-0-dev \
+        "${decoration_packages[@]}" \
         libclang-dev \
         libpam0g-dev \
         libssl-dev \
