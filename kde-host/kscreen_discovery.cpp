@@ -7,9 +7,8 @@
 #include <QJsonObject>
 #include <QByteArray>
 #include <QString>
-#ifdef SCREENSHAVER_QT_SCREEN_DISCOVERY
 #include <QScreen>
-#else
+#ifndef SCREENSHAVER_QT_SCREEN_DISCOVERY
 #include <KScreen/GetConfigOperation>
 #include <KScreen/Config>
 #include <KScreen/Output>
@@ -40,27 +39,8 @@ extern "C" int screenshaver_kscreen_discover(char *destination, size_t capacity)
             static_cast<void *>(QThread::currentThread()));
         std::fflush(stderr);
         QJsonArray displays;
-#ifdef SCREENSHAVER_QT_SCREEN_DISCOVERY
-        int id = 0;
-        for (const QScreen *screen : app.screens()) {
-            const QRect geometry = screen->geometry();
-            const qreal scale = screen->devicePixelRatio();
-            QJsonObject display;
-            display.insert("id", id++);
-            display.insert("connector", screen->name());
-            display.insert("connected", true);
-            display.insert("enabled", true);
-            display.insert("scale", scale);
-            display.insert("x", geometry.x());
-            display.insert("y", geometry.y());
-            display.insert("logical_width", geometry.width());
-            display.insert("logical_height", geometry.height());
-            display.insert("physical_width", qRound(geometry.width() * scale));
-            display.insert("physical_height", qRound(geometry.height() * scale));
-            display.insert("refresh_hz", screen->refreshRate());
-            displays.append(display);
-        }
-#else
+        bool use_qt_discovery = true;
+#ifndef SCREENSHAVER_QT_SCREEN_DISCOVERY
         QElapsedTimer elapsed;
         elapsed.start();
         KScreen::GetConfigOperation operation;
@@ -71,36 +51,57 @@ extern "C" int screenshaver_kscreen_discover(char *destination, size_t capacity)
             completed ? "true" : "false", config ? "present" : "null",
             static_cast<long long>(elapsed.elapsed()));
         std::fflush(stderr);
-        if (!completed) {
-            std::fprintf(stderr, "[KSCREEN NATIVE] configuration request failed: %s\n",
+        if (completed && config) {
+            use_qt_discovery = false;
+            const auto outputs = config->outputs();
+            std::fprintf(stderr, "[KSCREEN NATIVE] output_count=%lld\n", static_cast<long long>(outputs.size()));
+            for (auto it = outputs.cbegin(); it != outputs.cend(); ++it) {
+                const auto &output = it.value();
+                if (!output) continue;
+                QJsonObject display;
+                display.insert("id", static_cast<int>(output->id()));
+                display.insert("connector", output->name());
+                display.insert("connected", output->isConnected());
+                display.insert("enabled", output->isEnabled());
+                display.insert("scale", output->scale());
+                display.insert("x", output->pos().x());
+                display.insert("y", output->pos().y());
+                const auto geometry = output->geometry();
+                display.insert("logical_width", geometry.width());
+                display.insert("logical_height", geometry.height());
+                const auto mode = output->currentMode();
+                display.insert("physical_width", mode ? mode->size().width() : 0);
+                display.insert("physical_height", mode ? mode->size().height() : 0);
+                display.insert("refresh_hz", mode ? mode->refreshRate() : 0.0);
+                displays.append(display);
+            }
+        } else {
+            std::fprintf(stderr, "[KSCREEN NATIVE] configuration unavailable: %s\n",
                          operation.errorString().toLocal8Bit().constData());
-            std::fflush(stderr);
-            return -3;
-        }
-        if (!config) return -6;
-        const auto outputs = config->outputs();
-        std::fprintf(stderr, "[KSCREEN NATIVE] output_count=%lld\n", static_cast<long long>(outputs.size()));
-        for (auto it = outputs.cbegin(); it != outputs.cend(); ++it) {
-            const auto &output = it.value();
-            if (!output) continue;
-            QJsonObject display;
-            display.insert("id", static_cast<int>(output->id()));
-            display.insert("connector", output->name());
-            display.insert("connected", output->isConnected());
-            display.insert("enabled", output->isEnabled());
-            display.insert("scale", output->scale());
-            display.insert("x", output->pos().x());
-            display.insert("y", output->pos().y());
-            const auto geometry = output->geometry();
-            display.insert("logical_width", geometry.width());
-            display.insert("logical_height", geometry.height());
-            const auto mode = output->currentMode();
-            display.insert("physical_width", mode ? mode->size().width() : 0);
-            display.insert("physical_height", mode ? mode->size().height() : 0);
-            display.insert("refresh_hz", mode ? mode->refreshRate() : 0.0);
-            displays.append(display);
         }
 #endif
+        if (use_qt_discovery) {
+            std::fprintf(stderr, "[KDE GEOMETRY] using Qt screen discovery\n");
+            int id = 0;
+            for (const QScreen *screen : app.screens()) {
+                const QRect geometry = screen->geometry();
+                const qreal scale = screen->devicePixelRatio();
+                QJsonObject display;
+                display.insert("id", id++);
+                display.insert("connector", screen->name());
+                display.insert("connected", true);
+                display.insert("enabled", true);
+                display.insert("scale", scale);
+                display.insert("x", geometry.x());
+                display.insert("y", geometry.y());
+                display.insert("logical_width", geometry.width());
+                display.insert("logical_height", geometry.height());
+                display.insert("physical_width", qRound(geometry.width() * scale));
+                display.insert("physical_height", qRound(geometry.height() * scale));
+                display.insert("refresh_hz", screen->refreshRate());
+                displays.append(display);
+            }
+        }
         const QByteArray bytes = QJsonDocument(displays).toJson(QJsonDocument::Compact);
         if (static_cast<size_t>(bytes.size()) + 1 > capacity) return -4;
         std::memcpy(destination, bytes.constData(), static_cast<size_t>(bytes.size()));
