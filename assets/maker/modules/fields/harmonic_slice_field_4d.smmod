@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.harmonic_slice_field_4d",
+  "name": "4D Harmonic Slice Field",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#784FA4",
+  "terminal": false,
+  "description": "Samples a three-dimensional slice of a rotating four-dimensional harmonic field.",
+  "uses": "Animate the slice to form changing lobes and cavities. Use the shell mask for highlights or the signed field for implicit-surface effects.",
+  "notes": "The zero crossing defines the surface. The signed field is not a distance, and shell width is measured in field units.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "slice_offset",
+      "name": "Slice Offset",
+      "type": "float",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "signed_field",
+      "name": "Signed Field",
+      "type": "float"
+    },
+    {
+      "id": "shell_mask",
+      "name": "Shell Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "frequency",
+      "name": "Spatial Frequency",
+      "type": "float",
+      "default": 2.4,
+      "min": 0.1,
+      "max": 16
+    },
+    {
+      "id": "slice_w",
+      "name": "Slice W",
+      "type": "float",
+      "default": 0.35,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "rotation",
+      "name": "Slice Rotation",
+      "type": "float",
+      "default": 22,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_speed",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 0.32,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "isovalue",
+      "name": "Isovalue",
+      "type": "float",
+      "default": 0.1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "shell_width",
+      "name": "Shell Width",
+      "type": "float",
+      "default": 0.055,
+      "min": 0.002,
+      "max": 0.5
+    }
+  ],
+  "helpers": "struct MakerHarmonicSlice { float signed_field; float shell_mask; };\n\nvec2 maker_harmonic_slice_rotate(vec2 plane, float angle) {\n    float c = cos(angle), s = sin(angle);\n    return vec2(c * plane.x - s * plane.y, s * plane.x + c * plane.y);\n}\n\nMakerHarmonicSlice maker_harmonic_slice_4d(vec3 p, float time, float slice_offset,\n        float frequency, float slice_w, float rotation, float rotation_speed,\n        float isovalue, float shell_width) {\n    vec4 q = vec4(p, slice_w + slice_offset);\n    float angle = radians(rotation) + time * rotation_speed;\n    q.xw = maker_harmonic_slice_rotate(q.xw, angle);\n    q.zw = maker_harmonic_slice_rotate(q.zw, 0.5 * angle);\n    q *= frequency;\n    float harmonic = 0.5 * (cos(q.x) * cos(q.y) + cos(q.z) * cos(q.w));\n    float field = harmonic - isovalue;\n    float width = max(shell_width, 0.0001);\n    return MakerHarmonicSlice(field, 1.0 - smoothstep(0.0, width, abs(field)));\n}\n",
+  "glsl_outputs": {
+    "signed_field": "maker_harmonic_slice_4d({position}, {time}, {slice_offset}, {frequency}, {slice_w}, {rotation}, {rotation_speed}, {isovalue}, {shell_width}).signed_field",
+    "shell_mask": "maker_harmonic_slice_4d({position}, {time}, {slice_offset}, {frequency}, {slice_w}, {rotation}, {rotation_speed}, {isovalue}, {shell_width}).shell_mask"
+  }
+}

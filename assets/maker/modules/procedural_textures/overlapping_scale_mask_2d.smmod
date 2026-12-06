@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.procedural_textures.overlapping_scale_mask_2d",
+  "name": "Overlapping Scale Mask 2D",
+  "category": "Procedural Textures",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#93613A",
+  "terminal": false,
+  "description": "Builds staggered rows of overlapping scales with rounded circular caps.",
+  "uses": "Combine the face and rim masks with tile variation for fish scales, shingles, and decorative metal plates.",
+  "notes": "Rows alternate by half a tile. Rim distance is measured along the row axis. Tile variation is constant within each visible scale.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "face_mask",
+      "name": "Face Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "rim_mask",
+      "name": "Rim Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "tile_variation",
+      "name": "Tile Variation",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "columns",
+      "name": "Columns per Unit",
+      "type": "float",
+      "default": 7,
+      "min": 0.25,
+      "max": 64
+    },
+    {
+      "id": "rows",
+      "name": "Rows per Unit",
+      "type": "float",
+      "default": 8,
+      "min": 0.25,
+      "max": 64
+    },
+    {
+      "id": "overlap",
+      "name": "Overlap Depth",
+      "type": "float",
+      "default": 0.64,
+      "min": 0,
+      "max": 0.92
+    },
+    {
+      "id": "rim_width",
+      "name": "Rim Width",
+      "type": "float",
+      "default": 0.075,
+      "min": 0.002,
+      "max": 0.3
+    },
+    {
+      "id": "softness",
+      "name": "Rim Softness",
+      "type": "float",
+      "default": 0.028,
+      "min": 0.001,
+      "max": 0.15
+    }
+  ],
+  "helpers": "struct MakerOverlappingScales { float face_mask; float rim_mask; float tile_variation; };\n\nfloat maker_scale_tile_x(float x, float row) {\n    return x + 0.5 * mod(row, 2.0);\n}\n\nfloat maker_scale_boundary(float x, float row, float overlap) {\n    float local_x = fract(maker_scale_tile_x(x, row)) - 0.5;\n    const float radius_squared = 0.5625;\n    float edge = sqrt(radius_squared - 0.25);\n    float cap = (sqrt(radius_squared - local_x * local_x) - edge) / (0.75 - edge);\n    return row + overlap * cap;\n}\n\nMakerOverlappingScales maker_overlapping_scale_mask_2d(vec2 p, float columns,\n        float rows, float overlap, float rim_width, float softness) {\n    vec2 q = p * vec2(columns, rows);\n    float depth = clamp(overlap, 0.0, 0.92);\n    float row = floor(q.y);\n    if (q.y < maker_scale_boundary(q.x, row, depth)) {\n        row -= 1.0;\n    }\n    float lower = maker_scale_boundary(q.x, row, depth);\n    float upper = maker_scale_boundary(q.x, row + 1.0, depth);\n    float distance_to_rim = min(q.y - lower, upper - q.y);\n    float rim = 1.0 - smoothstep(rim_width, rim_width + max(softness, 0.0001), distance_to_rim);\n    vec2 cell = vec2(floor(maker_scale_tile_x(q.x, row)), row);\n    vec3 hash = fract(vec3(cell.x, cell.y, cell.x) * vec3(0.1031, 0.11369, 0.13787));\n    hash += dot(hash, hash.yzx + 19.19);\n    float variation = fract((hash.x + hash.y) * hash.z);\n    return MakerOverlappingScales(1.0 - rim, rim, variation);\n}\n",
+  "glsl_outputs": {
+    "face_mask": "maker_overlapping_scale_mask_2d({position}, {columns}, {rows}, {overlap}, {rim_width}, {softness}).face_mask",
+    "rim_mask": "maker_overlapping_scale_mask_2d({position}, {columns}, {rows}, {overlap}, {rim_width}, {softness}).rim_mask",
+    "tile_variation": "maker_overlapping_scale_mask_2d({position}, {columns}, {rows}, {overlap}, {rim_width}, {softness}).tile_variation"
+  }
+}

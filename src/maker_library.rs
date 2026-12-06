@@ -9,6 +9,11 @@ impl Library {
  fn load()->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("geometry/diamond_bond_network_field_3d.smmod", include_str!("../assets/maker/modules/geometry/diamond_bond_network_field_3d.smmod")),
+        ("procedural_textures/overlapping_scale_mask_2d.smmod", include_str!("../assets/maker/modules/procedural_textures/overlapping_scale_mask_2d.smmod")),
+        ("fields/harmonic_slice_field_4d.smmod", include_str!("../assets/maker/modules/fields/harmonic_slice_field_4d.smmod")),
+        ("geometry/animated_pleat_field_3d.smmod", include_str!("../assets/maker/modules/geometry/animated_pleat_field_3d.smmod")),
+        ("coordinates/traveling_band_phase_warp_3d.smmod", include_str!("../assets/maker/modules/coordinates/traveling_band_phase_warp_3d.smmod")),
         ("camera/camera_roll_orientation_transformation.smmod", include_str!("../assets/maker/modules/camera/camera_roll_orientation_transformation.smmod")),
         ("camera/generalized_fisheye_camera_ray_generator.smmod", include_str!("../assets/maker/modules/camera/generalized_fisheye_camera_ray_generator.smmod")),
         ("camera/cylindrical_camera_ray_generator.smmod", include_str!("../assets/maker/modules/camera/cylindrical_camera_ray_generator.smmod")),
