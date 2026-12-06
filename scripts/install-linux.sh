@@ -1596,20 +1596,18 @@ find_nixos_profile_entry() {
     SCREENSHAVER_PROFILE_JSON="$profile_json" nix_command eval --impure --raw --expr '
         let
             profile = builtins.fromJSON (builtins.getEnv "SCREENSHAVER_PROFILE_JSON");
-            matches = builtins.filter (name:
-                builtins.any (path:
+            matches = builtins.concatMap (entry:
+                builtins.filter (path:
                     builtins.match "/nix/store/[0-9a-z]{32}-screenshaver-[0-9][^/]*" path != null
-                ) profile.elements.${name}.storePaths
-            ) (builtins.attrNames profile.elements);
-        in builtins.concatStringsSep "\n" (map (name:
-            name + "\t" + builtins.concatStringsSep " " profile.elements.${name}.storePaths
-        ) matches)
+                ) entry.storePaths
+            ) (builtins.attrValues profile.elements);
+        in builtins.concatStringsSep "\n" matches
     '
 }
 
 install_nixos_profile() {
     local existing_entry="$1"
-    local current_entry name
+    local current_entry
 
     current_entry="$(find_nixos_profile_entry)" ||
         die "Could not verify the current Nix profile. No profile entry was removed."
@@ -1617,11 +1615,8 @@ install_nixos_profile() {
         die "The Screenshaver profile entry changed during the build. Rerun the installer."
 
     if [[ -n "$existing_entry" ]]; then
-        name="${existing_entry%%$'\t'*}"
-        [[ "$name" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] ||
-            die "Unexpected Nix profile entry name. Remove the entry manually."
-        log "Removing existing Screenshaver profile entry: $name"
-        nix_command profile remove "$name" || die "Could not remove the existing Screenshaver profile entry."
+        log "Removing existing Screenshaver profile package: $existing_entry"
+        nix_command profile remove "$existing_entry" || die "Could not remove the existing Screenshaver profile entry."
     fi
 
     log "Installing ${APP_NAME} into the current user's Nix profile"
@@ -1694,7 +1689,7 @@ install_nixos() {
         if $ASSUME_YES || [[ ! -t 0 ]]; then
             die "Screenshaver is already installed in this profile. Rerun with --replace to authorize replacement."
         fi
-        printf 'Existing Screenshaver profile entry: %s\n' "${existing_entry%%$'\t'*}"
+        printf 'Existing Screenshaver profile entry: %s\n' "$existing_entry"
         if ! read -r -p "Replace this entry after the new build succeeds? [y/N] " reply ||
             [[ "$reply" != [Yy] && "$reply" != [Yy][Ee][Ss] ]]; then
             log "Installation canceled. The current profile is unchanged."
