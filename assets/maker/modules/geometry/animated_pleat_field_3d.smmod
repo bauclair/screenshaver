@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.animated_pleat_field_3d",
+  "name": "Animated Pleat Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Creates smooth animated pleats across XY and displaces a 3D position along Z.",
+  "uses": "Use Height for relief, Ridge Mask for shading, or Displaced Position to warp another module.",
+  "notes": "Fold spacing is measured in graph units. Gather varies the spacing along Y, and bend curves the folds. Height is a displacement, not a signed distance.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float"
+    },
+    {
+      "id": "ridge_mask",
+      "name": "Ridge Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "displaced_position",
+      "name": "Displaced Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "spacing",
+      "name": "Fold Spacing",
+      "type": "float",
+      "default": 0.34,
+      "min": 0.03,
+      "max": 4
+    },
+    {
+      "id": "amplitude",
+      "name": "Fold Height",
+      "type": "float",
+      "default": 0.26,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "gather",
+      "name": "Gather",
+      "type": "float",
+      "default": 0.38,
+      "min": 0,
+      "max": 0.85
+    },
+    {
+      "id": "bend",
+      "name": "Bend",
+      "type": "float",
+      "default": 0.55,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "profile",
+      "name": "Crest Shape",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "speed",
+      "name": "Wave Speed",
+      "type": "float",
+      "default": 0.28,
+      "min": -4,
+      "max": 4
+    }
+  ],
+  "helpers": "struct MakerAnimatedPleat {\n    float height;\n    float ridge_mask;\n    vec3 displaced_position;\n};\n\nMakerAnimatedPleat maker_animated_pleat_field(vec3 p, float time, float spacing,\n        float amplitude, float gather, float bend, float profile, float speed) {\n    const float tau = 6.28318530718;\n    float travel = time * speed;\n    float gather_wave = sin(tau * (0.45 * p.y - travel));\n    float spacing_scale = 1.0 + clamp(gather, 0.0, 0.85) * gather_wave;\n    float curved_offset = bend * p.y * p.y / (1.0 + p.y * p.y);\n    float turns = (p.x - curved_offset) / (max(spacing, 0.001) * spacing_scale);\n    float carrier = cos(tau * turns);\n    float ridge = 0.5 + 0.5 * carrier / (1.0 + max(profile, 0.0) * (1.0 - carrier * carrier));\n    float height = max(amplitude, 0.0) * ridge;\n    return MakerAnimatedPleat(height, ridge, p + vec3(0.0, 0.0, height));\n}\n",
+  "glsl_outputs": {
+    "height": "maker_animated_pleat_field({position}, {time}, {spacing}, {amplitude}, {gather}, {bend}, {profile}, {speed}).height",
+    "ridge_mask": "maker_animated_pleat_field({position}, {time}, {spacing}, {amplitude}, {gather}, {bend}, {profile}, {speed}).ridge_mask",
+    "displaced_position": "maker_animated_pleat_field({position}, {time}, {spacing}, {amplitude}, {gather}, {bend}, {profile}, {speed}).displaced_position"
+  }
+}
