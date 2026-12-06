@@ -5,7 +5,7 @@
 Screenshaver brings real-time OpenGL shader effects to the Linux desktop. It runs native GLSL and compatible Shadertoy and ISF shaders as screensavers, live wallpaper, or animated windows.
 
 > [!NOTE]
-> Screenshaver is currently **beta software**. The Stable channel is the recommended beta for most users. Features and compatibility may change before 1.0.
+> Screenshaver is currently **beta software**. The Stable channel is recommended for most users. Features and compatibility may change before 1.0.
 
 ## Screenshaver, Effects Manager, and Maker
 
@@ -19,12 +19,12 @@ Screenshaver brings real-time OpenGL shader effects to the Linux desktop. It run
 
 | Channel | What you get | Links |
 | --- | --- | --- |
-| **Stable** | The recommended beta source. Choose the tagged release to install a fixed version. | [Public Beta 1](https://github.com/bauclair/screenshaver/releases/tag/v0.5.7-beta.1) · [Stable source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/stable.zip) |
+| **Stable** | The recommended source for most users. | [Stable branch](https://github.com/bauclair/screenshaver/tree/stable) · [Stable source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/stable.zip) |
 | **Nightly** | The latest development source, which may include changes still being tested. | [Nightly branch](https://github.com/bauclair/screenshaver/tree/nightly) · [Nightly source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/nightly.zip) |
 
 ## Install on Linux
 
-With Git installed, clone the Stable branch, review the installer, and run it as your regular user. Use `--branch nightly` for the development channel or `--branch v0.5.7-beta.1` for Public Beta 1.
+With Git installed, clone the Stable branch, review the installer, and run it as your regular user. Use `--branch nightly` for the development channel.
 
 ```bash
 git clone --branch stable https://github.com/bauclair/screenshaver.git
