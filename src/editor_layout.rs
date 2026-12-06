@@ -1571,6 +1571,8 @@ pub struct EditWindowOverlay {
     qbe_state:
         crate::qbe_layout::QbeLayoutState,
 
+    quick_policy_target: Option<PolicyTarget>,
+
     qbe_policy_ids:
         Option<Vec<i64>>,
 
@@ -2004,6 +2006,8 @@ impl EditWindowOverlay {
 
                 qbe_state:
                     crate::qbe_layout::QbeLayoutState::default(),
+
+                quick_policy_target: None,
 
                 qbe_policy_ids:
                     None,
@@ -3074,6 +3078,8 @@ impl EditWindowOverlay {
         let mut qbe_state =
             self.qbe_state.clone();
 
+        let mut quick_policy_target = self.quick_policy_target;
+
         let mut qbe_policy_ids =
             self.qbe_policy_ids.clone();
 
@@ -3391,7 +3397,7 @@ impl EditWindowOverlay {
                     let main_window_response =
                         egui::SidePanel::left("screenshaver_control_center_dock")
                             .resizable(false)
-                            .exact_width(665.0 * resolution_scale)
+                            .exact_width(crate::edit_shader::CONTROL_CENTER_DOCK_WIDTH as f32 * resolution_scale)
                             .frame(
                                 egui::Frame::side_top_panel(&context.style())
                                     .inner_margin(egui::Margin::same(8))
@@ -3669,6 +3675,7 @@ impl EditWindowOverlay {
                                                 &mut pending_policy_add_to_playlist,
                                                 &mut policy_row_command_requested,
                                                 &mut qbe_state,
+                                                &mut quick_policy_target,
                                                 &mut qbe_policy_ids,
                                                 &mut qbe_returned_count,
                                                 &mut qbe_total_count,
@@ -4279,6 +4286,8 @@ impl EditWindowOverlay {
 
         self.qbe_state =
             qbe_state;
+
+        self.quick_policy_target = quick_policy_target;
 
         self.qbe_policy_ids =
             qbe_policy_ids;
@@ -6499,6 +6508,7 @@ fn draw_policies_tab(
         &mut Option<(PolicyRowReference, PolicyRowCommand)>,
     qbe_state:
         &mut crate::qbe_layout::QbeLayoutState,
+    quick_policy_target: &mut Option<PolicyTarget>,
     qbe_policy_ids:
         &mut Option<Vec<i64>>,
     qbe_returned_count:
@@ -6510,33 +6520,33 @@ fn draw_policies_tab(
     manage_requested: &mut bool,
     pending_playlist_add_policy: &mut Option<PendingPlaylistAddPolicy>,
 ) {
-    ui.horizontal(|ui| {
+    let add_to_playlist = ui.horizontal(|ui| {
+        for (label, target) in [
+            ("editor.quick_policy_filter.all", None),
+            ("editor.quick_policy_filter.screensavers", Some(PolicyTarget::Screensaver)),
+            ("editor.quick_policy_filter.wallpapers", Some(PolicyTarget::Wallpaper)),
+            ("editor.quick_policy_filter.windowshaders", Some(PolicyTarget::Windowshader)),
+        ] {
+            let active = qbe_policy_ids.is_none() && *quick_policy_target == target;
+            if ui.selectable_label(active, crate::manage_localization::runtime_text(label)).clicked() {
+                *quick_policy_target = target;
+                *qbe_policy_ids = None;
+                *qbe_total_count = policy_rows.len();
+                *qbe_returned_count = policy_rows.iter()
+                    .filter(|row| target.is_none_or(|target| row.policy_target == target))
+                    .count();
+                *status_message = editor_runtime_text_with_values(
+                    "editor.policy_query_returned_policies",
+                    &[qbe_returned_count.to_string(), qbe_total_count.to_string()],
+                );
+            }
+        }
         if ui.button(crate::manage_localization::runtime_text("editor.status.manage_policies")).clicked() {
             *manage_requested = true;
         }
-        if ui.button(crate::manage_localization::runtime_text("editor.add_to_playlist_2")).clicked() {
-            // Only checked policies in the current QBE result may transfer.
-            let visible_ids: std::collections::HashSet<i64> = policy_rows.iter()
-                .filter(|row| qbe_policy_ids.as_ref()
-                    .map_or(true, |ids| ids.contains(&row.policy_id)))
-                .map(|row| row.policy_id).collect();
-            let selected_ids = bulk_selected_rows.iter()
-                .map(|row| row.policy_id)
-                .filter(|id| visible_ids.contains(id))
-                .collect();
-            *pending_playlist_add_policy = Some(PendingPlaylistAddPolicy {
-                choose_destination: true,
-                playlist_id: None,
-                playlist_name: String::new(),
-                description: String::new(),
-                validation_message: String::new(),
-                selected_ids,
-                existing_ids: std::collections::HashSet::new(),
-                filter: String::new(),
-                available_only: false,
-            });
-        }
-    });
+        ui.button(crate::manage_localization::runtime_text("editor.add_to_playlist_2")).clicked()
+    }).inner;
+
     fn header_text(
         label: &str,
         column: PolicySortColumn,
@@ -6626,25 +6636,33 @@ fn draw_policies_tab(
         .inner
     }
 
-    let mut rows =
-        policy_rows
-            .iter()
-            .filter(
-                |row| {
-                    qbe_policy_ids
-                        .as_ref()
-                        .map(
-                            |policy_ids| {
-                                policy_ids.contains(
-                                    &row.policy_id
-                                )
-                            }
-                        )
-                        .unwrap_or(true)
-                }
-            )
-            .cloned()
-            .collect::<Vec<_>>();
+    let mut rows: Vec<_> = policy_rows.iter()
+        .filter(|row| quick_policy_target.is_none_or(|target| row.policy_target == target))
+        .filter(|row| qbe_policy_ids.as_ref().is_none_or(|ids| ids.contains(&row.policy_id)))
+        .cloned()
+        .collect();
+
+    if add_to_playlist {
+        // Only checked policies that are visible in the current results may transfer.
+        let visible_ids: std::collections::HashSet<_> = rows.iter()
+            .map(|row| row.policy_id)
+            .collect();
+        let selected_ids = bulk_selected_rows.iter()
+            .map(|row| row.policy_id)
+            .filter(|id| visible_ids.contains(id))
+            .collect();
+        *pending_playlist_add_policy = Some(PendingPlaylistAddPolicy {
+            choose_destination: true,
+            playlist_id: None,
+            playlist_name: String::new(),
+            description: String::new(),
+            validation_message: String::new(),
+            selected_ids,
+            existing_ids: std::collections::HashSet::new(),
+            filter: String::new(),
+            available_only: false,
+        });
+    }
 
     rows.sort_by(
         |left, right| {
@@ -7615,6 +7633,7 @@ fn draw_policies_tab(
         crate::qbe_layout::QbeStripAction::None => {}
 
         crate::qbe_layout::QbeStripAction::Clear => {
+            *quick_policy_target = None;
             *qbe_policy_ids =
                 None;
 
@@ -7633,6 +7652,7 @@ fn draw_policies_tab(
                 qbe_state
             ) {
                 Ok(result) => {
+                    *quick_policy_target = None;
                     *qbe_policy_ids =
                         Some(
                             result

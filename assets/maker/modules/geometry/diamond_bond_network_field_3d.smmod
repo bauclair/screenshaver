@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.diamond_bond_network_field_3d",
+  "name": "Diamond Bond Network Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Connects diamond cubic lattice sites with tetrahedral bonds and spherical junctions.",
+  "uses": "Use the network distance for geometry, or shade the bonds and junctions independently with their masks.",
+  "notes": "The pattern repeats every cell size. Radii are fractions of a cell. The union distance is exact outside the network and approximate inside overlaps.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "origin",
+      "name": "Origin",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "network_distance",
+      "name": "Network Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "bond_mask",
+      "name": "Bond Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "junction_mask",
+      "name": "Junction Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "cell_size",
+      "name": "Cell Size",
+      "type": "float",
+      "default": 1,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "bond_radius",
+      "name": "Bond Radius",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.003,
+      "max": 0.16
+    },
+    {
+      "id": "junction_radius",
+      "name": "Junction Radius",
+      "type": "float",
+      "default": 0.09,
+      "min": 0.003,
+      "max": 0.24
+    },
+    {
+      "id": "feather",
+      "name": "Mask Feather",
+      "type": "float",
+      "default": 0.015,
+      "min": 0.001,
+      "max": 0.08
+    }
+  ],
+  "helpers": "struct MakerDiamondBondNetwork {\n    float network_distance;\n    float bond_mask;\n    float junction_mask;\n};\n\nMakerDiamondBondNetwork maker_diamond_bond_network(vec3 p, vec3 origin, float cell_size,\n        float bond_radius, float junction_radius, float feather) {\n    const vec3 bonds[4] = vec3[4](\n        vec3( 0.25,  0.25,  0.25), vec3( 0.25, -0.25, -0.25),\n        vec3(-0.25,  0.25, -0.25), vec3(-0.25, -0.25,  0.25)\n    );\n    float period = max(cell_size, 0.001);\n    vec3 local = fract((p - origin) / period);\n    ivec3 nearest = ivec3(floor(2.0 * local + 0.5));\n    float bond_squared = 1.0;\n    float site_squared = 1.0;\n\n    // FCC sites occupy the even-parity points of the half-cell grid.\n    // Omitted segments are at least half a cell away in one coordinate.\n    // The covering radius of the FCC sites is also half a cell.\n    for (int z = -1; z <= 1; ++z) {\n        for (int y = -1; y <= 1; ++y) {\n            for (int x = -1; x <= 1; ++x) {\n                ivec3 site = nearest + ivec3(x, y, z);\n                if (((site.x + site.y + site.z) & 1) != 0) continue;\n                vec3 from_site = local - 0.5 * vec3(site);\n                site_squared = min(site_squared, dot(from_site, from_site));\n                for (int i = 0; i < 4; ++i) {\n                    vec3 bond = bonds[i];\n                    vec3 from_endpoint = from_site - bond;\n                    site_squared = min(site_squared, dot(from_endpoint, from_endpoint));\n                    float t = clamp(dot(from_site, bond) * (16.0 / 3.0), 0.0, 1.0);\n                    vec3 from_segment = from_site - t * bond;\n                    bond_squared = min(bond_squared, dot(from_segment, from_segment));\n                }\n            }\n        }\n    }\n    float bond_distance = sqrt(bond_squared) - bond_radius;\n    float site_distance = sqrt(site_squared) - junction_radius;\n    float edge = max(feather, 0.0001);\n    return MakerDiamondBondNetwork(period * min(bond_distance, site_distance),\n        1.0 - smoothstep(0.0, edge, bond_distance),\n        1.0 - smoothstep(0.0, edge, site_distance));\n}\n",
+  "glsl_outputs": {
+    "network_distance": "maker_diamond_bond_network({position}, {origin}, {cell_size}, {bond_radius}, {junction_radius}, {feather}).network_distance",
+    "bond_mask": "maker_diamond_bond_network({position}, {origin}, {cell_size}, {bond_radius}, {junction_radius}, {feather}).bond_mask",
+    "junction_mask": "maker_diamond_bond_network({position}, {origin}, {cell_size}, {bond_radius}, {junction_radius}, {feather}).junction_mask"
+  }
+}

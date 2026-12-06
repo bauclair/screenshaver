@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.coordinates.traveling_band_phase_warp_3d",
+  "name": "Traveling Band Phase Warp 3D",
+  "category": "Coordinates",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#235BB1",
+  "terminal": false,
+  "description": "Moves a compression wave through parallel 3D bands without using surface UVs.",
+  "uses": "Give a sphere or other surface a seamless stripe mask, or drive a palette with the warped phase.",
+  "notes": "Use a 3D surface position in the desired coordinate space. A zero axis uses Y. The phase is in turns, and compression is bounded to prevent band reversal.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "axis",
+      "name": "Band Axis",
+      "type": "vec3",
+      "default": "vec3(0.0,1.0,0.0)",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "band_mask",
+      "name": "Band Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "phase",
+      "name": "Warped Phase",
+      "type": "float"
+    },
+    {
+      "id": "warped_position",
+      "name": "Warped Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "band_frequency",
+      "name": "Band Frequency",
+      "type": "float",
+      "default": 6,
+      "min": 0.1,
+      "max": 48
+    },
+    {
+      "id": "wave_frequency",
+      "name": "Wave Frequency",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "compression",
+      "name": "Compression",
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 0.95
+    },
+    {
+      "id": "speed",
+      "name": "Wave Speed",
+      "type": "float",
+      "default": 0.43,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "width",
+      "name": "Band Width",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.02,
+      "max": 0.98
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.001,
+      "max": 0.3
+    }
+  ],
+  "helpers": "struct MakerTravelingBandPhase {\n    float band_mask;\n    float phase;\n    vec3 warped_position;\n};\n\nMakerTravelingBandPhase maker_traveling_band_phase_warp(vec3 p, float time, vec3 axis,\n        float band_frequency, float wave_frequency, float compression, float speed,\n        float width, float softness) {\n    const float tau = 6.28318530718;\n    float axis_length = length(axis);\n    vec3 direction = axis_length > 0.00001 ? axis / axis_length : vec3(0.0, 1.0, 0.0);\n    float coordinate = dot(p, direction);\n    float wave_number = tau * max(wave_frequency, 0.001);\n    float displacement = clamp(compression, 0.0, 0.95)\n        * sin(wave_number * coordinate - tau * time * speed) / wave_number;\n    float phase = (coordinate + displacement) * max(band_frequency, 0.001);\n    float half_width = 0.5 * clamp(width, 0.002, 0.998);\n    float feather = min(max(softness, 0.0001), min(half_width, 0.5 - half_width));\n    float distance_to_band = abs(fract(phase + 0.5) - 0.5);\n    float mask = 1.0 - smoothstep(half_width - feather, half_width + feather, distance_to_band);\n    return MakerTravelingBandPhase(mask, phase, p + displacement * direction);\n}\n",
+  "glsl_outputs": {
+    "band_mask": "maker_traveling_band_phase_warp({position}, {time}, {axis}, {band_frequency}, {wave_frequency}, {compression}, {speed}, {width}, {softness}).band_mask",
+    "phase": "maker_traveling_band_phase_warp({position}, {time}, {axis}, {band_frequency}, {wave_frequency}, {compression}, {speed}, {width}, {softness}).phase",
+    "warped_position": "maker_traveling_band_phase_warp({position}, {time}, {axis}, {band_frequency}, {wave_frequency}, {compression}, {speed}, {width}, {softness}).warped_position"
+  }
+}

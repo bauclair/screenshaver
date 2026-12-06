@@ -11,17 +11,27 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_BUILD_RPATH_USE_ORIGIN TRUE)
 
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Qml Quick)
-find_package(KF6Screen REQUIRED)
+option(SCREENSHAVER_USE_KSCREEN "Use KDE KScreen for display discovery" ON)
+set(SCREENSHAVER_DISCOVERY_LIBRARIES Qt6::Core Qt6::Gui)
+if(SCREENSHAVER_USE_KSCREEN)
+    find_package(KF6Screen REQUIRED)
+    list(APPEND SCREENSHAVER_DISCOVERY_LIBRARIES KF6::Screen)
+endif()
 
 # Loadable by the independent Rust supervisor, not by Plasma QML.
 add_library(ScreenshaverKScreen SHARED kscreen_discovery.cpp)
-target_link_libraries(ScreenshaverKScreen PRIVATE Qt6::Core Qt6::Gui KF6::Screen)
+target_link_libraries(ScreenshaverKScreen PRIVATE ${SCREENSHAVER_DISCOVERY_LIBRARIES})
 set_target_properties(ScreenshaverKScreen PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN" INSTALL_RPATH_USE_LINK_PATH FALSE)
 
 # Isolated one-shot discovery process; the main Rust application never loads Qt.
 add_executable(screenshaver-kscreen-discover kscreen_discovery.cpp)
 target_compile_definitions(screenshaver-kscreen-discover PRIVATE SCREENSHAVER_KSCREEN_STANDALONE=1)
-target_link_libraries(screenshaver-kscreen-discover PRIVATE Qt6::Core Qt6::Gui KF6::Screen)
+target_link_libraries(screenshaver-kscreen-discover PRIVATE ${SCREENSHAVER_DISCOVERY_LIBRARIES})
+
+if(NOT SCREENSHAVER_USE_KSCREEN)
+    target_compile_definitions(ScreenshaverKScreen PRIVATE SCREENSHAVER_QT_SCREEN_DISCOVERY=1)
+    target_compile_definitions(screenshaver-kscreen-discover PRIVATE SCREENSHAVER_QT_SCREEN_DISCOVERY=1)
+endif()
 
 
 set(

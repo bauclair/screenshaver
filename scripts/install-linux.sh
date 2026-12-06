@@ -30,6 +30,7 @@ FLAKE_PACKAGE_NAME="screenshaver"
 
 INSTALL_PREFIX="/usr/local"
 ASSUME_YES=false
+REPLACE_NIX_PROFILE=false
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
@@ -45,6 +46,8 @@ DISTRO_NAME=""
 DESKTOP_ENVIRONMENT=""
 XFCE_INTEGRATION=false
 KDE_INTEGRATION=false
+SKIP_KDE_INTEGRATION=false
+KDE_USE_KSCREEN=ON
 KDE_QML_SESSION_REFRESH_NEEDED=false
 MATE_INTEGRATION=false
 XFCE_SAVER_DIR=""
@@ -59,6 +62,8 @@ Build and install ${APP_NAME} from a cloned source repository.
 
 Options:
   -y, --yes       Do not ask before installing system packages or Rust
+      --replace   Replace an existing Screenshaver entry in the current Nix profile
+      --skip-kde  Skip optional KDE-native integration on conventional Linux
   -h, --help      Show this help text
 
 Conventional Linux installation may install:
@@ -118,6 +123,14 @@ parse_arguments() {
         case "$arg" in
             -y|--yes)
                 ASSUME_YES=true
+                ;;
+
+            --replace)
+                REPLACE_NIX_PROFILE=true
+                ;;
+
+            --skip-kde)
+                SKIP_KDE_INTEGRATION=true
                 ;;
 
             -h|--help)
@@ -217,7 +230,12 @@ detect_desktop_environment() {
     XFCE_INTEGRATION=false
     MATE_INTEGRATION=false
 
-    if command -v plasmashell >/dev/null 2>&1; then
+    if [[ "$DISTRO_ID" == "opensuse-tumbleweed" ]] &&
+        rpm -q kwin6-x11 plasma6-session-x11 >/dev/null 2>&1; then
+        KDE_USE_KSCREEN=OFF
+    fi
+
+    if ! $SKIP_KDE_INTEGRATION && command -v plasmashell >/dev/null 2>&1; then
         KDE_INTEGRATION=true
     fi
     if [[ -x /usr/bin/xfce4-screensaver ]]; then
@@ -310,6 +328,11 @@ repair_debian_cdrom_sources() {
 }
 
 install_debian_dependencies() {
+    local -a decoration_packages=()
+    if [[ "$DISTRO_ID" == "ubuntu" ]]; then
+        decoration_packages+=(libdecor-0-plugin-1-cairo)
+    fi
+
     repair_debian_cdrom_sources
     "${SUDO[@]}" apt-get update
 
@@ -326,6 +349,7 @@ install_debian_dependencies() {
         libegl-dev \
         libwayland-dev \
         libdecor-0-dev \
+        "${decoration_packages[@]}" \
         libclang-dev \
         libpam0g-dev \
         libssl-dev \
@@ -348,6 +372,7 @@ install_fedora_dependencies() {
         gcc-c++ \
         make \
         pkgconf-pkg-config \
+        dbus-devel \
         curl \
         ca-certificates \
         SDL2-devel \
@@ -547,7 +572,8 @@ install_void_dependencies() {
         libglvnd-devel \
         wayland-devel \
         libdecor-devel \
-        clang \
+        clang21-devel \
+        libclang21 \
         pam-devel \
         openssl-devel \
         desktop-file-utils
@@ -832,8 +858,14 @@ install_kde_build_dependencies() {
         "${SUDO[@]}" pacman -S --needed --noconfirm cmake ninja qt6-base qt6-declarative
         install_kde_kscreen_package pacman libkscreen
     elif [[ "$DISTRO_ID" == opensuse-* || "$DISTRO_ID" == "sles" ]] || is_like suse; then
-        "${SUDO[@]}" zypper --non-interactive install cmake ninja libQt6Core6-devel libQt6DBus6-devel libQt6Gui6-devel libQt6Qml6-devel libQt6Quick6-devel
-        install_kde_kscreen_package zypper libkscreen6-devel libkscreen-qt6-devel
+        if [[ "$KDE_USE_KSCREEN" == OFF ]]; then
+            log "Using Qt display discovery to preserve the installed Plasma X11 session."
+            "${SUDO[@]}" zypper --non-interactive install cmake ninja \
+                'cmake(Qt6Core)' 'cmake(Qt6DBus)' 'cmake(Qt6Gui)' 'cmake(Qt6Qml)' 'cmake(Qt6Quick)'
+        else
+            "${SUDO[@]}" zypper --non-interactive install cmake ninja qt6-base-devel qt6-declarative-devel
+            install_kde_kscreen_package zypper libkscreen6-devel libkscreen-qt6-devel
+        fi
     elif [[ "$DISTRO_ID" == "void" ]] || is_like void; then
         "${SUDO[@]}" xbps-install -y cmake ninja qt6-base-devel qt6-declarative-devel
         install_kde_kscreen_package xbps libkscreen-devel libkscreen-qt6-devel
@@ -874,7 +906,7 @@ build_kde_native_integration() {
     # side effect into a disposable build-only XDG data home instead.
     local isolated_data_home
     isolated_data_home="$(mktemp -d)"
-    if ! XDG_DATA_HOME="$isolated_data_home" bash "${PROJECT_DIR}/kde-host/build_kde_host.sh" release "$PROJECT_DIR"; then
+    if ! XDG_DATA_HOME="$isolated_data_home" SCREENSHAVER_USE_KSCREEN="$KDE_USE_KSCREEN" bash "${PROJECT_DIR}/kde-host/build_kde_host.sh" release "$PROJECT_DIR"; then
         rm -rf -- "$isolated_data_home"
         die "KDE host release build failed."
     fi
@@ -1467,7 +1499,7 @@ install_conventional_linux() {
     verify_gnome_extension_prerequisite
     if $KDE_INTEGRATION; then
         install_kde_build_dependencies
-        verify_kde_kscreen_cmake
+        if [[ "$KDE_USE_KSCREEN" == ON ]]; then verify_kde_kscreen_cmake; fi
     fi
     install_rust_toolchain
     build_application
@@ -1515,18 +1547,17 @@ NixOS normally provides this command as part of the operating system."
 }
 
 verify_flake_files() {
-    [[ -f "${PROJECT_DIR}/flake.nix" ]] ||
+    [[ -f "${PROJECT_DIR}/scripts/nix/flake.nix" ]] ||
         die \
-            "NixOS was detected, but flake.nix was not found in:
+            "NixOS was detected, but the installation flake was not found in:
 
-  ${PROJECT_DIR}
+  ${PROJECT_DIR}/scripts/nix
 
-Add the Screenshaver flake to the repository root before running this
-installer on NixOS."
+Restore the installation flake before running this installer on NixOS."
 
-    if [[ ! -f "${PROJECT_DIR}/flake.lock" ]]; then
+    if [[ ! -f "${PROJECT_DIR}/scripts/nix/flake.lock" ]]; then
         warn \
-            "flake.lock was not found. Nix may resolve the flake inputs without
+            "scripts/nix/flake.lock was not found. Nix may resolve the flake inputs without
 a committed lock file, but the build will not be pinned to the repository's
 intended input revisions."
     fi
@@ -1537,7 +1568,7 @@ show_nix_flake_package() {
 
     nix_command \
         flake show \
-        "path:${PROJECT_DIR}" \
+        "path:${PROJECT_DIR}?dir=scripts/nix" \
         --no-write-lock-file
 }
 
@@ -1546,7 +1577,7 @@ check_nixos_flake() {
 
     nix_command \
         flake check \
-        "path:${PROJECT_DIR}" \
+        "path:${PROJECT_DIR}?dir=scripts/nix" \
         --no-write-lock-file
 }
 
@@ -1555,31 +1586,49 @@ build_nixos_flake() {
 
     nix_command \
         build \
-        "path:${PROJECT_DIR}#${FLAKE_PACKAGE_NAME}" \
+        "path:${PROJECT_DIR}?dir=scripts/nix#${FLAKE_PACKAGE_NAME}" \
         --no-write-lock-file
 }
 
+find_nixos_profile_entry() {
+    local profile_json
+    profile_json="$(nix_command profile list --json)" || return 1
+    SCREENSHAVER_PROFILE_JSON="$profile_json" nix_command eval --impure --raw --expr '
+        let
+            profile = builtins.fromJSON (builtins.getEnv "SCREENSHAVER_PROFILE_JSON");
+            matches = builtins.concatMap (entry:
+                builtins.filter (path:
+                    builtins.match "/nix/store/[0-9a-z]{32}-screenshaver-[0-9][^/]*" path != null
+                ) entry.storePaths
+            ) (builtins.attrValues profile.elements);
+        in builtins.concatStringsSep "\n" matches
+    '
+}
+
 install_nixos_profile() {
+    local existing_entry="$1"
+    local current_entry
+
+    current_entry="$(find_nixos_profile_entry)" ||
+        die "Could not verify the current Nix profile. No profile entry was removed."
+    [[ "$current_entry" == "$existing_entry" ]] ||
+        die "The Screenshaver profile entry changed during the build. Rerun the installer."
+
+    if [[ -n "$existing_entry" ]]; then
+        log "Removing existing Screenshaver profile package: $existing_entry"
+        nix_command profile remove "$existing_entry" || die "Could not remove the existing Screenshaver profile entry."
+    fi
+
     log "Installing ${APP_NAME} into the current user's Nix profile"
-
-    if nix_command \
-        profile install \
-        "path:${PROJECT_DIR}#${FLAKE_PACKAGE_NAME}" \
-        --no-write-lock-file; then
-
+    if nix_command profile install \
+        "path:${PROJECT_DIR}?dir=scripts/nix#${FLAKE_PACKAGE_NAME}" --no-write-lock-file; then
         return
     fi
 
-    die \
-        "Nix could not add ${APP_NAME} to the current user's profile.
-
-If Screenshaver is already installed, inspect the profile with:
-
-  nix profile list
-
-Remove the old profile entry if necessary, then run this installer again:
-
-  nix profile remove <index>"
+    if [[ -n "$existing_entry" ]]; then
+        die "Installation failed after removing the old entry. To restore the previous profile generation, run: nix profile rollback"
+    fi
+    die "Nix could not add ${APP_NAME} to the current user's profile. Review the Nix error above and inspect the profile with: nix profile list"
 }
 
 verify_nixos_installation() {
@@ -1630,10 +1679,28 @@ install_nixos() {
 
     verify_nix_available
     verify_flake_files
+
+    local existing_entry reply
+    existing_entry="$(find_nixos_profile_entry)" ||
+        die "Could not inspect the current Nix profile."
+    [[ "$existing_entry" != *$'\n'* ]] ||
+        die "Multiple Screenshaver profile entries found. Inspect them with: nix profile list"
+    if [[ -n "$existing_entry" ]] && ! $REPLACE_NIX_PROFILE; then
+        if $ASSUME_YES || [[ ! -t 0 ]]; then
+            die "Screenshaver is already installed in this profile. Rerun with --replace to authorize replacement."
+        fi
+        printf 'Existing Screenshaver profile entry: %s\n' "$existing_entry"
+        if ! read -r -p "Replace this entry after the new build succeeds? [y/N] " reply ||
+            [[ "$reply" != [Yy] && "$reply" != [Yy][Ee][Ss] ]]; then
+            log "Installation canceled. The current profile is unchanged."
+            return
+        fi
+    fi
+
     show_nix_flake_package
     check_nixos_flake
-    build_nixos_flake
-    install_nixos_profile
+    build_nixos_flake || die "Screenshaver build failed. No profile entry was removed."
+    install_nixos_profile "$existing_entry"
     verify_nixos_installation
     print_nixos_success
 }
