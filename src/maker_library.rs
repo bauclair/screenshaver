@@ -9,6 +9,22 @@ impl Library {
  fn load()->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("materials/procedural_opal_flake_field_3d.smmod", include_str!("../assets/maker/modules/materials/procedural_opal_flake_field_3d.smmod")),
+        ("fields/procedural_crack_front_field_2d.smmod", include_str!("../assets/maker/modules/fields/procedural_crack_front_field_2d.smmod")),
+        ("geometry/soap_bubble_cluster_field_3d.smmod", include_str!("../assets/maker/modules/geometry/soap_bubble_cluster_field_3d.smmod")),
+        ("dynamics/chaotic_attractor_ribbon_accumulation_3d.smmod", include_str!("../assets/maker/modules/dynamics/chaotic_attractor_ribbon_accumulation_3d.smmod")),
+        ("fields/wave_crest_foam_field_2d.smmod", include_str!("../assets/maker/modules/fields/wave_crest_foam_field_2d.smmod")),
+        ("volumetrics/aurora_curtain_field_3d.smmod", include_str!("../assets/maker/modules/volumetrics/aurora_curtain_field_3d.smmod")),
+        ("fields/branching_discharge_field_2d.smmod", include_str!("../assets/maker/modules/fields/branching_discharge_field_2d.smmod")),
+        ("patterns/lattice_ring_accumulation_2d.smmod", include_str!("../assets/maker/modules/patterns/lattice_ring_accumulation_2d.smmod")),
+        ("patterns/perspective_streak_field_2d.smmod", include_str!("../assets/maker/modules/patterns/perspective_streak_field_2d.smmod")),
+        ("fields/looping_flame_field_2d.smmod", include_str!("../assets/maker/modules/fields/looping_flame_field_2d.smmod")),
+        ("procedural_textures/directional_brush_relief_2d.smmod", include_str!("../assets/maker/modules/procedural_textures/directional_brush_relief_2d.smmod")),
+        ("lighting/directional_light_band_environment_3d.smmod", include_str!("../assets/maker/modules/lighting/directional_light_band_environment_3d.smmod")),
+        ("patterns/layered_star_field_2d.smmod", include_str!("../assets/maker/modules/patterns/layered_star_field_2d.smmod")),
+        ("fractals/kaleidoscopic_fold_accumulation_2d.smmod", include_str!("../assets/maker/modules/fractals/kaleidoscopic_fold_accumulation_2d.smmod")),
+        ("fractals/animated_julia_escape_field_2d.smmod", include_str!("../assets/maker/modules/fractals/animated_julia_escape_field_2d.smmod")),
+        ("volumetrics/radial_emission_density_field_3d.smmod", include_str!("../assets/maker/modules/volumetrics/radial_emission_density_field_3d.smmod")),
         ("geometry/diamond_bond_network_field_3d.smmod", include_str!("../assets/maker/modules/geometry/diamond_bond_network_field_3d.smmod")),
         ("procedural_textures/overlapping_scale_mask_2d.smmod", include_str!("../assets/maker/modules/procedural_textures/overlapping_scale_mask_2d.smmod")),
         ("fields/harmonic_slice_field_4d.smmod", include_str!("../assets/maker/modules/fields/harmonic_slice_field_4d.smmod")),

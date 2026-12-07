@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fractals.animated_julia_escape_field_2d",
+  "name": "Animated Julia Escape Field 2D",
+  "category": "Fractals",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#6340A0",
+  "terminal": false,
+  "description": "Evaluates the quadratic Julia iteration with a complex constant that can orbit over time.",
+  "uses": "Use Smooth Escape Count to drive a palette and Interior Mask to shade the bounded region.",
+  "notes": "The interior mask marks points that stay below the escape radius for the selected iteration limit.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "constant",
+      "name": "Complex Constant",
+      "type": "vec2",
+      "default": "vec2(-0.7,0.22)"
+    },
+    {
+      "id": "time_offset",
+      "name": "Time Offset",
+      "type": "float",
+      "default": "0.0",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "escape_count",
+      "name": "Smooth Escape Count",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "interior_mask",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "iterations",
+      "name": "Iterations",
+      "type": "float",
+      "default": 48,
+      "min": 4,
+      "max": 96
+    },
+    {
+      "id": "orbit_radius",
+      "name": "Orbit Radius",
+      "type": "float",
+      "default": 0.11,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "speed",
+      "name": "Orbit Speed",
+      "type": "float",
+      "default": 0.24,
+      "min": -3,
+      "max": 3
+    }
+  ],
+  "helpers": "vec2 maker_animated_julia_escape(vec2 z, vec2 center, float clock, float iterations,\n                                float radius, float speed) {\n    if (any(isnan(z)) || any(isinf(z)) || any(isnan(center)) || any(isinf(center))\n        || isnan(clock) || isinf(clock)) return vec2(0.0);\n    float phase = mod(clamp(clock, -1e6, 1e6) * speed, 6.2831853);\n    vec2 c = clamp(center, vec2(-2.0), vec2(2.0)) + radius * vec2(cos(phase), sin(phase));\n    z = clamp(z, vec2(-1e4), vec2(1e4));\n    float magnitude2 = dot(z, z);\n    int count = int(clamp(iterations + 0.5, 4.0, 96.0));\n    int steps = 0;\n    for (int i = 0; i < count; ++i) {\n        if (magnitude2 >= 16.0) break;\n        z = vec2(z.x*z.x - z.y*z.y, 2.0*z.x*z.y) + c;\n        magnitude2 = dot(z, z);\n        ++steps;\n    }\n    if (magnitude2 < 16.0) return vec2(float(count), 1.0);\n    float smooth_count = float(steps) + 1.0 - log2(0.5 * log2(magnitude2));\n    return vec2(max(smooth_count, 0.0), 0.0);\n}",
+  "glsl_outputs": {
+    "escape_count": "maker_animated_julia_escape({position},{constant},u_time+{time_offset},{iterations},{orbit_radius},{speed}).x",
+    "interior_mask": "maker_animated_julia_escape({position},{constant},u_time+{time_offset},{iterations},{orbit_radius},{speed}).y"
+  }
+}

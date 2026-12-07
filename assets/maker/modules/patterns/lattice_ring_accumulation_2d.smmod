@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.lattice_ring_accumulation_2d",
+  "name": "Lattice Ring Accumulation 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#75618F",
+  "terminal": false,
+  "description": "Layers circular outlines on square or triangular lattices at progressively changing scales.",
+  "uses": "Use Ring Mask for crisp ornaments and Accumulated Intensity to color or illuminate overlaps.",
+  "notes": "Radius and Line Width are measured in lattice spacing. Use a Scale Ratio of one to stack equal-scale layers.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "offset",
+      "name": "Lattice Offset",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "offset2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "ring_mask",
+      "name": "Ring Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "intensity",
+      "name": "Accumulated Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "layout",
+      "name": "Lattice Layout",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Square",
+        "Triangular"
+      ]
+    },
+    {
+      "id": "layers",
+      "name": "Layers",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "spacing",
+      "name": "Lattice Spacing",
+      "type": "float",
+      "default": 0.53,
+      "min": 0.05,
+      "max": 5
+    },
+    {
+      "id": "ratio",
+      "name": "Scale Ratio",
+      "type": "float",
+      "default": 1.48,
+      "min": 1,
+      "max": 2
+    },
+    {
+      "id": "rotation",
+      "name": "Layer Rotation",
+      "type": "float",
+      "default": 15,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "radius",
+      "name": "Ring Radius",
+      "type": "float",
+      "default": 0.34,
+      "min": 0.02,
+      "max": 0.45
+    },
+    {
+      "id": "width",
+      "name": "Line Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.08
+    },
+    {
+      "id": "decay",
+      "name": "Layer Decay",
+      "type": "float",
+      "default": 0.69,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec2 maker_lattice_ring_accumulation(vec2 position, vec2 offset, float lattice_kind, float layer_count,\n                                   float spacing, float ratio, float rotation, float radius,\n                                   float width, float decay) {\n    vec2 q = (position - offset) / spacing;\n    if (any(isnan(q)) || any(isinf(q))) return vec2(0.0);\n\n    q = clamp(q, vec2(-1e4), vec2(1e4));\n    float a = radians(rotation);\n    mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));\n    vec2 period = lattice_kind < 0.5 ? vec2(1.0) : vec2(1.0, 1.73205081);\n    int count = int(clamp(layer_count + 0.5, 1.0, 8.0));\n    float mask = 0.0;\n    float total = 0.0;\n    float weight = 1.0;\n    for (int layer = 0; layer < count; ++layer) {\n        vec2 first = (fract(q / period + 0.5) - 0.5) * period;\n        float radius_here = length(first);\n        if (lattice_kind >= 0.5) {\n            // Staggered rows form two interleaved rectangular lattices.\n            vec2 second = (fract(q / period) - 0.5) * period;\n            radius_here = min(radius_here, length(second));\n        }\n        float edge = abs(radius_here - radius);\n        float coverage = 1.0 - smoothstep(width * 0.2, width * 0.5, edge);\n        mask = max(mask, coverage * weight);\n        total += coverage * weight;\n        q = ratio * (turn * q);\n        weight *= decay;\n    }\n    return vec2(mask, total);\n}",
+  "glsl_outputs": {
+    "ring_mask": "maker_lattice_ring_accumulation({position},{offset},{layout},{layers},{spacing},{ratio},{rotation},{radius},{width},{decay}).x",
+    "intensity": "maker_lattice_ring_accumulation({position},{offset},{layout},{layers},{spacing},{ratio},{rotation},{radius},{width},{decay}).y"
+  }
+}

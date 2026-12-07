@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fractals.kaleidoscopic_fold_accumulation_2d",
+  "name": "Kaleidoscopic Fold Accumulation 2D",
+  "category": "Fractals",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#6340A0",
+  "terminal": false,
+  "description": "Tracks the nearest strut and ring across successive mirrored folds.",
+  "uses": "Color the struts and rings separately to create recursive filigree and engraved panels.",
+  "notes": "Distances are unsigned and scaled back to the input coordinate system.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time_offset",
+      "name": "Time Offset",
+      "type": "float",
+      "default": "0.0",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "strut_distance",
+      "name": "Strut Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "ring_distance",
+      "name": "Ring Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "iterations",
+      "name": "Iterations",
+      "type": "float",
+      "default": 8,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "scale",
+      "name": "Fold Scale",
+      "type": "float",
+      "default": 1.7,
+      "min": 1.1,
+      "max": 3
+    },
+    {
+      "id": "angle",
+      "name": "Fold Angle",
+      "type": "float",
+      "default": 31,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "radius",
+      "name": "Ring Radius",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.01,
+      "max": 3
+    },
+    {
+      "id": "speed",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 0.12,
+      "min": -2,
+      "max": 2
+    }
+  ],
+  "helpers": "vec2 maker_kaleidoscopic_fold_accumulation(vec2 p, float clock, float iterations,\n                                          float scale, float angle, float radius, float speed) {\n    if (any(isnan(p)) || any(isinf(p)) || isnan(clock) || isinf(clock)) return vec2(1e6);\n    float phase = radians(angle) + mod(clamp(clock, -1e6, 1e6) * speed, 6.2831853);\n    float c = cos(phase), s = sin(phase);\n    mat2 rotation = mat2(c, s, -s, c);\n    vec2 distances = vec2(1e6);\n    float inverse_scale = 1.0;\n    int count = int(clamp(iterations + 0.5, 1.0, 16.0));\n    p = clamp(p, vec2(-1e4), vec2(1e4));\n    for (int i = 0; i < count; ++i) {\n        vec2 q = abs(rotation * p);\n        p = scale * vec2(max(q.x, q.y), min(q.x, q.y)) - vec2(1.0, 0.5);\n        inverse_scale /= scale;\n        vec2 traps = vec2(min(abs(p.x), abs(p.y)), abs(length(p) - radius));\n        distances = min(distances, traps * inverse_scale);\n    }\n    return distances;\n}",
+  "glsl_outputs": {
+    "strut_distance": "maker_kaleidoscopic_fold_accumulation({position},u_time+{time_offset},{iterations},{scale},{angle},{radius},{speed}).x",
+    "ring_distance": "maker_kaleidoscopic_fold_accumulation({position},u_time+{time_offset},{iterations},{scale},{angle},{radius},{speed}).y"
+  }
+}

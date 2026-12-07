@@ -457,7 +457,7 @@ void maker_repeated_rings_{id}(vec2 uv,vec3 camera,out vec3 color,out float inte
    let field=callable.reference(c.from,c.from_port,"sample_position","float")?;
    let id=n.id;
    src.push_str(&format!(r#"
-vec4 maker_volume_integrate_{id}(vec3 origin,vec3 direction,vec3 emission,float distance,float extinction,float gain,float samples){{
+vec4 maker_volume_integrate_{id}(vec3 origin,vec3 direction,vec3 emission,float distance,float extinction,float gain,float samples,float altitudeBlend,float altitudeBase,float altitudeSpan,vec3 upperColor){{
  float directionLength=length(direction);
  if(directionLength<1e-8)return vec4(0.0,0.0,0.0,1.0);
  vec3 ray=direction/directionLength;
@@ -471,7 +471,12 @@ vec4 maker_volume_integrate_{id}(vec3 origin,vec3 direction,vec3 emission,float 
   vec3 sample_position=origin+ray*((float(k)+0.5)*stepSize);
   float rho=max({field},0.0);
   float alpha=1.0-exp(-min(rho*max(extinction,0.0)*stepSize,80.0));
-  accumulated+=transmission*alpha*max(emission,vec3(0.0))*max(gain,0.0);
+  vec3 sample_color=emission;
+  if(altitudeBlend>0.0){{
+   float altitude=clamp((sample_position.y-altitudeBase)/max(altitudeSpan,0.01),0.0,1.0);
+   sample_color=mix(emission,upperColor,altitude*clamp(altitudeBlend,0.0,1.0));
+  }}
+  accumulated+=transmission*alpha*max(sample_color,vec3(0.0))*max(gain,0.0);
   transmission*=1.0-alpha;
  }}
  return vec4(accumulated,transmission);
@@ -855,7 +860,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
    emitted.insert(id);return Ok(());
   }
  if m.id=="screenshaver.fields.volume_density_ray_integrator" {
-  src.push_str(&format!("  vec4 v{}_volume=maker_volume_integrate_{}({},{},{},u_n{}_distance,u_n{}_extinction,u_n{}_emission_gain,u_n{}_samples);\n",id,id,vars["origin"],vars["direction"],vars["emission"],id,id,id,id));
+  src.push_str(&format!("  vec4 v{}_volume=maker_volume_integrate_{}({},{},{},u_n{}_distance,u_n{}_extinction,u_n{}_emission_gain,u_n{}_samples,u_n{}_altitude_blend,u_n{}_altitude_base,u_n{}_altitude_span,u_n{}_upper_color);\n",id,id,vars["origin"],vars["direction"],vars["emission"],id,id,id,id,id,id,id,id));
   src.push_str(&format!("  vec3 v{}_p0=v{}_volume.rgb; float v{}_p1=1.0-v{}_volume.a; float v{}_p2=v{}_volume.a;\n",id,id,id,id,id,id));
   emitted.insert(id);return Ok(());
  }

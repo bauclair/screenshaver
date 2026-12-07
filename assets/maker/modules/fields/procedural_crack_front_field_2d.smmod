@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.procedural_crack_front_field_2d",
+  "name": "Procedural Crack Front Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#536A9B",
+  "terminal": false,
+  "description": "Grows irregular branching cracks outward from an impact point.",
+  "uses": "Animate Progress and use Crack Mask for the fracture and Tip Mask for the moving front.",
+  "notes": "Progress runs from zero to one. The initial point and the front are defined in the same coordinates as Position.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "impact",
+      "name": "Impact Point",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "progress",
+      "name": "Progress",
+      "type": "float",
+      "default": "0.68",
+      "semantic_role": "mask"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "crack",
+      "name": "Crack Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "tip",
+      "name": "Tip Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Maximum Radius",
+      "type": "float",
+      "default": 0.68,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "width",
+      "name": "Crack Width",
+      "type": "float",
+      "default": 0.008,
+      "min": 0.001,
+      "max": 0.04
+    },
+    {
+      "id": "branches",
+      "name": "Main Cracks",
+      "type": "float",
+      "default": 7,
+      "min": 2,
+      "max": 12
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 32
+    }
+  ],
+  "helpers": "vec2 maker_crack_front(vec2 position, vec2 impact, float progress, float radius,\n                      float width, float branches, float seed) {\n    vec2 p = (position - impact) / max(radius, 0.05);\n    float range = length(p);\n    if (isnan(range) || isinf(range) || isnan(progress) || progress <= 0.0 || range > 1.15) return vec2(0.0);\n    float front = clamp(progress,0.0,1.0);\n    int count = int(clamp(branches+0.5,2.0,12.0));\n    float mask = 0.0, tips = 0.0;\n    for (int i=0;i<count;++i) {\n        float index = float(i);\n        float phase = index * 2.31 + seed;\n        float angle = 6.2831853 * (index+0.26*sin(phase))/float(count);\n        vec2 dir = vec2(cos(angle),sin(angle));\n        float x = dot(dir,p), y = dot(vec2(-dir.y,dir.x),p);\n        float bend = x * (0.10*sin(13.0*x+phase)+0.045*sin(43.0*x+phase));\n        float reach = front * (0.82+0.18*cos(phase));\n        float line = 1.0-smoothstep(0.25*width,width,abs(y-bend)*radius);\n        float body = smoothstep(-0.012,0.009,x) * (1.0-smoothstep(reach-0.018,reach,x));\n        float fork = 0.38+0.12*sin(2.0*phase);\n        float branch_end = min(reach, fork+0.36);\n        float branch_line = 1.0-smoothstep(0.15*width,0.7*width,abs(y-bend-(x-fork)*0.38*cos(phase))*radius);\n        float branch_mask = smoothstep(fork,fork+0.035,x) * (1.0-smoothstep(branch_end-0.03,branch_end,x));\n        mask = max(mask,max(line*body,branch_line*branch_mask));\n        tips = max(tips,line*body*smoothstep(reach-0.08,reach-0.018,x));\n    }\n    return vec2(mask,tips) * smoothstep(0.0,0.04,front);\n}",
+  "glsl_outputs": {
+    "crack": "maker_crack_front({position},{impact},{progress},{radius},{width},{branches},{seed}).x",
+    "tip": "maker_crack_front({position},{impact},{progress},{radius},{width},{branches},{seed}).y"
+  }
+}

@@ -7,7 +7,7 @@
   "creator_email": "screenshaver@proton.me",
   "description": "Bounded multiscale periodic coordinate feedback with selectable component permutation.",
   "uses": "Bounded multiscale periodic coordinate feedback with selectable component permutation.",
-  "notes": "All components use the pre-iteration position. Phase Offset is radians; phase parameters are degrees. Frequency capped at 4096; strength multiplier bounded to [-4,4]. Nonfinite inputs return zero.",
+  "notes": "All components use the pre-iteration position. Phase Offset is radians; phase parameters are degrees. Frequency capped at 4096; strength multiplier bounded to [-4,4]. Nonfinite inputs return zero. Stepped mode samples displacement on a 3D grid at every iteration. Edge Softness controls the transition between cells.",
   "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
@@ -153,12 +153,40 @@
         "Sine",
         "Cosine"
       ]
+    },
+    {
+      "id": "sampling_mode",
+      "name": "Sampling Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Smooth",
+        "Stepped"
+      ]
+    },
+    {
+      "id": "cell_size",
+      "name": "Cell Size",
+      "type": "float",
+      "default": 0.15,
+      "min": 0.005,
+      "max": 2.0
+    },
+    {
+      "id": "edge_softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 1
     }
   ],
-  "helpers": "struct MakerMCVW { vec3 warped; vec3 displacement; float magnitude; };\nMakerMCVW maker_mcvw_eval(vec3 p,float t,float strength,vec3 phase,float count,float freq,float fm,float amp,float am,float speed,float px,float py,float pz,float perm,float wave){\n if(any(isnan(p))||any(isinf(p))||any(isnan(phase))||any(isinf(phase))||isnan(t)||isinf(t)||isnan(strength)||isinf(strength))return MakerMCVW(vec3(0),vec3(0),0.0);\n p=clamp(p,vec3(-1e4),vec3(1e4)); vec3 delta=vec3(0.0);\n phase=clamp(phase,vec3(-1e5),vec3(1e5))+radians(vec3(px,py,pz))+clamp(t,-1e5,1e5)*speed;\n int n=int(clamp(floor(count+0.5),1.0,8.0));\n float a=amp*clamp(strength,-4.0,4.0);\n for(int k=0;k<8;k++){\n  if(k>=n)break;\n  vec3 q=p+delta; vec3 v=perm<0.5?q.yzx:(perm<1.5?q.zxy:q);\n  vec3 arg=v*freq+phase;\n  delta+=a*(wave<0.5?sin(arg):cos(arg));\n  freq=min(freq*fm,4096.0); a*=am;\n }\n return MakerMCVW(p+delta,delta,length(delta));\n}",
+  "helpers": "struct MakerMCVW { vec3 warped; vec3 displacement; float magnitude; };\nMakerMCVW maker_mcvw_eval(vec3 p,float t,float strength,vec3 phase,float count,float freq,float fm,float amp,float am,float speed,float px,float py,float pz,float perm,float wave,float sampling_mode,float cell_size,float edge_softness){\n if(any(isnan(p))||any(isinf(p))||any(isnan(phase))||any(isinf(phase))||isnan(t)||isinf(t)||isnan(strength)||isinf(strength))return MakerMCVW(vec3(0),vec3(0),0.0);\n p=clamp(p,vec3(-1e4),vec3(1e4)); vec3 delta=vec3(0.0);\n phase=clamp(phase,vec3(-1e5),vec3(1e5))+radians(vec3(px,py,pz))+clamp(t,-1e5,1e5)*speed;\n int n=int(clamp(floor(count+0.5),1.0,8.0));\n float a=amp*clamp(strength,-4.0,4.0);\n for(int k=0;k<8;k++){\n  if(k>=n)break;\n  vec3 q=p+delta;\n  if(sampling_mode>=0.5){\n   float cell=max(cell_size,0.005);\n   vec3 grid=q/cell;\n   vec3 base=floor(grid);\n   float softness=clamp(edge_softness,0.0,1.0);\n   vec3 blend=step(vec3(0.5),fract(grid));\n   if(softness>0.0){\n    float half_transition=0.5*softness;\n    blend=smoothstep(vec3(0.5-half_transition),vec3(0.5+half_transition),fract(grid));\n   }\n   q=(base+blend)*cell;\n  }\n  vec3 v=perm<0.5?q.yzx:(perm<1.5?q.zxy:q);\n  vec3 arg=v*freq+phase;\n  delta+=a*(wave<0.5?sin(arg):cos(arg));\n  freq=min(freq*fm,4096.0); a*=am;\n }\n return MakerMCVW(p+delta,delta,length(delta));\n}",
   "glsl_outputs": {
-    "warped": "maker_mcvw_eval({position},u_time+{time_offset},{strength_multiplier},{phase_offset},{iterations},{frequency},{frequency_multiplier},{amplitude},{amplitude_multiplier},{speed},{phase_x},{phase_y},{phase_z},{permutation},{waveform}).warped",
-    "displacement": "maker_mcvw_eval({position},u_time+{time_offset},{strength_multiplier},{phase_offset},{iterations},{frequency},{frequency_multiplier},{amplitude},{amplitude_multiplier},{speed},{phase_x},{phase_y},{phase_z},{permutation},{waveform}).displacement",
-    "magnitude": "maker_mcvw_eval({position},u_time+{time_offset},{strength_multiplier},{phase_offset},{iterations},{frequency},{frequency_multiplier},{amplitude},{amplitude_multiplier},{speed},{phase_x},{phase_y},{phase_z},{permutation},{waveform}).magnitude"
+    "warped": "maker_mcvw_eval({position},u_time+{time_offset},{strength_multiplier},{phase_offset},{iterations},{frequency},{frequency_multiplier},{amplitude},{amplitude_multiplier},{speed},{phase_x},{phase_y},{phase_z},{permutation},{waveform},{sampling_mode},{cell_size},{edge_softness}).warped",
+    "displacement": "maker_mcvw_eval({position},u_time+{time_offset},{strength_multiplier},{phase_offset},{iterations},{frequency},{frequency_multiplier},{amplitude},{amplitude_multiplier},{speed},{phase_x},{phase_y},{phase_z},{permutation},{waveform},{sampling_mode},{cell_size},{edge_softness}).displacement",
+    "magnitude": "maker_mcvw_eval({position},u_time+{time_offset},{strength_multiplier},{phase_offset},{iterations},{frequency},{frequency_multiplier},{amplitude},{amplitude_multiplier},{speed},{phase_x},{phase_y},{phase_z},{permutation},{waveform},{sampling_mode},{cell_size},{edge_softness}).magnitude"
   }
 }

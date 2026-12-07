@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.dynamics.chaotic_attractor_ribbon_accumulation_3d",
+  "name": "Chaotic Attractor Ribbon Accumulation 3D",
+  "category": "Dynamics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#536A9B",
+  "terminal": false,
+  "description": "Accumulates the contributions of nearby segments along a bounded cyclic-sine attractor orbit.",
+  "uses": "Use Density for luminous strands and Orbit Age to drive a palette.",
+  "notes": "Orbit Age averages the contributing segments. Field 3D samples Density. Use a low ray sample count when integrating it through a volume.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "initial_state",
+      "name": "Initial State",
+      "type": "vec3",
+      "default": "vec3(0.4,1.1,-0.3)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "age",
+      "name": "Orbit Age",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "segments",
+      "name": "Orbit Segments",
+      "type": "float",
+      "default": 112,
+      "min": 16,
+      "max": 160
+    },
+    {
+      "id": "scale",
+      "name": "Orbit Scale",
+      "type": "float",
+      "default": 0.22,
+      "min": 0.05,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Strand Radius",
+      "type": "float",
+      "default": 0.065,
+      "min": 0.005,
+      "max": 0.4
+    },
+    {
+      "id": "gain",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 1.8,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "helpers": "vec3 maker_attractor_ribbon_velocity(vec3 p) {\n    return sin(p.yzx) - 0.188 * p;\n}\nvec3 maker_attractor_ribbon_step(vec3 p) {\n    const float step_size = 0.18;\n    return p + step_size * maker_attractor_ribbon_velocity(p + 0.5 * step_size * maker_attractor_ribbon_velocity(p));\n}\nvec2 maker_attractor_ribbon(vec3 point, vec3 initial, float segments, float scale, float radius, float gain) {\n    if (any(isnan(point)) || any(isinf(point)) || any(isnan(initial)) || any(isinf(initial))) return vec2(0.0);\n    vec3 p = clamp(initial, vec3(-6.0), vec3(6.0));\n    for (int i = 0; i < 36; ++i) p = maker_attractor_ribbon_step(p);\n    int count = int(clamp(segments + 0.5, 16.0, 160.0));\n    float mass = 0.0;\n    float age_sum = 0.0;\n    for (int i = 0; i < count; ++i) {\n        vec3 q = maker_attractor_ribbon_step(p);\n        vec3 ray = (q - p) * scale;\n        vec3 offset = point - p * scale;\n        float t = clamp(dot(offset, ray) / max(dot(ray, ray), 1e-8), 0.0, 1.0);\n        vec3 residual = (offset - t * ray) / max(radius, 0.005);\n        float kernel = max(1.0 - dot(residual, residual), 0.0);\n        float weight = kernel * kernel * min(length(ray) / max(radius, 0.005), 1.0);\n        mass += weight;\n        age_sum += weight * (float(i) + t) / float(count);\n        p = q;\n    }\n    return vec2(1.0 - exp(-mass * max(gain, 0.0)), age_sum / max(mass, 1e-7));\n}",
+  "glsl_outputs": {
+    "density": "maker_attractor_ribbon({position},{initial_state},{segments},{scale},{width},{gain}).x",
+    "age": "maker_attractor_ribbon({position},{initial_state},{segments},{scale},{width},{gain}).y"
+  }
+}

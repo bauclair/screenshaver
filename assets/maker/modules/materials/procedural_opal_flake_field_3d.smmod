@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.materials.procedural_opal_flake_field_3d",
+  "name": "Procedural Opal Flake Field 3D",
+  "category": "Materials",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#536A9B",
+  "terminal": false,
+  "description": "Scatters irregular, angle-sensitive color flakes through a 3D material.",
+  "uses": "Connect a material position and a direction toward the viewer. Blend Spectral Color with the base material using Flake Mask.",
+  "notes": "Spectral Color is the flake tint before masking. Move the camera to see the color shift.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "view",
+      "name": "View Direction",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "mask",
+      "name": "Flake Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Spectral Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Flake Scale",
+      "type": "float",
+      "default": 15,
+      "min": 1,
+      "max": 70
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "shift",
+      "name": "Angular Shift",
+      "type": "float",
+      "default": 1.15,
+      "min": 0,
+      "max": 3
+    }
+  ],
+  "helpers": "vec4 maker_opal_cell(vec3 cell) {\n    return fract(sin(vec4(dot(cell,vec3(19,71,43)),dot(cell,vec3(29,53,83)),\n                          dot(cell,vec3(37,17,97)),dot(cell,vec3(61,47,13)))) * 15731.743);\n}\nvec4 maker_opal_flake(vec3 position, vec3 view, float scale, float coverage, float shift) {\n    if (any(isnan(position)) || any(isinf(position))) return vec4(0.0);\n    vec3 q = clamp(position,vec3(-2048),vec3(2048)) * scale;\n    vec3 cell = floor(q);\n    vec4 seed = maker_opal_cell(cell);\n    vec3 normal = normalize(seed.xyz - vec3(0.503,0.509,0.517));\n    vec3 delta = fract(q) - mix(vec3(0.32),vec3(0.68),seed.zxy);\n    float axial = dot(delta,normal);\n    float radial = length(delta - axial*normal);\n    float edge = radial + 0.025*sin(35.0*delta.x)*cos(29.0*delta.y);\n    float mask = (1.0-smoothstep(0.045,0.075,abs(axial))) *\n                 (1.0-smoothstep(0.14,0.23,edge)) * step(1.0-coverage,seed.w);\n    float view2 = dot(view,view);\n    vec3 toward = view2 > 1e-8 && !isinf(view2) ? view * inversesqrt(view2) : vec3(0,0,-1);\n    float phase = 6.2831853 * (seed.w + shift * abs(dot(normal,toward)));\n    return vec4(0.5 + 0.5*cos(phase+vec3(0.0,2.0944,4.1888)),mask);\n}",
+  "glsl_outputs": {
+    "mask": "maker_opal_flake({position},{view},{scale},{coverage},{shift}).a",
+    "color": "maker_opal_flake({position},{view},{scale},{coverage},{shift}).rgb"
+  }
+}

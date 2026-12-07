@@ -38,11 +38,6 @@ pub(crate) const EDIT_WINDOW_SCALE_MAX: f32 =
 const EDIT_TABBED_CONTENT_HEIGHT: f32 =
     367.0;
 
-// The dock occupies the full 720-pixel SDL client height. Give its extra
-// vertical space to policy and playlist lists, not to other tab controls.
-const EDIT_DOCK_EXTRA_LIST_HEIGHT: f32 =
-    EDIT_WINDOW_REFERENCE_HEIGHT_PIXELS - 692.0;
-
 pub const STARTING_OFFSET_MIN: f32 =
     0.0;
 
@@ -1358,6 +1353,8 @@ pub struct EditWindowOverlay {
     pixels_per_point:
         f32,
 
+    dock_height: f32,
+
     displayed_fps:
         Option<u32>,
 
@@ -1792,6 +1789,8 @@ impl EditWindowOverlay {
 
                 pixels_per_point:
                     1.0,
+
+                dock_height: crate::edit_shader::CONTROL_CENTER_DOCK_HEIGHT as f32,
 
                 displayed_fps:
                     None,
@@ -2403,9 +2402,14 @@ impl EditWindowOverlay {
     }
 
 
+    pub(crate) fn dock_height(&self) -> f32 {
+        self.dock_height
+    }
+
     pub fn display(
         &mut self,
         window: &sdl2::video::Window,
+        reserve_preview: bool,
         resolved_fps: u32,
         resolved_animation_speed: f32,
         resolved_starting_offset_seconds: f32,
@@ -3386,23 +3390,42 @@ impl EditWindowOverlay {
             };
 
 
+        let dock_height = if reserve_preview {
+            let (_, preview_pixels) =
+                crate::edit_shader::control_center_preview_size(window, self.dock_height);
+            drawable_height.saturating_sub(preview_pixels) as f32 / pixels_per_point
+        } else {
+            screen_size_points.y
+        };
+        let mut next_dock_height = self.dock_height;
+
         crate::nested_tabs::expire_language_preview(&self.context);
         let full_output =
             self.context.run(
                 raw_input,
                 |context| {
                     crate::nested_tabs::draw_language_dialogs(context);
-                    // A SidePanel owns the complete client height. Unlike an
-                    // egui Window, it never shrink-wraps to its tab contents.
                     let main_window_response =
-                        egui::SidePanel::left("screenshaver_control_center_dock")
+                        egui::TopBottomPanel::top("screenshaver_control_center_dock")
                             .resizable(false)
-                            .exact_width(crate::edit_shader::CONTROL_CENTER_DOCK_WIDTH as f32 * resolution_scale)
+                            .exact_height(dock_height)
                             .frame(
                                 egui::Frame::side_top_panel(&context.style())
                                     .inner_margin(egui::Margin::same(8))
                             )
                             .show(context, |ui| {
+                                let divider_height = 12.0;
+                                let divider_space = if reserve_preview {
+                                    divider_height + ui.spacing().item_spacing.y
+                                } else {
+                                    0.0
+                                };
+                                let controls_height = (ui.available_height() - divider_space).max(0.0);
+                                egui::ScrollArea::vertical()
+                                    .id_salt("effects_manager_controls_scroll")
+                                    .auto_shrink([false, false])
+                                    .max_height(controls_height)
+                                    .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(egui::RichText::new(&editor_title).heading());
                                     ui.with_layout(
@@ -3652,11 +3675,7 @@ impl EditWindowOverlay {
                                 ui,
                                 |ui| {
                                     ui.set_min_height(
-                                        (EDIT_TABBED_CONTENT_HEIGHT
-                                            + if matches!(active_tab, EditorTab::Policies | EditorTab::Playlists) {
-                                                EDIT_DOCK_EXTRA_LIST_HEIGHT
-                                            } else { 0.0 })
-                                            * resolution_scale
+                                        EDIT_TABBED_CONTENT_HEIGHT * resolution_scale
                                     );
 
                                     match active_tab {
@@ -3664,6 +3683,7 @@ impl EditWindowOverlay {
                                             draw_policies_tab(
                                                 ui,
                                                 metrics,
+                                                dock_height,
                                                 policy_rows,
                                                 &mut policy_sort_column,
                                                 &mut policy_sort_ascending,
@@ -3993,8 +4013,27 @@ impl EditWindowOverlay {
                                 metrics,
                                 displayed_status,
                             );
-                        }
-                    );
+                                });
+
+                                if reserve_preview {
+                                    let (handle, response) = ui.allocate_exact_size(
+                                        egui::vec2(ui.available_width(), divider_height),
+                                        egui::Sense::drag(),
+                                    );
+                                    let response = response.on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
+                                    let visuals = ui.style().interact(&response);
+                                    let center = handle.center();
+                                    let grip = egui::Rect::from_center_size(center, egui::vec2(44.0, 4.0));
+                                    ui.painter().rect_filled(grip, 2.0, visuals.fg_stroke.color);
+                                    let delta = response.drag_delta().y;
+                                    if delta != 0.0 {
+                                        next_dock_height = crate::edit_shader::clamp_control_center_dock_height(
+                                            dock_height + delta,
+                                            screen_size_points.y,
+                                        );
+                                    }
+                                }
+                            });
 
                     observed_window_position =
                         Some(main_window_response.response.rect.min);
@@ -4170,6 +4209,10 @@ impl EditWindowOverlay {
                 }
             );
 
+
+        // Apply the divider movement on the next frame so the dock and the
+        // preview renderer use the same split throughout the current frame.
+        self.dock_height = next_dock_height;
 
         if let Some(position) =
             observed_window_position
@@ -6494,6 +6537,7 @@ fn truncate_middle(
 fn draw_policies_tab(
     ui: &mut egui::Ui,
     metrics: EditorMetrics,
+    dock_height: f32,
     policy_rows: &[PolicyDisplayRow],
     sort_column: &mut PolicySortColumn,
     sort_ascending: &mut bool,
@@ -6898,13 +6942,11 @@ fn draw_policies_tab(
             18.0 * metrics.scale
         );
 
-    // Use the remaining height of the full-height SidePanel instead of the
-    // old fixed 270-pixel policy-list limit. Keep the QBE controls immediately
-    // below the table visible and leave room for their vertical layout.
-    // This is measured every frame, so Mango window-size changes are honored.
+    // Preserve the default layout's space for the header, query controls,
+    // and footer. Give the table the change in height from the divider.
+    let default_dock_height = crate::edit_shader::CONTROL_CENTER_DOCK_HEIGHT as f32;
     let policy_list_height =
-        (ui.available_height() - 100.0 * metrics.scale)
-            .max((270.0 + EDIT_DOCK_EXTRA_LIST_HEIGHT) * metrics.scale);
+        (270.0 * metrics.scale + dock_height - default_dock_height).max(3.0 * row_height);
 
     egui::ScrollArea::vertical()
         .auto_shrink(
@@ -9116,7 +9158,7 @@ fn draw_playlists_tab(
     }
 
     let available_width = ui.available_width();
-    let available_height = ui.available_height();
+    let available_height = EDIT_TABBED_CONTENT_HEIGHT * metrics.scale;
     let separator_allowance = 18.0 * metrics.scale;
     let master_width = (available_width * 0.30)
         .clamp(150.0 * metrics.scale, 220.0 * metrics.scale);
