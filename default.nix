@@ -20,7 +20,7 @@
 
 rustPlatform.buildRustPackage rec {
   pname = "screenshaver";
-  version = "0.5.15";
+  version = "0.5.16";
 
   src = ./.;
 

@@ -462,6 +462,22 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
 // Relative units only: no claim of a hardware-independent execution bound.
 fn safety_profile(id:&str)->Option<(u64,u64)> {
     Some(match id {
+        "screenshaver.materials.procedural_opal_flake_field_3d" => (1024, 1),
+        "screenshaver.fields.procedural_crack_front_field_2d" => (4096, 1),
+        "screenshaver.geometry.soap_bubble_cluster_field_3d" => (2048, 1),
+        "screenshaver.dynamics.chaotic_attractor_ribbon_accumulation_3d" => (32768, 1),
+        "screenshaver.fields.wave_crest_foam_field_2d" => (512, 1),
+        "screenshaver.volumetrics.aurora_curtain_field_3d" => (384, 1),
+        "screenshaver.fields.branching_discharge_field_2d" => (8192, 1),
+        "screenshaver.patterns.lattice_ring_accumulation_2d" => (2048, 1),
+        "screenshaver.patterns.perspective_streak_field_2d" => (16384, 1),
+        "screenshaver.fields.looping_flame_field_2d" => (1024, 1),
+        "screenshaver.procedural_textures.directional_brush_relief_2d" => (512, 1),
+        "screenshaver.lighting.directional_light_band_environment_3d" => (512, 1),
+        "screenshaver.patterns.layered_star_field_2d" => (2048, 1),
+        "screenshaver.fractals.kaleidoscopic_fold_accumulation_2d" => (4096, 1),
+        "screenshaver.fractals.animated_julia_escape_field_2d" => (8192, 1),
+        "screenshaver.volumetrics.radial_emission_density_field_3d" => (1024, 1),
         "screenshaver.geometry.recursive_botanical_branch_field_2d" => (131072, 1),
         "screenshaver.geometry.recursive_botanical_branch_field_3d" => (262144, 1),
         "screenshaver.geometry.hierarchical_leaf_venation_field_2d" => (131072, 1),
@@ -1578,6 +1594,7 @@ struct ConnectionSearch {
     constant_normal_candidates:usize,
     callable_time_hints:usize,
     enumeration_start:u64,
+    batch_number:u64,
     max_enumerations:usize,
     min_wire_connections:usize,
     max_wire_connections:usize,
@@ -1612,7 +1629,7 @@ struct ConnectionSearch {
     max_source_cost:u64,
 }
 impl ConnectionSearch {
-    fn new(graph:&Graph,max_enumerations:usize,min_wire_connections:usize,max_wire_connections:usize)->Option<Self>{
+    fn new(graph:&Graph,max_enumerations:usize,min_wire_connections:usize,max_wire_connections:usize,batch_number:u64)->Option<Self>{
         let output=graph.nodes.iter().find(|n|n.definition().terminal)?.id;
         let mut base=graph.clone();
         let test_ids:std::collections::HashSet<NodeId>=base.nodes.iter()
@@ -1622,7 +1639,7 @@ impl ConnectionSearch {
         base.connections.retain(|c|!test_ids.contains(&c.from)&&!test_ids.contains(&c.to));
         base.connections.clear();base.revision=graph.revision.wrapping_add(1);
         let callable_ports=base.nodes.iter().flat_map(|n|(0..n.output_count()).filter_map(move |p|n.output_port(p).filter(|port|port.ty=="field2d" || port.ty=="field3d").map(|_|(n.id,p)))).collect();
-        Some(Self{base:Some(base),canonical:None,callable_ports,constant_normal_candidates:0,callable_time_hints:0,enumeration_start:0,max_enumerations,min_wire_connections,max_wire_connections,discovery_error:None,seen:Default::default(),raw:Vec::new(),callable_raw:Vec::new(),callable_seen:0,callable_qualified:0,callable_admissible:0,qualified:Vec::new(),scores:Vec::new(),raw_seen:0,selected_jobs:Vec::new(),gpu_started:false,output,
+        Some(Self{base:Some(base),canonical:None,callable_ports,constant_normal_candidates:0,callable_time_hints:0,enumeration_start:0,batch_number,max_enumerations,min_wire_connections,max_wire_connections,discovery_error:None,seen:Default::default(),raw:Vec::new(),callable_raw:Vec::new(),callable_seen:0,callable_qualified:0,callable_admissible:0,qualified:Vec::new(),scores:Vec::new(),raw_seen:0,selected_jobs:Vec::new(),gpu_started:false,output,
             examined:0,generated:0,incomplete:0,duplicates:0,stage:DiscoveryStage::Feasibility,
             cursor:0,workers:discovery_threads(),started:Instant::now(),cpu_started:discovery_cpu_seconds(),
             reports:Vec::new(),peak_rss_kib:discovery_rss_kib(),deferred_complexity:0,min_runtime_cost:u64::MAX,max_runtime_cost:0,min_source_cost:u64::MAX,max_source_cost:0})
@@ -2080,10 +2097,12 @@ fn history_pairs(x: f32, y: f32) -> String {
     format!("{:.1}, {:.1}", x, y)
 }
 
-fn parameter_history_value(parameter: &crate::maker_module::Parameter, value: &Value) -> String {
+fn parameter_history_value(module: &Module, parameter: &crate::maker_module::Parameter, value: &Value) -> String {
     if parameter.ty == "choice" {
-        if let Some(choice) = value.as_f64().and_then(|index| parameter.options.get(index as usize)) {
-            return choice.clone();
+        if let Some(index) = value.as_f64().map(|index| index as usize) {
+            if let Some(choice) = parameter.options.get(index) {
+                return module_control_label(module, "option", &format!("{}.{index}", parameter.id), choice).into_owned();
+            }
         }
     }
     if let Some(number) = value.as_f64() { return (number as f32).to_string(); }
@@ -2105,8 +2124,8 @@ impl EditState {
                 history_text("maker.history.detail_parameter", &[
                     ("module", &history_node_label(graph, *node)),
                     ("parameter", &module_control_label(module, "parameter", &def.id, &def.name)),
-                    ("current", &parameter_history_value(def, current)),
-                    ("previous", &parameter_history_value(def, previous)),
+                    ("current", &parameter_history_value(module, def, current)),
+                    ("previous", &parameter_history_value(module, def, previous)),
                 ])
             }
             Self::Alias { node, previous } => history_text(
@@ -3145,7 +3164,7 @@ impl MakerUi {
                     } else {
                         maker_text("maker.audit.resume_canonical", "GLSL-capable: {0} / {1}; resuming canonical checkpoint").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string())
                     };
-                    self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections);
+                    self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections,search.batch_number.saturating_add(1));
                 }
             }
         }
@@ -4402,7 +4421,7 @@ impl MakerUi {
                                 crate::maker::operational_log(format_args!("[MAKER STATE] Unable to save last discovery settings: {error}"));
                             }
                             maker_discovery::set_production_wire_limit(*max_wire_connections);
-                            *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections);
+                            *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections,1);
                             *candidate_notice=if maker_discovery::randomized_mode() {
                                 maker_text("maker.audit.discovery_start_random", "Randomized discovery (CPU only); exploring fresh composition branches...")
                             } else {
@@ -4415,7 +4434,7 @@ impl MakerUi {
                         // The selected batch size is not the lifetime graph limit.
                         let batch_size=search.max_enumerations as u64;
                         let total=search.enumeration_start.saturating_add(search.examined as u64);
-                        let batch_number=search.enumeration_start / batch_size + 1;
+                        let batch_number=search.batch_number;
                         let batch_progress=(search.examined as u64).min(batch_size);
                         ui.label(maker_text("maker.detail.examined", "Total states examined: {0}").replace("{0}", &total.to_string()));
                         if let Some(enumerator)=search.canonical.as_ref(){
@@ -5879,11 +5898,7 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 selected=selected.min(p.options.len().saturating_sub(1));
                 ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
                 let option_label = |index, label: &str| {
-                    if module.id == "screenshaver.dynamics.binary_merger_wave_field_2d" && p.id == "playback_mode" {
-                        maker_text(&format!("maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.{index}"), label)
-                    } else {
-                        label.to_owned()
-                    }
+                    module_control_label(module, "option", &format!("{}.{index}", p.id), label).into_owned()
                 };
                 egui::ComboBox::from_id_salt((node.id,&p.id,"choice"))
                     .selected_text(p.options.get(selected).map(|label| option_label(selected,label)).unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
@@ -6292,6 +6307,24 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
+            "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d" => "maker.coordinates.multiscale_cyclic_vector_warp_3d",
+            "screenshaver.materials.procedural_opal_flake_field_3d" => "maker.materials.procedural_opal_flake_field_3d",
+            "screenshaver.fields.procedural_crack_front_field_2d" => "maker.fields.procedural_crack_front_field_2d",
+            "screenshaver.geometry.soap_bubble_cluster_field_3d" => "maker.geometry.soap_bubble_cluster_field_3d",
+            "screenshaver.fields.volume_density_ray_integrator" => "maker.fields.volume_density_ray_integrator",
+            "screenshaver.dynamics.chaotic_attractor_ribbon_accumulation_3d" => "maker.dynamics.chaotic_attractor_ribbon_accumulation_3d",
+            "screenshaver.fields.wave_crest_foam_field_2d" => "maker.fields.wave_crest_foam_field_2d",
+            "screenshaver.volumetrics.aurora_curtain_field_3d" => "maker.volumetrics.aurora_curtain_field_3d",
+            "screenshaver.fields.branching_discharge_field_2d" => "maker.fields.branching_discharge_field_2d",
+            "screenshaver.fields.looping_flame_field_2d" => "maker.fields.looping_flame_field_2d",
+            "screenshaver.fractals.animated_julia_escape_field_2d" => "maker.fractals.animated_julia_escape_field_2d",
+            "screenshaver.fractals.kaleidoscopic_fold_accumulation_2d" => "maker.fractals.kaleidoscopic_fold_accumulation_2d",
+            "screenshaver.lighting.directional_light_band_environment_3d" => "maker.lighting.directional_light_band_environment_3d",
+            "screenshaver.patterns.lattice_ring_accumulation_2d" => "maker.patterns.lattice_ring_accumulation_2d",
+            "screenshaver.patterns.layered_star_field_2d" => "maker.patterns.layered_star_field_2d",
+            "screenshaver.patterns.perspective_streak_field_2d" => "maker.patterns.perspective_streak_field_2d",
+            "screenshaver.procedural_textures.directional_brush_relief_2d" => "maker.procedural_textures.directional_brush_relief_2d",
+            "screenshaver.volumetrics.radial_emission_density_field_3d" => "maker.volumetrics.radial_emission_density_field_3d",
             "screenshaver.optics.projected_water_caustics" => "maker.optics.projected_water_caustics",
             "screenshaver.procedural_textures.marble_vein_field_3d" => "maker.procedural_textures.marble_vein_field_3d",
             "screenshaver.geometry.animated_pleat_field_3d" => "maker.geometry.animated_pleat_field_3d",

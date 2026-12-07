@@ -49,8 +49,6 @@ macro_rules! localized_edit {
     }};
 }
 
-// Window foundation.  The editor dock and canvas viewport will be separated
-// in the next layout checkpoint; do not scale the existing UI to fit the window.
 // Owns the SDL window and its GL context across the transition from the
 // policy-list Control Center to the shader editor. The compositor sees one
 // unchanged native window ID throughout the transition.
@@ -61,9 +59,26 @@ struct ControlCenterSession {
     gl_context: sdl2::video::GLContext,
 }
 
-const CONTROL_CENTER_INITIAL_WIDTH: u32 = 1440;
-const CONTROL_CENTER_INITIAL_HEIGHT: u32 = 720;
-pub(crate) const CONTROL_CENTER_DOCK_WIDTH: u32 = 800;
+const CONTROL_CENTER_INITIAL_WIDTH: u32 = 900;
+pub(crate) const CONTROL_CENTER_DOCK_HEIGHT: u32 = 692;
+const CONTROL_CENTER_INITIAL_PREVIEW_HEIGHT: u32 = 240;
+const CONTROL_CENTER_MIN_PREVIEW_HEIGHT: f32 = 140.0;
+
+pub(crate) fn clamp_control_center_dock_height(requested: f32, available: f32) -> f32 {
+    let maximum = (available - CONTROL_CENTER_MIN_PREVIEW_HEIGHT).max(0.0);
+    requested.clamp(220.0_f32.min(maximum), maximum)
+}
+
+pub(crate) fn control_center_preview_size(
+    window: &sdl2::video::Window,
+    dock_height_points: f32,
+) -> (u32, u32) {
+    let (width, height) = window.drawable_size();
+    let scale = (width as f32 / window.size().0.max(1) as f32).max(1.0);
+    let dock_height = clamp_control_center_dock_height(dock_height_points, height as f32 / scale);
+    let dock_pixels = (dock_height * scale).round() as u32;
+    (width.max(1), height.saturating_sub(dock_pixels).max(1))
+}
 
 const FPS_AVERAGE_WINDOW: Duration =
 Duration::from_secs(5);
@@ -1109,7 +1124,7 @@ fn run_empty_session_impl_with_assignments(
     .window(
         &localized_edit!("edit.control_center"),
         CONTROL_CENTER_INITIAL_WIDTH,
-        CONTROL_CENTER_INITIAL_HEIGHT,
+        CONTROL_CENTER_DOCK_HEIGHT,
     )
     .position_centered()
     .resizable()
@@ -1127,7 +1142,7 @@ fn run_empty_session_impl_with_assignments(
     )?;
 
 
-    let _ = window.set_minimum_size(1100, 700);
+    let _ = window.set_minimum_size(800, 540);
 
     let gl_context =
     window
@@ -1291,6 +1306,7 @@ fn run_empty_session_impl_with_assignments(
                 let editor_output =
                 edit_window.display(
                     &window,
+                    false,
                     crate::define_constants::DEFAULT_RENDER_FPS,
                     crate::define_constants::SCREENSAVER_SPEED_DEFAULT,
                     0.0,
@@ -3008,9 +3024,18 @@ fn run_paths(
 
 
             let ControlCenterSession { sdl, video, mut window, gl_context } =
-                if let Some(session) = existing_session {
-                    // The existing SDL window remains mapped and tiled. Never
-                    // raise or reposition it when opening a shader.
+                if let Some(mut session) = existing_session {
+                    // Add preview space when the controls-only window is still at
+                    // its initial size. Keep the same window and its position.
+                    if session.window.size() == (CONTROL_CENTER_INITIAL_WIDTH, CONTROL_CENTER_DOCK_HEIGHT)
+                        && !session.window.is_maximized()
+                        && session.window.fullscreen_state() == sdl2::video::FullscreenType::Off
+                    {
+                        let _ = session.window.set_size(
+                            CONTROL_CENTER_INITIAL_WIDTH,
+                            CONTROL_CENTER_DOCK_HEIGHT + CONTROL_CENTER_INITIAL_PREVIEW_HEIGHT,
+                        );
+                    }
                     session
                 } else {
             let sdl =
@@ -3063,7 +3088,7 @@ fn run_paths(
             .window(
                 &localized_edit!("edit.control_center"),
                 CONTROL_CENTER_INITIAL_WIDTH,
-                CONTROL_CENTER_INITIAL_HEIGHT,
+                CONTROL_CENTER_DOCK_HEIGHT + CONTROL_CENTER_INITIAL_PREVIEW_HEIGHT,
             )
             .position_centered()
             .resizable()
@@ -3083,8 +3108,7 @@ fn run_paths(
 
             // Match the normal Edit entry point. A fixed-height maximum can
             // cause tiling compositors to classify this window as floating.
-            // The full-height egui dock follows the actual client height.
-            let _ = window.set_minimum_size(1100, 700);
+            let _ = window.set_minimum_size(800, 540);
 
             let gl_context =
             window
@@ -3208,17 +3232,7 @@ fn run_paths(
             }
 
 
-            let (
-                width,
-                 height,
-            ) =
-            window.drawable_size();
-
-            let dock_pixels = ((CONTROL_CENTER_DOCK_WIDTH as f64)
-
-                * (width as f64 / window.size().0.max(1) as f64)).round() as u32;
-
-            let width = width.saturating_sub(dock_pixels).max(1);
+            let (width, height) = control_center_preview_size(&window, edit_window.dock_height());
 
 
             let (
@@ -3506,6 +3520,7 @@ fn run_paths(
                             let editor_output =
                             edit_window.display(
                                 &window,
+                                true,
                                 configured_fps,
                                 animation_speed,
                                 starting_offset_seconds,
@@ -4218,17 +4233,7 @@ process_export_destination_browse_request(
                             Instant::now();
 
 
-                            let (
-                                width,
-                                 height,
-                            ) =
-                            window.drawable_size();
-
-                            let dock_pixels = ((CONTROL_CENTER_DOCK_WIDTH as f64)
-
-                                * (width as f64 / window.size().0.max(1) as f64)).round() as u32;
-
-                            let width = width.saturating_sub(dock_pixels).max(1);
+                            let (width, height) = control_center_preview_size(&window, edit_window.dock_height());
 
 
                             let elapsed =
@@ -4467,13 +4472,7 @@ process_export_destination_browse_request(
 
 
                                 postprocess
-                                .present_scene_in_viewport(
-                                    bloom_diagnostic,
-                                    ((CONTROL_CENTER_DOCK_WIDTH as f32)
-                                        * (window.drawable_size().0 as f32 / window.size().0.max(1) as f32))
-                                        .round() as i32,
-                                    0,
-                                );
+                                .present_scene_in_viewport(bloom_diagnostic, 0, 0);
 
 
 
@@ -4717,6 +4716,7 @@ process_export_destination_browse_request(
                                         let editor_output =
                                         edit_window.display(
                                             &window,
+                                            true,
                                             configured_fps,
                                             animation_speed,
                                             starting_offset_seconds,
