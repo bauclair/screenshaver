@@ -7,9 +7,6 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-#[path = "music_recording_lookup.rs"]
-pub(crate) mod music_recording_lookup;
-
 const LRCLIB_GET_URL: &str = "https://lrclib.net/api/get";
 const LRCMUX_GET_URL: &str = "https://api.lrcmux.dev/get";
 const POSITION_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -371,20 +368,6 @@ struct TrackInformation {
     duration: Duration,
 }
 
-impl TrackInformation {
-    fn overlay_metadata(&self, playing: bool) -> LyricsTrackMetadata {
-        LyricsTrackMetadata {
-            art_url: self.art_url.clone(),
-            media_url: self.media_url.clone(),
-            album: self.identity.album.clone(),
-            duration_ms: self.duration.as_millis() as u64,
-            artist: self.identity.artist.clone(),
-            title: self.identity.title.clone(),
-            playing,
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 struct SynchronizedLine {
     timestamp: Duration,
@@ -415,13 +398,6 @@ fn start_track_retrieval(
     thread::Builder::new()
         .name("screenshaver-lyric-retrieval".into())
         .spawn(move || {
-            if !music_recording_lookup::allows_lyric_lookup(&track.overlay_metadata(true)) {
-                log_information("[LYRICS] YouTube recording unconfirmed; skipping lyrics and vocal timing.");
-                let _ = sender.send(RetrievedTrack {
-                    generation, identity: track.identity, lines: Vec::new(), intervals: Vec::new(),
-                });
-                return;
-            }
             let lines = retrieve_synchronized_lines(&track).unwrap_or_else(|error| {
                 log_warning(&format!("[LYRICS] {}", error));
                 Vec::new()
@@ -925,7 +901,15 @@ fn set_track_metadata(
     playing: bool,
 ) {
     if let Ok(mut snapshot) = state.lock() {
-        snapshot.track_metadata = track.map(|track| track.overlay_metadata(playing));
+        snapshot.track_metadata = track.map(|track| LyricsTrackMetadata {
+            art_url: track.art_url.clone(),
+            media_url: track.media_url.clone(),
+            album: track.identity.album.clone(),
+            duration_ms: track.duration.as_millis() as u64,
+            artist: track.identity.artist.clone(),
+            title: track.identity.title.clone(),
+            playing,
+        });
     }
 }
 
