@@ -44,6 +44,8 @@ struct Artwork {
 #[derive(Default)]
 pub(crate) struct WindowAlbumArt {
     started: bool,
+    display_short_edge: Option<u32>,
+    display_probe: Option<mpsc::Receiver<Option<u32>>>,
     track: Option<LyricsTrackMetadata>,
     requested: u16,
     size_candidate: Option<(u16, Instant)>,
@@ -55,19 +57,59 @@ pub(crate) struct WindowAlbumArt {
 }
 
 impl WindowAlbumArt {
+    pub(crate) fn for_x11_display(short_edge: u32) -> Self {
+        Self { display_short_edge: Some(short_edge), ..Self::default() }
+    }
+
+    fn display_short_edge(&mut self) -> u32 {
+        if self.display_short_edge.is_none() {
+            if let Some(probe) = self.display_probe.as_ref() {
+                match probe.try_recv() {
+                    Ok(edge) => self.display_short_edge = Some(edge.unwrap_or(0)),
+                    Err(mpsc::TryRecvError::Disconnected) => self.display_short_edge = Some(0),
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
+            } else {
+                let (sender, receiver) = mpsc::channel();
+                let worker = std::thread::Builder::new().name("screenshaver-artwork-display".into())
+                    .spawn(move || {
+                        let edge = crate::wayland_wallpaper::probe_windowshader_capabilities().ok()
+                            .and_then(|capabilities| capabilities.targets.iter()
+                                .map(|target| target.mode_width.min(target.mode_height))
+                                .filter(|&edge| edge > 0)
+                                .max())
+                            .map(|edge| edge as u32);
+                        let _ = sender.send(edge);
+                    });
+                if worker.is_ok() {
+                    self.display_probe = Some(receiver);
+                } else {
+                    self.display_short_edge = Some(0);
+                }
+            }
+        }
+        self.display_short_edge.unwrap_or(0)
+    }
+
     pub(crate) fn draw(&mut self, track: Option<&LyricsTrackMetadata>, width: u32, height: u32) {
         let track = track.filter(|track| track.playing && has_artwork_lookup_metadata(track));
         if !self.started || self.track.as_ref() != track {
             if track.is_none() {
                 info("Waiting for playing track metadata from the lyrics manager.");
             }
-            *self = Self { started: true, track: track.cloned(), ..Self::default() };
+            *self = Self {
+                started: true,
+                track: track.cloned(),
+                display_short_edge: self.display_short_edge,
+                display_probe: self.display_probe.take(),
+                ..Self::default()
+            };
         }
         let Some(track) = track else { return };
         if width == 0 || height == 0 { return }
 
         // Render dimensions are already physical drawable pixels.
-        let side = artwork_display_side(width.min(height));
+        let side = artwork_display_side(width.min(height), self.display_short_edge());
         let tier = thumbnail_tier(side);
         if !self.size_candidate.is_some_and(|(candidate, _)| candidate == tier) {
             self.size_candidate = Some((tier, Instant::now()));
@@ -170,10 +212,16 @@ fn info(message: &str) {
 
 const ARTWORK_DISPLAY_SIDE: u32 = 160;
 
-fn artwork_display_side(short_edge: u32) -> u32 {
-    // Match the overlay's margins, reducing the cover only if it cannot fit.
-    let margin = 8_u32.min(short_edge / 8);
-    ARTWORK_DISPLAY_SIDE.min(short_edge.saturating_sub(2 * margin))
+fn artwork_display_side(drawable_short_edge: u32, display_short_edge: u32) -> u32 {
+    const REFERENCE_SHORT_EDGE: u64 = 2160;
+    let preferred = if display_short_edge == 0 {
+        ARTWORK_DISPLAY_SIDE
+    } else {
+        ((u64::from(ARTWORK_DISPLAY_SIDE) * u64::from(display_short_edge)
+            + REFERENCE_SHORT_EDGE / 2) / REFERENCE_SHORT_EDGE).max(1) as u32
+    };
+    let margin = 8_u32.min(drawable_short_edge / 8);
+    preferred.min(drawable_short_edge.saturating_sub(2 * margin))
 }
 
 fn thumbnail_tier(side: u32) -> u16 {
@@ -551,14 +599,14 @@ mod tests {
     }
 
     #[test]
-    fn artwork_uses_a_fixed_size_when_it_fits() {
-        assert_eq!(artwork_display_side(0), 0);
-        assert_eq!(artwork_display_side(150), 134);
-        assert_eq!(artwork_display_side(240), 160);
-        assert_eq!(artwork_display_side(360), 160);
-        assert_eq!(artwork_display_side(208), 160);
-        assert_eq!(artwork_display_side(540), 160);
-        assert_eq!(artwork_display_side(3000), 160);
+    fn artwork_scales_with_display_resolution_and_fits_the_window() {
+        assert_eq!(artwork_display_side(480, 2160), 160);
+        assert_eq!(artwork_display_side(480, 1080), 80);
+        assert_eq!(artwork_display_side(480, 1440), 107);
+        assert_eq!(artwork_display_side(480, 4320), 320);
+        assert_eq!(artwork_display_side(150, 2160), 134);
+        assert_eq!(artwork_display_side(480, 0), 160);
+        assert_eq!(artwork_display_side(0, 1080), 0);
     }
 
     #[test]
