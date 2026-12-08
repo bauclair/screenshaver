@@ -342,7 +342,8 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
         // Fill in newly added controls on older saved nodes, preserving stored overrides.
         if let Some(def) = definition.filter(|def| matches!(def.id.as_str(),
             "screenshaver.fields.volume_density_ray_integrator"
-            | "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d")) {
+            | "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d"
+            | "screenshaver.coordinates.iterative_inversion_fold_3d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());
             }

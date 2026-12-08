@@ -483,6 +483,44 @@ impl OpenGlOverlay {
     }
 
 
+    pub(crate) fn display_scaled_top_left(
+        &self, width: u32, height: u32, side: u32,
+    ) -> Option<[f32; 4]> {
+        if width == 0 || height == 0 || self.width == 0 || self.height == 0 { return None }
+        let margin = 8_u32.min(width.min(height) / 8);
+        let side = side.min(width.min(height).saturating_sub(2 * margin));
+        let scale = side as f32 / self.width.max(self.height) as f32;
+        let (w, h) = (self.width as f32 * scale, self.height as f32 * scale);
+        self.display_top_left_rect(width, height, margin as f32, margin as f32, w, h);
+        Some([margin as f32, margin as f32, w, h])
+    }
+
+    pub(crate) fn display_tooltip_row(&self, width: u32, height: u32, left: f32, top: f32) {
+        let x = left.clamp(0.0, width.saturating_sub(self.width) as f32);
+        self.display_top_left_rect(width, height, x, top, self.width as f32, self.height as f32);
+    }
+
+    pub(crate) fn tooltip_row_height(&self) -> f32 { self.height as f32 }
+
+    fn display_top_left_rect(&self, width: u32, height: u32, x: f32, top: f32, w: f32, h: f32) {
+        unsafe {
+            gl::Enable(gl::BLEND);
+            gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+            gl::UseProgram(self.program);
+            set_vec2(self.program, "uViewport", width as f32, height as f32);
+            set_vec2(self.program, "uOrigin", x, height as f32 - top - h);
+            set_vec2(self.program, "uSize", w, h);
+            gl::ActiveTexture(gl::TEXTURE7);
+            gl::BindTexture(gl::TEXTURE_2D, self.texture);
+            set_int(self.program, "uOverlay", 7);
+            gl::BindVertexArray(self.vao);
+            gl::DrawArrays(gl::TRIANGLE_STRIP, 0, 4);
+            gl::BindTexture(gl::TEXTURE_2D, 0);
+            gl::ActiveTexture(gl::TEXTURE0);
+            gl::Disable(gl::BLEND);
+        }
+    }
+
     pub fn display_at_center(
         &self,
         output_width: u32,

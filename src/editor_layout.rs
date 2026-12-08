@@ -3397,6 +3397,8 @@ impl EditWindowOverlay {
         } else {
             screen_size_points.y
         };
+        let dock_height_delta =
+            dock_height - crate::edit_shader::CONTROL_CENTER_DOCK_HEIGHT as f32;
         let mut next_dock_height = self.dock_height;
 
         crate::nested_tabs::expire_language_preview(&self.context);
@@ -3683,7 +3685,7 @@ impl EditWindowOverlay {
                                             draw_policies_tab(
                                                 ui,
                                                 metrics,
-                                                dock_height,
+                                                dock_height_delta,
                                                 policy_rows,
                                                 &mut policy_sort_column,
                                                 &mut policy_sort_ascending,
@@ -3709,6 +3711,7 @@ impl EditWindowOverlay {
                                             draw_playlists_tab(
                                                 ui,
                                                 metrics,
+                                                dock_height_delta,
                                                 policy_rows,
                                                 &mut selected_policy_row,
                                                 &mut selected_playlist_id,
@@ -6537,7 +6540,7 @@ fn truncate_middle(
 fn draw_policies_tab(
     ui: &mut egui::Ui,
     metrics: EditorMetrics,
-    dock_height: f32,
+    dock_height_delta: f32,
     policy_rows: &[PolicyDisplayRow],
     sort_column: &mut PolicySortColumn,
     sort_ascending: &mut bool,
@@ -6944,9 +6947,8 @@ fn draw_policies_tab(
 
     // Preserve the default layout's space for the header, query controls,
     // and footer. Give the table the change in height from the divider.
-    let default_dock_height = crate::edit_shader::CONTROL_CENTER_DOCK_HEIGHT as f32;
     let policy_list_height =
-        (270.0 * metrics.scale + dock_height - default_dock_height).max(3.0 * row_height);
+        (270.0 * metrics.scale + dock_height_delta).max(3.0 * row_height);
 
     egui::ScrollArea::vertical()
         .auto_shrink(
@@ -9095,6 +9097,7 @@ fn sorted_playlist_policy_ids(
 fn draw_playlists_tab(
     ui: &mut egui::Ui,
     metrics: EditorMetrics,
+    dock_height_delta: f32,
     policy_rows: &[PolicyDisplayRow],
     selected_policy_row: &mut Option<PolicyRowReference>,
     selected_playlist_id: &mut Option<i64>,
@@ -9158,7 +9161,8 @@ fn draw_playlists_tab(
     }
 
     let available_width = ui.available_width();
-    let available_height = EDIT_TABBED_CONTENT_HEIGHT * metrics.scale;
+    let available_height =
+        (EDIT_TABBED_CONTENT_HEIGHT * metrics.scale + dock_height_delta).max(160.0 * metrics.scale);
     let separator_allowance = 18.0 * metrics.scale;
     let master_width = (available_width * 0.30)
         .clamp(150.0 * metrics.scale, 220.0 * metrics.scale);
@@ -9181,6 +9185,7 @@ fn draw_playlists_tab(
                     ui.label(crate::manage_localization::runtime_text("editor.no_playlists_have_been_created"));
                 } else {
                     egui::ScrollArea::vertical()
+                        .max_height(ui.available_height())
                         .id_source("playlist_master_scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
@@ -9389,6 +9394,7 @@ fn draw_playlists_tab(
                                 .max(150.0 * metrics.scale);
 
                         egui::ScrollArea::vertical()
+                            .max_height(list_height)
                             .id_source("playlist_detail_scroll")
                             .auto_shrink([false, false])
                             .show(ui, |ui| {

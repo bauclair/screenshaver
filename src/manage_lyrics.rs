@@ -46,6 +46,10 @@ pub struct LyricsState {
 /// Metadata for the Windowshader native title; published by the MPRIS worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LyricsTrackMetadata {
+    pub art_url: Option<String>,
+    pub media_url: Option<String>,
+    pub album: String,
+    pub duration_ms: u64,
     pub artist: String,
     pub title: String,
     pub playing: bool,
@@ -101,7 +105,13 @@ impl WindowTitleMusicMonitor {
                                         .unwrap_or("").to_string();
                                     let title = metadata.title().unwrap_or("").to_string();
                                     if let Ok(mut snapshot) = worker_state.lock() {
-                                        *snapshot = Some(LyricsTrackMetadata { artist, title, playing });
+                                        *snapshot = Some(LyricsTrackMetadata {
+                                            artist, title, playing,
+                                            art_url: metadata.art_url().filter(|url| !url.trim().is_empty()).map(str::to_owned),
+                                            media_url: None,
+                                            album: metadata.album_name().unwrap_or("").to_owned(),
+                                            duration_ms: metadata.length().map_or(0, |value| value.as_millis() as u64),
+                                        });
                                     }
                                 }
                             }
@@ -352,6 +362,8 @@ struct TrackIdentity {
 
 #[derive(Debug, Clone)]
 struct TrackInformation {
+    art_url: Option<String>,
+    media_url: Option<String>,
     identity: TrackIdentity,
     duration: Duration,
 }
@@ -660,6 +672,14 @@ fn run_worker(
             {
                 match read_track_information(player, Some(track)) {
                     Ok(observed_track) => {
+                        if observed_track.identity == track.identity
+                            && (observed_track.art_url != track.art_url || observed_track.media_url != track.media_url)
+                        {
+                            track.art_url = observed_track.art_url.clone();
+                            track.media_url = observed_track.media_url.clone();
+                            let playing = player.get_playback_status().ok() == Some(PlaybackStatus::Playing);
+                            set_track_metadata(&state, Some(track), playing);
+                        }
                         if observed_track.identity != track.identity {
                             log_information(&format!(
                                 "[LYRICS] Track change detected on '{}': '{}' by '{}'",
@@ -882,6 +902,10 @@ fn set_track_metadata(
 ) {
     if let Ok(mut snapshot) = state.lock() {
         snapshot.track_metadata = track.map(|track| LyricsTrackMetadata {
+            art_url: track.art_url.clone(),
+            media_url: track.media_url.clone(),
+            album: track.identity.album.clone(),
+            duration_ms: track.duration.as_millis() as u64,
             artist: track.identity.artist.clone(),
             title: track.identity.title.clone(),
             playing,
@@ -993,6 +1017,8 @@ fn read_track_information(
     };
 
     Ok(TrackInformation {
+        art_url: metadata.art_url().filter(|url| !url.trim().is_empty()).map(str::to_owned),
+        media_url: metadata.url().filter(|url| !url.trim().is_empty()).map(str::to_owned),
         identity: TrackIdentity {
             title,
             artist,

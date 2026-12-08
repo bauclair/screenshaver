@@ -150,12 +150,14 @@ pub(crate) fn install_windowshader_lyrics_interaction(
     navigation: Option<crate::manage_lyrics::LyricsNavigationHandle>,
     state: Option<crate::manage_lyrics::SharedLyricsState>,
 ) {
+    crate::windowshader_album_art::set_pointer(None);
     NATIVE_LYRICS_INTERACTION.with(|slot| {
         *slot.borrow_mut() = NativeLyricsInteraction { bounds: None, seek, navigation, state };
     });
 }
 #[cfg(feature = "libdecor-bridge")]
 pub(crate) fn clear_windowshader_lyrics_interaction() {
+    crate::windowshader_album_art::set_pointer(None);
     NATIVE_LYRICS_INTERACTION.with(|slot| {
         let mut state = slot.borrow_mut();
         state.bounds = None;
@@ -169,7 +171,12 @@ pub(crate) fn clear_windowshader_lyrics_interaction() {
 pub extern "C" fn screenshaver_libdecor_rust_lyrics_pointer(
     x: f64, y: f64, pressed: std::ffi::c_int,
 ) -> std::ffi::c_int {
+    if pressed == -1 {
+        crate::windowshader_album_art::set_pointer(None);
+        return 0;
+    }
     if !x.is_finite() || !y.is_finite() { return 0; }
+    crate::windowshader_album_art::set_pointer(Some((x, y)));
     NATIVE_LYRICS_INTERACTION.with(|slot| {
         let slot = slot.borrow();
         let Some((width, surface_height, panel_height, nav_width)) = slot.bounds else { return 0; };
@@ -251,6 +258,7 @@ mod rust_gl_diagnostic {
         audio_motion_effect: crate::render_audio_motion::AudioMotionEffect,
         audio_motion_state: crate::render_audio_motion::AudioMotionState,
         audio_last_update: Instant,
+        album_art: crate::windowshader_album_art::WindowAlbumArt,
         lyrics_overlay: Option<crate::display_overlay::OpenGlOverlay>,
         lyrics_overlay_state: Option<(crate::manage_lyrics::LyricsState, u32, u32)>,
     }
@@ -497,7 +505,7 @@ mod rust_gl_diagnostic {
                 animation_speed: native_selection.as_ref().map_or(1.0, |s| s.animation_speed),
                 time, resolution, mouse, frame,
                 draw_count: 0, last_dimensions: None, textures, postprocess, audio_demand, audio_bands,
-                audio_motion_effect, audio_motion_state: Default::default(), audio_last_update: Instant::now(), lyrics_overlay: None, lyrics_overlay_state: None,
+                audio_motion_effect, audio_motion_state: Default::default(), audio_last_update: Instant::now(), album_art: Default::default(), lyrics_overlay: None, lyrics_overlay_state: None,
             }));
             eprintln!("[LIBDECOR RENDERER] initialized via compile_shader::build_program");
             Ok(())
@@ -601,6 +609,8 @@ mod rust_gl_diagnostic {
             let lyrics = super::WINDOWSHADER_NATIVE_LYRICS.with(|slot| {
                 slot.borrow().as_ref().and_then(|shared| shared.lock().ok().map(|s| s.clone()))
             });
+            r.album_art.draw(lyrics.as_ref().and_then(|state| state.track_metadata.as_ref()),
+                width as u32, height as u32);
             if let Some(lyrics) = lyrics {
                 if lyrics.current.is_none() && lyrics.progress.is_none() {
                     r.lyrics_overlay.take();

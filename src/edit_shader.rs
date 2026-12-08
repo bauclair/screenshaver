@@ -1011,19 +1011,25 @@ impl Drop for ControlCenterStatusGuard {
     }
 }
 
-// Tray presentation has already been paused by the resident coordinator.
-// Do not acquire another pause transaction from inside Control Center.
 /// Open the Control Center directly in policy-management mode during normal
 /// startup, after shader reconciliation has found at least one policyless shader.
 pub fn run_startup_assignment_session(
     audio_bands: Option<crate::audio_backend::SharedAudioBands>,
 ) -> Result<(), String> {
-    run_empty_session_impl_with_assignments(audio_bands, true, true)
+    run_empty_session_impl(audio_bands, true)
 }
 
 pub fn run_empty_session_prepaused(
     audio_bands: Option<crate::audio_backend::SharedAudioBands>,
 ) -> Result<(), String> {
+    // The resident process may have started before new shaders were added.
+    // Standalone Effects Manager already reconciles in main before launching.
+    let refresh = crate::open_database::open()
+        .and_then(|mut connection| crate::reconcile_shaders::reconcile(&mut connection));
+    if let Err(error) = refresh {
+        log_warning(&format!("[POLICIES] Unable to refresh shaders before Effects Manager: {error}"));
+    }
+    // The tray coordinator already paused presentation.
     run_empty_session_impl(audio_bands, false)
 }
 
@@ -1036,14 +1042,6 @@ fn run_empty_session(
 fn run_empty_session_impl(
     audio_bands: Option<crate::audio_backend::SharedAudioBands>,
     acquire_presentation_pause: bool,
-) -> Result<(), String> {
-    run_empty_session_impl_with_assignments(audio_bands, acquire_presentation_pause, false)
-}
-
-fn run_empty_session_impl_with_assignments(
-    audio_bands: Option<crate::audio_backend::SharedAudioBands>,
-    acquire_presentation_pause: bool,
-    show_startup_assignments: bool,
 ) -> Result<(), String> {
     let _renderer_status_guard = ControlCenterStatusGuard::begin();
 
@@ -1188,10 +1186,14 @@ fn run_empty_session_impl_with_assignments(
         &policy_display_rows,
     );
 
-    if show_startup_assignments {
-        let rows = crate::assign_shader_policies::load_managed_assignments()?;
-        if rows.iter().any(|row| row.has_no_policies) {
+    match crate::assign_shader_policies::load_managed_assignments() {
+        Ok(rows) if rows.iter().any(|row| row.has_no_policies) => {
             edit_window.begin_manage_assignments(rows);
+        }
+        Ok(_) => {}
+        Err(error) => {
+            log_warning(&format!("[POLICIES] Unable to inspect startup assignments: {error}"));
+            edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error));
         }
     }
 
