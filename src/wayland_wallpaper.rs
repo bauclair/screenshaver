@@ -758,11 +758,7 @@ pub fn probe_capabilities(
 /// Windowshader requires xdg_wm_base, not the layer-shell protocol used by wallpapers.
 /// This probe uses the same compositor requirements as the windowed rendering path.
 pub(crate) fn probe_windowshader_capabilities() -> Result<WallpaperWaylandCapabilities, String> {
-    let (_connection, mut event_queue, mut state) = crate::wayland_windowshader::connect_and_bind_windowed()?;
-    // Output objects were bound during registry dispatch. Their current modes
-    // arrive on a subsequent roundtrip.
-    event_queue.roundtrip(&mut state)
-        .map_err(|error| format!("Unable to read Wayland output modes: {error}"))?;
+    let (_connection, _event_queue, state) = crate::wayland_windowshader::connect_and_bind_windowed()?;
     Ok(WallpaperWaylandCapabilities {
         compositor_version: state.compositor_version,
         layer_shell_version: state.layer_shell_version,
