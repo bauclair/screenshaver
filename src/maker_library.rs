@@ -9,6 +9,7 @@ impl Library {
  fn load()->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("fields/plasma_globe_discharge_field_2d.smmod", include_str!("../assets/maker/modules/fields/plasma_globe_discharge_field_2d.smmod")),
         ("materials/procedural_opal_flake_field_3d.smmod", include_str!("../assets/maker/modules/materials/procedural_opal_flake_field_3d.smmod")),
         ("fields/procedural_crack_front_field_2d.smmod", include_str!("../assets/maker/modules/fields/procedural_crack_front_field_2d.smmod")),
         ("geometry/soap_bubble_cluster_field_3d.smmod", include_str!("../assets/maker/modules/geometry/soap_bubble_cluster_field_3d.smmod")),

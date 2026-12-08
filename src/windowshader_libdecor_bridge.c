@@ -246,7 +246,7 @@ static void bridge_cursor_initialize(struct bridge_test_window *w) {
 }
 
 /* Stage 28C2: the callback is installed only for the native production session.
- * 1=left-button press, 0=pointer motion. Returns 0 when not handled. */
+ * 1=left-button press, 0=pointer motion, -1=pointer leave. Returns 0 when not handled. */
 void screenshaver_decor_bridge_set_lyrics_pointer_event(
     int (*callback)(double, double, int)) {
     bridge_lyrics_pointer_event = callback;
@@ -276,6 +276,7 @@ static void bridge_pointer_leave(void *data, struct wl_pointer *pointer,
     (void)pointer; (void)serial;
     if (surface == w->surface) {
         w->pointer_on_surface = 0;
+        if (bridge_lyrics_pointer_event) (void)bridge_lyrics_pointer_event(0.0, 0.0, -1);
         w->pointer_enter_serial = 0;
         w->pointer_cursor_kind = -1;
         if (w->diagnostic_mode)
@@ -352,6 +353,7 @@ static void bridge_seat_capabilities(void *data, struct wl_seat *seat, uint32_t 
         else wl_pointer_destroy(w->input_pointer);
         w->input_pointer = NULL;
         w->pointer_on_surface = 0;
+        if (bridge_lyrics_pointer_event) (void)bridge_lyrics_pointer_event(0.0, 0.0, -1);
         fprintf(stderr, "[LIBDECOR POINTER] capability removed\n");
     }
 }

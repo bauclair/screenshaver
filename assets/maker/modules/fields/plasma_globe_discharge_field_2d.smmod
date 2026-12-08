@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.plasma_globe_discharge_field_2d",
+  "name": "Plasma Globe Discharge Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#825CA6",
+  "terminal": false,
+  "description": "Projects animated discharges from a central electrode onto a spherical globe.",
+  "uses": "Connect Plasma Color to Output Color for a basic globe. Use Core Mask and Halo Intensity for custom shading.",
+  "notes": "Discharge Count controls the main channels. Branch Reach controls the small offshoots. Match Center and Globe Radius when adding glass shading.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "core",
+      "name": "Core Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "halo",
+      "name": "Halo Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "color",
+      "name": "Plasma Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Globe Radius",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.05,
+      "max": 2
+    },
+    {
+      "id": "count",
+      "name": "Discharge Count",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "roughness",
+      "name": "Channel Roughness",
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "branch_reach",
+      "name": "Branch Reach",
+      "type": "float",
+      "default": 0.13,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "core_width",
+      "name": "Core Width",
+      "type": "float",
+      "default": 0.009,
+      "min": 0.001,
+      "max": 0.035
+    },
+    {
+      "id": "halo_width",
+      "name": "Halo Width",
+      "type": "float",
+      "default": 0.043,
+      "min": 0.005,
+      "max": 0.15
+    },
+    {
+      "id": "speed",
+      "name": "Motion Speed",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "plasma_color",
+      "name": "Plasma Color",
+      "type": "color3",
+      "default": [
+        0.55,
+        0.24,
+        1.0
+      ]
+    }
+  ],
+  "helpers": "struct MakerPlasmaGlobe { float core; float halo; vec3 color; };\n\nfloat maker_plasma_band(float distance_to_center, float width) {\n    float x = distance_to_center / width;\n    return exp(-x * x);\n}\n\nfloat maker_plasma_angle_gap(float delta) {\n    return abs(fract(delta / 6.2831853 + 0.5) - 0.5) * 6.2831853;\n}\n\nMakerPlasmaGlobe maker_plasma_globe(vec2 position, vec2 center, float clock, float radius,\n                                   float channels, float roughness, float branch_reach,\n                                   float core_width, float halo_width, float speed, vec3 tint) {\n    vec2 p = (position - center) / max(radius, 0.05);\n    float r = length(p);\n    if (isnan(r) || isinf(r) || r >= 1.0 || isnan(clock) || isinf(clock)) {\n        return MakerPlasmaGlobe(0.0, 0.0, vec3(0.0));\n    }\n\n    const float electrode = 0.153;\n    const float wall = 0.972;\n    float angle = atan(p.y, p.x + 1e-8);\n    float time = clamp(clock, -1e6, 1e6) * speed;\n    int count = int(clamp(floor(channels + 0.5), 1.0, 16.0));\n    float s = clamp((r - electrode) / (wall - electrode), 0.0, 1.0);\n    float body = smoothstep(electrode - 0.012, electrode + 0.014, r)\n               * (1.0 - smoothstep(wall, 0.992, r));\n    float aa = min(fwidth(r) * 0.55, 0.02);\n    float width = max(core_width, aa);\n    float arch = 4.0 * s * (1.0 - s);\n    float core = 0.0;\n    float gas = 0.0;\n    float impact = 0.0;\n    float impact_core = 0.0;\n\n    for (int i = 0; i < count; ++i) {\n        float seed = float(i) * 2.3999632;\n        float terminal = seed + time * 0.23 + 0.32 * sin(time * 0.83 + 1.79 * seed);\n        float twist = roughness * ((1.0 - s) * 3.1 * sin(seed * 1.4 - time * 0.37)\n                    + arch * (2.15 * sin(8.8 * s + seed - time * 1.2)\n                             + 0.66 * sin(19.1 * s - seed + time * 1.8)));\n        float pulse = 0.72 + 0.20 * sin(14.0 * s - 2.9 * time + seed)\n                           + 0.08 * sin(29.0 * s + 3.1 * time + seed);\n        float strand_width = width * mix(1.25, 0.58, s) * mix(0.75, 1.2, pulse);\n        float distance_to_strand = r * maker_plasma_angle_gap(angle - terminal - twist);\n        core = max(core, pulse * maker_plasma_band(distance_to_strand, strand_width));\n        gas += pulse * maker_plasma_band(distance_to_strand, max(strand_width * 2.1, halo_width * 0.67));\n\n        // A thin offshoot separates from the same channel and reaches its own point on the glass.\n        float branch_start = 0.47 + 0.19 * sin(seed * 2.7);\n        float b = clamp((s - branch_start) / (1.0 - branch_start), 0.0, 1.0);\n        float split = branch_reach * (0.62 + 0.38 * sin(seed + time * 0.6));\n        split *= mod(float(i), 2.0) < 0.5 ? -1.0 : 1.0;\n        float branch = smoothstep(0.0, 0.2, b) * smoothstep(0.0, 0.07, branch_reach);\n        float separation = split * (b + 0.48 * sin(3.14159265 * b) * sin(8.0 * b + seed + time));\n        float branch_distance = r * maker_plasma_angle_gap(angle - terminal - twist - separation);\n        core = max(core, 0.62 * branch * pulse * maker_plasma_band(branch_distance, strand_width * 0.69));\n        gas += 0.39 * branch * maker_plasma_band(branch_distance, max(strand_width, halo_width * 0.48));\n\n        // Each wall contact spreads sideways into a fan of luminous gas.\n        float breathing = 0.72 + 0.28 * sin(seed * 2.6 + time * 2.3);\n        float gap = maker_plasma_angle_gap(angle - terminal);\n        float inward = max(0.0, wall - r);\n        float spread = 0.035 + 0.088 * exp(-inward * 14.0);\n        float wisps = 0.70 + 0.30 * sin(63.0 * maker_plasma_angle_gap(angle - terminal) + 53.0 * inward + seed + time);\n        float contact = maker_plasma_band(r - wall, 0.029) * maker_plasma_band(gap, spread);\n        impact += breathing * (contact + 0.46 * exp(-inward * 16.0) * maker_plasma_band(gap, spread * 0.84) * wisps);\n        impact_core = max(impact_core, breathing * maker_plasma_band(r - wall, 0.019)\n                                                   * maker_plasma_band(gap, 0.014));\n        float split_gap = maker_plasma_angle_gap(angle - terminal - split);\n        impact += 0.48 * branch * breathing * maker_plasma_band(r - wall, 0.037)\n                                            * maker_plasma_band(split_gap, spread * 0.67);\n    }\n\n    float glass_edge = 1.0 - smoothstep(0.993, 1.0, r);\n    float filaments = core * body;\n    gas = (1.0 - exp(-gas * 0.64)) * body;\n    impact = (1.0 - exp(-impact * 1.12)) * glass_edge;\n    impact_core *= glass_edge;\n    float rim = maker_plasma_band(r - 0.988, 0.009) * glass_edge;\n    float glass_light = 0.22 + 0.78 * pow(0.5 + 0.5 * cos(angle - 2.05), 4.0);\n\n    vec2 ball = p / electrode;\n    float face = 1.0 - smoothstep(electrode - 0.009, electrode + 0.005, r);\n    float z = sqrt(max(0.0, 1.0 - dot(ball, ball)));\n    float diffuse = max(0.0, dot(vec3(ball, z), vec3(-0.44, 0.59, 0.68)));\n    float specular = pow(max(0.0, dot(vec3(ball, z), vec3(-0.28, 0.42, 0.86))), 20.0);\n    float marbling = 0.84 + 0.16 * sin(ball.x * 11.0 + ball.y * 9.0 + sin(ball.y * 15.0));\n    float collar = maker_plasma_band(r - electrode, 0.039);\n    float ball_rim = maker_plasma_band(r - electrode, 0.009);\n\n    vec3 gas_tint = tint;\n    // Violet shifts toward magenta at the brighter electrode and wall contacts.\n    vec3 hot_tint = clamp(tint * vec3(1.65, 0.55, 0.78) + vec3(0.14, 0.01, 0.03) * tint.b, 0.0, 1.0);\n    vec3 color = gas * 0.83 * gas_tint + filaments * mix(gas_tint, vec3(1.0), 0.52);\n    color += hot_tint * (impact * 1.08 + collar * 0.27)\n           + mix(hot_tint, vec3(1.0), 0.38) * impact_core * 0.56;\n    color += gas_tint * (0.30 * rim * glass_light + 0.04 * pow(r, 5.0))\n           + hot_tint * ball_rim * 0.50;\n    color += face * (hot_tint * (0.18 + 0.55 * diffuse) * marbling\n                    + mix(hot_tint, vec3(1.0), 0.52) * specular * 0.54);\n\n    float mask = max(max(filaments, 0.8 * face), impact_core);\n    float halo = clamp(gas + 0.7 * impact + 0.32 * collar + 0.19 * rim * glass_light, 0.0, 1.0);\n    return MakerPlasmaGlobe(mask, halo, clamp(color * glass_edge, 0.0, 1.0));\n}",
+  "glsl_outputs": {
+    "core": "maker_plasma_globe({position},{center},u_time,{radius},{count},{roughness},{branch_reach},{core_width},{halo_width},{speed},{plasma_color}).core",
+    "halo": "maker_plasma_globe({position},{center},u_time,{radius},{count},{roughness},{branch_reach},{core_width},{halo_width},{speed},{plasma_color}).halo",
+    "color": "maker_plasma_globe({position},{center},u_time,{radius},{count},{roughness},{branch_reach},{core_width},{halo_width},{speed},{plasma_color}).color"
+  }
+}

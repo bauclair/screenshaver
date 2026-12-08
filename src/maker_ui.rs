@@ -325,13 +325,17 @@ pub struct CandidateJob {
     pub source_revision: u64,
     pub connection_candidate: bool,
 }
-fn roll_library_random_count(available: usize, previous: usize) -> usize {
-    if available == 0 {
+const MIN_RANDOM_MODULES: usize = 25;
+
+fn roll_library_random_count(maximum: usize, previous: usize) -> usize {
+    if maximum < MIN_RANDOM_MODULES {
         return 0;
     }
-    let skip_previous = available > 1 && (1..=available).contains(&previous);
-    let choices = available - usize::from(skip_previous);
-    let mut count = 1 + (RandomState::new().hash_one("maker_bulk_count") % choices as u64) as usize;
+    let skip_previous = maximum > MIN_RANDOM_MODULES
+        && (MIN_RANDOM_MODULES..=maximum).contains(&previous);
+    let choices = maximum - MIN_RANDOM_MODULES + 1 - usize::from(skip_previous);
+    let mut count = MIN_RANDOM_MODULES
+        + (RandomState::new().hash_one("maker_bulk_count") % choices as u64) as usize;
     if skip_previous && count >= previous {
         count += 1;
     }
@@ -462,6 +466,7 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
 // Relative units only: no claim of a hardware-independent execution bound.
 fn safety_profile(id:&str)->Option<(u64,u64)> {
     Some(match id {
+        "screenshaver.fields.plasma_globe_discharge_field_2d" => (24576, 1),
         "screenshaver.materials.procedural_opal_flake_field_3d" => (1024, 1),
         "screenshaver.fields.procedural_crack_front_field_2d" => (4096, 1),
         "screenshaver.geometry.soap_bubble_cluster_field_3d" => (2048, 1),
@@ -2811,7 +2816,7 @@ impl MakerUi {
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_add_random:false,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -3505,6 +3510,9 @@ impl MakerUi {
                     else{ui.label(status.as_str());}
                 });
             });
+            let library = maker_library::get();
+            let library_module_count = library.modules.values().filter(|module| !module.terminal).count();
+            let random_cap = library_module_count.saturating_mul(3) / 10;
             let mut available_bulk_modules = 0;
             egui::SidePanel::left("maker_library")
                 .resizable(false)
@@ -3516,10 +3524,9 @@ impl MakerUi {
                 ui.label(egui::RichText::new(maker_text("maker.module_library", "Module Library")).heading());
                 ui.separator();
                 ui.horizontal(|ui|{
-                    ui.small(maker_text("maker.interface4.19", "Modules: {0}").replace("{0}", &(maker_library::get().modules.values().filter(|m| !m.terminal).count()).to_string()));
+                    ui.small(maker_text("maker.interface4.19", "Modules: {0}").replace("{0}", &library_module_count.to_string()));
                 });
                 // Both bulk actions use the same pool of missing modules.
-                let library = maker_library::get();
                 let represented: std::collections::HashSet<_> = graph.nodes.iter()
                     .map(|node| node.module_id.as_str()).collect();
                 let mut modules: Vec<_> = library.modules.values()
@@ -3528,11 +3535,13 @@ impl MakerUi {
                     .map(|module| module.id.as_str())
                     .collect();
                 available_bulk_modules = modules.len();
+                let random_maximum = random_cap.min(available_bulk_modules);
                 if *library_next_random_count == 0 {
-                    *library_next_random_count = roll_library_random_count(available_bulk_modules, *library_next_random_count);
+                    *library_next_random_count = roll_library_random_count(random_maximum, 0);
                 }
                 let can_add_modules = available_bulk_modules > 0
-                    && (!*library_add_random || *library_next_random_count <= available_bulk_modules);
+                    && (!*library_add_random
+                        || (MIN_RANDOM_MODULES..=random_maximum).contains(library_next_random_count));
                 let add = ui.horizontal(|ui| {
                     let add = ui.add_enabled(can_add_modules, egui::Button::new(
                         maker_text("maker.library.add.button", "+ Add")))
@@ -4003,6 +4012,7 @@ impl MakerUi {
                         }
                     });
                     ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
+                        let random_maximum = random_cap.min(available_bulk_modules);
                         for (label, action, enabled) in [
                             (edit_history.label(false), "undo_edit", !edit_history.undo.is_empty()),
                             (edit_history.label(true), "redo_edit", !edit_history.redo.is_empty()),
@@ -4011,7 +4021,9 @@ impl MakerUi {
                             (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
                             (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
                             (maker_text("maker.library.add.reset_random", "Reset Random Modules"), "reset_random_modules",
-                                available_bulk_modules > 1 || (available_bulk_modules == 1 && *library_next_random_count != 1)),
+                                random_maximum >= MIN_RANDOM_MODULES
+                                    && (random_maximum > MIN_RANDOM_MODULES
+                                        || *library_next_random_count != MIN_RANDOM_MODULES)),
                         ] {
                             let shortcut = match action {
                                 "undo_edit" => "Ctrl+Z",
@@ -4255,9 +4267,9 @@ impl MakerUi {
                     Some("zoom_in") => *pending_zoom = Some((*canvas_zoom * 1.2, None)),
                     Some("zoom_out") => *pending_zoom = Some((*canvas_zoom / 1.2, None)),
                     Some("zoom_reset") => *pending_zoom = Some((1.0, None)),
-                    Some("reset_random_modules") if available_bulk_modules > 0 => {
+                    Some("reset_random_modules") if random_cap.min(available_bulk_modules) >= MIN_RANDOM_MODULES => {
                         *library_next_random_count = roll_library_random_count(
-                            available_bulk_modules, *library_next_random_count);
+                            random_cap.min(available_bulk_modules), *library_next_random_count);
                         ctx.request_repaint();
                     }
                     Some("undo_edit" | "redo_edit") => {
@@ -6307,6 +6319,8 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
+            "screenshaver.fields.plasma_globe_discharge_field_2d" => "maker.fields.plasma_globe_discharge_field_2d",
+            "screenshaver.coordinates.iterative_inversion_fold_3d" => "maker.coordinates.iterative_inversion_fold_3d",
             "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d" => "maker.coordinates.multiscale_cyclic_vector_warp_3d",
             "screenshaver.materials.procedural_opal_flake_field_3d" => "maker.materials.procedural_opal_flake_field_3d",
             "screenshaver.fields.procedural_crack_front_field_2d" => "maker.fields.procedural_crack_front_field_2d",

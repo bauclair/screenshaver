@@ -107,6 +107,7 @@ mod manage_wallpaper_runtime;
 mod manage_wallpaper_ownership;
 mod manage_windowshader_runtime;
 mod manage_lyrics;
+mod windowshader_album_art;
 mod notify_wallpaper;
 mod render_wallpaper;
 mod wayland_wallpaper;

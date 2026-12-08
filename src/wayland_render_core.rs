@@ -1906,6 +1906,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
     let mut renderer_status_panels:
         HashMap<u32, crate::display_overlay::RendererStatusPanel> = HashMap::new();
 
+    let mut album_art = crate::windowshader_album_art::WindowAlbumArt::default();
     let mut lyrics_overlays:
         HashMap<u32, crate::display_overlay::OpenGlOverlay> =
             HashMap::new();
@@ -2650,6 +2651,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                     &mut renderer_status_panels,
                     &mut lyrics_overlays,
                     &mut lyrics_overlay_states,
+                    &mut album_art,
                 )?;
 
                 // The Windowshader controller owns callback registration and
@@ -2879,6 +2881,7 @@ fn compose_target_frame_overlays(
     renderer_status_panels: &mut HashMap<u32, crate::display_overlay::RendererStatusPanel>,
     lyrics_overlays: &mut HashMap<u32, crate::display_overlay::OpenGlOverlay>,
     lyrics_overlay_states: &mut HashMap<u32, (crate::manage_lyrics::LyricsState, u32, u32, u32, u32)>,
+    album_art: &mut crate::windowshader_album_art::WindowAlbumArt,
 ) {
     // Diagnostic only: compose after post-processing, before EGL windowshader presentation.
     let status_text = crate::renderer_status::enabled()
@@ -2911,6 +2914,7 @@ fn compose_target_frame_overlays(
         publish_windowshader_lyrics_bounds(None);
         publish_windowshader_lyrics_seekable(false);
         publish_windowshader_lyrics_navigation(false, false);
+        album_art.draw(lyrics_state.track_metadata.as_ref(), target_width, target_height);
         if lyrics_state.current.is_none() && lyrics_state.progress.is_none() {
             lyrics_overlays.remove(
                 &registry_name
@@ -3033,6 +3037,7 @@ fn execute_target_gpu_frame(
     renderer_status_panels: &mut HashMap<u32, crate::display_overlay::RendererStatusPanel>,
     lyrics_overlays: &mut HashMap<u32, crate::display_overlay::OpenGlOverlay>,
     lyrics_overlay_states: &mut HashMap<u32, (crate::manage_lyrics::LyricsState, u32, u32, u32, u32)>,
+    album_art: &mut crate::windowshader_album_art::WindowAlbumArt,
 ) -> Result<(), String> {
     let (target_width, target_height) = execute_bound_target_scene(
         display,
@@ -3053,6 +3058,7 @@ fn execute_target_gpu_frame(
         renderer_status_panels,
         lyrics_overlays,
         lyrics_overlay_states,
+        album_art,
     );
     Ok(())
 }

@@ -104,15 +104,22 @@ impl Adaptive {
         Ok(())
     }
 }
-pub struct Preview { adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, fbo:u32, tex:u32, size:(i32,i32), fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool }
+#[derive(Default)]
+struct LiveFrame {
+    fbo: u32,
+    texture: u32,
+    size: (i32, i32),
+}
+
+pub struct Preview { adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool }
 impl Preview {
-    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,fbo:0,tex:0,size:(0,0),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false})}}
+    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false})}}
     fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32){
         // Exact render identity, independent of project-local revision counters and layout.
         let key=(identity(graph),w,h);
         if self.revision.as_ref()==Some(&key){return}
         self.revision=Some(key);
-        self.ready=false;self.admitted=false;
+        self.admitted=false;
         let result=(||->Result<(),String>{
             let limit=self.adaptive.as_ref().map_or(INITIAL_WORK,|a|a.limit);
             crate::maker_ui::rendering_admission_with_limit(graph,w,h,limit)?;
@@ -133,7 +140,7 @@ impl Preview {
         })();
         match result{Ok(())=>{self.admitted=true;self.error=None;self.first_draw=true},Err(e)=>{
             if self.error.as_deref()!=Some(e.as_str()){crate::maker::operational_log(format_args!("[MAKER SAFETY] preview deferred: {e}"));}
-            self.error=Some(e)
+            self.ready=false;self.error=Some(e)
         }}
     }
     // Poll first, even after presentation stalls. Never infer GPU execution time
@@ -164,18 +171,33 @@ impl Preview {
             trace::mark("live query result begin",false);
             let mut ns=0u64;gl::GetQueryObjectui64v(self.query,gl::QUERY_RESULT,&mut ns);
             trace::mark("live query result returned",false);
-            gl::DeleteSync(self.fence);self.fence=std::ptr::null();self.ready=true;self.poll_started=None;
+            gl::DeleteSync(self.fence);self.fence=std::ptr::null();self.poll_started=None;
             let ms=ns as f64/1_000_000.0;
             trace::mark(&format!("live completion gpu_ms={ms:.3}"),self.first_pending);
             if ms>250.0{self.suspend(&runtime_text_with_params("maker.preview.status.measured_draw_limit", &[("ms", &format!("{ms:.2}"))]));return}
             if let Some(a)=self.adaptive.as_mut(){
                 if let Err(e)=a.observe(ms){self.suspend(&e);return}
             }
+            std::mem::swap(&mut self.draw_frame, &mut self.completed_frame);
+            self.ready = true;
             self.samples+=1;self.max_gpu_ms=self.max_gpu_ms.max(ms);
             if self.first_pending{crate::maker::operational_log(format_args!("[MAKER GPU] initial frame completed gpu_ms={ms:.3} observed_latency_ms={:.1}",self.submitted.elapsed().as_secs_f64()*1000.0));self.first_pending=false;}
             if self.stats_at.elapsed().as_secs()>=10{crate::maker::operational_log(format_args!("[MAKER GPU] completed_frames={} max_gpu_ms={:.3} interval_ms={:.1}",self.samples,self.max_gpu_ms,now.duration_since(self.stats_at).as_secs_f64()*1000.0));self.stats_at=now;self.samples=0;self.max_gpu_ms=0.0;}
         }
     }
+    fn present_completed_frame(&self, x: i32, y: i32, width: i32, height: i32) {
+        if !self.ready || !self.admitted {
+            return;
+        }
+        let frame = &self.completed_frame;
+        unsafe {
+            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, frame.fbo);
+            gl::BlitFramebuffer(0, 0, frame.size.0, frame.size.1, x, y,
+                                x + width, y + height, gl::COLOR_BUFFER_BIT, gl::LINEAR);
+            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, 0);
+        }
+    }
+
     pub fn render(&mut self,w:i32,h:i32,scale:f32,rect:egui::Rect,t:f32,graph:&Graph){
         unsafe{
             gl::Viewport(0,0,w,h);gl::Disable(gl::SCISSOR_TEST);gl::Disable(gl::DEPTH_TEST);
@@ -190,20 +212,11 @@ impl Preview {
             let pw=pw.min(w-x);let ph=ph.min(h-y);
             if pw<=0 || ph<=0{return}
             if self.suspended{return}
-            if !self.fence.is_null(){return}
-            // Adapt only after the previous draw completes and the deadline expires.
-
-            // Coalesce edits: only inspect/admit the latest graph when a draw
-            // is eligible. Neither graph activation nor framebuffer readiness
-            // may reset the submission deadline. Present the last completed
-            // image during the short cooldown without executing its shader.
-            if self.next_submission.is_some_and(|deadline|Instant::now()<deadline){
-                if self.ready && self.admitted && self.size.0>0 && self.size.1>0{
-                    gl::BindFramebuffer(gl::READ_FRAMEBUFFER,self.fbo);
-                    gl::BlitFramebuffer(0,0,self.size.0,self.size.1,x,y,x+pw,y+ph,gl::COLOR_BUFFER_BIT,gl::LINEAR);
-                    gl::BindFramebuffer(gl::READ_FRAMEBUFFER,0);
-                }
-                return
+            // A slow draw or its cooldown must not present a cleared preview.
+            // The completed texture remains separate from the in-flight draw.
+            if !self.fence.is_null() || self.next_submission.is_some_and(|deadline| Instant::now() < deadline) {
+                self.present_completed_frame(x, y, pw, ph);
+                return;
             }
             let key=identity(graph);
             if let Some(a)=self.adaptive.as_mut().filter(|a|a.key==key && a.target!=(pw,ph)) {
@@ -236,25 +249,26 @@ impl Preview {
             if self.first_draw {
                 trace::snapshot_best_effort(graph,&self.source,rw,rh,t,self.adaptive.as_ref().map_or(0,|a|a.work));
             }
-            if self.size!=(rw,rh){
+            self.present_completed_frame(x, y, pw, ph);
+            if self.draw_frame.size != (rw, rh) {
                 trace::mark(&format!("live framebuffer begin {rw}x{rh}"),true);
-                self.ready=false;
-                if self.fbo==0{gl::GenFramebuffers(1,&mut self.fbo);gl::GenTextures(1,&mut self.tex);}
-                gl::BindTexture(gl::TEXTURE_2D,self.tex);
+                let frame = &mut self.draw_frame;
+                if frame.fbo == 0 {
+                    gl::GenFramebuffers(1, &mut frame.fbo);
+                    gl::GenTextures(1, &mut frame.texture);
+                }
+                gl::BindTexture(gl::TEXTURE_2D, frame.texture);
                 gl::TexParameteri(gl::TEXTURE_2D,gl::TEXTURE_MIN_FILTER,gl::LINEAR as i32);
                 gl::TexParameteri(gl::TEXTURE_2D,gl::TEXTURE_MAG_FILTER,gl::LINEAR as i32);
                 gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,rw,rh,0,gl::RGBA,gl::UNSIGNED_BYTE,std::ptr::null());
-                gl::BindFramebuffer(gl::FRAMEBUFFER,self.fbo);
-                gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,self.tex,0);
-                let ok=gl::CheckFramebufferStatus(gl::FRAMEBUFFER)==gl::FRAMEBUFFER_COMPLETE;
+                gl::BindFramebuffer(gl::FRAMEBUFFER, frame.fbo);
+                gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,frame.texture,0);
+                let ok = frame.fbo != 0 && frame.texture != 0
+                    && gl::CheckFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
                 gl::BindFramebuffer(gl::FRAMEBUFFER,0);gl::BindTexture(gl::TEXTURE_2D,0);
                 if !ok{self.suspend(&runtime_text("maker.preview.status.framebuffer"));return}
-                self.size=(rw,rh);trace::mark("live framebuffer end",true);
-            }
-            if self.ready{
-                gl::BindFramebuffer(gl::READ_FRAMEBUFFER,self.fbo);
-                gl::BlitFramebuffer(0,0,rw,rh,x,y,x+pw,y+ph,gl::COLOR_BUFFER_BIT,gl::LINEAR);
-                gl::BindFramebuffer(gl::READ_FRAMEBUFFER,0);
+                frame.size = (rw, rh);
+                trace::mark("live framebuffer end",true);
             }
             if self.query==0{
                 if !gl::GenQueries::is_loaded() || !gl::BeginQuery::is_loaded() || !gl::EndQuery::is_loaded() || !gl::GetQueryObjectiv::is_loaded() || !gl::GetQueryObjectui64v::is_loaded() || !gl::DeleteQueries::is_loaded(){self.suspend(&runtime_text("maker.preview.status.timers_unavailable"));return}
@@ -265,7 +279,7 @@ impl Preview {
                 if let Err(e)=crate::maker::record_activation("live","before-first-draw",graph,&self.source,rw,rh,t){self.suspend(&e);return}
                 self.first_draw=false;self.first_pending=true;
             }
-            gl::BindFramebuffer(gl::FRAMEBUFFER,self.fbo);
+            gl::BindFramebuffer(gl::FRAMEBUFFER,self.draw_frame.fbo);
             gl::Viewport(0,0,rw,rh);
             gl::UseProgram(self.program);
             uniform_1f(self.program,"u_time",t);uniform_2f(self.program,"u_resolution",rw as f32,rh as f32);
@@ -305,11 +319,11 @@ impl Preview {
     }
     pub fn resolution_warning(&self)->Option<String>{
         let a=self.adaptive.as_ref()?;
-        if self.suspended || !self.admitted || self.size.0<=0 || self.size.1<=0 || self.size==a.target{return None}
-        let reason=if self.size==a.hardware && a.hardware!=a.target {runtime_text("maker.preview.status.hardware_limit")}else if a.reduced {runtime_text("maker.preview.status.performance")}else if !native_preview_enabled(){runtime_text("maker.preview.status.work_budget")}else{runtime_text("maker.preview.status.recovery")};
+        if self.suspended || !self.admitted || self.completed_frame.size.0<=0 || self.completed_frame.size.1<=0 || self.completed_frame.size==a.target{return None}
+        let reason=if self.completed_frame.size==a.hardware && a.hardware!=a.target {runtime_text("maker.preview.status.hardware_limit")}else if a.reduced {runtime_text("maker.preview.status.performance")}else if !native_preview_enabled(){runtime_text("maker.preview.status.work_budget")}else{runtime_text("maker.preview.status.recovery")};
         Some(runtime_text_with_params("maker.preview.status.resolution", &[
-            ("width", &self.size.0.to_string()),
-            ("height", &self.size.1.to_string()),
+            ("width", &self.completed_frame.size.0.to_string()),
+            ("height", &self.completed_frame.size.1.to_string()),
             ("target_width", &a.target.0.to_string()),
             ("target_height", &a.target.1.to_string()),
             ("reason", &reason),
@@ -534,7 +548,18 @@ impl Preview {
         lines.push(CandidateAnalysisLine::new("maker.analysis.next_steps", &[]));
         lines
     }
-    pub fn destroy(&mut self){unsafe{if self.query!=0{gl::DeleteQueries(1,&self.query);}if !self.fence.is_null(){gl::DeleteSync(self.fence);}gl::DeleteFramebuffers(1,&self.fbo);gl::DeleteTextures(1,&self.tex);gl::DeleteVertexArrays(1,&self.vao);if self.program!=0{gl::DeleteProgram(self.program)}}}
+    pub fn destroy(&mut self) {
+        unsafe {
+            if self.query != 0 { gl::DeleteQueries(1, &self.query); }
+            if !self.fence.is_null() { gl::DeleteSync(self.fence); }
+            for frame in [&self.draw_frame, &self.completed_frame] {
+                gl::DeleteFramebuffers(1, &frame.fbo);
+                gl::DeleteTextures(1, &frame.texture);
+            }
+            gl::DeleteVertexArrays(1, &self.vao);
+            if self.program != 0 { gl::DeleteProgram(self.program); }
+        }
+    }
 }
 unsafe fn location(p:u32,n:&str)->i32{unsafe{gl::GetUniformLocation(p,CString::new(n).unwrap().as_ptr())}}
 fn uniform_1f(p:u32,n:&str,x:f32){unsafe{gl::Uniform1f(location(p,n),x)}}
