@@ -769,7 +769,13 @@ fn run_window_loop(
     let mut status_heartbeat = Instant::now() - Duration::from_secs(2);
     let mut status_panel = crate::display_overlay::RendererStatusPanel::new();
     crate::windowshader_album_art::set_pointer(None);
-    let mut album_art = crate::windowshader_album_art::WindowAlbumArt::default();
+    let screen = unsafe { xlib::XDefaultScreen(display) };
+    let display_short_edge = unsafe {
+        xlib::XDisplayWidth(display, screen)
+            .min(xlib::XDisplayHeight(display, screen))
+            .max(0) as u32
+    };
+    let mut album_art = crate::windowshader_album_art::WindowAlbumArt::for_x11_display(display_short_edge);
 
 
     let title_monitor = if runtime.lyrics_state.is_none() {
