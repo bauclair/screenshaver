@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.parametric_bridge_tube_field_3d",
+  "name": "Parametric Bridge Tube Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "A rounded tube along a cubic curve between two endpoints.",
+  "uses": "Use Distance for geometry and Path Fraction to animate color or emission along the tube.",
+  "notes": "The curve uses 16 straight segments. Path Fraction measures cumulative segment length from the start.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "start_point",
+      "name": "Start Point",
+      "type": "vec3",
+      "default": "vec3(-0.8,-0.35,0.0)"
+    },
+    {
+      "id": "end_point",
+      "name": "End Point",
+      "type": "vec3",
+      "default": "vec3(0.8,0.35,0.0)"
+    },
+    {
+      "id": "bend_offset",
+      "name": "Bend Offset",
+      "type": "vec3",
+      "default": "vec3(0.0,0.6,0.25)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "path_fraction",
+      "name": "Path Fraction",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "tube_radius",
+      "name": "Tube Radius",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.001,
+      "max": 1.0
+    }
+  ],
+  "helpers": "struct MakerBridgeTubeResult { float distance; float path_fraction; };\n\nMakerBridgeTubeResult maker_parametric_bridge_tube(vec3 position, vec3 startPoint, vec3 endPoint, vec3 bend, float radius) {\n    vec3 firstControl = mix(startPoint, endPoint, 1.0 / 3.0) + bend;\n    vec3 secondControl = mix(startPoint, endPoint, 2.0 / 3.0) - bend;\n    vec3 previous = startPoint;\n    float bestSquared = dot(position - startPoint, position - startPoint);\n    float nearestLength = 0.0;\n    float totalLength = 0.0;\n\n    for (int segment = 1; segment <= 16; ++segment) {\n        float t = float(segment) / 16.0;\n        float s = 1.0 - t;\n        vec3 point = s*s*s*startPoint + 3.0*s*s*t*firstControl\n                   + 3.0*s*t*t*secondControl + t*t*t*endPoint;\n        vec3 edge = point - previous;\n        vec3 relative = position - previous;\n        float edgeSquared = dot(edge, edge);\n        float edgeLength = sqrt(edgeSquared);\n        float projection = clamp(dot(relative, edge) / max(edgeSquared, 1e-20), 0.0, 1.0);\n        vec3 offset = relative - edge * projection;\n        float squared = dot(offset, offset);\n        if (squared < bestSquared) {\n            bestSquared = squared;\n            nearestLength = totalLength + edgeLength * projection;\n        }\n        totalLength += edgeLength;\n        previous = point;\n    }\n    return MakerBridgeTubeResult(sqrt(bestSquared) - max(radius, 0.0),\n                               nearestLength / max(totalLength, 1e-10));\n}",
+  "glsl_outputs": {
+    "distance": "maker_parametric_bridge_tube({position},{start_point},{end_point},{bend_offset},{tube_radius}).distance",
+    "path_fraction": "maker_parametric_bridge_tube({position},{start_point},{end_point},{bend_offset},{tube_radius}).path_fraction"
+  }
+}

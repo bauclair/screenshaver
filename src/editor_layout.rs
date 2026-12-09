@@ -13543,6 +13543,16 @@ pub(crate) fn configure_editor_fonts(context: &egui::Context, diagnostic: &str) 
     // Keep egui's built-in fonts first. Select additional faces by actual
     // catalog glyph coverage, not just Fontconfig's language preference.
     let mut fonts = egui::FontDefinitions::default();
+    let bundled_ui_fonts: [(&str, &[u8]); 2] = [
+        ("screenshaver-japanese-ui", include_bytes!("../assets/fonts/ScreenshaverJapaneseUI-Regular.otf")),
+        ("screenshaver-hindi-ui", include_bytes!("../assets/fonts/ScreenshaverHindiUI-Regular.ttf")),
+    ];
+    for (name, bytes) in bundled_ui_fonts {
+        fonts.font_data.insert(name.to_owned(), egui::FontData::from_static(bytes).into());
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.to_owned());
+        }
+    }
     let mut seen = std::collections::HashSet::<(String, u32)>::new();
     let mut covered = std::collections::HashSet::<u32>::new();
     for &(code, _, native, _, _) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {
