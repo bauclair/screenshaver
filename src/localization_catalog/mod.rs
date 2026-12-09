@@ -29,6 +29,8 @@ pub(crate) struct FactoryTranslation {
 pub(crate) mod keys;
 pub(crate) mod es_us;
 pub(crate) mod fr_fr;
+pub(crate) mod ja_jp;
+pub(crate) mod hi_in;
 
 pub(crate) const FACTORY_LANGUAGES: &[FactoryLanguage] = &[
     FactoryLanguage {
@@ -51,9 +53,23 @@ pub(crate) const FACTORY_LANGUAGES: &[FactoryLanguage] = &[
         native_name: "Français (France)",
         text_direction: "ltr",
     },
+    FactoryLanguage {
+        locale: "ja-JP",
+        english_name: "Japanese (Japan)",
+        native_name: "日本語（日本）",
+        text_direction: "ltr",
+    },
+    FactoryLanguage {
+        locale: "hi-IN",
+        english_name: "Hindi (India)",
+        native_name: "हिन्दी (भारत)",
+        text_direction: "ltr",
+    },
 ];
 
 pub(crate) const FACTORY_TRANSLATION_CATALOGS: &[&[FactoryTranslation]] = &[
     es_us::TRANSLATIONS,
     fr_fr::TRANSLATIONS,
+    ja_jp::TRANSLATIONS,
+    hi_in::TRANSLATIONS,
 ];

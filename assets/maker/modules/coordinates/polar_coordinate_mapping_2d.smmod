@@ -7,7 +7,7 @@
   "creator_email": "screenshaver@proton.me",
   "description": "Maps Cartesian positions to selectable nonlinear polar sampling coordinates.",
   "uses": "Radial turbulence, circular textures and moving radial patterns.",
-  "notes": "Radius and Angle are unanimated geometric measurements; Angle is in radians. Angular Speed is radians per time unit; Angular Offset is degrees. Circular Direction represents the raw geometric angle, with (1,0) at the center. Polar Coordinates have an angular seam. Radial mapping precedes scaling and animation. Half-turn wraps the raw angle to [-pi/2,pi/2). Mapped Radius and Mapped Angle equal the components of Polar Coordinates. Reciprocal mapping is bounded by Radius Floor but may alias.",
+  "notes": "Radius and Angle are unanimated geometric measurements; Angle is in radians. Angular Speed is radians per time unit; Angular Offset is degrees. Circular Direction represents the raw geometric angle, with (1,0) at the center. Polar Coordinates have an angular seam. Radial mapping precedes scaling and animation. Half-turn wraps the raw angle to [-pi/2,pi/2). Mapped Radius and Mapped Angle equal the components of Polar Coordinates. Reciprocal mapping is bounded by Radius Floor but may alias. Wrapped 3D Sample Position uses a single full turn, independent of Angular Scale and Angular Mapping. Angular Speed and Angular Offset rotate the sampling ring. Z is Mapped Radius. Center Fade shrinks the ring smoothly to zero at the center.",
   "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
@@ -59,6 +59,12 @@
       "id": "mapped_angle",
       "name": "Mapped Angle",
       "type": "float"
+    },
+    {
+      "id": "wrapped_sample_position",
+      "name": "Wrapped 3D Sample Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
     }
   ],
   "parameters": [
@@ -159,15 +165,24 @@
         "Full Circle",
         "Half-Turn Repetition"
       ]
+    },
+    {
+      "id": "center_fade",
+      "name": "Center Fade",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.0001,
+      "max": 2
     }
   ],
-  "helpers": "float maker_linear_polar_angle(vec2 v){\n if(dot(v,v)<1e-16)return 0.0;\n if(v.x==0.0)return sign(v.y)*1.5707963267948966;\n return atan(v.y,v.x);\n}\nvec2 maker_linear_polar_direction(vec2 v){float r=length(v);return r<1e-8?vec2(1.0,0.0):v/r;}\nvec2 maker_linear_polar_map(vec2 v,float t,float rs,float ascale,float rv,float av,float offset){\n return vec2(rs*length(v)-rv*t,ascale*maker_linear_polar_angle(v)-av*t+radians(offset));\n}\nvec2 maker_extended_polar_map(vec2 v,float t,float rs,float ascale,float rv,float av,float offset,float rm,float eps,float exponent,float am){\n if(rm<0.5 && am<0.5)return maker_linear_polar_map(v,t,rs,ascale,rv,av,offset);\n float r=length(v), a=maker_linear_polar_angle(v);\n if(rm>=0.5 && rm<1.5)r=1.0/max(r,max(eps,0.0001));\n else if(rm>=1.5 && rm<2.5)r=log(1.0+r);\n else if(rm>=2.5)r=pow(r,max(exponent,0.1));\n if(am>=0.5)a=mod(a+1.5707963267948966,3.141592653589793)-1.5707963267948966;\n return vec2(rs*r-rv*t,ascale*a-av*t+radians(offset));\n}",
+  "helpers": "float maker_linear_polar_angle(vec2 v){\n if(dot(v,v)<1e-16)return 0.0;\n if(v.x==0.0)return sign(v.y)*1.5707963267948966;\n return atan(v.y,v.x);\n}\nvec2 maker_linear_polar_direction(vec2 v){float r=length(v);return r<1e-8?vec2(1.0,0.0):v/r;}\nvec2 maker_linear_polar_map(vec2 v,float t,float rs,float ascale,float rv,float av,float offset){\n return vec2(rs*length(v)-rv*t,ascale*maker_linear_polar_angle(v)-av*t+radians(offset));\n}\nvec2 maker_extended_polar_map(vec2 v,float t,float rs,float ascale,float rv,float av,float offset,float rm,float eps,float exponent,float am){\n if(rm<0.5 && am<0.5)return maker_linear_polar_map(v,t,rs,ascale,rv,av,offset);\n float r=length(v), a=maker_linear_polar_angle(v);\n if(rm>=0.5 && rm<1.5)r=1.0/max(r,max(eps,0.0001));\n else if(rm>=1.5 && rm<2.5)r=log(1.0+r);\n else if(rm>=2.5)r=pow(r,max(exponent,0.1));\n if(am>=0.5)a=mod(a+1.5707963267948966,3.141592653589793)-1.5707963267948966;\n return vec2(rs*r-rv*t,ascale*a-av*t+radians(offset));\n}\nvec3 maker_wrapped_polar_sample(vec2 v, float t, float radialScale, float radialSpeed,\n    float angularSpeed, float angularOffset, float radialMapping, float radiusFloor,\n    float exponent, float centerFade) {\n    float r = length(v);\n    float fade = smoothstep(0.0, max(centerFade, 0.0001), r);\n    vec2 direction = v / max(r, 1e-8);\n    float rotation = radians(angularOffset) - angularSpeed * t;\n    float c = cos(rotation);\n    float s = sin(rotation);\n    vec2 ring = mat2(c, s, -s, c) * direction * fade;\n    float z = maker_extended_polar_map(v, t, radialScale, 1.0, radialSpeed,\n        0.0, 0.0, radialMapping, radiusFloor, exponent, 0.0).x;\n    return vec3(ring, z);\n}",
   "glsl_outputs": {
     "polar": "maker_extended_polar_map(({position}-vec2({center_x},{center_y})),{time},{radial_scale},{angular_scale},{radial_speed},{angular_speed},{angular_offset},{radial_mapping},{radius_floor},{radial_exponent},{angular_mapping})",
     "radius": "length(({position}-vec2({center_x},{center_y})))",
     "angle": "maker_linear_polar_angle(({position}-vec2({center_x},{center_y})))",
     "direction": "maker_linear_polar_direction(({position}-vec2({center_x},{center_y})))",
     "mapped_radius": "maker_extended_polar_map(({position}-vec2({center_x},{center_y})),{time},{radial_scale},{angular_scale},{radial_speed},{angular_speed},{angular_offset},{radial_mapping},{radius_floor},{radial_exponent},{angular_mapping}).x",
-    "mapped_angle": "maker_extended_polar_map(({position}-vec2({center_x},{center_y})),{time},{radial_scale},{angular_scale},{radial_speed},{angular_speed},{angular_offset},{radial_mapping},{radius_floor},{radial_exponent},{angular_mapping}).y"
+    "mapped_angle": "maker_extended_polar_map(({position}-vec2({center_x},{center_y})),{time},{radial_scale},{angular_scale},{radial_speed},{angular_speed},{angular_offset},{radial_mapping},{radius_floor},{radial_exponent},{angular_mapping}).y",
+    "wrapped_sample_position": "maker_wrapped_polar_sample(({position}-vec2({center_x},{center_y})),{time},{radial_scale},{radial_speed},{angular_speed},{angular_offset},{radial_mapping},{radius_floor},{radial_exponent},{center_fade})"
   }
 }

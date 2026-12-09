@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.implicit_pleat_surface_3d",
+  "name": "Implicit Pleat Surface 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "An animated folded sheet with depth-dependent curl and a conservative marching distance.",
+  "uses": "Connect Field 3D to SDF Ray March. Use the same field for secondary reflections.",
+  "notes": "Curl can produce overhangs. The sheet extends without bounds across XY. March Distance is a conservative step bound; smaller values near steep folds can require more steps.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "march_distance",
+      "name": "March Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "spacing",
+      "name": "Fold Spacing",
+      "type": "float",
+      "default": 0.61,
+      "min": 0.12,
+      "max": 4
+    },
+    {
+      "id": "height",
+      "name": "Fold Height",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "bend",
+      "name": "Bend",
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "bend_frequency",
+      "name": "Bend Frequency",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "curl",
+      "name": "Depth Curl",
+      "type": "float",
+      "default": 1.75,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "speed",
+      "name": "Wave Speed",
+      "type": "float",
+      "default": 0.24,
+      "min": -3,
+      "max": 3
+    }
+  ],
+  "helpers": "float maker_implicit_pleat_distance(vec3 p, float time, float spacing, float height,\n                                    float bend, float bend_frequency, float curl, float speed) {\n    const float tau = 6.28318530718;\n    float kx = tau / clamp(spacing, 0.12, 4.0);\n    float ky = tau * clamp(bend_frequency, 0.0, 3.0);\n    float amplitude = clamp(height, 0.0, 0.6);\n    float swing = clamp(bend, 0.0, 2.0);\n    float twist = clamp(curl, 0.0, 3.0);\n    float depth_scale = max(amplitude, 0.05);\n    float phase = kx * p.x + swing * sin(ky * p.y - time * speed)\n                + twist * tanh(p.z / depth_scale);\n    float implicit_value = p.z - amplitude * cos(phase);\n\n    // Bound the gradient at fixed time. Each trigonometric factor and the\n    // derivative of tanh have magnitude at most one.\n    vec3 component_bounds = vec3(amplitude * kx, amplitude * swing * ky,\n                                 1.0 + amplitude * twist / depth_scale);\n    return implicit_value / length(component_bounds);\n}\n",
+  "glsl_outputs": {
+    "march_distance": "maker_implicit_pleat_distance({position}, {time}, {spacing}, {height}, {bend}, {bend_frequency}, {curl}, {speed})"
+  }
+}

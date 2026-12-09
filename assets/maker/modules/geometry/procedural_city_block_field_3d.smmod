@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.procedural_city_block_field_3d",
+  "name": "Procedural City Block Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Seeded city blocks with streets, podiums, and stepped towers.",
+  "uses": "Use Distance to render the skyline and Street Mask to shade the ground.",
+  "notes": "Y is up. Each evaluation checks a fixed three-by-three neighborhood of lots.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "street_mask",
+      "name": "Street Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "block_size",
+      "name": "Block Size",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.2,
+      "max": 10
+    },
+    {
+      "id": "street_width",
+      "name": "Street Width",
+      "type": "float",
+      "default": 0.25,
+      "min": 0.08,
+      "max": 0.65
+    },
+    {
+      "id": "max_height",
+      "name": "Maximum Height",
+      "type": "float",
+      "default": 2.5,
+      "min": 0.2,
+      "max": 12
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 9999
+    }
+  ],
+  "helpers": "struct MakerCityBlockResult { float distance; float street_mask; };\n\nfloat maker_city_block_hash(vec2 id, float seed) {\n    uvec2 cell = uvec2(ivec2(mod(id,65536.0)));\n    uint n = cell.x*1597334677u ^ cell.y*3812015801u ^ uint(round(seed))*1013904223u;\n    n ^= n >> 16u;\n    n *= 2246822519u;\n    n ^= n >> 13u;\n    return float(n & 65535u) / 65535.0;\n}\n\nfloat maker_city_box_distance(vec3 p, vec3 halfSize) {\n    vec3 d = abs(p) - halfSize;\n    return length(max(d,0.0)) + min(max(d.x,max(d.y,d.z)),0.0);\n}\n\nMakerCityBlockResult maker_city_block(vec3 p, float size, float street,\n                                    float maxHeight, float seed) {\n    vec2 grid = p.xz / size;\n    vec2 lot = floor(grid);\n    vec2 local = fract(grid)-0.5;\n    float buildEdge = (1.0-street)*0.5;\n    float roads = smoothstep(buildEdge-0.005,buildEdge+0.005,max(abs(local.x),abs(local.y)));\n    // The ground plane also bounds the useful marching distance from below.\n    float distance = p.y;\n    for (int z=-1; z<=1; ++z) {\n        for (int x=-1; x<=1; ++x) {\n            vec2 offset = vec2(x,z);\n            vec2 id = lot + offset;\n            float variation = maker_city_block_hash(id,seed);\n            float shape = maker_city_block_hash(id,seed+137.0);\n            float height = maxHeight * mix(0.15,1.0,variation);\n            vec2 width = size*buildEdge*vec2(mix(0.72,0.98,shape),mix(0.94,0.68,shape));\n            vec2 q = (local-offset)*size;\n            float podium = 0.24*height;\n            float middle = 0.72*height;\n            distance = min(distance,maker_city_box_distance(vec3(q.x,p.y-podium*0.5,q.y),\n                vec3(width.x,podium*0.5,width.y)));\n            distance = min(distance,maker_city_box_distance(vec3(q.x,p.y-middle*0.5,q.y),\n                vec3(width.x*0.74,middle*0.5,width.y*0.72)));\n            distance = min(distance,maker_city_box_distance(vec3(q.x,p.y-height*0.5,q.y),\n                vec3(width.x*0.47,height*0.5,width.y*0.49)));\n        }\n    }\n    // Unchecked lots lie beyond the neighborhood boundary in XZ.\n    float outside = size*(1.5-max(abs(local.x),abs(local.y)));\n    return MakerCityBlockResult(min(distance,outside),roads);\n}",
+  "glsl_outputs": {
+    "distance": "maker_city_block({position},{block_size},{street_width},{max_height},{seed}).distance",
+    "street_mask": "maker_city_block({position},{block_size},{street_width},{max_height},{seed}).street_mask"
+  }
+}
