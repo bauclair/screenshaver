@@ -761,6 +761,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.axial_harmonic_tube_field_3d" => (8192, 1),
         "screenshaver.geometry.gothic_vault_tracery_field_3d" => (4096, 1),
         "screenshaver.geometry.procedural_city_block_field_3d" => (4096, 1),
+        "screenshaver.particles.live_murmuration_field_2d" => (64, 1),
         "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => (8192, 1),
         "screenshaver.geometry.parametric_bridge_tube_field_3d" => (2048, 1),
         "screenshaver.fields.bidirectional_path_pulse" => (64, 1),
@@ -3879,11 +3880,12 @@ impl MakerUi {
                         for target in ExportFormat::ALL {
                             ui.radio_value(export_format, target, target.label());
                         }
+                        let extension=crate::maker_compiler::export_extension(graph,*export_format);
                         if previous_format!=*export_format {
                             *confirm_overwrite=false;
                             if !*clipboard {
                                 let path=std::path::Path::new(filename.as_str());
-                                *filename=path.with_extension(export_format.extension()).to_string_lossy().into_owned();
+                                *filename=path.with_extension(extension).to_string_lossy().into_owned();
                             }
                         }
                         if *export_format!=ExportFormat::Native {
@@ -3924,21 +3926,21 @@ impl MakerUi {
                                 let valid_name=!name.is_empty()
                                     && name!="." && name!=".."
                                     && !name.contains('/') && !name.contains('\\')
-                                    && std::path::Path::new(name).extension().and_then(|v|v.to_str())==Some(export_format.extension());
+                                    && std::path::Path::new(name).extension().and_then(|v|v.to_str())==Some(extension);
                                 let path=std::path::PathBuf::from(dir).join(name);
                                 if dir.is_empty() {
                                     *status=maker_text("maker.dynamic.13", "Export directory cannot be empty");
                                 }else if !valid_name {
-                                    *status=maker_text("maker.audit.export_filename", "Export filename must be a .{0} filename without directory separators").replace("{0}", &export_format.extension());
+                                    *status=maker_text("maker.audit.export_filename", "Export filename must be a .{0} filename without directory separators").replace("{0}", &extension);
                                 }else if path.exists() && !*confirm_overwrite {
                                     *confirm_overwrite=true;
                                 }else{
-                                    match crate::maker_compiler::fragment_source_for_file_export(graph,curator,*export_format){
+                                    match crate::maker_compiler::export_file(graph,curator,*export_format){
                                         Ok(source)=>{
                                             let result=(||->Result<(),String>{
                                                 let parent=path.parent().ok_or_else(|| maker_text("maker.audit.bad_export_directory", "Invalid export directory"))?;
                                                 std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
-                                                std::fs::write(&path,source.as_bytes()).map_err(|e|e.to_string())
+                                                std::fs::write(&path,&source).map_err(|e|e.to_string())
                                             })();
                                             match result {
                                                 Ok(())=>{*last_glsl_curator=curator.clone();*status=maker_text("maker.dynamic.34", "Exported GLSL to {0}").replace("{0}", &(path.display()).to_string());close_export=true;},
@@ -6351,6 +6353,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.coordinates.polar_coordinate_mapping_2d" => "maker.coordinates.polar_coordinate_mapping_2d",
             "screenshaver.geometry.gothic_vault_tracery_field_3d" => "maker.geometry.gothic_vault_tracery_field_3d",
             "screenshaver.geometry.procedural_city_block_field_3d" => "maker.geometry.procedural_city_block_field_3d",
+            "screenshaver.particles.live_murmuration_field_2d" => "maker.particles.live_murmuration_field_2d",
             "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => "maker.fields.seeded_streamline_ribbon_accumulation_2d",
             "screenshaver.geometry.implicit_pleat_surface_3d" => "maker.geometry.implicit_pleat_surface_3d",
             "screenshaver.geometry.animated_pleat_field_3d" => "maker.geometry.animated_pleat_field_3d",

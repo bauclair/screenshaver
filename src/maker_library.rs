@@ -33,6 +33,7 @@ impl Library {
         ("fields/bidirectional_path_pulse.smmod", include_str!("../assets/maker/modules/fields/bidirectional_path_pulse.smmod")),
         ("geometry/gothic_vault_tracery_field_3d.smmod", include_str!("../assets/maker/modules/geometry/gothic_vault_tracery_field_3d.smmod")),
         ("geometry/procedural_city_block_field_3d.smmod", include_str!("../assets/maker/modules/geometry/procedural_city_block_field_3d.smmod")),
+        ("particles/live_murmuration_field_2d.smmod", include_str!("../assets/maker/modules/particles/live_murmuration_field_2d.smmod")),
         ("fields/seeded_streamline_ribbon_accumulation_2d.smmod", include_str!("../assets/maker/modules/fields/seeded_streamline_ribbon_accumulation_2d.smmod")),
         ("geometry/implicit_pleat_surface_3d.smmod", include_str!("../assets/maker/modules/geometry/implicit_pleat_surface_3d.smmod")),
         ("geometry/animated_pleat_field_3d.smmod", include_str!("../assets/maker/modules/geometry/animated_pleat_field_3d.smmod")),

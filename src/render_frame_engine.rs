@@ -9,6 +9,8 @@ use crate::fps_monitor::{
 
 struct ActiveShader {
     program: u32,
+    multipass: Option<crate::compile_shader::multipass::Runtime>,
+    multipass_error: Option<String>,
     policy_id: i64,
     policy_name: String,
     shader_name: String,
@@ -839,11 +841,19 @@ impl FrameRenderEngine {
                 );
             }
 
-            gl::DrawArrays(
-                gl::TRIANGLES,
-                0,
-                3,
-            );
+            if let Some(runtime) = self.active_shader.multipass.as_mut() {
+                let result = runtime.draw(program, (scene_width as i32, scene_height as i32), time);
+                if let Err(error) = result {
+                    if self.active_shader.multipass_error.as_ref() != Some(&error) {
+                        log_warning(&format!("[RENDER] Multipass draw failed: {error}"));
+                        self.active_shader.multipass_error = Some(error);
+                    }
+                } else {
+                    self.active_shader.multipass_error = None;
+                }
+            } else {
+                gl::DrawArrays(gl::TRIANGLES, 0, 3);
+            }
 
             if self.output_policy
                 == FrameOutputPolicy::ForceOpaque
@@ -2013,16 +2023,18 @@ fn select_safe_shader_program(
                 channel_usage,
                 shader_inputs,
             } => {
-                match crate::compile_shader::build_program(
+                match crate::compile_shader::multipass::build(
                     crate::define_constants::VERTEX_SHADER,
                     &source,
                 ) {
 
-                    Ok(program) => {
+                    Ok((program, multipass)) => {
 
                         return Ok(
                             ActiveShader {
                                 program,
+                                multipass,
+                                multipass_error: None,
                                 policy_id:
                                     requested_shader.policy_id,
                                 policy_name:
@@ -2154,6 +2166,8 @@ fn select_safe_shader_program(
             Ok(
                 ActiveShader {
                     program,
+                    multipass: None,
+                    multipass_error: None,
                     policy_id:
                         0,
                     policy_name:

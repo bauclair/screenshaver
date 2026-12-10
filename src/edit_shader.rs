@@ -745,6 +745,9 @@ struct ActivePreviewShader {
     program:
     u32,
 
+    multipass: Option<crate::compile_shader::multipass::Runtime>,
+    multipass_error: Option<String>,
+
     channel_usage:
     crate::preprocess_shader::ShaderChannelUsage,
 
@@ -4452,11 +4455,23 @@ process_export_destination_browse_request(
                                     );
 
 
-                                    gl::DrawArrays(
-                                        gl::TRIANGLES,
-                                        0,
-                                        3,
-                                    );
+                                    if let Some(runtime) = active.multipass.as_mut() {
+                                        match runtime.draw(
+                                            active.program,
+                                            (scene_width as i32, scene_height as i32),
+                                            elapsed,
+                                        ) {
+                                            Ok(()) => active.multipass_error = None,
+                                            Err(error) => {
+                                                if active.multipass_error.as_ref() != Some(&error) {
+                                                    log_warning(&format!("[EDIT_SHADER] Multipass preview failed: {error}"));
+                                                    active.multipass_error = Some(error);
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        gl::DrawArrays(gl::TRIANGLES, 0, 3);
+                                    }
                                 }
 
 
@@ -10472,8 +10487,8 @@ String,
     };
 
 
-    let program =
-    crate::compile_shader::build_program(
+    let (program, multipass) =
+    crate::compile_shader::multipass::build(
         crate::define_constants::VERTEX_SHADER,
         &source,
     )?;
@@ -10611,6 +10626,8 @@ String,
                 path.to_path_buf(),
            shader_name,
            program,
+           multipass,
+           multipass_error: None,
            channel_usage,
            shader_inputs,
            texture_manager,
@@ -10722,6 +10739,7 @@ fn destroy_active_shader(
     active: &mut ActivePreviewShader,
 ) {
 
+    active.multipass = None;
     active.subtitle_overlay =
     None;
 

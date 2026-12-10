@@ -150,20 +150,26 @@ impl WallpaperCallbackController {
 // Texture, post-processing, and frame control remain unchanged. Shader program
 // replacement is committed only after preparation of the next shader.
 // Creation and explicit release must run with the owning EGL context current.
+type MultipassRuntime = crate::compile_shader::multipass::Runtime;
+
 struct SharedFrameGlResources {
     vertex_array: u32,
     timing_queries: [u32; 2],
     program: u32,
+    multipass: Option<MultipassRuntime>,
+    multipass_targets: RefCell<HashMap<u32, MultipassRuntime>>,
     // Locations are valid only for the program owned by this GL resource set.
     uniforms: (i32, i32, i32, i32),
 }
 
 impl SharedFrameGlResources {
-    fn create(program: u32) -> Self {
+    fn create(program: u32, multipass: Option<MultipassRuntime>) -> Self {
         let mut resources = Self {
             vertex_array: 0,
             timing_queries: [0; 2],
             program,
+            multipass,
+            multipass_targets: RefCell::new(HashMap::new()),
             uniforms: (-1, -1, -1, -1),
         };
         unsafe {
@@ -181,7 +187,9 @@ impl SharedFrameGlResources {
 
     // Commit only after the replacement program and its dependent resources
     // have been prepared. The previous program remains valid until this call.
-    fn replace_program(&mut self, replacement: u32) {
+    fn replace_program(&mut self, replacement: u32, multipass: Option<MultipassRuntime>) {
+        self.multipass_targets.get_mut().clear();
+        self.multipass = multipass;
         unsafe {
             gl::UseProgram(0);
             if self.program != 0 {
@@ -217,6 +225,8 @@ impl SharedFrameGlResources {
     }
 
     fn release(&mut self) {
+        self.multipass_targets.get_mut().clear();
+        self.multipass = None;
         unsafe {
             gl::BindVertexArray(0);
             if self.vertex_array != 0 {
@@ -381,10 +391,11 @@ impl SharedFrameContext {
     fn commit_shader_replacement(
         &mut self,
         candidate_program: u32,
+        multipass: Option<MultipassRuntime>,
         candidate_textures: crate::manage_textures::TextureManager,
     ) {
         self.pipeline.commit_textures(candidate_textures);
-        self.gl.replace_program(candidate_program);
+        self.gl.replace_program(candidate_program, multipass);
     }
 
     // Activate a prepared rotation candidate. Uniform lookup must succeed
@@ -392,13 +403,22 @@ impl SharedFrameContext {
     fn activate_rotation_candidate(
         &mut self,
         program: u32,
+        multipass: Option<MultipassRuntime>,
         textures: crate::manage_textures::TextureManager,
         shader_inputs: &[crate::isf_types::ShaderInput],
     ) -> Result<(i32, i32, i32, i32), String> {
         unsafe { gl::UseProgram(program); }
         crate::apply_shader_inputs::apply(program, shader_inputs);
-        let uniforms = Self::shader_uniform_locations(program)?;
-        self.commit_shader_replacement(program, textures);
+        let uniforms = match Self::shader_uniform_locations(program) {
+            Ok(uniforms) => uniforms,
+            Err(error) => {
+                let mut textures = textures;
+                textures.delete_all();
+                unsafe { gl::UseProgram(0); gl::DeleteProgram(program); }
+                return Err(error);
+            }
+        };
+        self.commit_shader_replacement(program, multipass, textures);
         Ok(uniforms)
     }
 
@@ -985,9 +1005,9 @@ fn bind_rotation_target(
 fn select_and_compile_rotation_candidate(
     shader_manager: &mut crate::manage_shader::ShaderManager,
     wallpaper_directory: &Path,
-) -> Result<(ActiveWallpaperShader, Result<u32, String>), String> {
+) -> Result<(ActiveWallpaperShader, Result<(u32, Option<MultipassRuntime>), String>), String> {
     let shader = select_safe_wallpaper_shader(shader_manager, wallpaper_directory)?;
-    let program = crate::compile_shader::build_program(
+    let program = crate::compile_shader::multipass::build(
         crate::define_constants::VERTEX_SHADER,
         &shader.source,
     ).map_err(|error| error.to_string());
@@ -1021,7 +1041,7 @@ fn execute_shader_rotation(
         Ok(candidate) => candidate,
         Err(error) => return Ok(RotationExecutionOutcome::SelectionFailed(error)),
     };
-    let program = match compilation {
+    let (program, multipass) = match compilation {
         Ok(program) => program,
         Err(error) => return Ok(RotationExecutionOutcome::CompilationFailed { shader, error }),
     };
@@ -1033,7 +1053,7 @@ fn execute_shader_rotation(
         }
     };
     let uniforms = frame_context.activate_rotation_candidate(
-        program, textures, &shader.shader_inputs,
+        program, multipass, textures, &shader.shader_inputs,
     )?;
     Ok(RotationExecutionOutcome::Activated { shader, uniforms })
 }
@@ -1728,14 +1748,14 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
     wallpaper_loop_driver: Option<FrameLoopDriver>,
 ) -> Result<(), String> {
 
-    let initial_program =
-        crate::compile_shader::build_program(
+    let (initial_program, multipass) =
+        crate::compile_shader::multipass::build(
             crate::define_constants::VERTEX_SHADER,
             &active_shader.source,
         )?;
 
 
-    let mut frame_gl = SharedFrameGlResources::create(initial_program);
+    let mut frame_gl = SharedFrameGlResources::create(initial_program, multipass);
 
     let mut texture_manager =
         crate::manage_textures::TextureManager::new(
@@ -3078,6 +3098,10 @@ fn execute_bound_target_scene(
     frame_number: i32,
 ) -> Result<(u32, u32), String> {
     bind_egl_frame_target(display, context, surface)?;
+    if frame_context.gl.multipass.is_some() {
+        let pipelines = &frame_context.pipeline.postprocess;
+        frame_context.gl.multipass_targets.borrow_mut().retain(|id, _| pipelines.contains_key(id));
+    }
     let postprocess = frame_context.pipeline.postprocess
         .get_mut(&native_target.info.registry_name)
         .ok_or_else(|| format!(
@@ -3132,7 +3156,7 @@ fn execute_target_shader_scene(
         effects.rotation_turns,
     );
     let dimensions = resize_frame_scene_target(postprocess, registry_name, width, height)?;
-    execute_shader_scene_frame(gl_resources, textures, postprocess, uniforms);
+    execute_shader_scene_frame(gl_resources, textures, postprocess, uniforms, registry_name)?;
     Ok(dimensions)
 }
 
@@ -3196,14 +3220,16 @@ fn execute_shader_scene_frame(
     textures: &crate::manage_textures::TextureManager,
     postprocess: &mut crate::postprocess_shader::PostprocessPipeline,
     uniforms: ShaderSceneUniforms,
-) {
+    registry_name: u32,
+) -> Result<(), String> {
     let (scene_width, scene_height) = prepare_shader_scene_draw(
         gl_resources,
         textures,
         postprocess,
     );
-    draw_shader_scene_triangle(gl_resources, uniforms, scene_width, scene_height);
+    draw_shader_scene_triangle(gl_resources, uniforms, scene_width, scene_height, registry_name)?;
     postprocess.present_scene();
+    Ok(())
 }
 
 // Apply the active shader's per-frame uniforms and execute its fullscreen
@@ -3214,16 +3240,32 @@ fn draw_shader_scene_triangle(
     uniforms: ShaderSceneUniforms,
     scene_width: u32,
     scene_height: u32,
-) {
+    registry_name: u32,
+) -> Result<(), String> {
     unsafe {
         set_uniform_1f(uniforms.i_time, uniforms.time);
         set_uniform_3f(uniforms.i_resolution, scene_width as f32, scene_height as f32, 1.0);
         set_uniform_4f(uniforms.i_mouse, 0.0, 0.0, 0.0, 0.0);
         set_uniform_1i(uniforms.i_frame, uniforms.frame);
         gl::BindVertexArray(gl_resources.vertex_array);
-        gl::DrawArrays(gl::TRIANGLES, 0, 3);
+    }
+    let result = if let Some(template) = &gl_resources.multipass {
+        let mut targets = gl_resources.multipass_targets.borrow_mut();
+        (|| {
+            let runtime = match targets.entry(registry_name) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::hash_map::Entry::Vacant(entry) => entry.insert(template.fork()?),
+            };
+            runtime.draw(gl_resources.program, (scene_width as i32, scene_height as i32), uniforms.time)
+        })()
+    } else {
+        unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
+        Ok(())
+    };
+    unsafe {
         gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
     }
+    result
 }
 
 fn bind_egl_frame_target(display: EglDisplay, context: EglContext, surface: *mut std::ffi::c_void) -> Result<(), String> {

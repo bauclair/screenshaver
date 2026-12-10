@@ -10,6 +10,8 @@ use crate::manage_localization::{runtime_text, runtime_text_with_params};
 const VERT:&str="#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));\nvoid main(){gl_Position=vec4(p[gl_VertexID],0,1);}";
 // Runtime policy, not a hardware profile. Initial draws retain the old budget.
 const INITIAL_WORK:u64=500_000_000;
+#[path = "maker_murmuration.rs"]
+pub(crate) mod murmuration;
 mod trace { include!("maker_render_trace.rs"); }
 // Native-first live preview is the production default. Explicit 0 restores the legacy budget.
 fn native_preview_enabled()->bool { std::env::var("SCREENSHAVER_MAKER_NATIVE_PREVIEW").as_deref()!=Ok("0") }
@@ -111,9 +113,9 @@ struct LiveFrame {
     size: (i32, i32),
 }
 
-pub struct Preview { adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool }
+pub struct Preview { submitted_flock_rows:i32, flock_live: murmuration::Runtime, flock_candidate: murmuration::Runtime, adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool, recoverable_workload:bool }
 impl Preview {
-    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false})}}
+    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{submitted_flock_rows:0,flock_live:Default::default(),flock_candidate:Default::default(),adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false,recoverable_workload:false})}}
     fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32){
         // Exact render identity, independent of project-local revision counters and layout.
         let key=(identity(graph),w,h);
@@ -174,9 +176,15 @@ impl Preview {
             gl::DeleteSync(self.fence);self.fence=std::ptr::null();self.poll_started=None;
             let ms=ns as f64/1_000_000.0;
             trace::mark(&format!("live completion gpu_ms={ms:.3}"),self.first_pending);
-            if ms>250.0{self.suspend(&runtime_text_with_params("maker.preview.status.measured_draw_limit", &[("ms", &format!("{ms:.2}"))]));return}
-            if let Some(a)=self.adaptive.as_mut(){
-                if let Err(e)=a.observe(ms){self.suspend(&e);return}
+            if ms>250.0{self.suspend_for_workload(&runtime_text_with_params("maker.preview.status.measured_draw_limit", &[("ms", &format!("{ms:.2}"))]));return}
+            // Image resolution does not change the work of advancing flock state.
+            // Keep the hard draw/fence limits and reduce the state pass first.
+            let reduced_flock = ms > 8.0 && ms <= 33.333
+                && self.flock_live.reduce_live_work(self.submitted_flock_rows);
+            if !reduced_flock {
+                if let Some(a)=self.adaptive.as_mut(){
+                    if let Err(e)=a.observe(ms){self.suspend_for_workload(&e);return}
+                }
             }
             std::mem::swap(&mut self.draw_frame, &mut self.completed_frame);
             self.ready = true;
@@ -211,7 +219,20 @@ impl Preview {
             let x=x.clamp(0,w);let y=y.clamp(0,h);
             let pw=pw.min(w-x);let ph=ph.min(h-y);
             if pw<=0 || ph<=0{return}
-            if self.suspended{return}
+            if self.suspended {
+                let can_retry = self.recoverable_workload && self.fence.is_null()
+                    && self.adaptive.as_ref().is_some_and(|previous| previous.key != identity(graph));
+                if !can_retry { return; }
+                self.suspended = false;
+                self.recoverable_workload = false;
+                self.admitted = false;
+                self.ready = false;
+                self.adaptive = None;
+                self.revision = None;
+                self.error = None;
+                self.flock_live = Default::default();
+                crate::maker::operational_log(format_args!("[MAKER SAFETY] preview resumed for a different graph"));
+            }
             // A slow draw or its cooldown must not present a cleared preview.
             // The completed texture remains separate from the in-flight draw.
             if !self.fence.is_null() || self.next_submission.is_some_and(|deadline| Instant::now() < deadline) {
@@ -279,6 +300,18 @@ impl Preview {
                 if let Err(e)=crate::maker::record_activation("live","before-first-draw",graph,&self.source,rw,rh,t){self.suspend(&e);return}
                 self.first_draw=false;self.first_pending=true;
             }
+            gl::BeginQuery(gl::TIME_ELAPSED,self.query);
+            let masks = match self.flock_live.prepare(graph, self.vao, (rw, rh), t, false) {
+                Ok(masks) => masks,
+                Err(error) => {
+                    gl::EndQuery(gl::TIME_ELAPSED);
+                    self.admitted = false;
+                    self.ready = false;
+                    self.error = Some(error);
+                    return;
+                }
+            };
+            self.submitted_flock_rows = masks.1;
             gl::BindFramebuffer(gl::FRAMEBUFFER,self.draw_frame.fbo);
             gl::Viewport(0,0,rw,rh);
             gl::UseProgram(self.program);
@@ -306,8 +339,7 @@ impl Preview {
             self.submitted=Instant::now();
             self.next_submission=Some(self.submitted+LIVE_FRAME_INTERVAL);
             self.last_poll=self.submitted;self.poll_started=None;
-            gl::BeginQuery(gl::TIME_ELAPSED,self.query);
-            gl::BindVertexArray(self.vao);gl::DrawArrays(gl::TRIANGLES,0,3);
+            gl::BindVertexArray(self.vao);masks.render(self.program, || gl::DrawArrays(gl::TRIANGLES,0,3));
             trace::mark("live draw returned",false);
             gl::EndQuery(gl::TIME_ELAPSED);
             trace::mark("live fence/flush begin",false);
@@ -329,7 +361,20 @@ impl Preview {
             ("reason", &reason),
         ]))
     }
+    fn suspend_for_workload(&mut self, reason: &str) {
+        // This is called only after the fence and timing query have completed.
+        self.suspend(reason);
+        if self.fence.is_null() && self.adaptive.is_some() {
+            self.recoverable_workload = true;
+            self.error = Some(runtime_text_with_params(
+                "maker.preview.status.workload_suspended",
+                &[("reason", reason)],
+            ));
+        }
+    }
+
     fn suspend(&mut self,reason:&str){
+        self.recoverable_workload = false;
         trace::mark(&format!("live suspended: {reason}"),true);
         self.suspended=true;self.error=Some(runtime_text_with_params("maker.preview.status.suspended", &[("reason", reason)]));
         crate::maker::operational_log(format_args!("[MAKER SAFETY] {reason}; live preview suspended"));
@@ -408,6 +453,10 @@ impl Preview {
         let program=link(VERT,&frag)?;
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} compile finished ms={:.1}",compile_started.elapsed().as_secs_f64()*1000.0));
         if let Err(e)=crate::maker::record_activation("worker","before-draw",graph,frag,w,h,time){unsafe{gl::DeleteProgram(program)};return Err(e)}
+        let masks = match self.flock_candidate.prepare(graph, self.vao, (w, h), time, true) {
+            Ok(masks) => masks,
+            Err(error) => { unsafe { gl::DeleteProgram(program); } return Err(error); }
+        };
         unsafe {
             let mut fbo=0;let mut tex=0;
             gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
@@ -444,7 +493,7 @@ impl Preview {
                     }
                 }}
                 trace::mark(&format!("worker draw begin {W}x{H}"),true);
-                gl::BindVertexArray(self.vao);gl::DrawArrays(gl::TRIANGLES,0,3);
+                gl::BindVertexArray(self.vao);masks.render(program, || gl::DrawArrays(gl::TRIANGLES,0,3));
                 trace::mark("worker draw returned; readback begin",true);
                 crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin readpixels size={}x{}",W,H));
                 let read_started=Instant::now();
@@ -549,6 +598,8 @@ impl Preview {
         lines
     }
     pub fn destroy(&mut self) {
+        self.flock_live = Default::default();
+        self.flock_candidate = Default::default();
         unsafe {
             if self.query != 0 { gl::DeleteQueries(1, &self.query); }
             if !self.fence.is_null() { gl::DeleteSync(self.fence); }
