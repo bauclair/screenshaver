@@ -903,6 +903,8 @@ static int bridge_run_windowshader_with_rotation(
                 w.width, w.height);
     }
     int result = 1;
+    int workspace_diag = 0;
+    char *last_applied_title = NULL;
     if (bridge_diagnostic_window_open(&w, 1, initial_title) < 0) goto cleanup;
     if (initial_maximized) {
         libdecor_frame_set_maximized(w.frame);
@@ -938,7 +940,7 @@ static int bridge_run_windowshader_with_rotation(
     int rotation_have_callback_tick = 0;
     /* Stage 13: observation only. This is NOT a compositor visibility signal. */
     const char *workspace_diag_env = diagnostic_mode ? getenv("SCREENSHAVER_LIBDECOR_DIAG_WORKSPACE") : NULL;
-    int workspace_diag = workspace_diag_env && workspace_diag_env[0] == '1';
+    workspace_diag = workspace_diag_env && workspace_diag_env[0] == '1';
     struct timespec workspace_last;
     clock_gettime(CLOCK_MONOTONIC, &workspace_last);
     unsigned workspace_last_frames = 0;
@@ -957,7 +959,6 @@ static int bridge_run_windowshader_with_rotation(
     /* Track metadata changes independently of policy rotation. The callback
      * returns a borrowed Rust CString valid until the next callback; libdecor
      * consumes the title synchronously on this native dispatch thread. */
-    char *last_applied_title = NULL;
     while (w.running) {
         if (!diagnostic_mode && current_title && w.frame) {
             const char *title = current_title(policy_userdata);

@@ -248,6 +248,7 @@ mod rust_gl_diagnostic {
 
     struct Resources {
         program: u32, vao: u32, vbo: u32,
+        multipass: Option<crate::compile_shader::multipass::Runtime>,
         phase: i32, managed: bool, started: Instant, animation_speed: f32,
         draw_count: u64, last_dimensions: Option<(i32, i32)>,
         time: i32, resolution: i32, mouse: i32, frame: i32,
@@ -270,6 +271,7 @@ mod rust_gl_diagnostic {
 
     fn release_resources(mut r: Resources) {
         // Drop overlay while the native EGL context is current.
+        r.multipass.take();
         r.postprocess.take();
         r.lyrics_overlay.take();
         if let Some(manager) = r.textures.as_mut() { manager.delete_all(); }
@@ -377,7 +379,7 @@ mod rust_gl_diagnostic {
             let selected = native_selection.as_ref().map(|s| s.shader_name.clone()).or(replacement)
                 .or_else(|| std::env::var("SCREENSHAVER_LIBDECOR_TEST_SHADER")
                     .ok().filter(|s| !s.trim().is_empty()));
-            let (program, managed, mut textures) = if let Some(name) = selected.as_deref() {
+            let (program, managed, mut textures, multipass) = if let Some(name) = selected.as_deref() {
                 if std::path::Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name) {
                     return Err("Specify a managed shader filename, without a directory".into());
                 }
@@ -392,7 +394,7 @@ mod rust_gl_diagnostic {
                     crate::load_shader_source::ShaderSourceResult::Unavailable { error } =>
                         return Err(error),
                 };
-                let program = crate::compile_shader::build_program(
+                let (program, multipass) = crate::compile_shader::multipass::build(
                     crate::define_constants::VERTEX_SHADER, &source)?;
                 // Match the production renderer: apply validated, database-stored
                 // ISF input values after linking and while this EGL context is current.
@@ -438,11 +440,11 @@ mod rust_gl_diagnostic {
                 eprintln!("[LIBDECOR SHADER] loaded: {name}; ISF inputs applied: {}; texture channels: {:?}; policy={}",
                     shader_inputs.len(), channels,
                     native_selection.as_ref().map_or_else(|| "diagnostic fallback".to_string(), |s| s.policy_id.to_string()));
-                (program, true, Some(manager))
+                (program, true, Some(manager), multipass)
             } else {
                 let vertex = "#version 330 core\nlayout(location=0) in vec2 position; out vec2 uv; void main(){uv=position*0.5+0.5;gl_Position=vec4(position,0.0,1.0);}";
                 let fragment = "#version 330 core\nin vec2 uv; uniform float phase; out vec4 frag_color; void main(){frag_color=vec4(uv.x,uv.y,0.4+0.3*sin(phase),1.0);}";
-                (crate::compile_shader::build_program(vertex, fragment)?, false, None)
+                (crate::compile_shader::build_program(vertex, fragment)?, false, None, None)
             };
             let mut vao = 0;
             let mut vbo = 0;
@@ -501,13 +503,13 @@ mod rust_gl_diagnostic {
                 audio_demand = Some(demand);
             }
             RESOURCES.with(|r| *r.borrow_mut() = Some(Resources {
-                program, vao, vbo, phase, managed, started: Instant::now(),
+                program, vao, vbo, multipass, phase, managed, started: Instant::now(),
                 animation_speed: native_selection.as_ref().map_or(1.0, |s| s.animation_speed),
                 time, resolution, mouse, frame,
                 draw_count: 0, last_dimensions: None, textures, postprocess, audio_demand, audio_bands,
                 audio_motion_effect, audio_motion_state: Default::default(), audio_last_update: Instant::now(), album_art: Default::default(), lyrics_overlay: None, lyrics_overlay_state: None,
             }));
-            eprintln!("[LIBDECOR RENDERER] initialized via compile_shader::build_program");
+            eprintln!("[LIBDECOR RENDERER] initialized via the shared shader compiler");
             Ok(())
         });
         match result {
@@ -588,7 +590,19 @@ mod rust_gl_diagnostic {
                     gl::Uniform1f(r.phase, elapsed);
                 }
                 gl::BindVertexArray(r.vao);
-                gl::DrawArrays(gl::TRIANGLES, 0, 3);
+                if let Some(runtime) = r.multipass.as_mut() {
+                    if let Err(error) = runtime.draw(
+                        r.program,
+                        (scene_dimensions.0 as i32, scene_dimensions.1 as i32),
+                        elapsed,
+                    ) {
+                        gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
+                        eprintln!("[LIBDECOR RENDERER] Multipass draw failed: {error}");
+                        return -1;
+                    }
+                } else {
+                    gl::DrawArrays(gl::TRIANGLES, 0, 3);
+                }
                 let error = gl::GetError();
                 if error != gl::NO_ERROR {
                     eprintln!("[LIBDECOR RENDERER] OpenGL draw error: 0x{error:04x}");

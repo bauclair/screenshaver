@@ -1151,6 +1151,10 @@ pub fn record_compile_error(
     error: &str,
 ) -> Result<(), String> {
 
+    if crate::compile_shader::is_multipass_path_unsupported(error) {
+        return Ok(());
+    }
+
     let managed_source_path =
         crate::locate_paths::shader_dir()
             .to_string_lossy()
