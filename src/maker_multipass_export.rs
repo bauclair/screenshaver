@@ -1,17 +1,19 @@
 //! Serialized multipass exports for the live flock.
 use crate::maker_graph::{Graph, Node};
-use super::LIVE_MURMURATION_ID;
+use super::{GravitySettings, LIVE_FISH_SCHOOL_ID, LIVE_GRAVITY_ID, is_live_flock};
 use std::io::{Cursor, Write};
 
+pub(super) const FEEDBACK_CLOCK: &str = include_str!("../assets/maker/runtime/feedback_clock.glsl");
 const LAYOUT: &str = include_str!("../assets/maker/runtime/murmuration/export/layout.glsl");
 const STATE: &str = include_str!("../assets/maker/runtime/murmuration/export/state.glsl");
 const TILES: &str = include_str!("../assets/maker/runtime/murmuration/export/tiles.glsl");
+const FISH_SPRITE: &str = include_str!("../assets/maker/runtime/murmuration/fish_sprite.glsl");
 const MASK: &str = include_str!("../assets/maker/runtime/murmuration/export/mask.glsl");
 const STEERING: &str = include_str!("../assets/maker/runtime/murmuration/steering.glsl");
 
 pub(super) fn flocks(graph: &Graph) -> impl Iterator<Item = &Node> {
     let reachable = graph.output_reachable_ids();
-    graph.nodes.iter().filter(move |node| node.module_id == LIVE_MURMURATION_ID && reachable.contains(&node.id))
+    graph.nodes.iter().filter(move |node| is_live_flock(&node.module_id) && reachable.contains(&node.id))
 }
 
 fn constants(node: &Node) -> String {
@@ -19,19 +21,33 @@ fn constants(node: &Node) -> String {
         node.parameters.get(key).and_then(|v| v.as_f64()).map(|v| v as f32)
             .filter(|v| v.is_finite()).unwrap_or(fallback).clamp(min, max)
     };
-    let count = number("member_count", 512.0, 8.0, 1024.0).round() as u32;
-    let appearance = number("appearance", 1.0, 0.0, 1.0).round() as u32;
+    let fish = node.module_id == LIVE_FISH_SCHOOL_ID;
+    let gravity = node.module_id == LIVE_GRAVITY_ID;
+    let gravity_mode = u8::from(gravity);
+    let GravitySettings { center: [x, y, z], strength, softening, loop_seconds } = GravitySettings::from_node(node);
+    let count = number("member_count", if fish || gravity { 256.0 } else { 512.0 }, 8.0, 1024.0).round() as u32;
+    let mut appearance = number("appearance", 1.0, 0.0, 1.0).round() as u32;
+    if gravity { appearance = 0; }
+    if fish && appearance != 0 { appearance = 2; }
+    let fish_mode = u8::from(fish);
+    let perception = number("perception", 0.8, 0.18, 2.5);
+    let milling = number("milling", 0.55, -1.5, 1.5);
     let seed = number("seed", 0.0, 0.0, 65535.0).round() as u32;
     let speed = number("speed", 1.0, 0.0, 2.0);
     let yaw = number("yaw", 17.0, -180.0, 180.0);
-    let radius = number("radius", 0.024, 0.006, 0.1);
+    let radius = number("radius", if fish { 0.048 } else { 0.024 }, 0.006, 0.1);
     format!("const int FLOCK_COUNT={count};\nconst int FLOCK_APPEARANCE={appearance};\n\
              const uint FLOCK_SEED={seed}u;\nconst float FLOCK_SPEED={speed:e};\n\
-             const float FLOCK_YAW={yaw:e};\nconst float FLOCK_RADIUS={radius:e};\n")
+             const float FLOCK_YAW={yaw:e};\nconst float FLOCK_RADIUS={radius:e};\n\
+             const int flock_fish_school={fish_mode};\nconst float flock_fish_perception={perception:e}, flock_fish_milling={milling:e};\n\
+             const int flock_gravity={gravity_mode}, flock_gravity_seed={seed};\n\
+             const vec3 flock_gravity_center=vec3({x:e},{y:e},{z:e});\n\
+             const float flock_gravity_strength={strength:e}, flock_gravity_softening={softening:e};\n\
+             const float flock_gravity_loop={loop_seconds:e};\n")
 }
 
 pub(super) fn mask(node: &Node, shape: bool) -> String {
-    format!("#define FLOCK_CUSTOM_SHAPE {}\n{}\n{LAYOUT}\n{MASK}\nvec4 {}(vec2 p) {{ return maker_sample_exported_flock(p); }}\n",
+    format!("#define FLOCK_CUSTOM_SHAPE {}\n{}\n{LAYOUT}\n{FISH_SPRITE}\n{MASK}\nvec4 {}(vec2 p) {{ return maker_sample_exported_flock(p); }}\n",
             u8::from(shape), constants(node), sampler_function(node.id))
 }
 
@@ -55,14 +71,18 @@ vec3 flockVelocity(int member) {
     )
 }
 
-fn native_pass(source: &str) -> String {
-    format!("#version 330 core\nout vec4 fragColor;\nuniform vec3 iResolution;\nuniform float iTime, iTimeDelta;\nuniform int iFrame;\nuniform sampler2D iChannel0;\n{source}\nvoid main() {{ mainImage(fragColor, gl_FragCoord.xy); }}\n")
+pub(super) fn native_pass(source: &str) -> String {
+    format!("#version 330 core\nout vec4 fragColor;\nuniform vec3 iResolution;\nuniform float iTime, iTimeDelta;\nuniform int iFrame;\nuniform sampler2D iChannel0, iChannel1;\n{source}\nvoid main() {{ mainImage(fragColor, gl_FragCoord.xy); }}\n")
+}
+
+pub(super) fn native_feedback_pass(source: &str) -> String {
+    native_pass(&format!("#define SCREENSHAVER_NATIVE_FEEDBACK\n{FEEDBACK_CLOCK}\n{source}"))
 }
 
 pub(super) fn native_manifest(node: &Node, shape: Option<&str>) -> serde_json::Value {
     let (state, tiles) = buffer_sources(node, shape.is_some());
     let mut buffers = vec![
-        serde_json::json!({"source": native_pass(&state), "channels": [{"buffer":0,"previous":true},null,null,null]}),
+        serde_json::json!({"source": native_feedback_pass(&state), "channels": [{"buffer":0,"previous":true},null,null,null]}),
         serde_json::json!({"source": native_pass(&tiles), "channels": [{"buffer":0},null,null,null]}),
     ];
     if let Some(source) = shape {
@@ -78,7 +98,7 @@ pub(super) fn shadertoy_archive(node: &Node, image: &str, shape: Option<&str>) -
 Shadertoy setup\n\n1. Create a shader with Buffer A and Buffer B. Paste Buffer_A.glsl and Buffer_B.glsl into those tabs.\n2. Paste Image.glsl into Image. Leave Common empty.\n3. Buffer A: set iChannel0 to Buffer A (feedback).\n4. Buffer B: set iChannel0 to Buffer A.\n5. Image: set iChannel0 to Buffer A and iChannel1 to Buffer B.\nUse nearest filtering and clamp wrapping for these data channels.\nUse full-precision floating-point buffers. The tile pass stores exact 16-bit masks.\n";
     let precision = "precision highp float;\nprecision highp int;\n";
     let mut files = vec![
-        ("Buffer_A.glsl", format!("{precision}{state}")),
+        ("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{state}")),
         ("Buffer_B.glsl", format!("{precision}{tiles}")),
         ("Image.glsl", format!("{precision}{image}")),
         ("README.txt", if shape.is_some() {
@@ -86,6 +106,10 @@ Shadertoy setup\n\n1. Create a shader with Buffer A and Buffer B. Paste Buffer_A
         } else { wiring.to_owned() }),
     ];
     if let Some(shape) = shape { files.push(("Buffer_C.glsl", format!("{precision}{shape}"))); }
+    archive(files)
+}
+
+pub(super) fn archive(files: Vec<(&str, String)>) -> Result<Vec<u8>, String> {
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, source) in files {
         archive.start_file(name, zip::write::SimpleFileOptions::default()).map_err(|e| e.to_string())?;

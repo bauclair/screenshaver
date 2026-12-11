@@ -762,6 +762,25 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.gothic_vault_tracery_field_3d" => (4096, 1),
         "screenshaver.geometry.procedural_city_block_field_3d" => (4096, 1),
         "screenshaver.particles.live_murmuration_field_2d" => (64, 1),
+        "screenshaver.particles.live_fish_school_field_2d" => (64, 1),
+        "screenshaver.particles.live_gravitational_attraction_field_2d" => (256, 1),
+        // One bounded five-sample feedback stencil plus bilinear Image sampling.
+        "screenshaver.fields.reaction_diffusion_field_2d" => (256, 1),
+        "screenshaver.fields.flow_advected_ink_2d" => (384, 1),
+        "screenshaver.compositing.optical_feedback_chamber_2d" => (384, 1),
+        "screenshaver.fields.capillary_ink_on_paper_2d" => (768, 1),
+        "screenshaver.fields.magnetic_domain_mosaic_2d" => (768, 1),
+        "screenshaver.fields.crystal_frost_growth_2d" => (768, 1),
+        "screenshaver.fields.damped_ripple_field_2d" => (512, 1),
+        "screenshaver.fields.erosion_sediment_field_2d" => (512, 1),
+        "screenshaver.geometry.bouncing_text_block_3d" => (512, 1),
+        "screenshaver.geometry.epicycle_accumulation_2d" => (3072, 1),
+        // Angular pore field and a bounded loop over 12 spine and collar axes.
+        "screenshaver.geometry.radiolarian_shell_3d" => (768, 1),
+        // Allow for separate evaluation of the Color and Mask expressions.
+        "screenshaver.fields.ferrofluid_spike_field_2d" => (256, 1),
+        "screenshaver.fields.slime_trail_network_2d" => (512, 1),
+        "screenshaver.compositing.persistent_trail_accumulation_2d" => (128, 2),
         "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => (8192, 1),
         "screenshaver.geometry.parametric_bridge_tube_field_3d" => (2048, 1),
         "screenshaver.fields.bidirectional_path_pulse" => (64, 1),
@@ -5912,6 +5931,19 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
         let before = value.clone();
         let mut merge = false;
         match p.ty.as_str(){
+            "text"=>{
+                let mut text=value.as_str().or_else(|| p.default.as_str()).unwrap_or("").to_owned();
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let response=ui.add(egui::TextEdit::singleline(&mut text)
+                    .id(ui.make_persistent_id((node.id, &p.id, "text")))
+                    .char_limit(crate::maker_compiler::text_block::MAX_CHARS));
+                if response.changed(){
+                    *value=Value::String(text);
+                    merge=response.has_focus();
+                } else if response.lost_focus() {
+                    history.parameter_gesture = None;
+                }
+            }
             "choice"=>{
                 let mut selected=value.as_f64().unwrap_or(0.0) as usize;
                 selected=selected.min(p.options.len().saturating_sub(1));
@@ -6353,8 +6385,24 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.coordinates.polar_coordinate_mapping_2d" => "maker.coordinates.polar_coordinate_mapping_2d",
             "screenshaver.geometry.gothic_vault_tracery_field_3d" => "maker.geometry.gothic_vault_tracery_field_3d",
             "screenshaver.geometry.procedural_city_block_field_3d" => "maker.geometry.procedural_city_block_field_3d",
+            "screenshaver.particles.live_fish_school_field_2d" => "maker.particles.live_fish_school_field_2d",
+            "screenshaver.particles.live_gravitational_attraction_field_2d" => "maker.particles.live_gravitational_attraction_field_2d",
             "screenshaver.particles.live_murmuration_field_2d" => "maker.particles.live_murmuration_field_2d",
+            "screenshaver.compositing.persistent_trail_accumulation_2d" => "maker.compositing.persistent_trail_accumulation_2d",
+            "screenshaver.fields.slime_trail_network_2d" => "maker.fields.slime_trail_network_2d",
+            "screenshaver.geometry.epicycle_accumulation_2d" => "maker.geometry.epicycle_accumulation_2d",
+            "screenshaver.geometry.bouncing_text_block_3d" => "maker.geometry.bouncing_text_block_3d",
+            "screenshaver.fields.erosion_sediment_field_2d" => "maker.fields.erosion_sediment_field_2d",
+            "screenshaver.fields.damped_ripple_field_2d" => "maker.fields.damped_ripple_field_2d",
+            "screenshaver.fields.flow_advected_ink_2d" => "maker.fields.flow_advected_ink_2d",
+            "screenshaver.fields.reaction_diffusion_field_2d" => "maker.fields.reaction_diffusion_field_2d",
             "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => "maker.fields.seeded_streamline_ribbon_accumulation_2d",
+            "screenshaver.fields.ferrofluid_spike_field_2d" => "maker.fields.ferrofluid_spike_field_2d",
+            "screenshaver.compositing.optical_feedback_chamber_2d" => "maker.compositing.optical_feedback_chamber_2d",
+            "screenshaver.fields.capillary_ink_on_paper_2d" => "maker.fields.capillary_ink_on_paper_2d",
+            "screenshaver.fields.magnetic_domain_mosaic_2d" => "maker.fields.magnetic_domain_mosaic_2d",
+            "screenshaver.fields.crystal_frost_growth_2d" => "maker.fields.crystal_frost_growth_2d",
+            "screenshaver.geometry.radiolarian_shell_3d" => "maker.geometry.radiolarian_shell_3d",
             "screenshaver.geometry.implicit_pleat_surface_3d" => "maker.geometry.implicit_pleat_surface_3d",
             "screenshaver.geometry.animated_pleat_field_3d" => "maker.geometry.animated_pleat_field_3d",
             "screenshaver.coordinates.traveling_band_phase_warp_3d" => "maker.coordinates.traveling_band_phase_warp_3d",
@@ -6596,6 +6644,87 @@ mod callable_quality_regression {
         assert_eq!(step(false), Some(EditAction::Parameter));
         assert_eq!(graph.node(id).unwrap().parameters["speed"], first);
         assert_eq!(history.redo.last().unwrap().0, EditAction::Parameter);
+    }
+
+    #[test]
+    fn feedback_colors_are_admitted_for_preview_and_discovery() {
+        let _ = crate::maker_library::initialize();
+        for (module, color_port) in [
+            ("screenshaver.fields.reaction_diffusion_field_2d", 2),
+            ("screenshaver.fields.flow_advected_ink_2d", 1),
+            ("screenshaver.fields.damped_ripple_field_2d", 3),
+            ("screenshaver.fields.erosion_sediment_field_2d", 4),
+            ("screenshaver.fields.slime_trail_network_2d", 1),
+            ("screenshaver.compositing.persistent_trail_accumulation_2d", 0),
+        ] {
+            let mut graph = Graph::blank();
+            let output = graph.nodes[0].id;
+            let feedback = graph.add(module, [0.0; 2]).unwrap();
+            graph.connect(feedback, color_port, output, 0).unwrap();
+
+            let (work, _) = adaptive_preview_work(&graph).unwrap();
+            assert!(work > 0);
+            rendering_admission_with_limit(&graph, 1280, 720, MAX_FRAME_WORK).unwrap();
+            candidate_admission(&graph).unwrap();
+            let source = crate::maker_compiler::fragment_source(&graph).unwrap();
+            assert!(crate::compile_shader::multipass::has_marker(&source));
+            assert_eq!(crate::maker_compiler::export_extension(&graph,
+                crate::maker_compiler::ExportFormat::Shadertoy), "zip");
+        }
+    }
+
+    #[test]
+    fn persistent_trail_compiles_connected_source_into_buffer_a() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let source = graph.add("screenshaver.color.angular_wave_background", [0.0; 2]).unwrap();
+        let trail = graph.add("screenshaver.compositing.persistent_trail_accumulation_2d", [0.0; 2]).unwrap();
+        graph.connect(source, 0, trail, 0).unwrap();
+        graph.connect(trail, 0, output, 0).unwrap();
+        let shader = crate::maker_compiler::fragment_source(&graph).unwrap();
+        let (image, manifest) = shader.split_once("// Screenshaver-Multipass-v1: ").unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
+        let emitter = manifest["buffers"][0]["source"].as_str().unwrap();
+        assert!(emitter.contains(&format!("vec3 v{source}_p0")));
+        assert!(!image.contains(&format!("vec3 v{source}_p0")));
+        assert_eq!(manifest["buffers"][1]["channels"][1]["previous"], true);
+        assert_eq!(manifest["image"][0]["buffer"], 1);
+    }
+
+    #[test]
+    fn bouncing_text_edits_change_only_numeric_glyph_data() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let out = graph.nodes[0].id;
+        let text = graph.add("screenshaver.geometry.bouncing_text_block_3d", [0.0; 2]).unwrap();
+        graph.connect(text, 0, out, 0).unwrap();
+        rendering_admission_with_limit(&graph, 1280, 720, MAX_FRAME_WORK).unwrap();
+        assert_eq!(graph.node(text).unwrap().parameters["text"], "Hello, World!");
+        let original = crate::maker_compiler::fragment_source(&graph).unwrap();
+        let replacement = "Orbit 42 <tag>";
+        graph.node_mut(text).unwrap().parameters.insert("text".into(), serde_json::json!(replacement));
+        let edited = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert_ne!(edited, original);
+        assert!(!edited.contains(replacement));
+        assert!(edited.contains("const uint text_block_mask_"));
+    }
+
+    #[test]
+    fn radiolarian_ray_march_has_a_bounded_preview_profile() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let shell = graph.add("screenshaver.geometry.radiolarian_shell_3d", [0.0; 2]).unwrap();
+        let march = graph.add("screenshaver.fields.sdf_raymarch", [0.0; 2]).unwrap();
+        graph.connect(shell, 0, march, 0).unwrap();
+        graph.connect(march, 0, output, 0).unwrap();
+
+        let (work, limit) = adaptive_preview_work(&graph).unwrap();
+        assert!(work >= 768 * 1024);
+        assert_eq!(limit, MAX_FRAME_WORK);
+        rendering_admission_with_limit(&graph, 24, 24, limit).unwrap();
+        assert!(rendering_admission_with_limit(&graph, 192, 108, limit).is_err());
     }
 
     #[test]

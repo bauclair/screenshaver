@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.crystal_frost_growth_2d",
+  "name": "Crystal Frost Growth 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Six-rayed frost crystals grow and branch as they deposit ice from nearby vapor.",
+  "uses": "Connect Color to Output Color. Use Growth Mask to composite frost onto another effect.",
+  "notes": "Growth starts at fixed seed points and settles as the crystals mature. Restart playback to grow them again.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Growth Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "speed",
+      "name": "Growth Speed",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1.6
+    },
+    {
+      "id": "spacing",
+      "name": "Branch Spacing",
+      "type": "float",
+      "default": 0.048,
+      "min": 0.025,
+      "max": 0.11
+    },
+    {
+      "id": "seeds",
+      "name": "Seed Count",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "ice",
+      "name": "Ice Color",
+      "type": "color3",
+      "default": [
+        0.31,
+        0.76,
+        0.95
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glass",
+      "name": "Glass Color",
+      "type": "color3",
+      "default": [
+        0.018,
+        0.035,
+        0.078
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec3 maker_frost_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(192));\n    // Keep distances isotropic on wide windows. Outside the growth grid is glass.\n    vec2 uv = p + 0.5;\n    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rgb, texelFetch(state, ivec2(b.x,a.y), 0).rgb, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rgb, texelFetch(state, b, 0).rgb, f.x), f.y);\n}\n\nfloat maker_frost_mask(sampler2D state, vec2 p) {\n    return smoothstep(0.045, 0.48, maker_frost_sample(state, p).r);\n}\n\nvec3 maker_frost_color(sampler2D state, vec2 p, vec3 ice, vec3 glass) {\n    vec2 stepSize = 1.0 / vec2(clamp(textureSize(state, 0), ivec2(1), ivec2(192)));\n    vec3 sampleState = maker_frost_sample(state, p);\n    float shade = maker_frost_sample(state, p - stepSize).r - maker_frost_sample(state, p + stepSize).r;\n    float coverage = smoothstep(0.045, 0.48, sampleState.r);\n    vec3 frost = ice * (0.48 + 0.50 * sampleState.r)\n               + vec3(0.28, 0.46, 0.53) * max(0.0, shade)\n               + vec3(0.25, 0.11, 0.36) * max(0.0, -shade)\n               + vec3(0.20, 0.35, 0.45) * sampleState.b;\n    return mix(glass * (0.48 + 0.52 * exp(-5.0 * dot(p,p))), frost, coverage);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_frost_color(iChannel0, {position}, {ice}, {glass})",
+    "mask": "maker_frost_mask(iChannel0, {position})"
+  }
+}

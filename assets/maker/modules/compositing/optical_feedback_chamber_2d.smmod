@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.optical_feedback_chamber_2d",
+  "name": "Optical Feedback Chamber 2D",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#6550A0",
+  "terminal": false,
+  "description": "Mirrored light echoes rotate, spiral, and change color as the previous image feeds back.",
+  "uses": "Connect Echo Color to Output Color. Optionally connect an upstream Color output to Source Color.",
+  "notes": "The built-in emitter runs when Source Color is unwired. Restart playback to clear echoes.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Echo Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "intensity",
+      "name": "Echo Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mirrors",
+      "name": "Mirror Sectors",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "twist",
+      "name": "Echo Twist",
+      "type": "float",
+      "default": 1.15,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "zoom",
+      "name": "Echo Zoom",
+      "type": "float",
+      "default": 1.026,
+      "min": 0.94,
+      "max": 1.08
+    },
+    {
+      "id": "retention",
+      "name": "Echo Retention",
+      "type": "float",
+      "default": 0.962,
+      "min": 0.75,
+      "max": 0.995
+    },
+    {
+      "id": "hue",
+      "name": "Hue Drift",
+      "type": "float",
+      "default": 2.4,
+      "min": -12,
+      "max": 12
+    },
+    {
+      "id": "gain",
+      "name": "Source Gain",
+      "type": "float",
+      "default": 0.38,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec3 maker_optical_chamber_sample(vec2 p) {\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    return textureLod(iChannel0, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).rgb;\n}",
+  "glsl_outputs": {
+    "color": "maker_optical_chamber_sample({position})",
+    "intensity": "dot(maker_optical_chamber_sample({position}), vec3(0.2126, 0.7152, 0.0722))"
+  }
+}

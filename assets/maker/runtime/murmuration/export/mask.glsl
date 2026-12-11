@@ -32,6 +32,10 @@ vec4 maker_sample_exported_flock(vec2 p) {
                     coverage = max(coverage, vec4(rgb, dot(rgb, vec3(0.2126, 0.7152, 0.0722))) * projected.w);
                     continue;
 #endif
+                    if (FLOCK_APPEARANCE == 2) {
+                        coverage = max(coverage, makerFishSprite(local) * projected.w);
+                        continue;
+                    }
                     float wing = abs(local.y);
                     float sweep = local.x + 0.65 * wing + 0.25 * motion.w * local.y;
                     float body = length(local / vec2(0.75, 0.14));

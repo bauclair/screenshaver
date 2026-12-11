@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.reaction_diffusion_field_2d",
+  "name": "Reaction–Diffusion Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#397C72",
+  "terminal": false,
+  "description": "Simulates two reacting and diffusing chemicals that form evolving spots and labyrinths.",
+  "uses": "Connect Color to Output Color for a quick preview, or use Concentration and Edge as masks.",
+  "notes": "Changing simulation parameters reseeds the field. Export one feedback module per graph as native GLSL or a Shadertoy ZIP.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "concentration",
+      "name": "Concentration",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "edge",
+      "name": "Edge",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "feed",
+      "name": "Feed Rate",
+      "type": "float",
+      "default": 0.0367,
+      "min": 0.01,
+      "max": 0.08
+    },
+    {
+      "id": "kill",
+      "name": "Removal Rate",
+      "type": "float",
+      "default": 0.0649,
+      "min": 0.03,
+      "max": 0.075
+    },
+    {
+      "id": "step",
+      "name": "Simulation Step",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    }
+  ],
+  "helpers": "vec2 maker_rd_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(256));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n}\nfloat maker_rd_concentration(vec2 uv) { return clamp(uv.y * 3.5, 0.0, 1.0); }\nfloat maker_rd_edge(vec2 uv) { return 1.0 - smoothstep(0.025, 0.11, abs(uv.y - 0.15)); }\nvec3 maker_rd_color(vec2 uv) {\n    vec3 base = mix(vec3(0.018, 0.031, 0.065), vec3(0.08, 0.73, 0.65), maker_rd_concentration(uv));\n    return mix(base, vec3(1.0, 0.68, 0.22), 0.78 * maker_rd_edge(uv));\n}",
+  "glsl_outputs": {
+    "concentration": "maker_rd_concentration(maker_rd_sample(iChannel0, {position}))",
+    "edge": "maker_rd_edge(maker_rd_sample(iChannel0, {position}))",
+    "color": "maker_rd_color(maker_rd_sample(iChannel0, {position}))"
+  }
+}

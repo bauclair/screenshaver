@@ -18,6 +18,10 @@ vec4 flockProject(vec3 position, vec2 size) {
     float perspective = 6.5 / max(2.0, 6.5 + p.z);
     float radius = FLOCK_RADIUS * (FLOCK_CUSTOM_SHAPE == 0 && FLOCK_APPEARANCE == 0 ? 1.0 : 1.875);
     float scale = perspective * 0.175 * size.y;
-    return vec4(0.5 * size + p.xy * scale, radius * scale,
+    vec2 center = 0.5 * size + p.xy * scale;
+    if (flock_gravity != 0) {
+        center = 0.5 * size * (1.0 + 0.53 * p.xy);
+    }
+    return vec4(center, radius * scale,
                 clamp(0.8 - p.z * 0.13, 0.34, 1.0));
 }

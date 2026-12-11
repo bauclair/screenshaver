@@ -143,6 +143,7 @@ pub(crate) struct FrameRenderEngine {
     output_policy: FrameOutputPolicy,
     configured_fps: u32,
     fps_warning_state: FpsWarningState,
+    policy_fps_monitor: crate::fps_warnings::Monitor,
     fps_blink_visible: bool,
     last_fps_blink: Instant,
     frame_times: FrameTimeWindow,
@@ -476,6 +477,7 @@ impl FrameRenderEngine {
                 audio_motion_lyrics_manager,
                 output_policy,
                 configured_fps,
+                policy_fps_monitor: Default::default(),
                 fps_warning_state:
                     FpsWarningState::Normal,
                 fps_blink_visible:
@@ -622,6 +624,7 @@ impl FrameRenderEngine {
         self.last_fps_blink =
             Instant::now();
         self.frame_times.clear();
+        self.policy_fps_monitor = Default::default();
 
         log_information(
             &format!(
@@ -650,6 +653,7 @@ impl FrameRenderEngine {
             Instant::now();
 
         self.frame_times.clear();
+        self.policy_fps_monitor = Default::default();
 
         self.last_frame =
             Instant::now();
@@ -842,7 +846,7 @@ impl FrameRenderEngine {
             }
 
             if let Some(runtime) = self.active_shader.multipass.as_mut() {
-                let result = runtime.draw(program, (scene_width as i32, scene_height as i32), time);
+                let result = runtime.draw_with_speed(program, (scene_width as i32, scene_height as i32), time, self.animation_speed);
                 if let Err(error) = result {
                     if self.active_shader.multipass_error.as_ref() != Some(&error) {
                         log_warning(&format!("[RENDER] Multipass draw failed: {error}"));
@@ -1037,6 +1041,12 @@ impl FrameRenderEngine {
                 height,
                 output_framebuffer,
             );
+
+        if !self.active_shader.built_in_default && self.active_shader.multipass_error.is_none() {
+            self.policy_fps_monitor.frame(
+                self.active_shader.policy_id, width, height, self.configured_fps,
+            );
+        }
 
         let warning_changed =
             warning_state
@@ -1529,6 +1539,7 @@ impl FrameRenderEngine {
                     FpsWarningState::Normal;
 
                 self.frame_times.clear();
+                self.policy_fps_monitor = Default::default();
 
                 unsafe {
                     if old_program

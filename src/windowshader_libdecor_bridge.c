@@ -389,6 +389,7 @@ static const struct wl_registry_listener bridge_test_registry_listener = {
 };
 /* Stage 3C-6D2C-5: opt-in swap-interval experiment; Rust owns GL objects. */
 extern int screenshaver_libdecor_rust_gl_initialize(void);
+extern void screenshaver_libdecor_rust_presented(int width, int height, unsigned fps);
 extern int screenshaver_libdecor_rust_gl_draw(int width, int height, unsigned frame);
 extern void screenshaver_libdecor_rust_gl_release(void);
 extern int screenshaver_libdecor_rust_gl_replace(const char *name);
@@ -987,6 +988,8 @@ static int bridge_run_windowshader_with_rotation(
         struct timespec rotation_now;
         clock_gettime(CLOCK_MONOTONIC, &rotation_now);
         if (paused) {
+            if (!was_paused && !diagnostic_mode)
+                screenshaver_libdecor_rust_presented(0, 0, 0);
             was_paused = 1;
             rotation_have_callback_tick = 0;
             rotation_last_done = w.workspace_frame_done;
@@ -1111,6 +1114,8 @@ static int bridge_run_windowshader_with_rotation(
                         diagnostic_mode ? "LIBDECOR BRIDGE TEST" : "LIBDECOR WINDOWSHADER", eglGetError());
                 w.failed = 1; break;
             }
+            if (!diagnostic_mode && !(fps_env && *fps_env))
+                screenshaver_libdecor_rust_presented(w.width, w.height, diagnostic_fps);
         }
         if (w.configured && pause_status) (void)pause_status(pause_userdata, 1);
         /* Sleep only the remaining frame budget. The pause callback runs before

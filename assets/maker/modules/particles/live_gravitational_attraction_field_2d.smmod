@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.particles.live_gravitational_attraction_field_2d",
+  "name": "Live Gravitational Attraction Field 2D",
+  "category": "Particles",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#26758A",
+  "terminal": false,
+  "description": "Particles orbit and fall toward a single softened point attractor.",
+  "uses": "Connect Particle Color to Output Color. Optionally connect a procedural color to Member Shape.",
+  "notes": "A smooth loop retraces the particle paths. Softening limits close-range acceleration. Particles respond only to the point attractor.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "member_shape",
+      "name": "Member Shape",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "mask",
+      "name": "Particle Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Particle Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "member_count",
+      "name": "Member Count",
+      "type": "float",
+      "default": 256,
+      "min": 8,
+      "max": 1024
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "speed",
+      "name": "Simulation Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "radius",
+      "name": "Member Size",
+      "type": "float",
+      "default": 0.024,
+      "min": 0.006,
+      "max": 0.1
+    },
+    {
+      "id": "yaw",
+      "name": "View Yaw",
+      "type": "float",
+      "default": 17,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "gravity",
+      "name": "Gravitational Constant",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "mass",
+      "name": "Attractor Mass",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "softening",
+      "name": "Softening",
+      "type": "float",
+      "default": 0.16,
+      "min": 0.12,
+      "max": 0.6
+    },
+    {
+      "id": "attractor_x",
+      "name": "Attractor X",
+      "type": "float",
+      "default": 0,
+      "min": -0.8,
+      "max": 0.8
+    },
+    {
+      "id": "attractor_y",
+      "name": "Attractor Y",
+      "type": "float",
+      "default": 0,
+      "min": -0.8,
+      "max": 0.8
+    },
+    {
+      "id": "attractor_z",
+      "name": "Attractor Z",
+      "type": "float",
+      "default": 0,
+      "min": -0.8,
+      "max": 0.8
+    },
+    {
+      "id": "loop_seconds",
+      "name": "Loop Duration (seconds)",
+      "type": "float",
+      "default": 18,
+      "min": 4,
+      "max": 240
+    }
+  ],
+  "helpers": "vec4 maker_sample_live_flock(sampler2D flock, vec2 p) {\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);\n    return textureLod(flock, uv, 0.0);\n}",
+  "glsl_outputs": {
+    "mask": "{flock_mask}({position}).a",
+    "color": "{flock_mask}({position}).rgb"
+  }
+}

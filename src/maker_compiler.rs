@@ -4,8 +4,43 @@ use crate::maker_graph::{Graph,NodeId};
 
 #[path = "maker_multipass_export.rs"]
 mod multipass_export;
+#[path = "maker_feedback_export.rs"]
+mod feedback_export;
+#[path = "maker_text_block.rs"]
+pub(crate) mod text_block;
 
 pub(crate) const LIVE_MURMURATION_ID: &str = "screenshaver.particles.live_murmuration_field_2d";
+pub(crate) const LIVE_FISH_SCHOOL_ID: &str = "screenshaver.particles.live_fish_school_field_2d";
+
+pub(crate) const LIVE_GRAVITY_ID: &str = "screenshaver.particles.live_gravitational_attraction_field_2d";
+
+pub(crate) struct GravitySettings {
+    pub(crate) center: [f32; 3],
+    pub(crate) strength: f32,
+    pub(crate) softening: f32,
+    pub(crate) loop_seconds: f32,
+}
+
+impl GravitySettings {
+    pub(crate) fn from_node(node: &crate::maker_graph::Node) -> Self {
+        let number = |key, default: f32, minimum: f32, maximum: f32| {
+            node.parameters.get(key).and_then(|value| value.as_f64())
+                .map(|value| value as f32).filter(|value| value.is_finite())
+                .unwrap_or(default).clamp(minimum, maximum)
+        };
+        Self {
+            center: ["attractor_x", "attractor_y", "attractor_z"]
+                .map(|axis| number(axis, 0.0, -0.8, 0.8)),
+            strength: number("gravity", 1.0, 0.0, 2.0) * number("mass", 1.0, 0.0, 4.0),
+            softening: number("softening", 0.16, 0.12, 0.6),
+            loop_seconds: number("loop_seconds", 18.0, 4.0, 240.0),
+        }
+    }
+}
+
+pub(crate) fn is_live_flock(id: &str) -> bool {
+    matches!(id, LIVE_MURMURATION_ID | LIVE_FISH_SCHOOL_ID | LIVE_GRAVITY_ID)
+}
 
 pub(crate) fn murmuration_sampler(id: NodeId) -> String {
     format!("maker_murmuration_mask_{id}")
@@ -43,7 +78,8 @@ pub(crate) const LIT_VOLUMETRIC_FOG: &str = "screenshaver.volumetrics.lit_volume
 const HEIGHT_FIELD_INTERSECTION: &str = "screenshaver.geometry.height_field_ray_intersection_3d";
 
 pub fn fragment_source(graph:&Graph)->Result<String,String>{
- fragment_source_impl(graph, "", None, false, false)
+ let format = feedback_export::nodes(graph).next().map(|_| ExportFormat::Native);
+ fragment_source_impl(graph, "", format, false, false)
 }
 
 /// Standalone native GLSL for Effects Manager, with the current project values.
@@ -53,7 +89,7 @@ pub fn fragment_source_with_curator(graph:&Graph, curator:&str)->Result<String,S
 
 pub fn fragment_source_for_export(graph:&Graph, curator:&str, format:ExportFormat)->Result<String,String>{
  if is_shadertoy_bundle(graph, format) {
-  return Err(runtime_text_or_factory_english("maker.murmuration.export_zip"));
+  return Err(runtime_text_or_factory_english("maker.feedback.export_zip"));
  }
  fragment_source_impl(graph, curator, Some(format), false, false)
 }
@@ -61,13 +97,14 @@ pub fn fragment_source_for_export(graph:&Graph, curator:&str, format:ExportForma
 /// File exports alone include the self-contained Maker watermark.
 pub fn fragment_source_for_file_export(graph:&Graph, curator:&str, format:ExportFormat)->Result<String,String>{
  if is_shadertoy_bundle(graph, format) {
-  return Err(runtime_text_or_factory_english("maker.murmuration.export_zip"));
+  return Err(runtime_text_or_factory_english("maker.feedback.export_zip"));
  }
  fragment_source_impl(graph, curator, Some(format), true, false)
 }
 
 fn is_shadertoy_bundle(graph: &Graph, format: ExportFormat) -> bool {
- format == ExportFormat::Shadertoy && multipass_export::flocks(graph).next().is_some()
+ format == ExportFormat::Shadertoy && (multipass_export::flocks(graph).next().is_some()
+  || feedback_export::nodes(graph).next().is_some())
 }
 
 pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static str {
@@ -77,6 +114,10 @@ pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static 
 pub(crate) fn export_file(graph: &Graph, curator: &str, format: ExportFormat) -> Result<Vec<u8>, String> {
  if is_shadertoy_bundle(graph, format) {
   let image = fragment_source_impl(graph, curator, Some(format), true, false)?;
+  if let Some(node) = feedback_export::nodes(graph).next() {
+   let emitter = feedback_emitter_source(graph, node, ExportFormat::Shadertoy)?;
+   return feedback_export::shadertoy_archive(node, &image, emitter.as_deref());
+  }
   let node = multipass_export::flocks(graph).next().expect("checked live flock");
   multipass_export::shadertoy_archive(node, &image, flock_stamp_source(graph, node.id, Some(ExportFormat::Shadertoy))?.as_deref())
  } else {
@@ -93,10 +134,27 @@ pub(crate) fn flock_stamp_source(graph: &Graph, flock: NodeId, format: Option<Ex
  let output = stamp.nodes.iter().find(|node| node.definition().terminal).ok_or_else(||
     runtime_text_or_factory_english("maker.graph.missing_output"))?.id;
  stamp.connect(connection.from, connection.from_port, output, 0)?;
- if multipass_export::flocks(&stamp).next().is_some() {
+ if multipass_export::flocks(&stamp).next().is_some() || feedback_export::nodes(&stamp).next().is_some() {
   return Err(runtime_text_or_factory_english("maker.murmuration.shape_feedback"));
  }
  fragment_source_impl(&stamp, "", format, false, true).map(Some)
+}
+
+fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, format: ExportFormat) -> Result<Option<String>, String> {
+ if !feedback_export::uses_emitter(&node.module_id) { return Ok(None); }
+ let Some(connection) = graph.input_connection(node.id, 0) else { return Ok(None) };
+ let mut emitter = graph.clone();
+ let output = emitter.nodes.iter().find(|node| node.definition().terminal).ok_or_else(||
+    runtime_text_or_factory_english("maker.graph.missing_output"))?.id;
+ emitter.connect(connection.from, connection.from_port, output, 0)?;
+ // The outer compilation already rejects multiple reachable stateful nodes.
+ fragment_source_impl(&emitter, "", Some(format), false, false).map(Some)
+}
+
+fn deferred_input(module: &str, port: usize) -> bool {
+ (is_live_flock(module) && port == 1)
+  || (feedback_export::uses_emitter(module) && port == 0)
+  || (module == text_block::ID && port > 0)
 }
 
 fn export_float(value:Option<&serde_json::Value>)->Result<String,String>{
@@ -109,6 +167,21 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
  let production=format.is_some();
  graph.validate_renderable()?;
  let reachable=graph.output_reachable_ids();
+ if matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf))
+  && graph.nodes.iter().any(|node| node.module_id == text_block::ID && reachable.contains(&node.id))
+ {
+  return Err(runtime_text_or_factory_english("maker.geometry.bouncing_text_block_3d.export_format"));
+ }
+ let mut feedback = feedback_export::nodes(graph);
+ let exported_feedback = feedback.next();
+ if exported_feedback.is_some() {
+  if stamp || !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy)) {
+   return Err(runtime_text_or_factory_english("maker.feedback.export_format"));
+  }
+  if feedback.next().is_some() || multipass_export::flocks(graph).next().is_some() {
+   return Err(runtime_text_or_factory_english("maker.feedback.limit"));
+  }
+ }
  let mut flocks = multipass_export::flocks(graph);
  let exported_flock = if production { flocks.next() } else { None };
  if exported_flock.is_some() {
@@ -156,16 +229,17 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
   Some(ExportFormat::Isf)=>src.push_str("#define u_resolution (RENDERSIZE)\n#define u_time (TIME)\n#define fragColor gl_FragColor\n"),
  }
  if production {src.push_str("const vec2 u_viewport_origin=vec2(0.0);\n");}
- if exported_flock.is_some() && format == Some(ExportFormat::Native) {
+ if (exported_flock.is_some() || exported_feedback.is_some()) && format == Some(ExportFormat::Native) {
   src.push_str("uniform sampler2D iChannel0, iChannel1, iChannel2;\n");
  } else if !production {
-  for node in graph.nodes.iter().filter(|node| reachable.contains(&node.id) && node.module_id == LIVE_MURMURATION_ID) {
+  for node in graph.nodes.iter().filter(|node| reachable.contains(&node.id) && is_live_flock(&node.module_id)) {
    src.push_str(&format!("uniform sampler2D {};\n", murmuration_sampler(node.id)));
   }
  }
  let mut emitted=HashSet::new();let mut helpers=HashSet::new();
   // Uniforms precede helpers because callable traversal functions read node parameters.
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){for p in &n.definition().parameters{
+   if p.ty=="text" { continue; }
    let ty=if p.ty=="color3"{"vec3"}else{"float"};
    if production {
     let value=n.parameters.get(&p.id);
@@ -201,7 +275,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
   if let Some(node) = exported_flock {
    src.push_str(&multipass_export::mask(node, graph.input_connection(node.id, 1).is_some()));
   } else if !production {
-   for node in graph.nodes.iter().filter(|node| reachable.contains(&node.id) && node.module_id == LIVE_MURMURATION_ID) {
+   for node in graph.nodes.iter().filter(|node| reachable.contains(&node.id) && is_live_flock(&node.module_id)) {
     src.push_str(&format!("vec4 {}(vec2 p) {{ return maker_sample_live_flock({}, p); }}\n",
         multipass_export::sampler_function(node.id), murmuration_sampler(node.id)));
    }
@@ -226,6 +300,13 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
   let mut callable=CallableGenerator::new(graph);
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
    match n.module_id.as_str() {
+    text_block::ID => {
+     for (port, ty) in [(1, "vec3"), (2, "float"), (3, "float")] {
+      if let Some(connection) = graph.input_connection(n.id, port) {
+       callable.require(connection.from, connection.from_port, ty)?;
+      }
+     }
+    }
     "screenshaver.fields.traversal" => {
      if let Some(c)=graph.input_connection(n.id,0){callable.require(c.from,c.from_port,"float")?;}
     }
@@ -308,7 +389,10 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      }
     }
    }
-   src.push_str(&callable.source());
+   for signature in &callable.signatures { src.push_str(signature); }
+   text_block::emit_helpers(&mut src, graph, graph.nodes.iter().filter(|node|
+    node.module_id == text_block::ID && reachable.contains(&node.id)));
+   for definition in &callable.definitions { src.push_str(definition); }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == HEIGHT_FIELD_INTERSECTION) {
    let connection = graph.input_connection(n.id, 0).ok_or_else(||
     format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.requires_callable"),
@@ -798,6 +882,12 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
   src.push_str(&multipass_export::native_manifest(node, flock_stamp_source(graph, node.id, Some(ExportFormat::Native))?.as_deref()).to_string());
   src.push('\n');
  }
+ if let Some(node) = exported_feedback.filter(|_| format == Some(ExportFormat::Native)) {
+  src.push_str("// Screenshaver-Multipass-v1: ");
+  let emitter = feedback_emitter_source(graph, node, ExportFormat::Native)?;
+  src.push_str(&feedback_export::native_manifest(node, emitter.as_deref()).to_string());
+  src.push('\n');
+ }
  Ok(src)
 }
 fn substitute(template:&str,bindings:&std::collections::HashMap<String,String>)->Result<String,String>{
@@ -855,7 +945,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  if emitted.contains(&id){return Ok(())}
  let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
  if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_cannot_be_an_upstream_source"))}
- for port in 0..m.inputs.len(){if (m.id==LIVE_MURMURATION_ID && port==1) || m.inputs[port].ty.starts_with("field") || (m.id=="screenshaver.fields.traversal" && port==0){continue}if let Some(c)=graph.input_connection(id,port){emit(graph,c.from,reachable,emitted,src)?}}
+ for port in 0..m.inputs.len(){if deferred_input(&m.id, port) || m.inputs[port].ty.starts_with("field") || (m.id=="screenshaver.fields.traversal" && port==0){continue}if let Some(c)=graph.input_connection(id,port){emit(graph,c.from,reachable,emitted,src)?}}
  if m.id == FRACTURED_DIELECTRIC {
   src.push_str(&format!("  vec3 v{id}_p0=maker_fracture_{id}_render(maker_uv);\n"));
   emitted.insert(id);
@@ -868,7 +958,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  }
  let mut vars=std::collections::HashMap::new();
  for (port,p) in m.inputs.iter().enumerate(){
-  if m.id == LIVE_MURMURATION_ID && port == 1 { continue; }
+  if deferred_input(&m.id, port) { continue; }
   let expression=if p.ty.starts_with("field") {
     let Some(c)=graph.input_connection(id,port) else {
      if m.id=="screenshaver.test.universal_test" || (m.id == LIT_VOLUMETRIC_FOG && port == 1) {
@@ -918,7 +1008,8 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   return Ok(());
  }
 
- if m.id == LIVE_MURMURATION_ID { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
+ if is_live_flock(&m.id) { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
+ if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -1011,6 +1102,24 @@ fn reuse_audited_call(expressions:&mut [(usize,&str,String)],function:&str,tempo
 #[cfg(test)]
 mod output_reuse_tests {
  use super::*;
+ #[test] fn text_surface_resamples_connected_color_and_distance() {
+  let _ = crate::maker_library::initialize();
+  let mut graph = Graph::blank();
+  let output = graph.nodes[0].id;
+  let text = graph.add(text_block::ID, [0.0; 2]).unwrap();
+  let color = graph.add("screenshaver.color.cosine_palette", [0.0; 2]).unwrap();
+  let sphere = graph.add("screenshaver.geometry.sdf_sphere", [0.0; 2]).unwrap();
+  graph.connect(color, 0, text, 1).unwrap();
+  graph.connect(sphere, 0, text, 3).unwrap();
+  graph.connect(text, 0, output, 0).unwrap();
+  let shader = fragment_source(&graph).unwrap();
+  let declaration = shader.find(&format!("vec3 maker_callable_{color}_0(vec3 maker_position);")).unwrap();
+  let surface = shader.find(&format!("vec4 text_block_surface_{text}")).unwrap();
+  let definition = shader.find(&format!("float maker_callable_{sphere}_0(vec3 maker_position){{")).unwrap();
+  assert!(declaration < surface && surface < definition);
+  assert!(shader.contains(&format!("maker_callable_{sphere}_0(p)")));
+  assert!(!shader.contains(&format!("vec3 v{color}_p0")));
+ }
  #[test] fn identical_calls_reused(){
   let mut e=vec![(0,"float","sample(vec2(0.0),x).x".to_owned()),(1,"float","1.0-sample(vec2(0.0),x).y".to_owned())];
   assert_eq!(reuse_audited_call(&mut e,"sample","shared").as_deref(),Some("sample(vec2(0.0),x)"));
@@ -1088,7 +1197,7 @@ impl<'a> CallableGenerator<'a> {
     format!("maker_rotate_3d({position},u_n{id}_xy+u_time*u_n{id}_speed,u_n{id}_yz+u_time*u_n{id}_speed,u_n{id}_xz+u_time*u_n{id}_speed)")
    }else{position.to_owned()};
    for (index,input) in m.inputs.iter().enumerate(){
-    if m.id == LIVE_MURMURATION_ID && index == 1 { continue; }
+    if deferred_input(&m.id, index) { continue; }
     let is_domain=(m.id=="screenshaver.geometry.domain_repeat_3d" || m.id=="screenshaver.geometry.domain_fold_3d" || m.id=="screenshaver.geometry.rotation_3d") && input.id=="field";
     let value=if is_domain {
      let c=self.graph.input_connection(id,index).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"), &[("module", &m.name)]))?;
@@ -1107,7 +1216,8 @@ impl<'a> CallableGenerator<'a> {
     vars.insert(input.id.clone(),value);
    }
    for parameter in &m.parameters{vars.insert(parameter.id.clone(),format!("u_n{}_{}",id,parameter.id));}
-   if m.id == LIVE_MURMURATION_ID { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
+   if is_live_flock(&m.id) { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
+ if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
    substitute(&m.glsl_outputs[port],&vars)
   })();
   self.active.remove(&(id,port));
@@ -1122,11 +1232,5 @@ impl<'a> CallableGenerator<'a> {
    self.definitions.push(format!("float {wrapper}(vec2 p){{return {name}(vec3(p,0.0));}}\n"));
   }
   Ok(())
- }
- fn source(&self)->String{
-  let mut result=String::new();
-  for signature in &self.signatures{result.push_str(signature)}
-  for definition in &self.definitions{result.push_str(definition)}
-  result
  }
 }
