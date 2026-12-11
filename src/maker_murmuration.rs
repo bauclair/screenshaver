@@ -1,7 +1,7 @@
 //! OpenGL state and render passes for Maker's live flock.
 use super::{link, location, uniform_1f, uniform_2f, uniform_3f, VERT};
 use crate::maker_graph::{Graph, NodeId};
-use crate::maker_compiler::{LIVE_MURMURATION_ID, flock_stamp_source, murmuration_sampler};
+use crate::maker_compiler::{GravitySettings, LIVE_FISH_SCHOOL_ID, LIVE_GRAVITY_ID, flock_stamp_source, is_live_flock, murmuration_sampler};
 use crate::manage_localization::runtime_text_or_factory_english as text;
 use std::collections::HashMap;
 
@@ -10,7 +10,10 @@ const UPDATE: &str = concat!(
     include_str!("../assets/maker/runtime/murmuration/steering.glsl"),
 );
 const DRAW_VERT: &str = include_str!("../assets/maker/runtime/murmuration/draw.vert");
-const DRAW_FRAG: &str = include_str!("../assets/maker/runtime/murmuration/draw.frag");
+const DRAW_FRAG: &str = concat!(
+    include_str!("../assets/maker/runtime/murmuration/draw.frag"),
+    include_str!("../assets/maker/runtime/murmuration/fish_sprite.glsl"),
+);
 const SIDE: i32 = 64;
 const DT: f32 = 1.0 / 60.0;
 const MAX_FLOCKS: usize = 4;
@@ -158,7 +161,7 @@ struct Flock {
     mask_buffer: u32,
     stamp: Option<Stamp>,
     size: (i32, i32),
-    config: Option<(usize, u32)>,
+    config: Option<(usize, u32, bool, bool)>,
     tick: u32,
     last_time: Option<f32>,
     next_row: i32,
@@ -219,7 +222,7 @@ impl Flock {
         Ok(flock)
     }
 
-    fn reset(&mut self, count: usize, seed: u32) {
+    fn reset(&mut self, count: usize, seed: u32, fish: bool, gravity: bool) {
         let mut random = seed.wrapping_add(3256);
         let mut sample = || {
             random = random.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -227,7 +230,7 @@ impl Flock {
         };
         let mut positions = vec![[0.0f32; 4]; (SIDE * SIDE) as usize];
         let mut velocities = positions.clone();
-        for (p, v) in positions.iter_mut().zip(&mut velocities).take(count) {
+        for (p, v) in positions.iter_mut().zip(&mut velocities).take(if gravity { 0 } else { count }) {
             let n = |random: &mut dyn FnMut() -> f32| (random() + random() + random() + random() - 2.0).clamp(-1.7, 1.7);
             *p = [0.92*n(&mut sample)-1.15, 0.38*n(&mut sample), 0.64*n(&mut sample), 1.0];
             *v = [0.92, 0.16*(sample()-0.5), 0.16*(sample()-0.5), 0.0];
@@ -238,7 +241,7 @@ impl Flock {
                 gl::TexSubImage2D(gl::TEXTURE_2D, 0, 0, 0, SIDE, SIDE, gl::RGBA, gl::FLOAT, data.as_ptr().cast());
             }
         }
-        self.config = Some((count, seed));
+        self.config = Some((count, seed, fish, gravity));
         self.tick = 0;
         self.last_time = None;
         self.next_row = 0;
@@ -255,7 +258,7 @@ impl Flock {
         }
     }
 
-    fn step(&mut self, program: u32, count: usize, vao: u32, row_budget: i32, dt: f32) {
+    fn step(&mut self, program: u32, count: usize, vao: u32, row_budget: i32, dt: f32, school: Option<(f32, f32)>, gravity: Option<&GravitySettings>, seed: u32) {
         let total_rows = count.div_ceil(SIDE as usize) as i32;
         let rows = row_budget.min(total_rows - self.next_row);
         if self.next_row == 0 {
@@ -270,6 +273,19 @@ impl Flock {
             uniform_i(program, "count", count as i32);
             uniform_1f(program, "time", self.simulation_time);
             uniform_1f(program, "dt", self.step_dt);
+            uniform_i(program, "flock_fish_school", i32::from(school.is_some()));
+            if let Some((perception, milling)) = school {
+                uniform_1f(program, "flock_fish_perception", perception);
+                uniform_1f(program, "flock_fish_milling", milling);
+            }
+            uniform_i(program, "flock_gravity", i32::from(gravity.is_some()));
+            if let Some(gravity) = gravity {
+                uniform_i(program, "flock_gravity_seed", seed as i32);
+                uniform_3f(program, "flock_gravity_center", gravity.center);
+                uniform_1f(program, "flock_gravity_strength", gravity.strength);
+                uniform_1f(program, "flock_gravity_softening", gravity.softening);
+                uniform_1f(program, "flock_gravity_loop", gravity.loop_seconds);
+            }
             gl::DrawArrays(gl::TRIANGLES, 0, 3);
         }
         self.next_row += rows;
@@ -282,7 +298,7 @@ impl Flock {
     }
 
     fn draw(&mut self, program: u32, vao: u32, size: (i32, i32), count: usize,
-            appearance: i32, radius: f32, yaw: f32) -> Result<(), String> {
+            appearance: i32, radius: f32, yaw: f32, gravity: bool) -> Result<(), String> {
         let (w, h) = size;
         unsafe {
             gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, self.mask_buffer);
@@ -301,6 +317,7 @@ impl Flock {
             gl::BindVertexArray(vao);
             self.bind_state();
             uniform_i(program, "appearance", appearance);
+            uniform_i(program, "flock_gravity", i32::from(gravity));
             uniform_i(program, "custom_shape", i32::from(self.stamp.is_some()));
             if let Some(stamp) = &self.stamp {
                 gl::ActiveTexture(gl::TEXTURE2);
@@ -376,13 +393,13 @@ impl Runtime {
 
     pub(super) fn prepare(&mut self, graph: &Graph, vao: u32, size: (i32, i32), time: f32,
                           candidate: bool) -> Result<Masks, String> {
-        if !graph.nodes.iter().any(|node| node.module_id == LIVE_MURMURATION_ID) {
+        if !graph.nodes.iter().any(|node| is_live_flock(&node.module_id)) {
             self.flocks.clear();
             return Ok(Masks(Vec::new(), 0));
         }
         let reachable = graph.output_reachable_ids();
         let nodes: Vec<_> = graph.nodes.iter().filter(|node| {
-            node.module_id == LIVE_MURMURATION_ID && reachable.contains(&node.id)
+            is_live_flock(&node.module_id) && reachable.contains(&node.id)
         }).collect();
         self.flocks.retain(|id, _| nodes.iter().any(|node| node.id == *id));
         if nodes.is_empty() { return Ok(Masks(Vec::new(), 0)); }
@@ -408,17 +425,27 @@ impl Runtime {
                 node.parameters.get(key).and_then(|v| v.as_f64()).map(|v| v as f32)
                     .filter(|v| v.is_finite()).unwrap_or(fallback).clamp(min, max)
             };
-            let count = number("member_count", 512.0, 8.0, 1024.0).round() as usize;
+            let fish = node.module_id == LIVE_FISH_SCHOOL_ID;
+            let gravity = node.module_id == LIVE_GRAVITY_ID;
+            let gravity_settings = gravity.then(|| GravitySettings::from_node(node));
+            let school = fish.then(|| (
+                number("perception", 0.8, 0.18, 2.5),
+                number("milling", 0.55, -1.5, 1.5),
+            ));
+            let count = number("member_count", if fish || gravity { 256.0 } else { 512.0 }, 8.0, 1024.0).round() as usize;
             let seed = number("seed", 0.0, 0.0, 65535.0).round() as u32;
             let speed = number("speed", 1.0, 0.0, 2.0);
-            if candidate || flock.config != Some((count, seed)) || flock.last_time.is_some_and(|last| time < last) {
-                flock.reset(count, seed);
+            if candidate || flock.config != Some((count, seed, fish, gravity)) || flock.last_time.is_some_and(|last| time < last) {
+                flock.reset(count, seed, fish, gravity);
+                if gravity {
+                    flock.step(self.update, count, vao, SIDE, 0.0, school, gravity_settings.as_ref(), seed);
+                }
             }
             if candidate {
                 // Bounded, reproducible snapshots independent of candidate order.
                 let steps = (time.max(0.0) * speed * 3.0).round().clamp(0.0, 16.0) as u32;
                 for _ in 0..steps {
-                    flock.step(self.update, count, vao, SIDE, DT);
+                    flock.step(self.update, count, vao, SIDE, DT, school, gravity_settings.as_ref(), seed);
                 }
             } else {
                 let elapsed = flock.last_time.map_or(0.0, |last| (time - last).clamp(0.0, 2.0 * DT));
@@ -427,7 +454,7 @@ impl Runtime {
                     let remaining = count.div_ceil(SIDE as usize) as i32 - flock.next_row;
                     let rows = remaining.min(self.live_row_limit.unwrap_or(SIDE));
                     measured_rows = measured_rows.max(rows);
-                    flock.step(self.update, count, vao, rows, elapsed * speed);
+                    flock.step(self.update, count, vao, rows, elapsed * speed, school, gravity_settings.as_ref(), seed);
                 }
             }
             match flock_stamp_source(graph, node.id, None)? {
@@ -441,9 +468,11 @@ impl Runtime {
                 }
                 None => flock.stamp = None,
             }
-            flock.draw(self.draw, vao, size, count,
-                       number("appearance", 1.0, 0.0, 1.0).round() as i32,
-                       number("radius", 0.024, 0.006, 0.1), number("yaw", 17.0, -180.0, 180.0))?;
+            let mut appearance = number("appearance", 1.0, 0.0, 1.0).round() as i32;
+            if gravity { appearance = 0; }
+            if fish && appearance != 0 { appearance = 2; }
+            flock.draw(self.draw, vao, size, count, appearance,
+                       number("radius", if fish { 0.048 } else { 0.024 }, 0.006, 0.1), number("yaw", 17.0, -180.0, 180.0), gravity)?;
             masks.push((node.id, flock.mask));
         }
         Ok(Masks(masks, measured_rows))

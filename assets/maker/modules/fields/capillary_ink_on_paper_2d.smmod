@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.capillary_ink_on_paper_2d",
+  "name": "Capillary Ink on Paper 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#75654E",
+  "terminal": false,
+  "description": "Wet ink feathers along paper fibers and leaves a pigment stain as it dries.",
+  "uses": "Connect Color to Output Color. Use Wetness or Stain Mask to composite over another effect.",
+  "notes": "Drops land continually at random positions. Vanishing fades dry stains. Fadeout Half-Life is the time to halve their pigment density.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "wetness",
+      "name": "Wetness",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "stain",
+      "name": "Stain Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "wick",
+      "name": "Wicking Rate",
+      "type": "float",
+      "default": 0.21,
+      "min": 0,
+      "max": 0.24
+    },
+    {
+      "id": "dry",
+      "name": "Drying Rate",
+      "type": "float",
+      "default": 0.0017,
+      "min": 0.0003,
+      "max": 0.009
+    },
+    {
+      "id": "grain",
+      "name": "Fiber Directionality",
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle",
+      "name": "Fiber Angle",
+      "type": "float",
+      "default": 22,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "ring",
+      "name": "Edge Staining",
+      "type": "float",
+      "default": 1.1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "ink",
+      "name": "Ink Color",
+      "type": "color3",
+      "default": [
+        0.052,
+        0.12,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "paper",
+      "name": "Paper Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.865,
+        0.76
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "drop_rate",
+      "name": "Drop Rate (per second)",
+      "type": "float",
+      "default": 1.5,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "vanishing",
+      "name": "Vanishing",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
+    },
+    {
+      "id": "fadeout",
+      "name": "Fadeout Half-Life (seconds)",
+      "type": "float",
+      "default": 7,
+      "min": 0.5,
+      "max": 60
+    },
+    {
+      "id": "capillary_branching",
+      "name": "Capillary Branching",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec3 maker_capillary_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(192));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid), b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rgb, texelFetch(state, ivec2(b.x,a.y), 0).rgb, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rgb, texelFetch(state, b, 0).rgb, f.x), f.y);\n}\n\nvec3 maker_capillary_color(vec3 s, vec2 p, vec3 ink, vec3 paper) {\n    vec2 fiber = vec2(p.x * 1740.0, p.y * 870.0);\n    float tooth = 0.95 + 0.025 * sin(fiber.x + 2.5*sin(fiber.y))\n                      + 0.025 * cos(fiber.y + 1.9*sin(fiber.x));\n    float density = 1.0 - exp(-3.8 * (s.b + 0.8*s.g));\n    vec3 color = mix(paper * tooth, ink, density);\n    return color * (1.0 - 0.10 * smoothstep(0.03, 0.7, s.r));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_capillary_color(maker_capillary_sample(iChannel0, {position}), {position}, {ink}, {paper})",
+    "wetness": "maker_capillary_sample(iChannel0, {position}).r",
+    "stain": "(1.0 - exp(-3.8 * maker_capillary_sample(iChannel0, {position}).b))"
+  }
+}

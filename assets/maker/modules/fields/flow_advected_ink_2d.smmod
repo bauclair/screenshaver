@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.flow_advected_ink_2d",
+  "name": "Flow Advected Ink 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#397C72",
+  "terminal": false,
+  "description": "Carries two pigments through a moving flow to form ribbons and eddies.",
+  "uses": "Connect Color to Output Color or use Density as a mask.",
+  "notes": "The built-in emitters seed the simulation. Retention controls how long the ink trails persist.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "speed",
+      "name": "Flow Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "swirl",
+      "name": "Swirl",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "retention",
+      "name": "Ink Retention",
+      "type": "float",
+      "default": 0.985,
+      "min": 0.9,
+      "max": 0.999
+    },
+    {
+      "id": "width",
+      "name": "Emitter Width",
+      "type": "float",
+      "default": 0.024,
+      "min": 0.008,
+      "max": 0.09
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 6.283185
+    },
+    {
+      "id": "pigment_a",
+      "name": "Pigment A",
+      "type": "color3",
+      "default": [
+        0.15,
+        0.85,
+        0.8
+      ]
+    },
+    {
+      "id": "pigment_b",
+      "name": "Pigment B",
+      "type": "color3",
+      "default": [
+        1,
+        0.25,
+        0.55
+      ]
+    }
+  ],
+  "helpers": "vec2 maker_ink_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(256));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n}\nvec3 maker_ink_color(vec2 ink, vec3 a, vec3 b) {\n    return vec3(0.014, 0.019, 0.037) + (1.0 - exp(-2.3 * (ink.x * a + ink.y * b)));\n}",
+  "glsl_outputs": {
+    "density": "clamp(length(maker_ink_sample(iChannel0, {position})), 0.0, 1.0)",
+    "color": "maker_ink_color(maker_ink_sample(iChannel0, {position}), {pigment_a}, {pigment_b})"
+  }
+}

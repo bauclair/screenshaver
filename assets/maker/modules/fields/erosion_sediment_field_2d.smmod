@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.erosion_sediment_field_2d",
+  "name": "Erosion and Sediment Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#806448",
+  "terminal": false,
+  "description": "Rain runs downhill, wears away terrain, and deposits sediment as the flow slows.",
+  "uses": "Connect Color to Output Color or use Height, Water, and Sediment to shade the terrain.",
+  "notes": "The field starts from seeded terrain and changes with each simulation frame. Water drains at the edges.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "water",
+      "name": "Water",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "sediment",
+      "name": "Sediment",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "rain",
+      "name": "Rainfall",
+      "type": "float",
+      "default": 0.008,
+      "min": 0,
+      "max": 0.024
+    },
+    {
+      "id": "evaporation",
+      "name": "Evaporation",
+      "type": "float",
+      "default": 0.047,
+      "min": 0.01,
+      "max": 0.18
+    },
+    {
+      "id": "erosion",
+      "name": "Erosion Strength",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "deposition",
+      "name": "Deposition Rate",
+      "type": "float",
+      "default": 0.3,
+      "min": 0.03,
+      "max": 0.9
+    },
+    {
+      "id": "seed",
+      "name": "Terrain Phase",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 6.283185
+    }
+  ],
+  "helpers": "vec3 maker_erosion_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(192));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rgb, texelFetch(state, ivec2(b.x,a.y), 0).rgb, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rgb, texelFetch(state, b, 0).rgb, f.x), f.y);\n}\nvec3 maker_erosion_normal(sampler2D state, vec2 p) {\n    vec2 size = vec2(clamp(textureSize(state, 0), ivec2(1), ivec2(192)));\n    vec2 delta = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0) / size;\n    vec2 dx = vec2(delta.x, 0.0);\n    vec2 dy = vec2(0.0, delta.y);\n    vec2 slope = vec2(maker_erosion_sample(state, p + dx).r - maker_erosion_sample(state, p - dx).r,\n                      maker_erosion_sample(state, p + dy).r - maker_erosion_sample(state, p - dy).r);\n    return normalize(vec3(-12.0 * slope, 1.0));\n}\nvec3 maker_erosion_color(sampler2D state, vec2 p) {\n    vec3 terrain = maker_erosion_sample(state, p);\n    vec3 normal = maker_erosion_normal(state, p);\n    float sunlight = max(0.0, dot(normal, normalize(vec3(-0.48, 0.55, 0.68))));\n    vec3 rock = mix(vec3(0.31, 0.18, 0.10), vec3(0.91, 0.64, 0.38), terrain.r);\n    vec3 water = mix(vec3(0.056, 0.30, 0.33), vec3(0.47, 0.34, 0.19),\n                     smoothstep(0.001, 0.065, terrain.b));\n    float wet = smoothstep(0.025, 0.19, terrain.g);\n    return mix(rock, water, wet * 0.88) * (0.34 + 0.78 * sunlight);\n}",
+  "glsl_outputs": {
+    "height": "maker_erosion_sample(iChannel0, {position}).r",
+    "water": "maker_erosion_sample(iChannel0, {position}).g",
+    "sediment": "maker_erosion_sample(iChannel0, {position}).b",
+    "normal": "maker_erosion_normal(iChannel0, {position})",
+    "color": "maker_erosion_color(iChannel0, {position})"
+  }
+}

@@ -23,11 +23,16 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     bool velocity = index >= FLOCK_COUNT;
     int member = index % FLOCK_COUNT;
     vec4 previous = texelFetch(iChannel0, flockAddress(member, width), 0);
-    if (iFrame == 0 || previous.w < 0.5) {
+    if (flock_gravity == 0 && (iFrame == 0 || previous.w < 0.5)) {
         fragColor = flockInitialState(member, velocity);
         return;
     }
     vec4 nextPosition, nextVelocity;
-    flockSteer(member, FLOCK_COUNT, iTime * FLOCK_SPEED, clamp(iTimeDelta, 0.0, 0.05) * FLOCK_SPEED, nextPosition, nextVelocity);
+    if (flock_gravity != 0 && iFrame == 0) {
+        gravityInitialState(member, nextPosition, nextVelocity);
+        fragColor = velocity ? nextVelocity : nextPosition;
+        return;
+    }
+    flockSteer(member, FLOCK_COUNT, iTime * FLOCK_SPEED, clamp(iTimeDelta, 0.0, 0.05 * makerFeedbackStep()) * FLOCK_SPEED, nextPosition, nextVelocity);
     fragColor = velocity ? nextVelocity : nextPosition;
 }

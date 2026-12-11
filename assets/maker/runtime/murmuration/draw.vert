@@ -1,6 +1,6 @@
 #version 330 core
 uniform sampler2D positions, velocities;
-uniform int width, appearance, custom_shape;
+uniform int width, appearance, custom_shape, flock_gravity;
 uniform float aspect, yaw, radius;
 out vec2 local;
 out float shade;
@@ -23,6 +23,12 @@ void main() {
     float size = radius * (custom_shape == 0 && appearance == 0 ? 1.0 : 1.875);
     vec2 point = p.xy + size * (local.x * forward + local.y * wing);
     gl_Position = vec4(point * perspective * 0.35 / vec2(aspect, 1.0), p.z * 0.12, 1.0);
+    if (flock_gravity != 0) {
+        // Fit the gravity cloud to normalized viewport coordinates. Keep the
+        // local sprite offset aspect-correct so individual dots stay round.
+        gl_Position.xy = 0.53 * p.xy
+                       + (point - p.xy) * perspective * 0.35 / vec2(aspect, 1.0);
+    }
     shade = clamp(0.8 - p.z * 0.13, 0.34, 1.0);
     bank = motion.w;
 }

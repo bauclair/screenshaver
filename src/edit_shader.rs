@@ -4456,10 +4456,11 @@ process_export_destination_browse_request(
 
 
                                     if let Some(runtime) = active.multipass.as_mut() {
-                                        match runtime.draw(
+                                        match runtime.draw_with_speed(
                                             active.program,
                                             (scene_width as i32, scene_height as i32),
                                             elapsed,
+                                            if starting_offset_scrubbing { 0.0 } else { animation_speed },
                                         ) {
                                             Ok(()) => active.multipass_error = None,
                                             Err(error) => {
@@ -9734,7 +9735,8 @@ fn load_database_policy_display_rows(
         p.policy_target,
         strftime('%m/%d/%Y %H:%M:%S', s.shader_added_at, 'localtime'),
              strftime('%m/%d/%Y %H:%M:%S', p.policy_created_at, 'localtime'),
-             strftime('%m/%d/%Y %H:%M:%S', p.policy_modified_at, 'localtime')
+             strftime('%m/%d/%Y %H:%M:%S', p.policy_modified_at, 'localtime'),
+             s.shader_id, s.source_hash
     FROM shader_policies AS p
     JOIN shaders AS s
     ON s.shader_id = p.shader_id
@@ -9773,6 +9775,8 @@ fn load_database_policy_display_rows(
                  row.get::<_, String>(9)?,
                  row.get::<_, String>(10)?,
                  row.get::<_, String>(11)?,
+                 row.get::<_, i64>(12)?,
+                 row.get::<_, Option<String>>(13)?,
                 )
             )
         },
@@ -9808,6 +9812,8 @@ fn load_database_policy_display_rows(
              shader_added_local,
              policy_created_local,
              policy_modified_local,
+             shader_id,
+             source_hash,
         ) =
         query_row.map_err(
             |error| {
@@ -9865,6 +9871,8 @@ fn load_database_policy_display_rows(
         display_rows.push(
             crate::editor_layout::PolicyDisplayRow {
                 policy_id,
+                shader_id,
+                source_hash,
 
                 policy_key:
                 policy_name,

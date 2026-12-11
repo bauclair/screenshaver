@@ -6,10 +6,17 @@ in float shade;
 in float bank;
 out vec4 color;
 
+vec4 makerFishSprite(vec2 p);
+
 void main() {
     if (custom_shape != 0) {
         vec3 rgb = texture(member_stamp, 0.5 + 0.5 * local).rgb;
         color = vec4(rgb, dot(rgb, vec3(0.2126, 0.7152, 0.0722))) * shade;
+        return;
+    }
+    if (appearance == 2) {
+        color = makerFishSprite(local) * shade;
+        if (color.a < 0.01) discard;
         return;
     }
     float d = length(local);

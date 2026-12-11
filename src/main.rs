@@ -120,6 +120,7 @@ mod x11_wallpaper;
 mod x11_windowshader;
 mod glx_context;
 mod fps_monitor;
+mod fps_warnings;
 mod monitor_lock_presentation;
 
 mod postprocess_shader;

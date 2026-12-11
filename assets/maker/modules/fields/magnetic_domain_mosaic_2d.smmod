@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.magnetic_domain_mosaic_2d",
+  "name": "Magnetic Domain Mosaic 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Opposing magnetic domains form shifting labyrinths with luminous boundaries.",
+  "uses": "Connect Color to Output Color or use Boundary Mask to light another effect.",
+  "notes": "Field Bias favors one polarity. Field Sweep moves domain walls. Restart playback to reset the pattern.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "domain",
+      "name": "Polarity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "wall",
+      "name": "Boundary Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "reach",
+      "name": "Domain Scale",
+      "type": "float",
+      "default": 7,
+      "min": 3,
+      "max": 14
+    },
+    {
+      "id": "bias",
+      "name": "Field Bias",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "sweep",
+      "name": "Field Sweep",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "south",
+      "name": "South Color",
+      "type": "color3",
+      "default": [
+        0.033,
+        0.025,
+        0.088
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "north",
+      "name": "North Color",
+      "type": "color3",
+      "default": [
+        0.055,
+        0.55,
+        0.57
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glow",
+      "name": "Boundary Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.47,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec2 maker_magnetic_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(192));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n}\n\nfloat maker_magnetic_wall(float domain) {\n    return 1.0 - smoothstep(0.025, 0.17, abs(domain - 0.5));\n}\n\nvec3 maker_magnetic_color(vec2 sampleState, vec3 south, vec3 north, vec3 wallColor) {\n    float domain = sampleState.r;\n    float contrast = smoothstep(0.21, 0.79, domain);\n    float wall = maker_magnetic_wall(domain);\n    vec3 poles = mix(south, north, contrast);\n    vec3 rim = wallColor * (0.26 + 0.74 * sampleState.g);\n    return mix(poles, rim, wall * 0.78) + rim * pow(wall, 4.0) * 0.32;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_magnetic_color(maker_magnetic_sample(iChannel0, {position}), {south}, {north}, {glow})",
+    "domain": "maker_magnetic_sample(iChannel0, {position}).r",
+    "wall": "maker_magnetic_wall(maker_magnetic_sample(iChannel0, {position}).r)"
+  }
+}

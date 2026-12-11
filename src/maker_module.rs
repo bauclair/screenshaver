@@ -44,7 +44,7 @@ impl Module {
     let mut parameters=Vec::new();
     for p in v.get("parameters").and_then(Value::as_array).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.parameters_missing"))?{
         let ty=required(p,"type")?.to_string();
-        if !matches!(ty.as_str(),"float"|"color3"|"choice"){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.parameter_type"), &[("type", &ty)]))}
+        if !matches!(ty.as_str(),"float"|"color3"|"choice") && !(ty=="text" && id=="screenshaver.geometry.bouncing_text_block_3d" && p.get("default").is_some_and(Value::is_string)){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.parameter_type"), &[("type", &ty)]))}
         let default=p.get("default").ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.default_missing"))?.clone();
         if (ty=="float"||ty=="choice") && default.as_f64().is_none(){return Err(runtime_text_or_factory_english("maker.module.validation.numeric_default"))}
         if ty=="color3" && !default.as_array().is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_f64().is_some())){return Err(runtime_text_or_factory_english("maker.module.validation.rgb_default"))}

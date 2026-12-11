@@ -113,6 +113,24 @@ impl Drop for Pass {
     }
 }
 
+const MAX_PLAYBACK_STEPS: u32 = 10;
+
+#[derive(Default)]
+struct PlaybackClock {
+    credit: f64,
+}
+
+impl PlaybackClock {
+    fn steps(&mut self, speed: f32, initialize: bool) -> u32 {
+        if initialize { return 1; }
+        let speed = if speed.is_finite() { speed.abs() } else { 1.0 };
+        self.credit += f64::from(speed.min(MAX_PLAYBACK_STEPS as f32));
+        let count = (self.credit + 0.000001).floor() as u32;
+        self.credit = (self.credit - f64::from(count)).max(0.0);
+        count
+    }
+}
+
 pub(crate) struct Runtime {
     vertex: String,
     manifest: Manifest,
@@ -122,6 +140,10 @@ pub(crate) struct Runtime {
     size: (i32, i32),
     frame: i32,
     last_time: Option<f32>,
+    last_presentation: Option<f32>,
+    playback: PlaybackClock,
+    fractional_feedback: bool,
+    feedback_ticks: f64,
 }
 
 struct ScaledImage {
@@ -241,12 +263,24 @@ impl Runtime {
             size: (0, 0),
             frame: 0,
             last_time: None,
+            last_presentation: None,
+            playback: PlaybackClock::default(),
+            fractional_feedback: true,
+            feedback_ticks: 0.0,
         };
+        let mut has_feedback = false;
         for (index, buffer) in manifest.buffers.iter().enumerate() {
             let program = super::build_program(vertex, &buffer.source)
                 .map_err(|error| format!("Multipass buffer {index}: {error}"))?;
+            // A pass reading prior state must support fractional steps.
+            // Current-frame-only passes can rebuild from each updated state.
+            if buffer.channels.iter().flatten().any(|channel| channel.previous) {
+                has_feedback = true;
+                runtime.fractional_feedback &= location(program, "screenshaverFeedbackStep") >= 0;
+            }
             runtime.passes.push(Pass { program, channels: buffer.channels.clone(), textures: [0; 2], fbos: [0; 2] });
         }
+        runtime.fractional_feedback &= has_feedback;
         Ok(runtime)
     }
 
@@ -291,17 +325,20 @@ impl Runtime {
         self.size = size;
         self.frame = 0;
         self.last_time = None;
+        self.last_presentation = None;
+        self.playback = PlaybackClock::default();
+        self.feedback_ticks = 0.0;
         Ok(())
     }
 
-    fn bind(&self, program: u32, channels: &Channels, external: &[u32; 4], time: f32) {
+    fn bind(&self, program: u32, channels: &Channels, external: &[u32; 4], time: f32, delta: f32, frame: i32) {
         unsafe {
             gl::UseProgram(program);
             gl::Uniform3f(location(program, "iResolution"), self.size.0 as f32, self.size.1 as f32, 1.0);
             gl::Uniform1f(location(program, "iTime"), time);
-            gl::Uniform1f(location(program, "iTimeDelta"), self.last_time.map_or(0.0, |last| (time-last).max(0.0)));
-            gl::Uniform1i(location(program, "iFrame"), self.frame);
-            let parity = self.frame as usize % 2;
+            gl::Uniform1f(location(program, "iTimeDelta"), delta);
+            gl::Uniform1i(location(program, "iFrame"), frame);
+            let parity = frame as usize % 2;
             for (index, channel) in channels.iter().enumerate() {
                 gl::ActiveTexture(gl::TEXTURE0 + index as u32);
                 let texture = channel.as_ref().map_or(external[index], |ch| {
@@ -323,8 +360,25 @@ impl Runtime {
 
     /// The caller binds its image framebuffer, VAO, and ordinary inputs first.
     pub(crate) fn draw(&mut self, image: u32, target_size: (i32, i32), time: f32) -> Result<(), String> {
+        self.render(Some(image), target_size, time, 1.0, true)
+    }
+
+    /// Policy time is already scaled by the caller; pace discrete feedback separately.
+    pub(crate) fn draw_with_speed(
+        &mut self, image: u32, target_size: (i32, i32), time: f32, speed: f32,
+    ) -> Result<(), String> {
+        self.render(Some(image), target_size, time, speed, false)
+    }
+
+    /// Advance feedback without shading the full Image graph.
+    pub(crate) fn advance_feedback(&mut self, target_size: (i32, i32), time: f32) -> Result<(), String> {
+        self.render(None, target_size, time, 1.0, true)
+    }
+
+    fn render(&mut self, image: Option<u32>, target_size: (i32, i32), time: f32, speed: f32, reset_on_rewind: bool) -> Result<(), String> {
         let size = playback_size(target_size, self.passes.len())?;
         let state = DrawState::capture();
+        let restore_program = image.unwrap_or_else(|| integer(gl::CURRENT_PROGRAM) as u32);
         let mut external = [0; 4];
         unsafe {
             for (i, texture) in external.iter_mut().enumerate() {
@@ -338,45 +392,95 @@ impl Runtime {
             gl::Viewport(0, 0, size.0, size.1);
         }
         let result = (|| {
-            if self.size != size || self.frame == i32::MAX || self.last_time.is_some_and(|last| time < last) {
+            if self.size != size || self.frame >= i32::MAX - MAX_PLAYBACK_STEPS as i32
+                || (reset_on_rewind && self.last_presentation.is_some_and(|last| time < last)) {
                 self.reset(size)?;
             }
-            for pass in &self.passes {
-                unsafe { gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, pass.fbos[self.frame as usize % 2]); }
-                self.bind(pass.program, &pass.channels, &external, time);
-                unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
-            }
-            if size == target_size {
-                self.scaled_image = None;
-                state.restore_target();
-                self.bind(image, &self.image, &external, time);
-                unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
+            let initialize = self.frame == 0;
+            let speed_magnitude = if speed.is_finite() {
+                speed.abs().min(MAX_PLAYBACK_STEPS as f32)
+            } else { 1.0 };
+            let steps = if self.fractional_feedback && !initialize {
+                speed_magnitude.ceil() as u32
             } else {
-                if self.scaled_image.is_none() {
-                    self.scaled_image = Some(ScaledImage::new(&self.vertex)?);
+                self.playback.steps(speed, initialize)
+            };
+            let step_size = if self.fractional_feedback && !initialize && steps != 0 {
+                speed_magnitude / steps as f32
+            } else { 1.0 };
+            let start = self.last_time.unwrap_or(time);
+            for step in 0..steps {
+                let fraction = (step + 1) as f32 / steps as f32;
+                let step_time = if step + 1 == steps { time } else { start + (time - start) * fraction };
+                let delta = self.last_time.map_or(0.0, |previous| (step_time - previous).abs());
+                let previous_tick = (self.feedback_ticks + 0.000001).floor() as i32;
+                if self.fractional_feedback && !initialize {
+                    self.feedback_ticks += f64::from(step_size);
                 }
-                let scaled = self.scaled_image.as_mut().expect("allocated scaled image");
-                scaled.resize(size)?;
-                let (fbo, program, texture) = (scaled.fbo, scaled.program, scaled.texture);
-                unsafe {
-                    gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, fbo);
-                    gl::ClearBufferfv(gl::COLOR, 0, state.clear_color.as_ptr());
+                let tick = (self.feedback_ticks + 0.000001).floor() as i32;
+                for pass in &self.passes {
+                    unsafe { gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, pass.fbos[self.frame as usize % 2]); }
+                    self.bind(pass.program, &pass.channels, &external, step_time, delta, self.frame);
+                    if self.fractional_feedback {
+                        unsafe {
+                            gl::Uniform1f(location(pass.program, "screenshaverFeedbackStep"), step_size);
+                            gl::Uniform1i(location(pass.program, "screenshaverFeedbackTick"), tick);
+                            gl::Uniform1i(location(pass.program, "screenshaverFeedbackTickAdvanced"), i32::from(tick > previous_tick));
+                        }
+                    }
+                    unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
                 }
-                self.bind(image, &self.image, &external, time);
-                unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
-                state.restore_target();
-                let [x, y, w, h] = state.viewport;
-                unsafe {
-                    gl::UseProgram(program);
-                    gl::Uniform4f(location(program, "viewport"), x as f32, y as f32, w as f32, h as f32);
-                    gl::ActiveTexture(gl::TEXTURE0);
-                    gl::BindTexture(gl::TEXTURE_2D, texture);
-                    gl::Uniform1i(location(program, "scene"), 0);
-                    gl::DrawArrays(gl::TRIANGLES, 0, 3);
+                self.frame += 1;
+                self.last_time = Some(step_time);
+            }
+            // On a skipped update, Image still reads the most recent completed buffers.
+            let image_frame = self.frame - 1;
+            // Opt-in Image shaders can blend previous and current continuous data.
+            // Buffers still bind their exact, unblended feedback state.
+            let feedback_blend = if !self.fractional_feedback && image_frame > 0 && speed.abs() < 1.0 {
+                self.playback.credit.clamp(0.0, 1.0) as f32
+            } else {
+                1.0
+            };
+            let image_delta = self.last_presentation.map_or(0.0, |last| (time - last).abs());
+            if let Some(image) = image {
+                if size == target_size {
+                    self.scaled_image = None;
+                    state.restore_target();
+                    self.bind(image, &self.image, &external, time, image_delta, image_frame);
+                    unsafe {
+                        gl::Uniform1f(location(image, "screenshaverFeedbackBlend"), feedback_blend);
+                    }
+                    unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
+                } else {
+                    if self.scaled_image.is_none() {
+                        self.scaled_image = Some(ScaledImage::new(&self.vertex)?);
+                    }
+                    let scaled = self.scaled_image.as_mut().expect("allocated scaled image");
+                    scaled.resize(size)?;
+                    let (fbo, program, texture) = (scaled.fbo, scaled.program, scaled.texture);
+                    unsafe {
+                        gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, fbo);
+                        gl::ClearBufferfv(gl::COLOR, 0, state.clear_color.as_ptr());
+                    }
+                    self.bind(image, &self.image, &external, time, image_delta, image_frame);
+                    unsafe {
+                        gl::Uniform1f(location(image, "screenshaverFeedbackBlend"), feedback_blend);
+                    }
+                    unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
+                    state.restore_target();
+                    let [x, y, w, h] = state.viewport;
+                    unsafe {
+                        gl::UseProgram(program);
+                        gl::Uniform4f(location(program, "viewport"), x as f32, y as f32, w as f32, h as f32);
+                        gl::ActiveTexture(gl::TEXTURE0);
+                        gl::BindTexture(gl::TEXTURE_2D, texture);
+                        gl::Uniform1i(location(program, "scene"), 0);
+                        gl::DrawArrays(gl::TRIANGLES, 0, 3);
+                    }
                 }
             }
-            self.frame = self.frame.saturating_add(1);
-            self.last_time = Some(time);
+            self.last_presentation = Some(time);
             Ok(())
         })();
         state.restore_target();
@@ -386,8 +490,35 @@ impl Runtime {
                 gl::BindTexture(gl::TEXTURE_2D, texture);
             }
             gl::ActiveTexture(state.active);
-            gl::UseProgram(image);
+            gl::UseProgram(restore_program);
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlaybackClock;
+
+    #[test]
+    fn feedback_uses_policy_speed_after_seeding() {
+        for (speed, expected) in [
+            (0.0, 0), (0.03, 3), (0.25, 25), (1.0, 100),
+            (1.5, 150), (2.0, 200), (-0.5, 50), (10.0, 1000),
+        ] {
+            let mut clock = PlaybackClock::default();
+            assert_eq!(clock.steps(speed, true), 1);
+            let steps: u32 = (0..100).map(|_| clock.steps(speed, false)).sum();
+            assert_eq!(steps, expected, "speed {speed}");
+        }
+    }
+
+    #[test]
+    fn fractional_progress_survives_a_pause() {
+        let mut clock = PlaybackClock::default();
+        assert_eq!(clock.steps(0.5, true), 1);
+        assert_eq!(clock.steps(0.5, false), 0);
+        assert_eq!(clock.steps(0.0, false), 0);
+        assert_eq!(clock.steps(0.5, false), 1);
     }
 }

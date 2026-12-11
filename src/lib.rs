@@ -56,6 +56,7 @@ mod palettes;
 mod construct_text_overlay;
 mod display_overlay;
 mod fps_monitor;
+mod fps_warnings;
 
 mod postprocess_shader;
 mod render_passthrough;

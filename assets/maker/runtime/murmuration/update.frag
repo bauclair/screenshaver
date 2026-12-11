@@ -2,6 +2,11 @@
 uniform sampler2D positions, velocities;
 uniform int width, count;
 uniform float time, dt;
+uniform int flock_fish_school;
+uniform float flock_fish_perception, flock_fish_milling;
+uniform int flock_gravity, flock_gravity_seed;
+uniform vec3 flock_gravity_center;
+uniform float flock_gravity_strength, flock_gravity_softening, flock_gravity_loop;
 layout(location=0) out vec4 nextPosition;
 layout(location=1) out vec4 nextVelocity;
 

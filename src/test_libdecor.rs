@@ -250,6 +250,8 @@ mod rust_gl_diagnostic {
         program: u32, vao: u32, vbo: u32,
         multipass: Option<crate::compile_shader::multipass::Runtime>,
         phase: i32, managed: bool, started: Instant, animation_speed: f32,
+        policy_id: i64,
+        policy_fps_monitor: crate::fps_warnings::Monitor,
         draw_count: u64, last_dimensions: Option<(i32, i32)>,
         time: i32, resolution: i32, mouse: i32, frame: i32,
         textures: Option<crate::manage_textures::TextureManager>,
@@ -506,6 +508,8 @@ mod rust_gl_diagnostic {
                 program, vao, vbo, multipass, phase, managed, started: Instant::now(),
                 animation_speed: native_selection.as_ref().map_or(1.0, |s| s.animation_speed),
                 time, resolution, mouse, frame,
+                policy_id: native_selection.as_ref().map_or(0, |selection| selection.policy_id),
+                policy_fps_monitor: Default::default(),
                 draw_count: 0, last_dimensions: None, textures, postprocess, audio_demand, audio_bands,
                 audio_motion_effect, audio_motion_state: Default::default(), audio_last_update: Instant::now(), album_art: Default::default(), lyrics_overlay: None, lyrics_overlay_state: None,
             }));
@@ -591,10 +595,11 @@ mod rust_gl_diagnostic {
                 }
                 gl::BindVertexArray(r.vao);
                 if let Some(runtime) = r.multipass.as_mut() {
-                    if let Err(error) = runtime.draw(
+                    if let Err(error) = runtime.draw_with_speed(
                         r.program,
                         (scene_dimensions.0 as i32, scene_dimensions.1 as i32),
                         elapsed,
+                        r.animation_speed,
                     ) {
                         gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
                         eprintln!("[LIBDECOR RENDERER] Multipass draw failed: {error}");
@@ -688,6 +693,17 @@ mod rust_gl_diagnostic {
             0
         }));
         result.unwrap_or(-1)
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "C" fn screenshaver_libdecor_rust_presented(width: i32, height: i32, fps: u32) {
+        let _ = std::panic::catch_unwind(|| RESOURCES.with(|slot| {
+            if let Some(resources) = slot.borrow_mut().as_mut() {
+                resources.policy_fps_monitor.frame(
+                    resources.policy_id, width.max(0) as u32, height.max(0) as u32, fps,
+                );
+            }
+        }));
     }
 
     #[unsafe(no_mangle)]

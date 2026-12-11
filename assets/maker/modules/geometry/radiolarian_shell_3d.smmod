@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.radiolarian_shell_3d",
+  "name": "Radiolarian Shell 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "A hollow silica-like sphere with a perforated web and twelve tapered spines.",
+  "uses": "Connect March Distance to Distance on SDF Ray March. Set Spine Length to zero for a porous sphere.",
+  "notes": "Use a small Hit Threshold on SDF Ray March to reveal thin ribs and spine tips.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "march_distance",
+      "name": "March Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.4,
+      "max": 2
+    },
+    {
+      "id": "thickness",
+      "name": "Shell Thickness",
+      "type": "float",
+      "default": 0.09,
+      "min": 0.025,
+      "max": 0.24
+    },
+    {
+      "id": "pore_scale",
+      "name": "Pore Scale",
+      "type": "float",
+      "default": 8.5,
+      "min": 3,
+      "max": 15
+    },
+    {
+      "id": "pore_opening",
+      "name": "Pore Opening",
+      "type": "float",
+      "default": 0.56,
+      "min": 0.12,
+      "max": 1.05
+    },
+    {
+      "id": "spine_length",
+      "name": "Spine Length",
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1.25
+    },
+    {
+      "id": "spine_width",
+      "name": "Spine Width",
+      "type": "float",
+      "default": 0.075,
+      "min": 0.03,
+      "max": 0.16
+    }
+  ],
+  "helpers": "float maker_radiolarian_shell(vec3 p, float radius, float thickness,\n                              float pore_scale, float pore_opening,\n                              float spine_length, float spine_width) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    const vec3 axes[12] = vec3[12](\n        vec3(0, short_axis, long_axis), vec3(0, -short_axis, long_axis),\n        vec3(0, short_axis, -long_axis), vec3(0, -short_axis, -long_axis),\n        vec3(short_axis, long_axis, 0), vec3(-short_axis, long_axis, 0),\n        vec3(short_axis, -long_axis, 0), vec3(-short_axis, -long_axis, 0),\n        vec3(long_axis, 0, short_axis), vec3(long_axis, 0, -short_axis),\n        vec3(-long_axis, 0, short_axis), vec3(-long_axis, 0, -short_axis)\n    );\n    float r = length(p);\n    float half_wall = 0.5 * min(thickness, radius * 0.4);\n    float shell = abs(r - radius) - half_wall;\n    float join = min(0.5 * spine_width, half_wall);\n    float outer_bound = r - (radius + max(half_wall, spine_length) + 2.0 * spine_width + join);\n    if (outer_bound > 0.15 * radius) {\n        return outer_bound;\n    }\n\n    // Radial projection has gradient norm at most 1/projection_floor.\n    // Each partial derivative of the trigonometric sum is bounded by 2.\n    float projection_floor = 0.75 * radius;\n    vec3 u = (p / max(r, projection_floor)) * pore_scale;\n    float pore = abs(dot(sin(u), cos(u.yzx)));\n    float pore_distance = (pore_opening - pore) * projection_floor / (3.464102 * pore_scale);\n    if (spine_length <= 0.0) {\n        return max(shell, pore_distance);\n    }\n\n    float base = radius - half_wall;\n    float length_with_base = spine_length + half_wall;\n    float spine = r + radius + spine_length;\n    float collar = spine;\n    for (int i = 0; i < 12; ++i) {\n        vec3 axis = axes[i];\n        float axial = dot(p, axis);\n        float radial = length(p - axis * axial);\n        // Distance estimate from the normalized cone side and its end caps.\n        float slope = spine_width / length_with_base;\n        float side = (radial - (radius + spine_length - axial) * slope)\n                   * inversesqrt(1.0 + slope * slope);\n        spine = min(spine, max(side, max(base - axial, axial - radius - spine_length)));\n        collar = min(collar, length(p - radius * axis) - 1.35 * spine_width);\n    }\n\n    // Solid shell patches anchor the spines even where a pore crosses an axis.\n    float web = max(shell, min(pore_distance, collar));\n    float blend = max(join - abs(web - spine), 0.0) / join;\n    return min(web, spine) - 0.25 * join * blend * blend;\n}\n",
+  "glsl": "maker_radiolarian_shell({position}, {radius}, {thickness}, {pore_scale}, {pore_opening}, {spine_length}, {spine_width})"
+}

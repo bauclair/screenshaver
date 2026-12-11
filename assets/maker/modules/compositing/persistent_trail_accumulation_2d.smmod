@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.persistent_trail_accumulation_2d",
+  "name": "Persistent Trail Accumulation 2D",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#6550A0",
+  "terminal": false,
+  "description": "Leaves fading light trails behind moving shapes and colors.",
+  "uses": "Connect an animated color source and send Trail Color to Output Color. Leave Source Color empty for an orbiting light demo.",
+  "notes": "A dark background gives the clearest trails. Raise Black Level to remove faint background color.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Trail Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "intensity",
+      "name": "Trail Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "retention",
+      "name": "Trail Retention",
+      "type": "float",
+      "default": 0.965,
+      "min": 0.7,
+      "max": 0.995
+    },
+    {
+      "id": "black_level",
+      "name": "Black Level",
+      "type": "float",
+      "default": 0.02,
+      "min": 0,
+      "max": 0.8
+    }
+  ],
+  "helpers": "vec3 maker_persistent_trail_sample(vec2 p) {\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    return textureLod(iChannel0, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).rgb;\n}",
+  "glsl_outputs": {
+    "color": "maker_persistent_trail_sample({position})",
+    "intensity": "dot(maker_persistent_trail_sample({position}), vec3(0.2126, 0.7152, 0.0722))"
+  }
+}

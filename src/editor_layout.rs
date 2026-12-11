@@ -660,6 +660,8 @@ fn format_texture_specification(
 #[derive(Clone, Debug)]
 pub struct PolicyDisplayRow {
     pub policy_id: i64,
+    pub shader_id: i64,
+    pub source_hash: Option<String>,
     pub policy_key: String,
     pub filename: String,
     pub full_path: String,
@@ -6683,6 +6685,21 @@ fn draw_policies_tab(
         .inner
     }
 
+    let fps_poll_interval = std::time::Duration::from_secs(2);
+    let fps_cache_id = ui.id().with("policy_fps_warnings");
+    let now = std::time::Instant::now();
+    type FpsCache = (std::time::Instant, std::sync::Arc<Vec<crate::fps_warnings::Warning>>);
+    let cached = ui.ctx().data_mut(|data| data.get_temp::<FpsCache>(fps_cache_id));
+    let fps_warnings = match cached {
+        Some((loaded, warnings)) if now.duration_since(loaded) < fps_poll_interval => warnings,
+        _ => {
+            let warnings = std::sync::Arc::new(crate::fps_warnings::warnings());
+            ui.ctx().data_mut(|data| data.insert_temp(fps_cache_id, (now, warnings.clone())));
+            warnings
+        }
+    };
+    ui.ctx().request_repaint_after(fps_poll_interval);
+
     let mut rows: Vec<_> = policy_rows.iter()
         .filter(|row| quick_policy_target.is_none_or(|target| row.policy_target == target))
         .filter(|row| qbe_policy_ids.as_ref().is_none_or(|ids| ids.contains(&row.policy_id)))
@@ -7363,24 +7380,50 @@ fn draw_policies_tab(
                                 );
                             }
 
-                            let status_response =
-                                left_aligned_cell(
-                                    ui,
-                                    status_width,
-                                    row_height,
-                                    if !row.shader_renderable() {
-                                        "❌"
-                                    } else if row.unassigned {
-                                        "X"
-                                    } else {
-                                        "✅"
-                                    },
-                                    egui::Sense::click(),
-                                    row_selected,
-                                )
-                                .on_hover_text(
-                                    row.shader_status_tooltip()
-                                );
+                            let warning = fps_warnings.iter()
+                                .filter(|warning| row.source_hash.as_deref().is_some_and(|hash| {
+                                    warning.matches(row.shader_id, hash)
+                                }))
+                                .max_by_key(|warning| warning.observed_at);
+                            let status = if !row.shader_renderable() {
+                                "❌"
+                            } else if row.unassigned {
+                                "X"
+                            } else {
+                                "✅"
+                            };
+                            let mut tooltip = row.shader_status_tooltip();
+                            let mut label = egui::text::LayoutJob::default();
+                            label.append(status, 0.0, egui::TextFormat::simple(
+                                egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color(),
+                            ));
+                            if let Some(warning) = warning {
+                                label.append(" ▲", 0.0, egui::TextFormat::simple(
+                                    egui::TextStyle::Body.resolve(ui.style()),
+                                    egui::Color32::from_rgb(210, 157, 0),
+                                ));
+                                let target_key = match warning.target() {
+                                    "screensaver" => "target.screensaver",
+                                    "wallpaper" => "target.wallpaper",
+                                    _ => "target.windowshader",
+                                };
+                                tooltip.push_str("\n\n");
+                                tooltip.push_str(&editor_runtime_text_with_values(
+                                    "editor.shader_fps_warning",
+                                    &[
+                                        crate::manage_localization::runtime_text(target_key),
+                                        warning.policy_name.clone(),
+                                        warning.observed_fps.to_string(),
+                                        warning.target_fps.to_string(),
+                                        format!("{}×{}", warning.width, warning.height),
+                                        crate::logger::format_local_unix_timestamp(warning.observed_at),
+                                    ],
+                                ));
+                            }
+                            let status_response = left_aligned_cell(
+                                ui, status_width, row_height, label,
+                                egui::Sense::click(), row_selected,
+                            ).on_hover_text(tooltip);
 
                             let texture_response =
                                 left_aligned_cell(

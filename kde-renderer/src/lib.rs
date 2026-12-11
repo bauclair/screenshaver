@@ -124,6 +124,8 @@ mod display_overlay;
 mod renderer_status;
 #[path = "../../src/fps_monitor.rs"]
 mod fps_monitor;
+#[path = "../../src/fps_warnings.rs"]
+mod fps_warnings;
 
 #[path = "../../src/render_audio_motion.rs"]
 mod render_audio_motion;

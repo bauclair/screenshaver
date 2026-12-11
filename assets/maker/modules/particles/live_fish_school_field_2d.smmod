@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.particles.live_fish_school_field_2d",
+  "name": "Live Fish School Field 2D",
+  "category": "Particles",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#26758A",
+  "terminal": false,
+  "description": "Simulates a fish school with local alignment, separation, and gentle circling.",
+  "uses": "Connect School Color to Output Color, or connect a procedural Color to Member Shape to replace the fish silhouette.",
+  "notes": "Lower Perception Radius for smaller groups. Reverse Milling Strength to reverse the circling direction.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "member_shape",
+      "name": "Member Shape",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "mask",
+      "name": "School Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "School Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "member_count",
+      "name": "Member Count",
+      "type": "float",
+      "default": 256,
+      "min": 8,
+      "max": 1024
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "speed",
+      "name": "Simulation Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "radius",
+      "name": "Member Size",
+      "type": "float",
+      "default": 0.048,
+      "min": 0.006,
+      "max": 0.1
+    },
+    {
+      "id": "yaw",
+      "name": "View Yaw",
+      "type": "float",
+      "default": 17,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "appearance",
+      "name": "Appearance",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Dots",
+        "Fish"
+      ]
+    },
+    {
+      "id": "perception",
+      "name": "Perception Radius",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.18,
+      "max": 2.5
+    },
+    {
+      "id": "milling",
+      "name": "Milling Strength",
+      "type": "float",
+      "default": 0.55,
+      "min": -1.5,
+      "max": 1.5
+    }
+  ],
+  "helpers": "vec4 maker_sample_live_flock(sampler2D flock, vec2 p) {\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);\n    return textureLod(flock, uv, 0.0);\n}",
+  "glsl_outputs": {
+    "mask": "{flock_mask}({position}).a",
+    "color": "{flock_mask}({position}).rgb"
+  }
+}

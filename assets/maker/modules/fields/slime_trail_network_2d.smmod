@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.slime_trail_network_2d",
+  "name": "Slime Trail Network 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#537532",
+  "terminal": false,
+  "description": "Simulates moving agents that follow and reinforce their own trails.",
+  "uses": "Connect Color to Output Color or use Trail Density as a mask.",
+  "notes": "The two feedback buffers hold agent state and fading trails. Agents wrap at the field boundaries.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Trail Density",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "speed",
+      "name": "Agent Speed",
+      "type": "float",
+      "default": 0.012,
+      "min": 0.004,
+      "max": 0.025
+    },
+    {
+      "id": "sensor",
+      "name": "Sensor Reach",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.012,
+      "max": 0.09
+    },
+    {
+      "id": "turn",
+      "name": "Turn Strength",
+      "type": "float",
+      "default": 0.48,
+      "min": 0.05,
+      "max": 1.1
+    },
+    {
+      "id": "retention",
+      "name": "Trail Retention",
+      "type": "float",
+      "default": 0.975,
+      "min": 0.9,
+      "max": 0.998
+    },
+    {
+      "id": "diffusion",
+      "name": "Trail Diffusion",
+      "type": "float",
+      "default": 0.16,
+      "min": 0.02,
+      "max": 0.45
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "tint",
+      "name": "Trail Tint",
+      "type": "color3",
+      "default": [
+        0.55,
+        0.98,
+        0.25
+      ]
+    }
+  ],
+  "helpers": "vec2 maker_slime_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(128));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n}\nvec3 maker_slime_color(float density, vec3 tint) {\n    float body = 1.0 - exp(-3.6 * density);\n    float core = smoothstep(0.35, 0.95, density);\n    return vec3(0.014, 0.020, 0.013) + tint * (0.8 * body) + vec3(0.23, 0.18, 0.06) * core;\n}",
+  "glsl_outputs": {
+    "density": "maker_slime_sample(iChannel0, {position}).r",
+    "color": "maker_slime_color(maker_slime_sample(iChannel0, {position}).r, {tint})"
+  }
+}

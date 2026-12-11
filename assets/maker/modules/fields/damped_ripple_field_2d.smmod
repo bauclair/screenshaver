@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.damped_ripple_field_2d",
+  "name": "Damped Ripple Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3374A3",
+  "terminal": false,
+  "description": "Simulates damped surface waves that spread, overlap, and reflect off the edges.",
+  "uses": "Connect Color to Output Color, or send the surface Normal to a lighting module.",
+  "notes": "Built-in drops strike different positions. The interval is measured in simulation frames.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "slope",
+      "name": "Slope",
+      "type": "vec2",
+      "semantic_role": ""
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "speed",
+      "name": "Wave Speed",
+      "type": "float",
+      "default": 0.58,
+      "min": 0.12,
+      "max": 0.69
+    },
+    {
+      "id": "damping",
+      "name": "Velocity Retention",
+      "type": "float",
+      "default": 0.986,
+      "min": 0.9,
+      "max": 0.999
+    },
+    {
+      "id": "interval",
+      "name": "Drop Interval",
+      "type": "float",
+      "default": 54,
+      "min": 12,
+      "max": 240
+    },
+    {
+      "id": "width",
+      "name": "Drop Width",
+      "type": "float",
+      "default": 0.022,
+      "min": 0.008,
+      "max": 0.07
+    },
+    {
+      "id": "strength",
+      "name": "Drop Strength",
+      "type": "float",
+      "default": 0.9,
+      "min": 0.1,
+      "max": 1.4
+    }
+  ],
+  "helpers": "vec2 maker_ripple_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(256));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n}\nvec2 maker_ripple_slope(sampler2D state, vec2 p) {\n    vec2 size = vec2(clamp(textureSize(state, 0), ivec2(1), ivec2(256)));\n    vec2 stepSize = vec2(u_resolution.x / max(u_resolution.y, 1.0), 1.0) / size;\n    vec2 dx = vec2(stepSize.x, 0.0);\n    vec2 dy = vec2(0.0, stepSize.y);\n    return vec2(maker_ripple_sample(state, p + dx).r - maker_ripple_sample(state, p - dx).r,\n                maker_ripple_sample(state, p + dy).r - maker_ripple_sample(state, p - dy).r) * 0.5;\n}\nvec3 maker_ripple_normal(vec2 slope) {\n    return normalize(vec3(-10.0 * slope, 1.0));\n}\nvec3 maker_ripple_color(sampler2D state, vec2 p) {\n    float height = maker_ripple_sample(state, p).r;\n    vec3 normal = maker_ripple_normal(maker_ripple_slope(state, p));\n    vec3 light = normalize(vec3(-0.45, 0.35, 0.82));\n    float diffuse = max(dot(normal, light), 0.0);\n    float highlight = pow(max(dot(normal, normalize(light + vec3(0.0, 0.0, 1.0))), 0.0), 34.0);\n    vec3 water = mix(vec3(0.018, 0.08, 0.19), vec3(0.035, 0.40, 0.52), clamp(0.4 + height * 0.9, 0.0, 1.0));\n    return water * (0.33 + 0.67 * diffuse) + vec3(0.75, 0.88, 1.0) * highlight * 0.63;\n}",
+  "glsl_outputs": {
+    "height": "maker_ripple_sample(iChannel0, {position}).r",
+    "slope": "maker_ripple_slope(iChannel0, {position})",
+    "normal": "maker_ripple_normal(maker_ripple_slope(iChannel0, {position}))",
+    "color": "maker_ripple_color(iChannel0, {position})"
+  }
+}

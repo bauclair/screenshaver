@@ -1931,6 +1931,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
         HashMap<u32, crate::display_overlay::OpenGlOverlay> =
             HashMap::new();
 
+    let mut policy_fps_monitors = HashMap::<u32, crate::fps_warnings::Monitor>::new();
     let mut lyrics_overlay_states:
         HashMap<u32, (crate::manage_lyrics::LyricsState, u32, u32, u32, u32)> =
             HashMap::new();
@@ -2196,6 +2197,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                         frame_runtime.clock.shader_switched += duration;
                     }
                     frame_runtime.pacing.reset_wallpaper_deadline::<S>();
+                    policy_fps_monitors.clear();
                     frame_runtime.accounting.frame_times.clear();
                     // Keep the paused transition pending until the first successful
                     // EGL presentation. The post-presentation path consumes this
@@ -2264,6 +2266,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                 false
             };
             if recovered_from_callback_gap {
+                policy_fps_monitors.clear();
                 frame_runtime.accounting.frame_times.clear();
                 frame_runtime.accounting.fps_warning_state = crate::fps_monitor::FpsWarningState::Normal;
             }
@@ -2437,6 +2440,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                                 );
 
 
+                                policy_fps_monitors.clear();
                                 frame_runtime.accounting.frame_times.clear();
 
 
@@ -2666,6 +2670,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                         rotation_turns: frame_audio.motion.polar_rotation_turns(),
                     },
                     elapsed.as_secs_f32() * frame_runtime.controls.animation_speed,
+                    frame_runtime.controls.animation_speed,
                     frame_runtime.accounting.frame,
                     runtime,
                     &mut renderer_status_panels,
@@ -2736,6 +2741,14 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                     );
                 }
 
+
+                let shader = &frame_runtime.shader.current;
+                if !shader.built_in_default {
+                    policy_fps_monitors.entry(native_target.info.registry_name).or_default().frame(
+                        shader.policy_id, native_target.width as u32, native_target.height as u32,
+                        frame_runtime.pacing.rendered_fps,
+                    );
+                }
 
                 // A long compositor wait breaks continuous presentation.
                 // Begin a new rolling performance epoch instead of carrying
@@ -2842,6 +2855,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
 // post-processing pipeline before entering this function.
 struct ShaderSceneUniforms {
     time: f32,
+    animation_speed: f32,
     frame: i32,
     i_time: i32,
     i_resolution: i32,
@@ -3052,6 +3066,7 @@ fn execute_target_gpu_frame(
     native_target: &NativeWallpaperTarget,
     effects: FrameSceneEffects,
     animation_time: f32,
+    animation_speed: f32,
     frame_number: i32,
     runtime: &crate::define_wallpaper::WallpaperRuntime,
     renderer_status_panels: &mut HashMap<u32, crate::display_overlay::RendererStatusPanel>,
@@ -3067,6 +3082,7 @@ fn execute_target_gpu_frame(
         native_target,
         effects,
         animation_time,
+        animation_speed,
         frame_number,
     )?;
 
@@ -3095,6 +3111,7 @@ fn execute_bound_target_scene(
     native_target: &NativeWallpaperTarget,
     effects: FrameSceneEffects,
     animation_time: f32,
+    animation_speed: f32,
     frame_number: i32,
 ) -> Result<(u32, u32), String> {
     bind_egl_frame_target(display, context, surface)?;
@@ -3118,6 +3135,7 @@ fn execute_bound_target_scene(
         effects,
         ShaderSceneUniforms {
             time: animation_time,
+            animation_speed,
             frame: frame_number,
             i_time: frame_context.gl.uniforms.0,
             i_resolution: frame_context.gl.uniforms.1,
@@ -3256,7 +3274,7 @@ fn draw_shader_scene_triangle(
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::hash_map::Entry::Vacant(entry) => entry.insert(template.fork()?),
             };
-            runtime.draw(gl_resources.program, (scene_width as i32, scene_height as i32), uniforms.time)
+            runtime.draw_with_speed(gl_resources.program, (scene_width as i32, scene_height as i32), uniforms.time, uniforms.animation_speed)
         })()
     } else {
         unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }

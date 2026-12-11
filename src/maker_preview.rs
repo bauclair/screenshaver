@@ -113,9 +113,9 @@ struct LiveFrame {
     size: (i32, i32),
 }
 
-pub struct Preview { submitted_flock_rows:i32, flock_live: murmuration::Runtime, flock_candidate: murmuration::Runtime, adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool, recoverable_workload:bool }
+pub struct Preview { feedback: Option<crate::compile_shader::multipass::Runtime>, submitted_flock_rows:i32, flock_live: murmuration::Runtime, flock_candidate: murmuration::Runtime, adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool, recoverable_workload:bool }
 impl Preview {
-    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{submitted_flock_rows:0,flock_live:Default::default(),flock_candidate:Default::default(),adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false,recoverable_workload:false})}}
+    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{feedback:None,submitted_flock_rows:0,flock_live:Default::default(),flock_candidate:Default::default(),adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false,recoverable_workload:false})}}
     fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32){
         // Exact render identity, independent of project-local revision counters and layout.
         let key=(identity(graph),w,h);
@@ -132,7 +132,8 @@ impl Preview {
                 trace::snapshot_best_effort(graph,&source,w,h,t,self.adaptive.as_ref().map_or(0,|a|a.work));
                 trace::mark("live compile/link begin",true);
                 let started=Instant::now();
-                let program=link(VERT,&source)?;
+                let (program, feedback) = build_preview_program(&source)?;
+                self.feedback = feedback;
                 trace::mark("live compile/link end",true);
                 unsafe{if self.program!=0{gl::DeleteProgram(self.program);}}
                 self.program=program;self.source=source;
@@ -339,7 +340,16 @@ impl Preview {
             self.submitted=Instant::now();
             self.next_submission=Some(self.submitted+LIVE_FRAME_INTERVAL);
             self.last_poll=self.submitted;self.poll_started=None;
-            gl::BindVertexArray(self.vao);masks.render(self.program, || gl::DrawArrays(gl::TRIANGLES,0,3));
+            gl::BindVertexArray(self.vao);
+            if let Some(feedback) = self.feedback.as_mut() {
+                if let Err(error) = feedback.draw(self.program, (rw, rh), t) {
+                    gl::EndQuery(gl::TIME_ELAPSED);
+                    self.suspend(&error);
+                    return;
+                }
+            } else {
+                masks.render(self.program, || gl::DrawArrays(gl::TRIANGLES,0,3));
+            }
             trace::mark("live draw returned",false);
             gl::EndQuery(gl::TIME_ELAPSED);
             trace::mark("live fence/flush begin",false);
@@ -450,7 +460,7 @@ impl Preview {
         let glsl_ms=0.0;
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin compile size={}x{} t={time:.1} glsl_ms={glsl_ms:.1} bytes={}",w,h,frag.len()));
         let compile_started=Instant::now();
-        let program=link(VERT,&frag)?;
+        let (program, mut feedback) = build_preview_program(frag)?;
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} compile finished ms={:.1}",compile_started.elapsed().as_secs_f64()*1000.0));
         if let Err(e)=crate::maker::record_activation("worker","before-draw",graph,frag,w,h,time){unsafe{gl::DeleteProgram(program)};return Err(e)}
         let masks = match self.flock_candidate.prepare(graph, self.vao, (w, h), time, true) {
@@ -477,6 +487,7 @@ impl Preview {
             gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
             let complete=gl::CheckFramebufferStatus(gl::FRAMEBUFFER)==gl::FRAMEBUFFER_COMPLETE;
             let mut pixels=vec![0u8;(W*H*4) as usize];
+            let mut draw_result = Ok(());
             if complete {
                 gl::Viewport(0,0,W,H);gl::Disable(gl::SCISSOR_TEST);gl::Disable(gl::DEPTH_TEST);
                 gl::ClearColor(0.0,0.0,0.0,1.0);gl::Clear(gl::COLOR_BUFFER_BIT);
@@ -493,7 +504,18 @@ impl Preview {
                     }
                 }}
                 trace::mark(&format!("worker draw begin {W}x{H}"),true);
-                gl::BindVertexArray(self.vao);masks.render(program, || gl::DrawArrays(gl::TRIANGLES,0,3));
+                gl::BindVertexArray(self.vao);
+                if let Some(feedback) = feedback.as_mut() {
+                    // Every candidate starts at frame zero and receives the same bounded warm-up.
+                    draw_result = (|| {
+                        for frame in 0..11 {
+                            feedback.advance_feedback((W, H), time + frame as f32 / 30.0)?;
+                        }
+                        feedback.draw(program, (W, H), time + 11.0 / 30.0)
+                    })();
+                } else {
+                    masks.render(program, || gl::DrawArrays(gl::TRIANGLES,0,3));
+                }
                 trace::mark("worker draw returned; readback begin",true);
                 crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin readpixels size={}x{}",W,H));
                 let read_started=Instant::now();
@@ -508,6 +530,7 @@ impl Preview {
             if previous_scissor{gl::Enable(gl::SCISSOR_TEST)}else{gl::Disable(gl::SCISSOR_TEST)}
             if previous_depth{gl::Enable(gl::DEPTH_TEST)}else{gl::Disable(gl::DEPTH_TEST)}
             gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteProgram(program);
+            draw_result?;
             if !complete{return Err(CANDIDATE_FRAMEBUFFER.into())}
             // Reject only essentially uniform output. Preserve dark starfields and
             // predominantly bright compositions with sparse visible structure.
@@ -600,6 +623,7 @@ impl Preview {
     pub fn destroy(&mut self) {
         self.flock_live = Default::default();
         self.flock_candidate = Default::default();
+        self.feedback = None;
         unsafe {
             if self.query != 0 { gl::DeleteQueries(1, &self.query); }
             if !self.fence.is_null() { gl::DeleteSync(self.fence); }
@@ -616,6 +640,14 @@ unsafe fn location(p:u32,n:&str)->i32{unsafe{gl::GetUniformLocation(p,CString::n
 fn uniform_1f(p:u32,n:&str,x:f32){unsafe{gl::Uniform1f(location(p,n),x)}}
 fn uniform_2f(p:u32,n:&str,x:f32,y:f32){unsafe{gl::Uniform2f(location(p,n),x,y)}}
 fn uniform_3f(p:u32,n:&str,v:[f32;3]){unsafe{gl::Uniform3f(location(p,n),v[0],v[1],v[2])}}
+fn build_preview_program(source: &str) -> Result<(u32, Option<crate::compile_shader::multipass::Runtime>), String> {
+    if crate::compile_shader::multipass::has_marker(source) {
+        crate::compile_shader::multipass::build(VERT, source)
+    } else {
+        link(VERT, source).map(|program| (program, None))
+    }
+}
+
 fn link(vertex:&str,fragment:&str)->Result<u32,String>{unsafe{
     let vs=compile(gl::VERTEX_SHADER,vertex)?;
     let fs=match compile(gl::FRAGMENT_SHADER,fragment){Ok(s)=>s,Err(e)=>{gl::DeleteShader(vs);return Err(e)}};
