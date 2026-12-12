@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.poincare_disk_tiling_2d",
+  "name": "Poincaré Disk Tiling 2D",
+  "category": "Patterns",
+  "terminal": false,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#16877F",
+  "description": "Draws regular hyperbolic tilings in a Poincaré disk, with curved edges and shrinking tiles toward the rim.",
+  "uses": "Connect Color to Output Color. Use Edge Mask, Disk Mask, or Folded Coordinates for custom effects.",
+  "notes": "In Custom mode, P is the number of sides and Q is the number of polygons at each vertex. Valid pairs satisfy (P−2) × (Q−2) > 4. Fine detail fades at the rim.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "offset2d",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "edge_mask",
+      "name": "Edge Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "disk_mask",
+      "name": "Disk Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "local",
+      "name": "Folded Coordinates",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Disk Radius",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.06,
+      "max": 1.2
+    },
+    {
+      "id": "preset",
+      "name": "Tiling",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 5,
+      "options": [
+        "{7,3}",
+        "{5,4}",
+        "{4,5}",
+        "{3,7}",
+        "{8,3}",
+        "Custom"
+      ]
+    },
+    {
+      "id": "p_order",
+      "name": "Sides per Polygon (P)",
+      "type": "float",
+      "default": 7,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "q_order",
+      "name": "Polygons per Vertex (Q)",
+      "type": "float",
+      "default": 3,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "display",
+      "name": "Display",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Polygons",
+        "Triangular Chambers"
+      ]
+    },
+    {
+      "id": "iterations",
+      "name": "Reflection Limit",
+      "type": "float",
+      "default": 22,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 7,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "stroke",
+      "name": "Edge Width (px)",
+      "type": "float",
+      "default": 0.9,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "interior",
+      "name": "Fill Color",
+      "type": "color3",
+      "default": [
+        0.05,
+        0.17,
+        0.34
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "accent",
+      "name": "Accent Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.69,
+        0.68
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "ink",
+      "name": "Edge Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.8,
+        0.52
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.012,
+        0.015,
+        0.025
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "struct MakerPoincareDisk {\n    vec3 color;\n    float edge_mask;\n    float disk_mask;\n    vec2 local;\n};\n\nMakerPoincareDisk maker_poincare_disk(vec2 position, vec2 center, float time,\n        float radius, float preset, float p_order, float q_order, float display_mode,\n        float iterations, float spin, float stroke,\n        vec3 interior, vec3 accent, vec3 ink, vec3 background) {\n    radius = max(radius, 0.001);\n    vec2 disk = (position-center)/radius;\n    float pixel = 1.0/(max(u_resolution.y,1.0)*radius);\n    float r = length(disk);\n    float diskMask = 1.0-smoothstep(1.0-0.65*pixel,1.0+0.65*pixel,r);\n    if (diskMask <= 0.0) return MakerPoincareDisk(background,0.0,0.0,vec2(0.0));\n\n    int choice = int(clamp(floor(preset+0.5),0.0,5.0));\n    const vec2 orders[5] = vec2[5](vec2(7,3),vec2(5,4),vec2(4,5),vec2(3,7),vec2(8,3));\n    vec2 order = choice==5 ? clamp(floor(vec2(p_order,q_order)+0.5),3.0,12.0)\n                          : orders[min(choice,4)];\n    const float pi = 3.14159265359;\n    float wedge = pi/order.x;\n    float cosB = cos(pi/order.y);\n    float sinA = sin(wedge);\n    float discriminant = cosB*cosB-sinA*sinA;\n    vec3 rim = mix(interior,ink,0.45);\n    if (discriminant <= 0.000001) return MakerPoincareDisk(background,0.0,0.0,vec2(0.0));\n\n    // The side mirror is a circle that meets the disk boundary orthogonally.\n    float mirrorCenter = cosB/sqrt(discriminant);\n    float mirrorRadius = sinA/sqrt(discriminant);\n    vec2 circle = vec2(mirrorCenter,0.0);\n    float fadeStart = clamp(1.0-9.0*pixel,0.65,0.965);\n    float fadeEnd = clamp(fadeStart+max(4.0*pixel,0.015),fadeStart+0.001,0.995);\n    float detail = 1.0-smoothstep(fadeStart,fadeEnd,r);\n    if (detail <= 0.0) return MakerPoincareDisk(mix(background,rim,diskMask),0.0,diskMask,vec2(0.0));\n\n    float heading = r>0.0 ? atan(disk.y,disk.x) : 0.0;\n    heading -= radians(mod(time*spin,360.0));\n    vec2 z = r*vec2(cos(heading),sin(heading));\n    float dilation = 1.0;\n    float parity = 0.0;\n    bool found = false;\n    int limit = int(clamp(floor(iterations+0.5),4.0,32.0));\n    for (int i=0; i<32; ++i) {\n        if (i>=limit) break;\n        float lengthZ = length(z);\n        float angle = lengthZ>0.0 ? atan(z.y,z.x) : 0.0;\n        // Collapse rotations and the two radial mirrors into one sector fold.\n        float wrapped = mod(angle+wedge,2.0*wedge)-wedge;\n        if (wrapped<0.0) parity = 1.0-parity;\n        z = lengthZ*vec2(cos(wrapped),abs(sin(wrapped)));\n        vec2 delta = z-circle;\n        float dist2 = dot(delta,delta);\n        if (dist2 >= mirrorRadius*mirrorRadius) {\n            found = true;\n            break;\n        }\n        float factor = (mirrorRadius*mirrorRadius)/max(dist2,1e-10);\n        z = circle+delta*factor;\n        dilation *= factor;\n        parity = 1.0-parity;\n    }\n    if (!found) return MakerPoincareDisk(mix(background,rim,diskMask),0.0,diskMask,vec2(0.0));\n\n    float polygonEdge = max(length(z-circle)-mirrorRadius,0.0);\n    bool chambers = display_mode>=0.5;\n    float chamberEdge = min(z.y,dot(z,vec2(sinA,-cos(wedge))));\n    float edge = chambers ? min(polygonEdge,chamberEdge) : polygonEdge;\n    // Convert the folded distance to a first-order screen-space distance.\n    float edgePixels = edge/max(dilation*pixel,1e-7);\n    float coverage = 1.0-smoothstep(max(0.0,stroke-0.65),stroke+0.65,edgePixels);\n    float blend = chambers ? parity : 1.0-smoothstep(0.0,mirrorCenter-mirrorRadius,polygonEdge);\n    vec3 fill = mix(interior,accent,blend);\n    vec3 pattern = mix(fill,ink,coverage);\n    return MakerPoincareDisk(mix(background,mix(rim,pattern,detail),diskMask),\n                             coverage*detail*diskMask,diskMask,z);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_poincare_disk({position}, {center}, {time}, {radius}, {preset}, {p_order}, {q_order}, {display}, {iterations}, {spin}, {stroke}, {interior}, {accent}, {ink}, {background}).color",
+    "edge_mask": "maker_poincare_disk({position}, {center}, {time}, {radius}, {preset}, {p_order}, {q_order}, {display}, {iterations}, {spin}, {stroke}, {interior}, {accent}, {ink}, {background}).edge_mask",
+    "disk_mask": "maker_poincare_disk({position}, {center}, {time}, {radius}, {preset}, {p_order}, {q_order}, {display}, {iterations}, {spin}, {stroke}, {interior}, {accent}, {ink}, {background}).disk_mask",
+    "local": "maker_poincare_disk({position}, {center}, {time}, {radius}, {preset}, {p_order}, {q_order}, {display}, {iterations}, {spin}, {stroke}, {interior}, {accent}, {ink}, {background}).local"
+  }
+}

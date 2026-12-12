@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.lava_lamp_field_2d",
+  "name": "Lava Lamp Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94735",
+  "terminal": false,
+  "description": "Wax blobs rise, sink, linger, and merge across the canvas in a continuously varying flow.",
+  "uses": "Connect Color to Output Color. Use Wax Mask for the wax alone or Effect Mask for wax and glow.",
+  "notes": "Wax squashes and rebounds at the canvas edges. Midpoint Pause controls the time spent hovering near the center.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "offset2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "wax",
+      "name": "Wax Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "lamp",
+      "name": "Effect Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "width",
+      "name": "Horizontal Spread",
+      "type": "float",
+      "default": 0.29,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "count",
+      "name": "Blob Count",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "size",
+      "name": "Blob Size",
+      "type": "float",
+      "default": 0.092,
+      "min": 0.028,
+      "max": 0.2
+    },
+    {
+      "id": "merge",
+      "name": "Wax Merge",
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Motion Speed",
+      "type": "float",
+      "default": 1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "glass",
+      "name": "Glow Intensity",
+      "type": "float",
+      "default": 0.47,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "drift",
+      "name": "Horizontal Drift",
+      "type": "float",
+      "default": 0.76,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "pause",
+      "name": "Midpoint Pause",
+      "type": "float",
+      "default": 0.23,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "wax_color",
+      "name": "Wax Color",
+      "type": "color3",
+      "default": [
+        0.91,
+        0.13,
+        0.047
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "liquid_color",
+      "name": "Glow Color",
+      "type": "color3",
+      "default": [
+        0.58,
+        0.1,
+        0.29
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.026,
+        0.016,
+        0.049
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "uint maker_wax_hash(uint x) {\n    x=(x^(x>>16u))*2246822519u;\n    x=(x^(x>>13u))*3266489917u;\n    return x^(x>>16u);\n}\n\nfloat maker_wax_random(uint seed) {\n    return float(maker_wax_hash(seed)>>8u)/16777216.0;\n}\n\nfloat maker_wax_join(float a,float b,float blend) {\n    float h=max(blend-abs(a-b),0.0)/blend;\n    return min(a,b)-0.25*blend*h*h;\n}\n\nvec4 maker_wax_pose(int index, float time, vec2 center, float spread, float drift,\n                    float pause, float aspect, float size) {\n    uint stream=uint(index)+1u;\n    float period=mix(8.5,18.0,maker_wax_random(stream*83u));\n    float clock=time/period+0.61803398875*float(index)+0.14;\n    float phase=fract(clock);\n    float direction=mod(float(index)+floor(clock),2.0)<0.5?1.0:-1.0;\n    float linger=clamp(pause*mix(0.7,1.3,maker_wax_random(stream*113u)),0.0,0.66);\n    float start=0.5-0.5*linger, finish=0.5+0.5*linger;\n    float vertical=direction*(-1.0+smoothstep(0.0,start,phase)+smoothstep(finish,1.0,phase));\n\n    // Keep lateral motion and size continuous through every rebound.\n    float phaseA=6.283185307*maker_wax_random(stream*97u);\n    float phaseB=6.283185307*maker_wax_random(stream*249u);\n    float lane=2.0*maker_wax_random(stream*137u)-1.0;\n    float variation=0.5+0.5*sin(time*(0.42+0.023*float(index))+phaseB);\n    float radius=min(size*mix(0.67,1.18,variation),0.20*min(aspect,1.0));\n    float halfWidth=0.5*aspect;\n    float span=(0.28+0.72*spread)*aspect;\n    float slosh=0.95*sin(time*(0.56+0.027*float(index))+phaseA)\n               +0.23*sin(time*1.071+phaseB);\n    float rawX=center.x+span*(0.65*lane+drift*slosh);\n    float xRange=max(halfWidth-radius,0.001);\n    float reflected=1.0-abs(mod(rawX/xRange+1.0,4.0)-2.0);\n\n    float squeezeX=smoothstep(0.70,1.0,abs(reflected));\n    float squeezeY=smoothstep(0.74,1.0,abs(vertical));\n    vec2 extent=radius*vec2((1.0-0.36*squeezeX)*(1.0+0.22*squeezeY),\n                           (1.0+0.22*squeezeX)*(1.0-0.36*squeezeY));\n\n    // Fit the actual outline, including the current squash, against each wall.\n    float x=sin(reflected*1.570796327)*(halfWidth-extent.x);\n    float yRange=0.5-extent.y;\n    float middle=clamp(center.y,-0.72*yRange,0.72*yRange);\n    float y=mix(middle,sign(vertical)*yRange,abs(vertical));\n    return vec4(x,y,extent);\n}\n\nstruct MakerLavaLamp {\n    float wax;\n    float effect;\n    vec3 color;\n};\n\nMakerLavaLamp maker_lava_lamp(vec2 position, vec2 center, float time,\n                             float spread, float countValue, float size,\n                             float blendValue, float speed, float glowGain,\n                             float drift, float pause, vec3 waxColor, vec3 glowColor,\n                             vec3 background) {\n    float viewportHeight=max(u_resolution.y,1.0);\n    float aspect=max(u_resolution.x,1.0)/viewportHeight;\n    float aa=0.75/viewportHeight;\n    float blend=0.001+0.061*blendValue;\n    int count=int(clamp(floor(countValue+0.5),1.0,12.0));\n    float wax=100.0;\n    for(int i=0;i<count;++i) {\n        vec4 pose=maker_wax_pose(i,time*speed,center,spread,drift,pause,aspect,size);\n        vec2 q=abs((position-pose.xy)/pose.zw);\n        // A rounded, flatter contact face forms as an axis compresses.\n        float contact=1.0-smoothstep(0.55,0.9,min(pose.z,pose.w)/max(pose.z,pose.w));\n        float rounded=pow(dot(q*q,q),1.0/3.0);\n        float blob=(mix(length(q),rounded,0.72*contact)-1.0)*min(pose.z,pose.w);\n        wax=maker_wax_join(wax,blob,blend);\n    }\n    // Confine the smooth union and halo as well as the individual wax shapes.\n    float wall=min(0.5*aspect-abs(position.x),0.5-abs(position.y));\n    wax=max(wax,-wall);\n    float inside=step(0.0,wall);\n    float coverage=inside*(1.0-smoothstep(-aa,aa,wax));\n    float halo=inside*exp(-max(wax,0.0)*47.0)*glowGain*(1.0-coverage);\n    float rim=exp(-max(-wax,0.0)*42.0);\n    float ambientHeat=1.0-smoothstep(-0.48,0.48,position.y);\n    vec3 hot=min(waxColor*1.45+vec3(0.24,0.09,0.025),vec3(1.0));\n    vec3 interior=mix(waxColor*0.47,hot,0.28+0.51*ambientHeat)+0.22*rim*mix(waxColor,hot,0.65);\n    vec3 color=mix(background+0.66*halo*glowColor,interior,coverage);\n    return MakerLavaLamp(coverage,clamp(coverage+halo,0.0,1.0),color);\n}\n",
+  "glsl_outputs": {
+    "wax": "maker_lava_lamp({position}, {center}, {time}, {width}, {count}, {size}, {merge}, {speed}, {glass}, {drift}, {pause}, {wax_color}, {liquid_color}, {background}).wax",
+    "lamp": "maker_lava_lamp({position}, {center}, {time}, {width}, {count}, {size}, {merge}, {speed}, {glass}, {drift}, {pause}, {wax_color}, {liquid_color}, {background}).effect",
+    "color": "maker_lava_lamp({position}, {center}, {time}, {width}, {count}, {size}, {merge}, {speed}, {glass}, {drift}, {pause}, {wax_color}, {liquid_color}, {background}).color"
+  }
+}

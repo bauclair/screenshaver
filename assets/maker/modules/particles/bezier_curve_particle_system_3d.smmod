@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.particles.bezier_curve_particle_system_3d",
+  "name": "Bezier Curve Particle System 3D",
+  "category": "Particles",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#495E9A",
+  "terminal": false,
+  "description": "Animated particles travel along a cubic Bézier curve in three-dimensional space.",
+  "uses": "Connect Particle Color to Output Color. Use Particle Mask to composite the particles over another image.",
+  "notes": "A and D are endpoints. B and C shape the curve. Speed is in cycles per second. Negative speed reverses travel.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "a",
+      "name": "Control Point A",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(-0.35, -0.11, -0.13)"
+    },
+    {
+      "id": "b",
+      "name": "Control Point B",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(-0.32, 0.67, 0.25)"
+    },
+    {
+      "id": "c",
+      "name": "Control Point C",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(0.27, -0.58, -0.24)"
+    },
+    {
+      "id": "d",
+      "name": "Control Point D",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(0.36, 0.15, 0.12)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Particle Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Particle Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Particle Count",
+      "type": "float",
+      "default": 24,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "radius",
+      "name": "Particle Radius",
+      "type": "float",
+      "default": 0.016,
+      "min": 0.003,
+      "max": 0.065
+    },
+    {
+      "id": "speed",
+      "name": "Travel Speed",
+      "type": "float",
+      "default": 0.12,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "spread",
+      "name": "Particle Spread",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.16
+    },
+    {
+      "id": "mode",
+      "name": "Travel Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Stream",
+        "Ping-Pong",
+        "Closed Loop"
+      ]
+    },
+    {
+      "id": "yaw",
+      "name": "View Yaw",
+      "type": "float",
+      "default": -18,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "pitch",
+      "name": "View Tilt",
+      "type": "float",
+      "default": 14,
+      "min": -85,
+      "max": 85
+    },
+    {
+      "id": "start_color",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.08,
+        0.74,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "end_color",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.22,
+        0.47
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.009,
+        0.012,
+        0.028
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec3 maker_bezier_position(vec3 a, vec3 b, vec3 c, vec3 d, float t) {\n    float s=1.0-t;\n    return s*s*s*a+3.0*s*s*t*b+3.0*s*t*t*c+t*t*t*d;\n}\n\nvec3 maker_bezier_path(vec3 a,vec3 b,vec3 c,vec3 d,float t,bool closedPath) {\n    if(t<=1.0 || !closedPath) return maker_bezier_position(a,b,c,d,t);\n    return maker_bezier_position(d,2.0*d-c,2.0*a-b,a,t-1.0);\n}\n\nvec3 maker_bezier_view(vec3 p,vec2 yaw,vec2 pitch) {\n    p.xz=mat2(yaw.x,yaw.y,-yaw.y,yaw.x)*p.xz;\n    p.yz=mat2(pitch.x,pitch.y,-pitch.y,pitch.x)*p.yz;\n    return p;\n}\n\nvec3 maker_bezier_tangent(vec3 a,vec3 b,vec3 c,vec3 d,float t) {\n    float s=1.0-t;\n    return s*s*(b-a)+2.0*s*t*(c-b)+t*t*(d-c);\n}\n\nstruct MakerBezierParticles {\n    vec3 color;\n    float mask;\n};\n\nMakerBezierParticles maker_bezier_particles(vec2 position,float time,vec3 a,vec3 b,vec3 c,vec3 d,\n        float countValue,float radius,float speed,float spread,float travelMode,float yaw,float pitch,\n        vec3 startColor,vec3 endColor,vec3 background) {\n    int mode=int(clamp(floor(travelMode+0.5),0.0,2.0));\n    bool closedPath=mode==2;\n    float x=radians(yaw),y=radians(pitch);\n    vec2 yawCS=vec2(cos(x),sin(x)),pitchCS=vec2(cos(y),sin(y));\n    int count=int(clamp(floor(countValue+0.5),1.0,64.0));\n    float aa=0.75/max(u_resolution.y,1.0);\n    // A cubic stays inside the convex hull of its control points.\n    vec3 points[6];\n    points[0]=a; points[1]=b; points[2]=c; points[3]=d;\n    points[4]=2.0*d-c; points[5]=2.0*a-b;\n    vec3 lower=maker_bezier_view(a,yawCS,pitchCS),upper=lower;\n    for(int i=1;i<(closedPath?6:4);++i) {\n        vec3 p=maker_bezier_view(points[i],yawCS,pitchCS);\n        lower=min(lower,p);\n        upper=max(upper,p);\n    }\n    lower-=spread;\n    upper+=spread;\n    float minScale=2.8/max(1.1,2.8-lower.z);\n    float maxScale=2.8/max(1.1,2.8-upper.z);\n    float margin=radius*maxScale+aa;\n    vec2 loScreen=min(lower.xy*minScale,lower.xy*maxScale)-margin;\n    vec2 hiScreen=max(upper.xy*minScale,upper.xy*maxScale)+margin;\n    if(any(lessThan(position,loScreen)) || any(greaterThan(position,hiScreen))) {\n        return MakerBezierParticles(background,0.0);\n    }\n\n    int steps=closedPath?24:12;\n    float arc[25];\n    arc[0]=0.0;\n    vec3 previous=a;\n    for(int i=1;i<=steps;++i) {\n        vec3 next=maker_bezier_path(a,b,c,d,float(i)/12.0,closedPath);\n        arc[i]=arc[i-1]+length(next-previous);\n        previous=next;\n    }\n    float total=arc[steps];\n    float nearest=-1e10, coverage=0.0;\n    vec3 ink=vec3(0.0);\n    for(int i=0;i<count;++i) {\n        float id=float(i);\n        float clock=fract(time*speed+id/float(count)+0.125);\n        float progress=mode==1?1.0-abs(2.0*clock-1.0):clock;\n        float target=progress*total;\n        int lo=0,hi=steps;\n        for(int j=0;j<5;++j) {\n            if(hi-lo<=1) break;\n            int mid=(lo+hi)/2;\n            if(arc[mid]<=target) lo=mid; else hi=mid;\n        }\n        float f=clamp((target-arc[lo])/max(arc[hi]-arc[lo],1e-6),0.0,1.0);\n        float t=(float(lo)+f)/12.0;\n        vec3 point=maker_bezier_path(a,b,c,d,t,closedPath);\n        if(spread>0.0) {\n            vec3 tangent=t<=1.0\n                ? maker_bezier_tangent(a,b,c,d,t)\n                : maker_bezier_tangent(d,2.0*d-c,2.0*a-b,a,t-1.0);\n            float angle=id*2.39996323;\n            vec3 direction=normalize(vec3(cos(angle),sin(angle),cos(angle*1.61)));\n            // Project the fixed offset onto the tangent plane. Soften it at\n            // stationary points to keep it continuous even for coincident handles.\n            float lengthSquared=dot(tangent,tangent);\n            vec3 lateral=(direction*lengthSquared-tangent*dot(direction,tangent))\n                         / (lengthSquared+1e-7);\n            float radial=spread*sqrt(fract(id*0.618033989+0.38));\n            point+=radial*lateral;\n        }\n        vec3 p=maker_bezier_view(point,yawCS,pitchCS);\n        float perspective=2.8/max(1.1,2.8-p.z);\n        vec2 delta=position-p.xy*perspective;\n        float r=radius*perspective*(0.73+0.27*fract(id*0.754877666+0.44));\n        float distanceSquared=dot(delta,delta);\n        if(distanceSquared>(r+aa)*(r+aa)) continue;\n        float lit=sqrt(max(0.0,1.0-distanceSquared/max(r*r,1e-10)));\n        float depth=p.z+lit*r;\n        float visibility=1.0-smoothstep(max(0.0,r-aa),r+aa,sqrt(distanceSquared));\n        if(mode==0) visibility*=smoothstep(0.0,0.075,progress)*(1.0-smoothstep(0.925,1.0,progress));\n        if(visibility<=0.0 || depth<=nearest) continue;\n        nearest=depth;\n        coverage=visibility;\n        // Closed paths return to the start color without a seam.\n        float ramp=closedPath?1.0-abs(t-1.0):progress;\n        ink=mix(startColor,endColor,ramp)*(0.64+0.38*lit)\n             +0.14*lit*lit*lit;\n    }\n    return MakerBezierParticles(mix(background,ink,coverage),coverage);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_bezier_particles({position}, {time}, {a}, {b}, {c}, {d}, {count}, {radius}, {speed}, {spread}, {mode}, {yaw}, {pitch}, {start_color}, {end_color}, {background}).color",
+    "mask": "maker_bezier_particles({position}, {time}, {a}, {b}, {c}, {d}, {count}, {radius}, {speed}, {spread}, {mode}, {yaw}, {pitch}, {start_color}, {end_color}, {background}).mask"
+  }
+}
