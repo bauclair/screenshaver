@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.tornadic_vortices_field_3d",
+  "name": "Tornadic Vortices Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#495C78",
+  "terminal": false,
+  "description": "A turbulent tornado density field with a tapered funnel, orbiting subvortices, and a localized position warp.",
+  "uses": "Connect Field 3D to Density Field on Lit Volumetric Fog 3D. Connect Warped Position to a pattern or geometry module\u2019s 3D Position input to distort it.",
+  "notes": "The funnel is centered vertically around the origin. Set Subvortex Count to zero for a single funnel, or Warp Strength to zero to pass the input position through.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float"
+    },
+    {
+      "id": "warped",
+      "name": "Warped Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "height",
+      "name": "Funnel Height",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.3,
+      "max": 2.0
+    },
+    {
+      "id": "foot",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.095,
+      "min": 0.035,
+      "max": 0.4
+    },
+    {
+      "id": "top",
+      "name": "Top Radius",
+      "type": "float",
+      "default": 0.38,
+      "min": 0.08,
+      "max": 0.8
+    },
+    {
+      "id": "speed",
+      "name": "Swirl Speed",
+      "type": "float",
+      "default": 1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "lean",
+      "name": "Centerline Sway",
+      "type": "float",
+      "default": 0.072,
+      "min": 0,
+      "max": 0.25
+    },
+    {
+      "id": "turbulence",
+      "name": "Turbulence",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "count",
+      "name": "Subvortex Count",
+      "type": "float",
+      "default": 4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "scale",
+      "name": "Subvortex Radius",
+      "type": "float",
+      "default": 0.046,
+      "min": 0.014,
+      "max": 0.13
+    },
+    {
+      "id": "gain",
+      "name": "Subvortex Density",
+      "type": "float",
+      "default": 0.69,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "warp",
+      "name": "Warp Strength",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "float maker_tornado_hash(ivec3 cell) {\n    uvec3 u = uvec3(cell);\n    uint k = u.x * 1597334677u ^ u.y * 3812015801u ^ u.z * 2798796415u;\n    k = (k ^ (k >> 16u)) * 2246822519u;\n    return float(k >> 8u) / 16777216.0;\n}\n\nfloat maker_tornado_noise(vec3 p) {\n    ivec3 i = ivec3(floor(p));\n    vec3 f = fract(p);\n    f = f*f*(3.0-2.0*f);\n    float a = mix(maker_tornado_hash(i), maker_tornado_hash(i+ivec3(1,0,0)), f.x);\n    float b = mix(maker_tornado_hash(i+ivec3(0,1,0)), maker_tornado_hash(i+ivec3(1,1,0)), f.x);\n    float c = mix(maker_tornado_hash(i+ivec3(0,0,1)), maker_tornado_hash(i+ivec3(1,0,1)), f.x);\n    float d = mix(maker_tornado_hash(i+ivec3(0,1,1)), maker_tornado_hash(i+ivec3(1,1,1)), f.x);\n    return mix(mix(a,b,f.y), mix(c,d,f.y), f.z);\n}\n\nvec2 maker_tornado_rotate(vec2 p, float a) {\n    float c = cos(a), s = sin(a);\n    return mat2(c,s,-s,c)*p;\n}\n\nvec2 maker_tornado_center(float h, float t, float lean) {\n    return lean * vec2(sin(4.7*h + 0.24*t), cos(3.4*h - 0.29*t)) * (0.32 + 0.68*h);\n}\n\nfloat maker_tornado_radius(float h, float foot, float top) {\n    return mix(foot,top,smoothstep(0.02,0.94,h));\n}\n\nfloat maker_tornado_density(vec3 p, float time, float height, float foot, float top,\n                            float speed, float lean, float turbulence,\n                            float countValue, float subScale, float subGain) {\n    float h = p.y / height + 0.5;\n    if (h <= 0.0 || h >= 1.0) return 0.0;\n    float t = time * speed;\n    float nominal = maker_tornado_radius(h, foot, top);\n    vec2 q = p.xz - maker_tornado_center(h,t,lean);\n    float bound = nominal * 1.45 + subScale * 2.2 + 0.055;\n    float radiusSquared = dot(q,q);\n    if (radiusSquared > bound*bound) return 0.0;\n\n    vec2 rotating = maker_tornado_rotate(q, t * (1.35 - 0.55*h) - h*4.4);\n    vec3 samplePoint = vec3(rotating * 12.0, 5.0*h - 0.26*t);\n    float broad = maker_tornado_noise(samplePoint);\n    float detail = maker_tornado_noise(2.17*samplePoint + vec3(7.1,3.2,11.5));\n    q += 0.045 * turbulence * vec2(broad - 0.5, detail - 0.5);\n    float r = length(q);\n    float angle = abs(q.x) < 0.000001 ? sign(q.y)*1.570796327 : atan(q.y,q.x);\n    float radius = nominal * (1.0 + turbulence * (0.33*(broad - 0.5) + 0.13*(detail - 0.5)));\n    float width = 0.025 + 0.17 * nominal;\n    float band = (r-radius) / width;\n    float ribbons = 0.58 + 0.42*cos(7.0*angle + 10.0*h - (2.8 - 0.8*h)*t + 4.5*broad);\n    float primary = exp(-band*band) * mix(0.88, ribbons, turbulence*0.82);\n    float smaller = 0.0;\n    int count = int(clamp(floor(countValue + 0.5),0.0,8.0));\n    if (subGain > 0.0 && count > 0) {\n        for (int i=0; i<count; ++i) {\n            float index = float(i);\n            float phase = 6.2831853 * index / float(count) + 3.2*h - 2.1*t\n                        + 0.16*sin(11.0*h + index*2.9);\n            vec2 axis = vec2(cos(phase),sin(phase));\n            vec2 s = q - axis * nominal * (0.79 + 0.19*sin(index*4.37 + 4.0*h));\n            float subRadius = subScale * (0.64 + 0.29*h + 0.13*sin(t*1.3 + index*3.7));\n            float subBand = (length(s)-subRadius) / max(0.007,0.53*subRadius);\n            float breakup = 0.48 + 0.52*smoothstep(0.06,0.91,detail + 0.22*sin(index*2.45 + 12.0*h));\n            smaller += exp(-subBand*subBand) * breakup;\n        }\n    }\n    float vertical = smoothstep(0.0,0.12,h) * (1.0-smoothstep(0.82,1.0,h));\n    float radialFade = 1.0-smoothstep(0.86*bound,bound,sqrt(radiusSquared));\n    return 2.0 * vertical * radialFade * (primary + subGain*smaller) * mix(0.78,1.27,detail);\n}\n\nvec3 maker_tornado_warp(vec3 p, float time, float height, float foot, float top,\n                        float speed, float lean, float turbulence, float amount) {\n    float h = p.y / height + 0.5;\n    if (h <= 0.0 || h >= 1.0 || amount == 0.0) return p;\n    float t = time * speed;\n    vec2 center = maker_tornado_center(h,t,lean);\n    vec2 q = p.xz - center;\n    float r = length(q);\n    float radius = maker_tornado_radius(h,foot,top);\n    float envelope = smoothstep(0.0,0.14,h) * (1.0-smoothstep(0.83,1.0,h))\n                   * (1.0-smoothstep(radius,radius*2.0 + 0.04,r));\n    if (envelope <= 0.0) return p;\n    float wobble = maker_tornado_noise(vec3(q*10.0,4.8*h-0.22*t))-0.5;\n    float k = amount * envelope;\n    vec2 twisted = maker_tornado_rotate(q, k * (4.4*h + 1.45*sin(2.6*h-1.3*t) + 1.1*turbulence*wobble));\n    vec2 horizontal = twisted * mix(1.0, clamp(0.23/radius,0.44,2.9), k) + center * (1.0-k);\n    return vec3(horizontal.x,p.y,horizontal.y);\n}\n",
+  "glsl_outputs": {
+    "density": "maker_tornado_density({position}, {time}, {height}, {foot}, {top}, {speed}, {lean}, {turbulence}, {count}, {scale}, {gain})",
+    "warped": "maker_tornado_warp({position}, {time}, {height}, {foot}, {top}, {speed}, {lean}, {turbulence}, {warp})"
+  }
+}

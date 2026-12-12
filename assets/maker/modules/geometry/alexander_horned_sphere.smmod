@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.alexander_horned_sphere",
+  "name": "Alexander Horned Sphere",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#635099",
+  "terminal": false,
+  "description": "Shows a finite stage of the Alexander horned sphere as branching pairs of interlocking, open tubular rings.",
+  "uses": "Connect Color to Output Color. Use Silhouette or Depth for compositing and custom shading.",
+  "notes": "Generation 0 shows the initial cut ring. Each additional generation adds smaller pairs. Rotation speed is in turns per second.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "offset2d",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Silhouette",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "depth",
+      "name": "Depth",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "generations",
+      "name": "Generations",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "0",
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "id": "thickness",
+      "name": "Tube Thickness",
+      "type": "float",
+      "default": 0.16,
+      "min": 0.075,
+      "max": 0.24
+    },
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 0.64,
+      "min": 0.2,
+      "max": 1.45
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 0.06,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "yaw",
+      "name": "View Yaw",
+      "type": "float",
+      "default": 27,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "tilt",
+      "name": "View Tilt",
+      "type": "float",
+      "default": 18,
+      "min": -85,
+      "max": 85
+    },
+    {
+      "id": "root_color",
+      "name": "Base Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.43,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tip_color",
+      "name": "Tip Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.46,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.019,
+        0.024,
+        0.043
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Orthographic view. Each horn is a capped tube swept around an open circle.\nvec3 maker_horn_view(vec3 p, vec2 yaw, vec2 tilt) {\n    p.xz = mat2(yaw.x, yaw.y, -yaw.y, yaw.x) * p.xz;\n    p.yz = mat2(tilt.x, tilt.y, -tilt.y, tilt.x) * p.yz;\n    return p;\n}\n\nvoid maker_horn_ball(vec2 uv, vec3 center, float radius,\n                     inout float front, inout vec3 normal) {\n    vec2 delta = uv - center.xy;\n    float remaining = radius * radius - dot(delta, delta);\n    if (remaining >= 0.0) {\n        float cap = sqrt(remaining);\n        if (center.z + cap > front) {\n            front = center.z + cap;\n            normal = vec3(delta, cap) / radius;\n        }\n    }\n}\n\nvoid maker_horn_segment(vec2 uv, vec3 a, vec3 b, float radius,\n                        inout float front, inout vec3 normal) {\n    if (any(lessThan(uv, min(a.xy, b.xy) - radius))\n        || any(greaterThan(uv, max(a.xy, b.xy) + radius))) return;\n    vec3 axis = b - a;\n    float lengthSquared = dot(axis, axis);\n    if (lengthSquared > 1e-12) {\n        vec3 origin = vec3(uv - a.xy, 0.0);\n        float originAlong = dot(origin, axis);\n        float quadratic = dot(axis.xy, axis.xy);\n        float linear = -originAlong * axis.z;\n        float constantTerm = (dot(origin, origin) - radius * radius) * lengthSquared\n                           - originAlong * originAlong;\n        float discriminant = linear * linear - quadratic * constantTerm;\n        if (quadratic > 1e-12 && discriminant >= 0.0) {\n            float z = (-linear + sqrt(discriminant)) / quadratic;\n            float along = (originAlong + z * axis.z) / lengthSquared;\n            if (along >= 0.0 && along <= 1.0 && a.z + z > front) {\n                front = a.z + z;\n                normal = normalize(vec3(origin.xy, z) - along * axis);\n            }\n        }\n    }\n    maker_horn_ball(uv, a, radius, front, normal);\n    maker_horn_ball(uv, b, radius, front, normal);\n}\n\nstruct MakerHornedSphere {\n    vec3 color;\n    float mask;\n    float depth;\n};\n\nMakerHornedSphere maker_horned_sphere(vec2 position, vec2 center, float time,\n        float generationCount, float thickness, float scale, float turnRate,\n        float yaw, float tilt, vec3 rootColor, vec3 tipColor, vec3 background) {\n    vec2 uv = (position - center) / scale;\n    float heading = radians(yaw) + time * turnRate * 6.283185307;\n    float elevation = radians(tilt);\n    vec2 turn = vec2(cos(heading), sin(heading));\n    vec2 pitch = vec2(cos(elevation), sin(elevation));\n    vec3 upright = maker_horn_view(vec3(0, 1, 0), turn, pitch);\n    vec3 across = maker_horn_view(vec3(1, 0, 0), turn, pitch);\n\n    // Visit the finite tree in depth-first order. Each pair shares an axis\n    // through the two centers but sweeps in perpendicular planes.\n    int limit = int(clamp(floor(generationCount + 0.5), 0.0, 3.0));\n    vec3 origins[4], opening[4], sideways[4], anchors[4];\n    int nextChild[4];\n    origins[0] = -0.18 * upright;\n    opening[0] = upright;\n    sideways[0] = across;\n    anchors[0] = origins[0];\n    nextChild[0] = 0;\n    int level = 0;\n    float front = -1e10;\n    vec3 normal = vec3(0, 0, 1);\n    float colorBand = 0.0;\n    const float gap = 0.44;\n    const float shrink = 0.40;\n    const float cutCos = 0.90475166;\n    const float cutSin = 0.42593947;\n    for (int visit = 0; visit < 48 && level >= 0; ++visit) {\n        float radius = 0.46 * pow(shrink, float(level));\n        vec3 o = origins[level];\n        vec3 u = opening[level];\n        vec3 v = sideways[level];\n        if (nextChild[level] == 0) {\n            // Descendants can extend beyond the parent ring. This bound also\n            // contains the first attachment segment.\n            float bound = 3.1 * radius;\n            if (any(greaterThan(abs(uv - o.xy), vec2(bound)))) {\n                --level;\n                continue;\n            }\n            float tube = radius * thickness;\n            float previousFront = front;\n            vec3 point = o + radius * (cutCos * u + cutSin * v);\n            if (level > 0) maker_horn_segment(uv, anchors[level], point, tube, front, normal);\n            vec2 projectedRadius = radius * sqrt(u.xy * u.xy + v.xy * v.xy) + tube;\n            if (all(lessThanEqual(abs(uv - o.xy), projectedRadius))) {\n                int segments = level == 0 ? 32 : (level == 1 ? 24 : 18);\n                for (int i = 1; i <= 32; ++i) {\n                    if (i > segments) break;\n                    float theta = gap + (6.283185307 - 2.0 * gap) * float(i) / float(segments);\n                    vec3 next = o + radius * (cos(theta) * u + sin(theta) * v);\n                    maker_horn_segment(uv, point, next, tube, front, normal);\n                    point = next;\n                }\n            }\n            if (front > previousFront) colorBand = float(level) / max(1.0, float(limit));\n        }\n        if (level == limit || nextChild[level] == 2) {\n            --level;\n            continue;\n        }\n        int child = nextChild[level]++;\n        float side = child == 0 ? 1.0 : -1.0;\n        vec3 gapCenter = o + radius * cutCos * u;\n        anchors[level + 1] = gapCenter + side * cutSin * radius * v;\n        origins[level + 1] = gapCenter + radius * (0.30 * u + side * 0.20 * v);\n        opening[level + 1] = side * v;\n        sideways[level + 1] = child == 0 ? u : normalize(cross(u, v));\n        ++level;\n        nextChild[level] = 0;\n    }\n\n    if (front < -1e9) return MakerHornedSphere(background, 0.0, 0.0);\n    vec3 light = normalize(vec3(-0.45, 0.65, 0.70));\n    vec3 halfVector = normalize(light + vec3(0, 0, 1));\n    float diffuse = max(dot(normal, light), 0.0);\n    float specular = pow(max(dot(normal, halfVector), 0.0), 30.0);\n    vec3 color = mix(rootColor, tipColor, colorBand) * (0.32 + 0.68 * diffuse)\n               + vec3(0.36) * specular;\n    return MakerHornedSphere(color, 1.0, clamp(0.5 + 0.45 * front, 0.0, 1.0));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_horned_sphere({position}, {center}, {time}, {generations}, {thickness}, {scale}, {rotation}, {yaw}, {tilt}, {root_color}, {tip_color}, {background}).color",
+    "mask": "maker_horned_sphere({position}, {center}, {time}, {generations}, {thickness}, {scale}, {rotation}, {yaw}, {tilt}, {root_color}, {tip_color}, {background}).mask",
+    "depth": "maker_horned_sphere({position}, {center}, {time}, {generations}, {thickness}, {scale}, {rotation}, {yaw}, {tilt}, {root_color}, {tip_color}, {background}).depth"
+  }
+}

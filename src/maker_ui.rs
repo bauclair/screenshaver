@@ -527,6 +527,16 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fields.four_dimensional_cyclic_trigonometric_field" => (1024, 1),
         "screenshaver.geometry.convex_faced_box_field_3d" => (1024, 1),
         "screenshaver.coordinates.probabilistic_hierarchical_grid_coordinates_2d" => (8192, 1),
+        "screenshaver.volumetrics.tornadic_vortices_field_3d" => (1024, 1),
+        "screenshaver.fields.lava_lamp_field_2d" => (768, 1),
+        "screenshaver.geometry.deforming_hilbert_curve_3d" => (16384, 1),
+        "screenshaver.geometry.alexander_horned_sphere" => (4096, 1),
+        "screenshaver.geometry.polytope_120_cell_3d" => (4096, 1),
+        "screenshaver.particles.bezier_curve_particle_system_3d" => (3456, 1),
+        "screenshaver.patterns.stochastic_maze_field_2d" => (1024, 1),
+        "screenshaver.patterns.mosaic_tiling_field_2d" => (1536, 1),
+        "screenshaver.patterns.poincare_disk_tiling_2d" => (2048, 1),
+        "screenshaver.patterns.polyomino_tiling_field_2d" => (1280, 1),
         "screenshaver.fields.truchet_tile_distance_field_2d" => (8192, 1),
         "screenshaver.lighting.ggx_microfacet_lighting" => (2048, 1),
         "screenshaver.coordinates.iterative_vector_reflection_field_2d" => (65536, 1),
@@ -1135,7 +1145,14 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
     let local=if n.module_id=="screenshaver.coordinates.iterative_coordinate_fold_2d" {
         fold_iteration_work(n.parameters.get("iterations").and_then(|v|v.as_f64()))
-    }else{local};
+    } else if n.module_id == "screenshaver.particles.bezier_curve_particle_system_3d" {
+        let count = n.parameters.get("count").and_then(|value| value.as_f64()).unwrap_or(24.0);
+        1152 + 96 * count.round().clamp(1.0, 64.0) as u64
+    } else if n.module_id == "screenshaver.geometry.deforming_hilbert_curve_3d"
+        && n.parameters.get("order").and_then(|v| v.as_f64()).is_some_and(|order| order >= 3.5)
+    {
+        65_536
+    } else { local };
     Some((local,multiplier))
 }
 // Walk once in dependency order, then propagate evaluation multiplicities
@@ -5955,10 +5972,33 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                     .selected_text(p.options.get(selected).map(|label| option_label(selected,label)).unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
                     .show_ui(ui,|ui|{
                         for (index,label) in p.options.iter().enumerate(){
+                            // Keep the old ring index for saved graphs, but new rings
+                            // are selected independently in Tile Arrangement.
+                            if module.id == "screenshaver.patterns.mosaic_tiling_field_2d"
+                                && p.id == "tile_style" && index == 5 { continue; }
                             ui.selectable_value(&mut selected,index,option_label(index,label));
                         }
                     });
                 if value.as_f64()!=Some(selected as f64){*value=serde_json::json!(selected as f64);}
+            }
+            "float" if module.id == "screenshaver.geometry.deforming_hilbert_curve_3d" && p.id == "order" => {
+                let mut order = value.as_f64().unwrap_or(2.0).round().clamp(1.0, 4.0) as i32;
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let response = ui.add(egui::Slider::new(&mut order, 1..=4));
+                if response.changed() {
+                    *value = serde_json::json!(order);
+                    merge = response.dragged();
+                }
+            }
+            "float" if module.id == "screenshaver.patterns.polyomino_tiling_field_2d" && p.id == "layout" => {
+                // Saved graphs use offsets 0–3; the slider displays squares per piece.
+                let mut squares = value.as_f64().unwrap_or(2.0).round().clamp(0.0, 3.0) as i32 + 2;
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let response = ui.add(egui::Slider::new(&mut squares, 2..=5));
+                if response.changed() {
+                    *value = serde_json::json!(squares - 2);
+                    merge = response.dragged();
+                }
             }
             "float"=>{
                 // Match Control Center's draw_fine_slider: one authoritative
@@ -6420,6 +6460,16 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.projected_pursuit_polygon_field_4d" => "maker.geometry.projected_pursuit_polygon_field_4d",
             "screenshaver.geometry.polygonal_roulette_curve_field_2d" => "maker.geometry.polygonal_roulette_curve_field_2d",
             "screenshaver.geometry.curve_stitching_field_2d" => "maker.geometry.curve_stitching_field_2d",
+            "screenshaver.volumetrics.tornadic_vortices_field_3d" => "maker.volumetrics.tornadic_vortices_field_3d",
+            "screenshaver.fields.lava_lamp_field_2d" => "maker.fields.lava_lamp_field_2d",
+            "screenshaver.geometry.deforming_hilbert_curve_3d" => "maker.geometry.deforming_hilbert_curve_3d",
+            "screenshaver.geometry.alexander_horned_sphere" => "maker.geometry.alexander_horned_sphere",
+            "screenshaver.geometry.polytope_120_cell_3d" => "maker.geometry.polytope_120_cell_3d",
+            "screenshaver.particles.bezier_curve_particle_system_3d" => "maker.particles.bezier_curve_particle_system_3d",
+            "screenshaver.patterns.stochastic_maze_field_2d" => "maker.patterns.stochastic_maze_field_2d",
+            "screenshaver.patterns.mosaic_tiling_field_2d" => "maker.patterns.mosaic_tiling_field_2d",
+            "screenshaver.patterns.poincare_disk_tiling_2d" => "maker.patterns.poincare_disk_tiling_2d",
+            "screenshaver.patterns.polyomino_tiling_field_2d" => "maker.patterns.polyomino_tiling_field_2d",
             "screenshaver.patterns.edge_matched_ribbon_tiling_2d" => "maker.patterns.edge_matched_ribbon_tiling_2d",
             "screenshaver.geometry.height_field_ray_intersection_3d" => "maker.geometry.height_field_ray_intersection_3d",
             "screenshaver.dynamics.binary_merger_wave_field_2d" => "maker.dynamics.binary_merger_wave_field_2d",

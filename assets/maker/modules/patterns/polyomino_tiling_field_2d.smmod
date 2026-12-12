@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.polyomino_tiling_field_2d",
+  "name": "Polyomino Tiling Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#956626",
+  "terminal": false,
+  "description": "Dominoes, L-shaped tiles, and pentominoes interlock on a square grid with seams around whole pieces.",
+  "uses": "Connect Color to Output Color for a finished mosaic. Map a pattern with Piece Local Coordinates or use Piece Boundary Distance for relief.",
+  "notes": "Choose a fixed layout or enable Randomize Layout to switch among all five layouts at the shuffle interval.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "boundary",
+      "name": "Piece Boundary Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "local",
+      "name": "Piece Local Coordinates",
+      "type": "vec2",
+      "semantic_role": "uv"
+    },
+    {
+      "id": "random_value",
+      "name": "Piece Random",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "layout",
+      "name": "Squares per Piece",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "pentomino_style",
+      "name": "Five-Square Layout",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "P-Pentominoes",
+        "Mixed Pentomino Mosaic"
+      ]
+    },
+    {
+      "id": "randomize",
+      "name": "Randomize Layout",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
+    },
+    {
+      "id": "interval",
+      "name": "Shuffle Interval (seconds)",
+      "type": "float",
+      "default": 5,
+      "min": 0.5,
+      "max": 120
+    },
+    {
+      "id": "scale",
+      "name": "Grid Scale",
+      "type": "float",
+      "default": 17,
+      "min": 2,
+      "max": 100
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "width",
+      "name": "Grout Width",
+      "type": "float",
+      "default": 0.065,
+      "min": 0,
+      "max": 0.25
+    },
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "color3",
+      "default": [
+        0.045,
+        0.49,
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "color3",
+      "default": [
+        0.98,
+        0.53,
+        0.24
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "grout",
+      "name": "Grout Color",
+      "type": "color3",
+      "default": [
+        0.028,
+        0.029,
+        0.045
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "uint maker_polyomino_hash(ivec2 p, uint seed) {\n    uint v = uint(p.x) * 1597334677u ^ uint(p.y) * 3812015801u ^ seed * 277803737u;\n    v = (v ^ (v >> 16u)) * 2246822519u;\n    v = (v ^ (v >> 13u)) * 3266489917u;\n    return v ^ (v >> 16u);\n}\n\n// Ownership by grid cell, then the five cells for each piece.\nconst int maker_polyomino_mosaic_owners[60] = int[60](\n     1,  1, 11,  3,  3,  3,\n     1, 11, 11, 11,  3,  3,\n     1,  2, 11,  7,  7,  7,\n     1,  2,  7,  7, 10,  5,\n     2,  2, 10, 10, 10,  5,\n     6,  2, 10,  5,  5,  5,\n     6,  6,  6,  8,  4,  4,\n     6,  9,  9,  8,  8,  4,\n     9,  9,  8,  8,  4,  4,\n     9,  0,  0,  0,  0,  0\n);\nconst int maker_polyomino_mosaic_cells[60] = int[60](\n    55, 56, 57, 58, 59,\n     0,  6, 12, 18,  1,\n    24, 13, 19, 25, 31,\n     3,  4, 10,  5, 11,\n    40, 52, 41, 47, 53,\n    33, 34, 23, 29, 35,\n    30, 36, 42, 37, 38,\n    20, 15, 21, 16, 17,\n    50, 39, 45, 51, 46,\n    48, 54, 43, 49, 44,\n    26, 32, 27, 22, 28,\n     7,  2,  8, 14,  9\n);\n\nint maker_polyomino_owner(ivec2 c, ivec2 size, int layoutMode) {\n    if (any(lessThan(c, ivec2(0))) || any(greaterThanEqual(c,size))) return -1;\n    if (layoutMode == 0) return c.x;\n    if (layoutMode == 1) return (c.y == 0 || (c.y == 1 && c.x == 0)) ? 0 : 1;\n    if (layoutMode == 2) return ((c.y == 1 && c.x <= 2) || (c.y == 0 && c.x == 0)) ? 0 : 1;\n    if (layoutMode == 3) return (c.y < 2 || (c.y == 2 && c.x == 0)) ? 0 : 1;\n    return maker_polyomino_mosaic_owners[c.y * size.x + c.x];\n}\n\nfloat maker_polyomino_segment_squared(vec2 p, vec2 a, vec2 axis) {\n    vec2 d = p-a;\n    vec2 q = d-clamp(dot(d,axis),0.0,1.0)*axis;\n    return dot(q,q);\n}\n\nint maker_polyomino_shuffle(int stepIndex, uint seed) {\n    // Keep one seeded layout at the start of each group. Shuffle the other\n    // four, so each group uses all five without repeating at its boundary.\n    int first = int(maker_polyomino_hash(ivec2(109, 17), seed) % 5u);\n    int slot = stepIndex % 5;\n    if (slot == 0) return first;\n    int order[4];\n    for (int i=0; i<4; ++i) order[i] = (first + i + 1) % 5;\n    int group = stepIndex / 5;\n    for (int i=3; i>0; --i) {\n        int j = int(maker_polyomino_hash(ivec2(group, i), seed) % uint(i+1));\n        int swapValue = order[i];\n        order[i] = order[j];\n        order[j] = swapValue;\n    }\n    return order[slot-1];\n}\n\n// x: edge distance in grid cells, y: piece random, zw: normalized piece coordinates.\nvec4 maker_polyomino_sample(vec2 position, float cells, float layoutValue, float seed, float pentominoStyle, float randomize, float interval, float time) {\n    int layoutMode = int(clamp(floor(layoutValue + 0.5),0.0,3.0));\n    if (layoutMode == 3 && pentominoStyle >= 0.5) layoutMode = 4;\n    uint tileSeed = uint(seed+0.5);\n    if (randomize >= 0.5) {\n        int stepIndex = int(clamp(floor(max(time, 0.0) / max(interval, 0.5)), 0.0, 16777215.0));\n        layoutMode = maker_polyomino_shuffle(stepIndex, tileSeed);\n        tileSeed = maker_polyomino_hash(ivec2(stepIndex, 173), tileSeed);\n    }\n    const ivec2 blockSizes[5] = ivec2[5](ivec2(2,2),ivec2(2,3),ivec2(4,2),ivec2(2,5),ivec2(6,10));\n    ivec2 size = blockSizes[layoutMode];\n    vec2 q = position*cells;\n    ivec2 block = ivec2(floor(q/vec2(size)));\n    vec2 p = q - vec2(block*size);\n    uint key = maker_polyomino_hash(block,tileSeed);\n    if (layoutMode == 0 && (key & 4u) != 0u) p = p.yx;\n    if ((key & 1u) != 0u) p.x = float(size.x)-p.x;\n    if ((key & 2u) != 0u) p.y = float(size.y)-p.y;\n    ivec2 cell = clamp(ivec2(floor(p)),ivec2(0),size-1);\n    int owner = maker_polyomino_owner(cell,size,layoutMode);\n    float edgeSquared = 16.0;\n    vec2 lower = vec2(size);\n    vec2 upper = vec2(0.0);\n    // Scan only this piece's five cells for the mixed mosaic.\n    int candidateCount = layoutMode == 4 ? 5 : size.x * size.y;\n    for (int i=0; i<candidateCount; ++i) {\n        int index = layoutMode == 4 ? maker_polyomino_mosaic_cells[owner * 5 + i] : i;\n        ivec2 c = ivec2(index % size.x, index / size.x);\n        if (layoutMode != 4 && maker_polyomino_owner(c,size,layoutMode) != owner) continue;\n        vec2 v = vec2(c);\n        lower = min(lower,v);\n        upper = max(upper,v+1.0);\n        if (maker_polyomino_owner(c-ivec2(1,0),size,layoutMode) != owner)\n            edgeSquared = min(edgeSquared,maker_polyomino_segment_squared(p,v,vec2(0.0,1.0)));\n        if (maker_polyomino_owner(c+ivec2(1,0),size,layoutMode) != owner)\n            edgeSquared = min(edgeSquared,maker_polyomino_segment_squared(p,v+vec2(1.0,0.0),vec2(0.0,1.0)));\n        if (maker_polyomino_owner(c-ivec2(0,1),size,layoutMode) != owner)\n            edgeSquared = min(edgeSquared,maker_polyomino_segment_squared(p,v,vec2(1.0,0.0)));\n        if (maker_polyomino_owner(c+ivec2(0,1),size,layoutMode) != owner)\n            edgeSquared = min(edgeSquared,maker_polyomino_segment_squared(p,v+vec2(0.0,1.0),vec2(1.0,0.0)));\n    }\n    float randomValue = float(maker_polyomino_hash(block,key ^ (uint(owner)+1u)*747796405u) >> 8u)/16777216.0;\n    return vec4(sqrt(edgeSquared),randomValue,clamp((p-lower)/(upper-lower),0.0,1.0));\n}\n\nvec3 maker_polyomino_color(vec4 tile, float width, float cells, vec3 a, vec3 b, vec3 grout) {\n    float aa = max(0.55*cells/max(u_resolution.y,1.0),0.0001);\n    float seam = width > 0.0 ? 1.0-smoothstep(max(0.0,width-aa),width+aa,tile.x) : 0.0;\n    vec3 fill = mix(a,b,0.12+0.76*tile.y);\n    float glaze = 0.88 + 0.14 * (1.0-tile.w);\n    float rim = smoothstep(width,width+0.085,tile.x);\n    return mix(fill * glaze * (0.71+0.29*rim),grout,seam);\n}\n",
+  "glsl_outputs": {
+    "boundary": "maker_polyomino_sample({position}, {scale}, {layout}, {seed}, {pentomino_style}, {randomize}, {interval}, u_time).x / {scale}",
+    "local": "maker_polyomino_sample({position}, {scale}, {layout}, {seed}, {pentomino_style}, {randomize}, {interval}, u_time).zw",
+    "random_value": "maker_polyomino_sample({position}, {scale}, {layout}, {seed}, {pentomino_style}, {randomize}, {interval}, u_time).y",
+    "color": "maker_polyomino_color(maker_polyomino_sample({position}, {scale}, {layout}, {seed}, {pentomino_style}, {randomize}, {interval}, u_time), {width}, {scale}, {color_a}, {color_b}, {grout})"
+  }
+}

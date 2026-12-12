@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.mosaic_tiling_field_2d",
+  "name": "Mosaic Tiling Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#956626",
+  "terminal": false,
+  "description": "An independently shaped mosaic filled with procedural tiles, colored grout, and optional bevel shading.",
+  "uses": "Connect Color to Output Color for a finished mosaic. Use Tile Mask and Mosaic Mask for compositing, or Tile Local Coordinates for patterns.",
+  "notes": "Positive Rotation Speed turns counterclockwise. Negative turns clockwise. Rectangular aspect controls apply to rectangles. Polygon Sides applies to the outer polygon. Penrose Rhombs uses its own tile geometry and assigns Color A to thin rhombs and Color B to thick rhombs.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "offset2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "edge",
+      "name": "Tile Edge Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "local",
+      "name": "Tile Local Coordinates",
+      "type": "vec2",
+      "semantic_role": "uv"
+    },
+    {
+      "id": "random_value",
+      "name": "Tile Random",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "tile_mask",
+      "name": "Tile Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "mosaic_mask",
+      "name": "Mosaic Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "tile_style",
+      "name": "Tile Geometry",
+      "type": "choice",
+      "default": 3,
+      "min": 0,
+      "max": 6,
+      "options": [
+        "Square",
+        "Rectangular",
+        "Triangular",
+        "Hexagonal",
+        "Circular",
+        "Legacy Rings",
+        "Irregular"
+      ]
+    },
+    {
+      "id": "arrangement",
+      "name": "Tile Arrangement",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Grid",
+        "Concentric",
+        "Radial",
+        "Penrose Rhombs"
+      ]
+    },
+    {
+      "id": "spokes",
+      "name": "Radial Spokes",
+      "type": "float",
+      "default": 12,
+      "min": 3,
+      "max": 48
+    },
+    {
+      "id": "outer_shape",
+      "name": "Mosaic Format",
+      "type": "choice",
+      "default": 4,
+      "min": 0,
+      "max": 5,
+      "options": [
+        "Unbounded",
+        "Square",
+        "Rectangular",
+        "Polygonal",
+        "Circular",
+        "Irregular"
+      ]
+    },
+    {
+      "id": "scale",
+      "name": "Tile Scale",
+      "type": "float",
+      "default": 19,
+      "min": 2,
+      "max": 100
+    },
+    {
+      "id": "tile_aspect",
+      "name": "Tile Aspect",
+      "type": "float",
+      "default": 1.7,
+      "min": 0.35,
+      "max": 3
+    },
+    {
+      "id": "size",
+      "name": "Mosaic Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.08,
+      "max": 1.5
+    },
+    {
+      "id": "outer_aspect",
+      "name": "Mosaic Aspect",
+      "type": "float",
+      "default": 1.6,
+      "min": 0.35,
+      "max": 3
+    },
+    {
+      "id": "sides",
+      "name": "Polygon Sides",
+      "type": "float",
+      "default": 6,
+      "min": 3,
+      "max": 16
+    },
+    {
+      "id": "irregularity",
+      "name": "Outline Irregularity",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle",
+      "name": "Initial Angle (degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "name": "Rotation Speed (degrees per second)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "grout",
+      "name": "Grout Width",
+      "type": "float",
+      "default": 0.046,
+      "min": 0,
+      "max": 0.25
+    },
+    {
+      "id": "relief",
+      "name": "Bevel Shading",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "a",
+      "name": "Tile Color A",
+      "type": "color3",
+      "default": [
+        0.028,
+        0.29,
+        0.36
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "b",
+      "name": "Tile Color B",
+      "type": "color3",
+      "default": [
+        0.96,
+        0.49,
+        0.18
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "joint",
+      "name": "Grout Color",
+      "type": "color3",
+      "default": [
+        0.054,
+        0.048,
+        0.049
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.013,
+        0.017,
+        0.027
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "struct MakerMosaicTile {\n    vec2 local;\n    float edge;\n    vec2 id;\n};\n\nvec2 maker_mosaic_turn(vec2 p, float angle) {\n    float c = cos(angle), s = sin(angle);\n    return mat2(c,s,-s,c)*p;\n}\n\nuint maker_mosaic_hash(ivec2 p, uint seed) {\n    uint v = uint(p.x)*1597334677u ^ uint(p.y)*3812015801u ^ seed*277803737u;\n    v = (v^(v>>16u))*2246822519u;\n    v = (v^(v>>13u))*3266489917u;\n    return v^(v>>16u);\n}\n\nvec2 maker_mosaic_jitter(ivec2 p, uint seed) {\n    uint bits = maker_mosaic_hash(p,seed);\n    return vec2(float(bits & 65535u),float(bits>>16u))/65535.0 - 0.5;\n}\n\nMakerMosaicTile maker_mosaic_tile(vec2 p, float style, float aspect, uint seed) {\n    int mode = int(clamp(floor(style+0.5),0.0,6.0));\n    const float root3 = 1.732050808;\n    if (mode == 2) {\n        vec2 lattice = vec2(p.x-p.y/root3,2.0*p.y/root3);\n        vec2 id = floor(lattice), f = fract(lattice);\n        bool upper = f.x+f.y>1.0;\n        vec2 bary = upper ? 1.0-f : f;\n        float edge = 0.5*root3*min(min(bary.x,bary.y),1.0-bary.x-bary.y);\n        return MakerMosaicTile(bary,edge,vec2(id.x*2.0+float(upper),id.y));\n    }\n    if (mode == 3) {\n        vec2 size = vec2(1.0,root3);\n        vec2 a = (floor(p/size+0.5))*size;\n        vec2 b = (floor(p/size))*size+0.5*size;\n        vec2 nearest = dot(p-a,p-a)<dot(p-b,p-b)?a:b;\n        vec2 q = p-nearest;\n        float edge = 0.5-max(abs(q.x),dot(abs(q),vec2(0.5,0.5*root3)));\n        return MakerMosaicTile(q+0.5,edge,round(nearest*2.0/size));\n    }\n    if (mode == 5) {\n        float radius = length(p);\n        float ring = floor(radius);\n        float angle = (abs(p.x)<0.000001 ? sign(p.y)*1.570796327 : atan(p.y,p.x))/6.283185307;\n        float f = fract(radius);\n        float edge = ring==0.0 ? 1.0-f : min(f,1.0-f);\n        return MakerMosaicTile(vec2(fract(angle),f),edge,vec2(ring,0.0));\n    }\n    if (mode == 6) {\n        ivec2 cell = ivec2(floor(p));\n        ivec2 owner = cell;\n        vec2 closest = vec2(0.0);\n        float minimum = 1e10;\n        for (int y=-1; y<=1; ++y) for (int x=-1; x<=1; ++x) {\n            ivec2 id = cell+ivec2(x,y);\n            vec2 center = vec2(id)+0.5+0.56*maker_mosaic_jitter(id,seed);\n            float d = dot(p-center,p-center);\n            if (d < minimum) { minimum=d; closest=center; owner=id; }\n        }\n        float edge = 2.0;\n        for (int y=-2; y<=2; ++y) for (int x=-2; x<=2; ++x) {\n            if (x==0 && y==0) continue;\n            ivec2 id=owner+ivec2(x,y);\n            vec2 center = vec2(id)+0.5+0.56*maker_mosaic_jitter(id,seed);\n            vec2 delta = center-closest;\n            edge=min(edge,dot(0.5*(center+closest)-p,normalize(delta)));\n        }\n        return MakerMosaicTile(clamp(p-closest+0.5,0.0,1.0),max(edge,0.0),vec2(owner));\n    }\n    vec2 size = mode==1 ? vec2(aspect,1.0) : vec2(1.0);\n    vec2 grid = p/size;\n    vec2 uv = fract(grid);\n    vec2 q = abs(uv-0.5)*size;\n    float edge = mode==4 ? 0.46-length(q) : min(0.5*size.x-q.x,0.5*size.y-q.y);\n    return MakerMosaicTile(uv,edge,floor(grid));\n}\n\n// Rings increase the tile count with radius, while radial spokes keep the\n// same angles from row to row. Each piece uses a rigid local coordinate frame.\nMakerMosaicTile maker_mosaic_polar_tile(vec2 p, float style, float aspect, uint seed,\n                                      float arrangement, float spokeCount, float grout) {\n    const float tau = 6.283185307;\n    float r = length(p);\n    float row = floor(r);\n    float radius = row + 0.5;\n    bool radial = arrangement >= 1.5;\n    float slots = radial ? clamp(floor(spokeCount + 0.5),3.0,48.0)\n                         : max(3.0, floor(tau*radius+0.5));\n    float interval = tau/slots;\n    float stagger = radial ? 0.0 : 0.5*mod(row,2.0);\n    float angle = abs(p.x) < 0.000001 ? sign(p.y)*1.570796327 : atan(p.y,p.x);\n    float slot = floor(angle/interval-stagger+0.5);\n    float heading = (slot+stagger)*interval;\n    vec2 normal = vec2(cos(heading),sin(heading));\n    vec2 tangent = vec2(-normal.y,normal.x);\n    vec2 d = p-radius*normal;\n    vec2 q = vec2(dot(d,tangent),dot(d,normal));\n    vec2 id = vec2(mod(slot,slots),row);\n    // Leave clearance at the inner corners so stamps from adjacent sectors\n    // cannot cross. In the radial mode the gaps widen toward the outside.\n    int mode = int(clamp(floor(style+0.5),0.0,6.0));\n    if (mode == 5) mode = 0; // A legacy ring graph can select a new arrangement.\n    float fit = min(0.44, 0.88*radius*sin(0.5*interval)/(1.0+sin(0.5*interval)));\n    fit *= 1.0 - 2.0*grout;\n    vec2 limit = fit * (mode == 1 ? vec2(min(aspect,1.0),min(1.0/aspect,1.0)) : vec2(1.0));\n    float edge = min(limit.x-abs(q.x),limit.y-abs(q.y));\n    if (mode == 2) {\n        edge = min(q.y+0.5*fit, 0.5*(fit-q.y)-0.8660254*abs(q.x));\n    } else if (mode == 3) {\n        edge = min(0.8660254*fit-abs(q.y),0.8660254*fit-dot(abs(q),vec2(0.8660254,0.5)));\n    } else if (mode == 4) {\n        edge = fit-length(q);\n    } else if (mode == 6) {\n        uint bits = maker_mosaic_hash(ivec2(id),seed);\n        float turn = float(bits & 65535u)/65535.0*tau;\n        edge = fit;\n        for (int i=0; i<6; ++i) {\n            float a = turn+tau*float(i)/6.0;\n            float side = 0.59+0.26*float((bits >> uint(5*i)) & 31u)/31.0;\n            edge = min(edge,fit*side-dot(q,vec2(cos(a),sin(a))));\n        }\n    }\n    return MakerMosaicTile(clamp(q/(2.0*limit)+0.5,0.0,1.0),edge,id);\n}\n\n// x = signed distance to the outer silhouette, y = tile coverage,\n// z = tile edge distance in input units, w = stable tile random.\n// Select one child of a Robinson triangle at each level. The two halves of\n// each rhomb share a base, so the base is omitted from the edge distance.\nfloat maker_mosaic_penrose_side(vec2 a, vec2 b, vec2 p) {\n    vec2 u = b-a, v = p-a;\n    return u.x*v.y-u.y*v.x;\n}\n\nbool maker_mosaic_penrose_same_side(vec2 a, vec2 b, vec2 p, vec2 reference) {\n    return (maker_mosaic_penrose_side(a,b,p) >= 0.0)\n        == (maker_mosaic_penrose_side(a,b,reference) >= 0.0);\n}\n\nMakerMosaicTile maker_mosaic_penrose(vec2 p, uint seed, out bool wide) {\n    const float sector = 0.6283185307;\n    const float ratio = 0.61803398875;\n    // phi^14 produces unit rhomb edges after fourteen subdivisions.\n    const float radius = 842.99881376;\n    p += 4.0*(maker_mosaic_jitter(ivec2(0),seed) + 0.5);\n    float heading = dot(p,p) > 0.0 ? atan(p.y,p.x) : 0.0;\n    float wedge = floor(heading/sector+0.5);\n    vec2 a = vec2(0.0);\n    vec2 b = radius*vec2(cos((wedge-0.5)*sector),sin((wedge-0.5)*sector));\n    vec2 c = radius*vec2(cos((wedge+0.5)*sector),sin((wedge+0.5)*sector));\n    if (mod(wedge,2.0) == 0.0) { vec2 swapPoint=b; b=c; c=swapPoint; }\n    wide = false;\n    for (int level=0; level<14; ++level) {\n        vec2 nextA, nextB, nextC;\n        bool nextWide;\n        if (!wide) {\n            vec2 cut = mix(a,b,ratio);\n            // The wide child has its 108-degree apex at the cut.\n            // Keep the oriented base order for its next subdivision.\n            nextWide = maker_mosaic_penrose_same_side(c,cut,p,a);\n            nextA = nextWide ? cut : c;\n            nextB = nextWide ? c : cut;\n            nextC = nextWide ? a : b;\n        } else {\n            vec2 left = mix(b,a,ratio);\n            vec2 right = mix(b,c,ratio);\n            if (maker_mosaic_penrose_same_side(left,right,p,b)) {\n                nextA=left; nextB=right; nextC=b; nextWide=true;\n            } else if (maker_mosaic_penrose_same_side(a,right,p,c)) {\n                nextA=right; nextB=c; nextC=a; nextWide=true;\n            } else {\n                nextA=right; nextB=left; nextC=a; nextWide=false;\n            }\n        }\n        a=nextA; b=nextB; c=nextC; wide=nextWide;\n    }\n    vec2 center = (b+c)*0.5;\n    vec2 diagonal = c-b;\n    if (diagonal.x < -0.001 || (abs(diagonal.x)<=0.001 && diagonal.y<0.0)) diagonal = -diagonal;\n    vec2 across = normalize(diagonal);\n    vec2 normal = vec2(-across.y,across.x);\n    vec2 delta = p-center;\n    vec2 diamond = vec2(dot(delta,across)/(0.5*length(diagonal)),\n                        dot(delta,normal)/max(abs(dot(a-center,normal)),0.0001));\n    vec2 local = 0.5+0.5*vec2(diamond.x+diamond.y,diamond.x-diamond.y);\n    float edge = abs(maker_mosaic_penrose_side(a,b,p))/length(b-a);\n    edge = min(edge,abs(maker_mosaic_penrose_side(a,c,p))/length(c-a));\n    // Outside the finite seed patch there is no tile. The patch comfortably\n    // contains the normal preview and every built-in mosaic outline.\n    if (dot(p,vec2(cos(wedge*sector),sin(wedge*sector))) > radius*cos(0.5*sector)) edge = -1.0;\n    return MakerMosaicTile(clamp(local,0.0,1.0),edge,floor(center*16.0+vec2(0.41,0.29)));\n}\n\nvec4 maker_mosaic_masks(vec2 p, MakerMosaicTile tile, float scale, float shape, float size,\n                        float aspect, float sideCount, float irregularity, float grout, uint seed) {\n    int mode = int(clamp(floor(shape+0.5),0.0,5.0));\n    float edge = 1.0;\n    if (mode==1 || mode==2) {\n        vec2 limit = size*(mode==1 ? vec2(1.0) : vec2(aspect,1.0));\n        vec2 q = abs(p)-limit;\n        edge = -(length(max(q,0.0))+min(max(q.x,q.y),0.0));\n    } else if (mode>=3) {\n        float a = abs(p.x)<0.000001 ? sign(p.y)*1.570796327 : atan(p.y,p.x);\n        float r = length(p);\n        if (mode==3) {\n            float sector = 6.283185307/clamp(floor(sideCount+0.5),3.0,16.0);\n            float folded = mod(a+0.5*sector,sector)-0.5*sector;\n            edge = size*cos(0.5*sector)-r*cos(folded);\n        } else if (mode==4) {\n            edge = size-r;\n        } else {\n            float phase = float(seed%8192u)*0.037;\n            float wave = 0.48*cos(3.0*a+phase)+0.32*sin(5.0*a-1.4*phase)+0.20*cos(8.0*a+0.7*phase);\n            edge = size*(1.0+irregularity*0.44*wave)-r;\n        }\n    }\n    float aa = 0.70/max(u_resolution.y,1.0);\n    float outer = smoothstep(-aa,aa,edge);\n    float piece = smoothstep(grout-aa*scale,grout+aa*scale,tile.edge);\n    float randomValue = float(maker_mosaic_hash(ivec2(tile.id),seed)>>8u)/16777216.0;\n    return vec4(outer,outer*piece,tile.edge/scale,randomValue);\n}\n\nvec3 maker_mosaic_color(vec4 state, MakerMosaicTile tile, float grout, float relief,\n                          vec3 colorA, vec3 colorB, vec3 joint, vec3 background, float pigmentMix, bool penrose) {\n    vec3 pigment = mix(colorA,colorB,pigmentMix);\n    float bevel = 1.0-smoothstep(grout,grout+0.12,tile.edge);\n    float light = clamp(0.74+0.34*tile.local.y+relief*bevel*(tile.local.x-0.5)*1.4,0.30,1.35);\n    if (penrose) light = mix(1.0,light,relief);\n    return background*(1.0-state.x)+joint*max(0.0,state.x-state.y)+pigment*light*state.y;\n}\n\nstruct MakerMosaicResult {\n    float distance;\n    vec2 local;\n    float randomValue;\n    float tileMask;\n    float mosaicMask;\n    vec3 color;\n};\n\nMakerMosaicResult maker_mosaic_evaluate(vec2 position, vec2 center, float time,\n        float tileStyle, float arrangement, float spokes, float outerShape, float cells, float tileAspect,\n        float size, float outerAspect, float sides, float irregularity,\n        float angle, float speed, float seedValue, float grout, float relief,\n        vec3 colorA, vec3 colorB, vec3 joint, vec3 background) {\n    // Inverse coordinate rotation turns the visible tiles and silhouette together.\n    float degrees = angle + mod(time * speed, 360.0);\n    vec2 p = maker_mosaic_turn(position-center,-radians(degrees));\n    uint seed = uint(seedValue+0.5);\n    MakerMosaicTile tile;\n    bool penrose = arrangement >= 2.5;\n    bool wide = false;\n    if (penrose) {\n        tile = maker_mosaic_penrose(p*cells,seed,wide);\n    } else if (arrangement < 0.5) {\n        tile = maker_mosaic_tile(p*cells,tileStyle,tileAspect,seed);\n    } else {\n        tile = maker_mosaic_polar_tile(p*cells,tileStyle,tileAspect,seed,arrangement,spokes,grout);\n    }\n    float inset = (penrose || arrangement < 0.5) ? grout : 0.0;\n    vec4 masks = maker_mosaic_masks(p,tile,cells,outerShape,size,outerAspect,sides,irregularity,inset,seed);\n    float pigmentMix = penrose ? float(wide) : smoothstep(0.0,1.0,masks.w);\n    return MakerMosaicResult(masks.z,tile.local,masks.w,masks.y,masks.x,\n                     maker_mosaic_color(masks,tile,inset,relief,colorA,colorB,joint,background,pigmentMix,penrose));\n}\n",
+  "glsl_outputs": {
+    "edge": "maker_mosaic_evaluate({position}, {center}, {time}, {tile_style}, {arrangement}, {spokes}, {outer_shape}, {scale}, {tile_aspect}, {size}, {outer_aspect}, {sides}, {irregularity}, {angle}, {speed}, {seed}, {grout}, {relief}, {a}, {b}, {joint}, {background}).distance",
+    "local": "maker_mosaic_evaluate({position}, {center}, {time}, {tile_style}, {arrangement}, {spokes}, {outer_shape}, {scale}, {tile_aspect}, {size}, {outer_aspect}, {sides}, {irregularity}, {angle}, {speed}, {seed}, {grout}, {relief}, {a}, {b}, {joint}, {background}).local",
+    "random_value": "maker_mosaic_evaluate({position}, {center}, {time}, {tile_style}, {arrangement}, {spokes}, {outer_shape}, {scale}, {tile_aspect}, {size}, {outer_aspect}, {sides}, {irregularity}, {angle}, {speed}, {seed}, {grout}, {relief}, {a}, {b}, {joint}, {background}).randomValue",
+    "tile_mask": "maker_mosaic_evaluate({position}, {center}, {time}, {tile_style}, {arrangement}, {spokes}, {outer_shape}, {scale}, {tile_aspect}, {size}, {outer_aspect}, {sides}, {irregularity}, {angle}, {speed}, {seed}, {grout}, {relief}, {a}, {b}, {joint}, {background}).tileMask",
+    "mosaic_mask": "maker_mosaic_evaluate({position}, {center}, {time}, {tile_style}, {arrangement}, {spokes}, {outer_shape}, {scale}, {tile_aspect}, {size}, {outer_aspect}, {sides}, {irregularity}, {angle}, {speed}, {seed}, {grout}, {relief}, {a}, {b}, {joint}, {background}).mosaicMask",
+    "color": "maker_mosaic_evaluate({position}, {center}, {time}, {tile_style}, {arrangement}, {spokes}, {outer_shape}, {scale}, {tile_aspect}, {size}, {outer_aspect}, {sides}, {irregularity}, {angle}, {speed}, {seed}, {grout}, {relief}, {a}, {b}, {joint}, {background}).color"
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.deforming_hilbert_curve_3d",
+  "name": "Deforming Hilbert Curve 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#635099",
+  "terminal": false,
+  "description": "A connected 3D Hilbert curve morphs from a cube into several sculptural forms.",
+  "uses": "Connect Color to Output Color, or use Curve Mask, Depth, and Curve Progress for custom shading.",
+  "notes": "Order sets the grid to 2, 4, 8, or 16 cells per axis. Choose Cube for the undeformed path. Cycle morphs through all five forms.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "offset2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "mask",
+      "name": "Curve Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "depth",
+      "name": "Depth",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "progress",
+      "name": "Curve Progress",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "form",
+      "name": "Form",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 5,
+      "options": [
+        "Cycle",
+        "Cube",
+        "Sphere",
+        "Twist",
+        "Hourglass",
+        "Ripple"
+      ]
+    },
+    {
+      "id": "order",
+      "name": "Curve Order",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "interval",
+      "name": "Seconds per Form",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 45
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 9,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "pitch",
+      "name": "View Tilt",
+      "type": "float",
+      "default": 20,
+      "min": -85,
+      "max": 85
+    },
+    {
+      "id": "scale",
+      "name": "Scale",
+      "type": "float",
+      "default": 0.75,
+      "min": 0.2,
+      "max": 1.2
+    },
+    {
+      "id": "thickness",
+      "name": "Curve Thickness",
+      "type": "float",
+      "default": 0.016,
+      "min": 0.003,
+      "max": 0.045
+    },
+    {
+      "id": "a",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.05,
+        0.68,
+        0.84
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "b",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.29,
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.013,
+        0.018,
+        0.043
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "int maker_hilbert_gather(int value) {\n    return (value&1) | ((value>>2)&2) | ((value>>4)&4) | ((value>>6)&8);\n}\n\nivec3 maker_hilbert_cell(int index,int side) {\n    // Untranspose the interleaved index, undo Gray coding, then undo the\n    // orientation exchange at each scale. No large vertex table is needed.\n    ivec3 cell=ivec3(maker_hilbert_gather(index>>2),\n                     maker_hilbert_gather(index>>1),maker_hilbert_gather(index));\n    int carry=cell.z>>1;\n    cell.z^=cell.y;\n    cell.y^=cell.x;\n    cell.x^=carry;\n    for(int bit=2;bit<side;bit*=2) {\n        for(int axis=2;axis>=0;--axis) {\n            if((cell[axis]&bit)!=0) cell.x^=bit-1;\n            else {\n                int delta=(cell.x^cell[axis])&(bit-1);\n                cell.x^=delta;\n                cell[axis]^=delta;\n            }\n        }\n    }\n    return cell;\n}\n\nvec2 maker_hilbert_rotate(vec2 p,float angle) {\n    float c=cos(angle),s=sin(angle);\n    return mat2(c,s,-s,c)*p;\n}\n\nvec3 maker_hilbert_shape(vec3 p,int shape) {\n    vec3 q=2.0*p;\n    if(shape==0) return p;\n    if(shape==1) {\n        vec3 a=q.yzx*q.yzx,b=q.zxy*q.zxy;\n        return p*sqrt(max(vec3(0.0),1.0-0.5*(a+b)+a*b/3.0));\n    }\n    if(shape==2) {\n        vec2 twist=maker_hilbert_rotate(p.xz,1.30*q.y);\n        return vec3(twist.x,p.y,twist.y);\n    }\n    if(shape==3) return vec3(p.xz*(0.40+0.60*q.y*q.y),p.y).xzy;\n    return vec3(p.x,0.42*p.y+0.13*sin(3.5*q.x)*cos(3.5*q.z),p.z);\n}\n\nstruct MakerHilbertView {\n    int shapeA;\n    int shapeB;\n    float blend;\n    vec2 yawCS;\n    vec2 pitchCS;\n    float scale;\n};\n\nvec3 maker_hilbert_project(vec3 p,MakerHilbertView view) {\n    vec3 a=maker_hilbert_shape(p,view.shapeA);\n    if (view.blend>0.0 && view.shapeA!=view.shapeB) {\n        p=mix(a,maker_hilbert_shape(p,view.shapeB),view.blend);\n    } else {\n        p=a;\n    }\n    vec2 y=view.yawCS, x=view.pitchCS;\n    p.xz=mat2(y.x,y.y,-y.y,y.x)*p.xz;\n    p.yz=mat2(x.x,x.y,-x.y,x.x)*p.yz;\n    return p*view.scale;\n}\n\nMakerHilbertView maker_hilbert_view(float time,float form,float morphInterval,\n                                   float spin,float pitch,float scale) {\n    int selected=int(clamp(floor(form+0.5),0.0,5.0));\n    int shapeA=max(0,selected-1),shapeB=shapeA;\n    float blend=0.0;\n    if(selected==0) {\n        float phase=mod(max(time,0.0)/morphInterval,5.0);\n        shapeA=int(floor(phase));\n        shapeB=(shapeA+1)%5;\n        blend=smoothstep(0.20,0.96,fract(phase));\n    }\n    float yaw=0.63+radians(mod(time*spin,360.0));\n    float tilt=radians(pitch);\n    return MakerHilbertView(shapeA,shapeB,blend,vec2(cos(yaw),sin(yaw)),\n                                          vec2(cos(tilt),sin(tilt)),scale);\n}\n\nstruct MakerHilbertResult {\n    vec3 color;\n    float mask;\n    float depth;\n    float progress;\n};\n\nMakerHilbertResult maker_hilbert_curve(vec2 position,vec2 center,float time,\n        float orderValue,float form,float morphInterval,float spin,float pitch,float scale,\n        float thickness,vec3 colorA,vec3 colorB,vec3 background) {\n    int order=int(clamp(floor(orderValue+0.5),1.0,4.0));\n    int side=1<<order;\n    int count=side*side*side;\n    MakerHilbertView view=maker_hilbert_view(time,form,morphInterval,spin,pitch,scale);\n    vec2 p=position-center;\n    float aa=0.73/max(u_resolution.y,1.0);\n    float radius=thickness*scale;\n    float coverage=0.0, front=-1e10, curveProgress=0.0;\n    vec3 ink=vec3(0.0);\n    float invSide=1.0/float(side);\n    float stretchBound=view.shapeA==0 && (view.shapeB==0 || view.blend==0.0)?1.0:3.4;\n    float groupBound=1.87*stretchBound*invSide*scale+radius+aa;\n    float macroBound=3.60*stretchBound*invSide*scale+radius+aa;\n    for(int block=0;block<count;block+=64) {\n        if(order==4) {\n            ivec3 first=maker_hilbert_cell(block,side);\n            vec3 blockCenter=(vec3(first/4*4)+2.0)*invSide-0.5;\n            vec3 projectedBlock=maker_hilbert_project(blockCenter,view);\n            vec2 delta=p-projectedBlock.xy;\n            // A 4x4x4 block and its outgoing bridge fit within 3.60 cells.\n            if(dot(delta,delta)>macroBound*macroBound || projectedBlock.z+macroBound<front) continue;\n        }\n        for(int group=block;group<min(count,block+64);group+=8) {\n            ivec3 first=maker_hilbert_cell(group,side);\n            vec3 centerOfGroup=(vec3(first/2*2)+1.0)*invSide-0.5;\n            // The eight vertices share one octant at this scale. Include the\n            // one-edge bridge to the next group in the conservative bound.\n            vec3 projectedCenter=maker_hilbert_project(centerOfGroup,view);\n            if(dot(p-projectedCenter.xy,p-projectedCenter.xy)>groupBound*groupBound || projectedCenter.z+groupBound<front) continue;\n            vec3 a=maker_hilbert_project((vec3(first)+0.5)*invSide-0.5,view);\n            for(int j=0;j<8;++j) {\n                int index=group+j;\n                if(index>=count-1) break;\n                ivec3 next=maker_hilbert_cell(index+1,side);\n                vec3 b=maker_hilbert_project((vec3(next)+0.5)*invSide-0.5,view);\n                vec2 delta=b.xy-a.xy;\n                float fraction=clamp(dot(p-a.xy,delta)/max(dot(delta,delta),1e-10),0.0,1.0);\n                vec2 offset=p-mix(a.xy,b.xy,fraction);\n                float d2=dot(offset,offset);\n                if(d2<(radius+aa)*(radius+aa)) {\n                    float depth=mix(a.z,b.z,fraction);\n                    float d=sqrt(d2);\n                    float visible=1.0-smoothstep(max(0.0,radius-aa),radius+aa,d);\n                    float tube=sqrt(max(0.0,1.0-d2/max(radius*radius,1e-10)));\n                    float z=depth+radius*tube;\n                    if(z>front) {\n                        front=z;\n                        coverage=visible;\n                        curveProgress=(float(index)+fraction)/float(count-1);\n                        float sheen=0.71+0.32*tube+0.14*clamp(offset.y/radius,-1.0,1.0);\n                        float light=0.79+0.24*clamp(0.5+depth/scale,0.0,1.0);\n                        ink=mix(colorA,colorB,curveProgress)*sheen*light;\n                    }\n                }\n                a=b;\n            }\n        }\n    }\n    float depth=coverage>0.0?clamp(0.5+0.62*front/scale,0.0,1.0):0.0;\n    return MakerHilbertResult(mix(background,ink,coverage),coverage,depth,curveProgress);\n}\n",
+  "glsl_outputs": {
+    "mask": "maker_hilbert_curve({position}, {center}, {time}, {order}, {form}, {interval}, {spin}, {pitch}, {scale}, {thickness}, {a}, {b}, {background}).mask",
+    "depth": "maker_hilbert_curve({position}, {center}, {time}, {order}, {form}, {interval}, {spin}, {pitch}, {scale}, {thickness}, {a}, {b}, {background}).depth",
+    "progress": "maker_hilbert_curve({position}, {center}, {time}, {order}, {form}, {interval}, {spin}, {pitch}, {scale}, {thickness}, {a}, {b}, {background}).progress",
+    "color": "maker_hilbert_curve({position}, {center}, {time}, {order}, {form}, {interval}, {spin}, {pitch}, {scale}, {thickness}, {a}, {b}, {background}).color"
+  }
+}

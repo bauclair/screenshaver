@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.stochastic_maze_field_2d",
+  "name": "Stochastic Maze Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#24656B",
+  "terminal": false,
+  "description": "A seeded maze whose passages open and close continuously while the cells stay connected.",
+  "uses": "Connect Color to Output Color for a complete maze. Use Wall Mask or Board Mask to composite another effect.",
+  "notes": "Change Speed sets the number of cell turns per second. Only one cell changes at a time. Set speed to zero for a static seeded maze.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "offset2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Wall Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "wall",
+      "name": "Wall Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "board",
+      "name": "Board Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "columns",
+      "name": "Columns",
+      "type": "float",
+      "default": 21,
+      "min": 3,
+      "max": 80
+    },
+    {
+      "id": "rows",
+      "name": "Rows",
+      "type": "float",
+      "default": 13,
+      "min": 3,
+      "max": 80
+    },
+    {
+      "id": "speed",
+      "name": "Change Speed (per second)",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "bias",
+      "name": "Vertical Bias",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "width",
+      "name": "Wall Width",
+      "type": "float",
+      "default": 0.079,
+      "min": 0.025,
+      "max": 0.18
+    },
+    {
+      "id": "wall_color",
+      "name": "Wall Color",
+      "type": "color3",
+      "default": [
+        0.19,
+        0.81,
+        0.74
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "floor_color",
+      "name": "Corridor Color",
+      "type": "color3",
+      "default": [
+        0.035,
+        0.11,
+        0.18
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.009,
+        0.018,
+        0.034
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "uint maker_maze_hash(ivec2 p, uint seed) {\n    uint value = uint(p.x)*1597334677u ^ uint(p.y)*3812015801u ^ seed*277803737u;\n    value = (value^(value>>16u))*2246822519u;\n    value = (value^(value>>13u))*3266489917u;\n    return value^(value>>16u);\n}\n\nfloat maker_maze_random(ivec2 p, uint seed) {\n    return float(maker_maze_hash(p,seed)>>8u)/16777216.0;\n}\n\n// Each round swaps disjoint pairs of ranks. The resulting permutation\n// gives each eligible cell one exclusive time slot, with no shared state.\nint maker_maze_rank(int index, int count, uint seed, uint sweep) {\n    uint key=seed+sweep*1664525u;\n    for (int roundIndex=0; roundIndex<5; ++roundIndex) {\n        int pivot=int(maker_maze_hash(ivec2(roundIndex,-1),key)%uint(count));\n        int partner=(pivot+count-index)%count;\n        if ((maker_maze_hash(ivec2(min(index,partner),roundIndex),key)&1u)!=0u) index=partner;\n    }\n    return index;\n}\n\nvec2 maker_maze_parent(ivec2 cell, uint seed, uint sweep, float bias) {\n    float base=maker_maze_random(cell,seed);\n    // At equal bias every turn changes direction. Other biases retain\n    // their requested share of vertical parents and may leave a slot idle.\n    uint pair=sweep/2u;\n    float offset=pair==0u || bias==0.5 ? 0.0\n                 : maker_maze_random(ivec2(int(pair),-41),seed);\n    float vertical=step(1.0-bias,fract(base+offset+0.5*float(sweep&1u)));\n    return vec2(1.0-vertical,vertical);\n}\n\nvec2 maker_maze_doors(ivec2 cell, ivec2 dims, ivec2 root,\n                      uint seed, uint event, float phase, float bias) {\n    if (cell.x==root.x) return vec2(0.0,cell.y==root.y?0.0:1.0);\n    if (cell.y==root.y) return vec2(1.0,0.0);\n    if (event==0u && phase<=0.0) return maker_maze_parent(cell,seed,0u,bias);\n    int count=(dims.x-1)*(dims.y-1);\n    ivec2 compactCell=cell-ivec2(cell.x>root.x?1:0,cell.y>root.y?1:0);\n    uint sweep=event/uint(count);\n    int slot=int(event%uint(count));\n    int rank=maker_maze_rank(compactCell.x+compactCell.y*(dims.x-1),count,seed,sweep);\n    if (rank<slot) return maker_maze_parent(cell,seed,sweep+1u,bias);\n    vec2 before=maker_maze_parent(cell,seed,sweep,bias);\n    if (rank>slot) return before;\n    // The new arm opens fully before the old arm begins closing. Each\n    // cell always has a complete path to a point closer to the root.\n    vec2 after=maker_maze_parent(cell,seed,sweep+1u,bias);\n    float openNew=smoothstep(0.04,0.46,phase);\n    float closeOld=smoothstep(0.53,0.95,phase);\n    return max(before*(1.0-closeOld),after*openNew);\n}\n\nfloat maker_maze_join_door(ivec2 a, ivec2 b, ivec2 dims, ivec2 root, bool horizontal,\n                           uint seed, uint epoch,float phase,float bias) {\n    if (any(lessThan(b,ivec2(0))) || any(greaterThanEqual(b,dims))) {\n        bool entrance=(a==ivec2(0)) && b.y==-1;\n        bool exit=(a==dims-1) && b.y==dims.y;\n        return (entrance||exit)?1.0:0.0;\n    }\n    ivec2 fromRootA=abs(a-root), fromRootB=abs(b-root);\n    ivec2 child=fromRootA.x+fromRootA.y>fromRootB.x+fromRootB.y?a:b;\n    vec2 doors=maker_maze_doors(child,dims,root,seed,epoch,phase,bias);\n    return horizontal?doors.x:doors.y;\n}\n\n// Distance to the remaining wall segments on either side of a centered opening.\nfloat maker_maze_wall_distance(float perpendicular,float along,float opening) {\n    float gap=max(0.0,0.46*opening-abs(along-0.5));\n    return length(vec2(perpendicular,gap));\n}\n\nstruct MakerMazeResult {\n    float wallMask;\n    float boardMask;\n    float distance;\n    vec3 color;\n};\n\nMakerMazeResult maker_maze(vec2 position, vec2 center, float time,\n                           float columns, float rows, float speed, float seedValue,\n                           float verticalBias,float wallWidth,\n                           vec3 wallColor,vec3 floorColor,vec3 background) {\n    ivec2 dims=ivec2(clamp(floor(vec2(columns,rows)+0.5),vec2(3.0),vec2(80.0)));\n    vec2 viewport=max(u_resolution,vec2(1.0));\n    float cellSize=0.90*min((viewport.x/viewport.y)/float(dims.x),1.0/float(dims.y));\n    vec2 grid=(position-center)/cellSize+0.5*vec2(dims);\n    float aa=0.65/max(viewport.y*cellSize,1.0);\n    vec2 bound=min(grid,vec2(dims)-grid);\n    float board=smoothstep(-aa,aa,min(bound.x,bound.y));\n    if (board<=0.0) return MakerMazeResult(0.0,0.0,cellSize,background);\n\n    vec2 nearest=clamp(grid,vec2(0.0),vec2(dims));\n    ivec2 cell=clamp(ivec2(floor(nearest)),ivec2(0),dims-1);\n    vec2 uv=nearest-vec2(cell);\n    // A single event is active across the whole maze.\n    float clock=max(0.0,time)*speed;\n    uint epoch=uint(min(floor(clock),16777215.0));\n    float phase=fract(clock);\n    uint seed=uint(floor(seedValue+0.5));\n    ivec2 root=(dims-1)/2;\n    float w=maker_maze_join_door(cell,cell+ivec2(-1,0),dims,root,true,seed,epoch,phase,verticalBias);\n    float e=maker_maze_join_door(cell,cell+ivec2( 1,0),dims,root,true,seed,epoch,phase,verticalBias);\n    float s=maker_maze_join_door(cell,cell+ivec2(0,-1),dims,root,false,seed,epoch,phase,verticalBias);\n    float n=maker_maze_join_door(cell,cell+ivec2(0, 1),dims,root,false,seed,epoch,phase,verticalBias);\n    float distance=min(min(maker_maze_wall_distance(uv.x,uv.y,w),maker_maze_wall_distance(1.0-uv.x,uv.y,e)),\n                       min(maker_maze_wall_distance(uv.y,uv.x,s),maker_maze_wall_distance(1.0-uv.y,uv.x,n)));\n    distance=length(vec2(distance,length(grid-nearest)));\n    float wall=1.0-smoothstep(max(0.0,wallWidth-aa),wallWidth+aa,distance);\n    float edge=exp(-13.0*max(0.0,distance-wallWidth))*(1.0-wall);\n    float panelLight=0.72+0.30*exp(-2.4*dot((position-center),(position-center)));\n    vec3 tint=floorColor*panelLight+0.18*edge*wallColor;\n    vec3 rgb=mix(background,mix(tint,wallColor,wall),board);\n    return MakerMazeResult(wall*board,board,distance*cellSize,rgb);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_maze({position}, {center}, {time}, {columns}, {rows}, {speed}, {seed}, {bias}, {width}, {wall_color}, {floor_color}, {background}).distance",
+    "wall": "maker_maze({position}, {center}, {time}, {columns}, {rows}, {speed}, {seed}, {bias}, {width}, {wall_color}, {floor_color}, {background}).wallMask",
+    "board": "maker_maze({position}, {center}, {time}, {columns}, {rows}, {speed}, {seed}, {bias}, {width}, {wall_color}, {floor_color}, {background}).boardMask",
+    "color": "maker_maze({position}, {center}, {time}, {columns}, {rows}, {speed}, {seed}, {bias}, {width}, {wall_color}, {floor_color}, {background}).color"
+  }
+}
