@@ -536,6 +536,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.patterns.stochastic_maze_field_2d" => (1024, 1),
         "screenshaver.patterns.mosaic_tiling_field_2d" => (1536, 1),
         "screenshaver.patterns.poincare_disk_tiling_2d" => (2048, 1),
+        "screenshaver.patterns.spur_gear_train_2d" => (2048, 1),
         "screenshaver.patterns.polyomino_tiling_field_2d" => (1280, 1),
         "screenshaver.fields.truchet_tile_distance_field_2d" => (8192, 1),
         "screenshaver.lighting.ggx_microfacet_lighting" => (2048, 1),
@@ -784,6 +785,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fields.damped_ripple_field_2d" => (512, 1),
         "screenshaver.fields.erosion_sediment_field_2d" => (512, 1),
         "screenshaver.geometry.bouncing_text_block_3d" => (512, 1),
+        "screenshaver.patterns.perspective_text_crawl_2d" => (1024, 1),
         "screenshaver.geometry.epicycle_accumulation_2d" => (3072, 1),
         // Angular pore field and a bounded loop over 12 spine and collar axes.
         "screenshaver.geometry.radiolarian_shell_3d" => (768, 1),
@@ -2560,6 +2562,7 @@ pub struct MakerUi {
     candidate_notice: String,
     library_expanded: HashMap<String,bool>,
     library_search: String,
+    library_feedback_only: bool,
     library_add_random: bool,
     library_next_random_count: usize,
     connection_search: Option<ConnectionSearch>,
@@ -2858,7 +2861,7 @@ impl MakerUi {
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_feedback_only:false,library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -3321,6 +3324,7 @@ impl MakerUi {
         let candidate_rejections=&mut self.candidate_rejections;
         let library_expanded=&mut self.library_expanded;
         let library_search=&mut self.library_search;
+        let library_feedback_only=&mut self.library_feedback_only;
         let library_add_random = &mut self.library_add_random;
         let library_next_random_count = &mut self.library_next_random_count;
         let mut optimize_requested=false;
@@ -3637,8 +3641,9 @@ impl MakerUi {
                         library_search.clear();
                     }
                 });
+                ui.checkbox(library_feedback_only, maker_text("maker.library.show_multi_pass_only", "Show Multi-Pass Modules Only"));
                 let search_term=library_search.trim().to_lowercase();
-                let searching=!search_term.is_empty();
+                let searching=*library_feedback_only || !search_term.is_empty();
                 ui.add_enabled_ui(!searching, |ui| {
                 ui.horizontal(|ui|{
                     if ui.small_button(maker_text("maker.interface4.3", "Expand All")).clicked(){
@@ -3668,6 +3673,7 @@ impl MakerUi {
                 let library=maker_library::get();
                 let mut grouped:BTreeMap<String,Vec<&Module>>=BTreeMap::new();
                 for module in library.modules.values(){
+                    if *library_feedback_only && !crate::maker_compiler::is_feedback_module(&module.id) {continue}
                     if searching && !module.name.to_lowercase().contains(&search_term) {continue}
                     if module.terminal {continue}
                     let category=library.categories.get(&module.id).map(String::as_str).unwrap_or("Other");
@@ -3676,7 +3682,7 @@ impl MakerUi {
                 // Project-local unresolved definitions remain discoverable even when their
                 // .smmod file is missing or invalid. They are not addable modules.
                 for node in &graph.nodes {
-                    if !node.unresolved(){continue}
+                    if *library_feedback_only || !node.unresolved(){continue}
                     if searching && !node.display_name().to_lowercase().contains(&search_term)
                         && !node.module_id.to_lowercase().contains(&search_term){continue}
                     let category="Unresolved".to_owned();
@@ -3684,7 +3690,7 @@ impl MakerUi {
                     if !list.iter().any(|m|m.id==node.module_id){list.push(node.definition());}
                 }
                 // Advertise community module support even when no local modules are installed.
-                grouped.entry("third-party".to_owned()).or_default();
+                if !*library_feedback_only { grouped.entry("third-party".to_owned()).or_default(); }
                 // Size all category headers to the longest category caption,
                 // independent of the module-button and dock widths.
                 let category_header_font = egui::TextStyle::Button.resolve(ui.style());
@@ -4984,7 +4990,7 @@ impl MakerUi {
                                     egui::Align2::LEFT_CENTER,display_title,title_font,
                                     if is_unresolved {egui::Color32::WHITE} else {node_header_foreground(module)});
                                 let mut tooltip =
-                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string());
+                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_details(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string());
                                 if let Some(alias) = &alias {
                                     let alias_line = history_text("maker.alias.tooltip", &[("alias", alias)]);
                                     let title_end = tooltip.find('\n').unwrap_or(tooltip.len());
@@ -5943,7 +5949,20 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
     let module=node.definition();
     if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
     if exploration {ui.small(maker_text("maker.interface4.12", "Test exploration: expanded numeric range (3×), Shift for fine adjustment."));}
+    let spur = module.id == "screenshaver.patterns.spur_gear_train_2d";
+    let sizing = node.parameters.get("sizing").and_then(Value::as_f64).unwrap_or(0.0).round() as usize;
+    let gear_count = node.parameters.get("count").and_then(Value::as_f64).unwrap_or(4.0).round() as usize;
     for p in &module.parameters {
+        let spur_style_filter = spur && matches!(p.id.as_str(), "allow_plain" | "allow_spoked" | "allow_hubless");
+        if spur_style_filter && sizing==0 { continue; }
+        if spur {
+            if (p.id == "period" && sizing != 2) || (p.id == "gear_seed" && sizing != 1) {
+                continue;
+            }
+            if let Some(index) = p.id.strip_prefix("size_").or_else(|| p.id.strip_prefix("body_")).and_then(|id| id.parse::<usize>().ok()) {
+                if sizing != 0 || index > gear_count { continue; }
+            }
+        }
         let Some(value)=node.parameters.get_mut(&p.id) else {continue};
         let before = value.clone();
         let mut merge = false;
@@ -5951,9 +5970,15 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
             "text"=>{
                 let mut text=value.as_str().or_else(|| p.default.as_str()).unwrap_or("").to_owned();
                 ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
-                let response=ui.add(egui::TextEdit::singleline(&mut text)
-                    .id(ui.make_persistent_id((node.id, &p.id, "text")))
-                    .char_limit(crate::maker_compiler::text_block::MAX_CHARS));
+                let edit = if module.id == "screenshaver.patterns.perspective_text_crawl_2d" {
+                    egui::TextEdit::multiline(&mut text)
+                        .desired_rows(6)
+                        .char_limit(crate::maker_compiler::text_block::CRAWL_MAX_CHARS)
+                } else {
+                    egui::TextEdit::singleline(&mut text)
+                        .char_limit(crate::maker_compiler::text_block::MAX_CHARS)
+                };
+                let response=ui.add(edit.id(ui.make_persistent_id((node.id, &p.id, "text"))));
                 if response.changed(){
                     *value=Value::String(text);
                     merge=response.has_focus();
@@ -5980,6 +6005,20 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                         }
                     });
                 if value.as_f64()!=Some(selected as f64){*value=serde_json::json!(selected as f64);}
+            }
+            "float" if spur_style_filter || (spur && p.id == "numbers") => {
+                let mut visible = value.as_f64().or_else(|| p.default.as_f64()).unwrap_or(0.0) >= 0.5;
+                let label = module_control_label(module, "parameter", &p.id, &p.name);
+                if ui.checkbox(&mut visible, label.as_ref()).changed() {
+                    *value = serde_json::json!(if visible { 1 } else { 0 });
+                }
+            }
+            "float" if spur && p.id == "gear_seed" => {
+                let label = module_control_label(module, "parameter", &p.id, &p.name);
+                if ui.button(label.as_ref()).clicked() {
+                    let seed = value.as_u64().or_else(|| value.as_f64().map(|v| v.round() as u64)).unwrap_or(0);
+                    *value = serde_json::json!((seed + 1) % (p.max as u64 + 1));
+                }
             }
             "float" if module.id == "screenshaver.geometry.deforming_hilbert_curve_3d" && p.id == "order" => {
                 let mut order = value.as_f64().unwrap_or(2.0).round().clamp(1.0, 4.0) as i32;
@@ -6374,7 +6413,7 @@ fn node_header_color(module:&Module)->egui::Color32 {
 }
 
 // Use the same loader-assigned category as the Module Library and node colors.
-fn node_tooltip_category(module: &Module) -> String {
+fn node_tooltip_details(module: &Module) -> String {
     if module.id == "screenshaver.output.color" { return String::new(); }
     let category = if module.category == "Unresolved" {
         "Unresolved"
@@ -6383,7 +6422,12 @@ fn node_tooltip_category(module: &Module) -> String {
             .map(String::as_str).unwrap_or("Other")
     };
     let display = maker_category_name(category);
-    format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display))
+    let mut details =format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display));
+    if crate::maker_compiler::is_feedback_module(&module.id) {
+        details.push('\n');
+        details.push_str(&multi_pass_module_label());
+    }
+    details
 }
 
 // Localize official module prose without changing module definitions or identifiers.
@@ -6432,6 +6476,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.slime_trail_network_2d" => "maker.fields.slime_trail_network_2d",
             "screenshaver.geometry.epicycle_accumulation_2d" => "maker.geometry.epicycle_accumulation_2d",
             "screenshaver.geometry.bouncing_text_block_3d" => "maker.geometry.bouncing_text_block_3d",
+            "screenshaver.patterns.perspective_text_crawl_2d" => "maker.patterns.perspective_text_crawl_2d",
             "screenshaver.fields.erosion_sediment_field_2d" => "maker.fields.erosion_sediment_field_2d",
             "screenshaver.fields.damped_ripple_field_2d" => "maker.fields.damped_ripple_field_2d",
             "screenshaver.fields.flow_advected_ink_2d" => "maker.fields.flow_advected_ink_2d",
@@ -6469,6 +6514,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.patterns.stochastic_maze_field_2d" => "maker.patterns.stochastic_maze_field_2d",
             "screenshaver.patterns.mosaic_tiling_field_2d" => "maker.patterns.mosaic_tiling_field_2d",
             "screenshaver.patterns.poincare_disk_tiling_2d" => "maker.patterns.poincare_disk_tiling_2d",
+            "screenshaver.patterns.spur_gear_train_2d" => "maker.patterns.spur_gear_train_2d",
             "screenshaver.patterns.polyomino_tiling_field_2d" => "maker.patterns.polyomino_tiling_field_2d",
             "screenshaver.patterns.edge_matched_ribbon_tiling_2d" => "maker.patterns.edge_matched_ribbon_tiling_2d",
             "screenshaver.geometry.height_field_ray_intersection_3d" => "maker.geometry.height_field_ray_intersection_3d",
@@ -6489,7 +6535,14 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     std::borrow::Cow::Borrowed(english)
 }
 
+fn multi_pass_module_label() -> String {
+    maker_text("maker.library.multi_pass_module", "Multi-Pass Module")
+}
+
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
+    if crate::maker_compiler::is_feedback_module(&module.id) {
+        ui.strong(multi_pass_module_label());
+    }
     ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
     ui.label(maker_module_text(module, "description", &module.description));ui.add_space(5.0);
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));

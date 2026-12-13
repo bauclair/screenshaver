@@ -17,10 +17,7 @@ pub(super) fn flocks(graph: &Graph) -> impl Iterator<Item = &Node> {
 }
 
 fn constants(node: &Node) -> String {
-    let number = |key, fallback: f32, min, max| {
-        node.parameters.get(key).and_then(|v| v.as_f64()).map(|v| v as f32)
-            .filter(|v| v.is_finite()).unwrap_or(fallback).clamp(min, max)
-    };
+    let number = |key, fallback, min, max| number_parameter(node, key, fallback, min, max);
     let fish = node.module_id == LIVE_FISH_SCHOOL_ID;
     let gravity = node.module_id == LIVE_GRAVITY_ID;
     let gravity_mode = u8::from(gravity);
@@ -49,6 +46,69 @@ fn constants(node: &Node) -> String {
 pub(super) fn mask(node: &Node, shape: bool) -> String {
     format!("#define FLOCK_CUSTOM_SHAPE {}\n{}\n{LAYOUT}\n{FISH_SPRITE}\n{MASK}\nvec4 {}(vec2 p) {{ return maker_sample_exported_flock(p); }}\n",
             u8::from(shape), constants(node), sampler_function(node.id))
+}
+
+pub(super) fn isf_header(node: &Node, shape: bool) -> String {
+    let count = isf_member_count(node);
+    let groups = count.div_ceil(32);
+    let mut passes = vec![
+        serde_json::json!({"TARGET": "makerFlockState", "WIDTH": "128", "HEIGHT": "32", "PERSISTENT": true}),
+        serde_json::json!({"TARGET": "makerFlockTiles", "WIDTH": (64 * groups).to_string(), "HEIGHT": "16"}),
+    ];
+    if shape {
+        passes.push(serde_json::json!({"TARGET": "makerFlockStamp", "WIDTH": "128", "HEIGHT": "128"}));
+    }
+    passes.push(serde_json::json!({}));
+    let metadata = serde_json::json!({
+        "ISFVSN": "2.0",
+        "DESCRIPTION": "Created using Screenshaver Maker",
+        "CATEGORIES": ["Generator"],
+        "INPUTS": [],
+        "PASSES": passes,
+    });
+    format!("/*{metadata}*/\n")
+}
+
+fn number_parameter(node: &Node, key: &str, fallback: f32, min: f32, max: f32) -> f32 {
+    node.parameters.get(key).and_then(|value| value.as_f64())
+        .map(|value| value as f32).filter(|value| value.is_finite())
+        .unwrap_or(fallback).clamp(min, max)
+}
+
+fn isf_member_count(node: &Node) -> u32 {
+    number_parameter(node, "member_count", 512.0, 8.0, 1024.0).round() as u32
+}
+
+pub(super) fn isf_helpers(node: &Node, shape: bool) -> String {
+    let count = isf_member_count(node);
+    let groups = count.div_ceil(32);
+    let appearance = number_parameter(node, "appearance", 1.0, 0.0, 1.0).round() as u32;
+    let seed = number_parameter(node, "seed", 0.0, 0.0, 65535.0).round() as u32;
+    let seed_hi = (seed / 256) as f32;
+    let seed_lo = (seed % 256) as f32;
+    let speed = number_parameter(node, "speed", 1.0, 0.0, 2.0);
+    let yaw = number_parameter(node, "yaw", 17.0, -180.0, 180.0);
+    let radius = number_parameter(node, "radius", 0.024, 0.006, 0.1);
+    let shape = u8::from(shape);
+    let source = include_str!("../assets/maker/runtime/murmuration/export/isf.glsl");
+    let sampler = sampler_function(node.id);
+    format!(r#"
+#ifdef GL_ES
+precision highp float;
+precision highp int;
+#endif
+#define FLOCK_CUSTOM_SHAPE {shape}
+const int FLOCK_COUNT = {count};
+const int FLOCK_GROUPS = {groups};
+const int FLOCK_APPEARANCE = {appearance};
+const float FLOCK_SEED_HI = {seed_hi:e};
+const float FLOCK_SEED_LO = {seed_lo:e};
+const float FLOCK_SPEED = {speed:e};
+const float FLOCK_YAW = {yaw:e};
+const float FLOCK_RADIUS = {radius:e};
+{source}
+vec4 {sampler}(vec2 p) {{ return maker_isf_flock_sample(p); }}
+"#)
 }
 
 pub(super) fn sampler_function(id: crate::maker_graph::NodeId) -> String {

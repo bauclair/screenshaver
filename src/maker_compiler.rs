@@ -38,6 +38,10 @@ impl GravitySettings {
     }
 }
 
+pub(crate) fn is_feedback_module(id: &str) -> bool {
+ feedback_export::is_feedback_module(id) || is_live_flock(id)
+}
+
 pub(crate) fn is_live_flock(id: &str) -> bool {
     matches!(id, LIVE_MURMURATION_ID | LIVE_FISH_SCHOOL_ID | LIVE_GRAVITY_ID)
 }
@@ -168,14 +172,21 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
  graph.validate_renderable()?;
  let reachable=graph.output_reachable_ids();
  if matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf))
+  && graph.nodes.iter().any(|node| node.module_id == text_block::CRAWL_ID && reachable.contains(&node.id))
+ {
+  return Err(runtime_text_or_factory_english("maker.patterns.perspective_text_crawl_2d.export_format"));
+ }
+ if matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf))
   && graph.nodes.iter().any(|node| node.module_id == text_block::ID && reachable.contains(&node.id))
  {
   return Err(runtime_text_or_factory_english("maker.geometry.bouncing_text_block_3d.export_format"));
  }
  let mut feedback = feedback_export::nodes(graph);
  let exported_feedback = feedback.next();
+ let isf_slime = format == Some(ExportFormat::Isf)
+  && exported_feedback.is_some_and(|node| node.module_id == feedback_export::SLIME_ID);
  if exported_feedback.is_some() {
-  if stamp || !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy)) {
+  if stamp || (!isf_slime && !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy))) {
    return Err(runtime_text_or_factory_english("maker.feedback.export_format"));
   }
   if feedback.next().is_some() || multipass_export::flocks(graph).next().is_some() {
@@ -184,8 +195,12 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
  }
  let mut flocks = multipass_export::flocks(graph);
  let exported_flock = if production { flocks.next() } else { None };
+ let isf_flock = exported_flock.filter(|node| {
+  format == Some(ExportFormat::Isf) && !stamp && node.module_id == LIVE_MURMURATION_ID
+ });
+ let isf_flock_shape = isf_flock.and_then(|node| graph.input_connection(node.id, 1));
  if exported_flock.is_some() {
-  if !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy)) {
+  if isf_flock.is_none() && !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy)) {
    return Err(runtime_text_or_factory_english("maker.murmuration.export"));
   }
   if flocks.next().is_some() {
@@ -196,8 +211,13 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
  let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| runtime_text_or_factory_english("maker.graph.missing_output"))?;
  // Keep #version first; include each contributing module instance and the terminal.
  let mut src=String::new();
+ if let Some(node) = isf_flock {
+  src.push_str(&multipass_export::isf_header(node, isf_flock_shape.is_some()));
+ }
  match format {
   None | Some(ExportFormat::Native)=>src.push_str("#version 330 core\n"),
+  Some(ExportFormat::Isf) if isf_flock.is_some()=>{},
+  Some(ExportFormat::Isf) if isf_slime=>src.push_str(&feedback_export::slime_isf_header()),
   Some(ExportFormat::Isf)=>src.push_str("/*{\n  \"ISFVSN\": \"2.0\",\n  \"DESCRIPTION\": \"Created using Screenshaver Maker\",\n  \"CATEGORIES\": [\"Generator\"],\n  \"INPUTS\": []\n}*/\n"),
   _=>{}
  }
@@ -226,9 +246,53 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
   Some(ExportFormat::Native)=>src.push_str("out vec4 fragColor;\nuniform vec3 iResolution;\nuniform float iTime;\n#define u_resolution (iResolution.xy)\n#define u_time (iTime)\n"),
   Some(ExportFormat::Shadertoy)=>src.push_str("#define u_resolution (iResolution.xy)\n#define u_time (iTime)\n"),
   Some(ExportFormat::Sandbox)=>src.push_str("#ifdef GL_ES\nprecision highp float;\nprecision highp int;\n#endif\nuniform vec2 resolution;\nuniform float time;\n#define u_resolution (resolution)\n#define u_time (time)\n#define fragColor gl_FragColor\n"),
-  Some(ExportFormat::Isf)=>src.push_str("#define u_resolution (RENDERSIZE)\n#define u_time (TIME)\n#define fragColor gl_FragColor\n"),
+  Some(ExportFormat::Isf)=>{
+   src.push_str("#define u_resolution (RENDERSIZE)\n#define u_time (TIME)\n#define fragColor gl_FragColor\n");
+   src.push_str(r#"// GLSL ES 1.00 (WebGL 1) and older desktop profiles lack these built-ins.
+#if __VERSION__ < 130
+#ifdef GL_ES
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define MAKER_ISF_CHECK_PRECISION highp
+#else
+#define MAKER_ISF_CHECK_PRECISION mediump
+#endif
+#else
+#define MAKER_ISF_CHECK_PRECISION
+#endif
+
+bool maker_isf_isnan(MAKER_ISF_CHECK_PRECISION float x) { return x != x; }
+bool maker_isf_isinf(MAKER_ISF_CHECK_PRECISION float x) {
+    return abs(x) > 0.0 && x == x * 0.5;
+}
+bvec2 maker_isf_isnan(MAKER_ISF_CHECK_PRECISION vec2 x) {
+    return bvec2(maker_isf_isnan(x.x), maker_isf_isnan(x.y));
+}
+bvec3 maker_isf_isnan(MAKER_ISF_CHECK_PRECISION vec3 x) {
+    return bvec3(maker_isf_isnan(x.xy), maker_isf_isnan(x.z));
+}
+bvec4 maker_isf_isnan(MAKER_ISF_CHECK_PRECISION vec4 x) {
+    return bvec4(maker_isf_isnan(x.xy), maker_isf_isnan(x.zw));
+}
+bvec2 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec2 x) {
+    return bvec2(maker_isf_isinf(x.x), maker_isf_isinf(x.y));
+}
+bvec3 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec3 x) {
+    return bvec3(maker_isf_isinf(x.xy), maker_isf_isinf(x.z));
+}
+bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
+    return bvec4(maker_isf_isinf(x.xy), maker_isf_isinf(x.zw));
+}
+#undef MAKER_ISF_CHECK_PRECISION
+#define isnan(x) maker_isf_isnan(x)
+#define isinf(x) maker_isf_isinf(x)
+#endif
+"#);
+  }
  }
  if production {src.push_str("const vec2 u_viewport_origin=vec2(0.0);\n");}
+ if let Some(node) = exported_feedback.filter(|_| isf_slime) {
+  src.push_str(&feedback_export::slime_isf_helpers(node));
+ }
  if (exported_flock.is_some() || exported_feedback.is_some()) && format == Some(ExportFormat::Native) {
   src.push_str("uniform sampler2D iChannel0, iChannel1, iChannel2;\n");
  } else if !production {
@@ -271,8 +335,18 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
 }
 "#);
   // Helper functions are emitted once per distinct source.
-  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){let m=n.definition();if !m.helpers.is_empty()&&helpers.insert(m.helpers.as_str()){src.push_str(&m.helpers);src.push('\n')}}
-  if let Some(node) = exported_flock {
+  if let Some(node) = isf_flock {
+   src.push_str(&multipass_export::isf_helpers(node, isf_flock_shape.is_some()));
+  }
+  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
+   let m=n.definition();
+   if isf_flock.is_some_and(|node| node.id == n.id) { continue; }
+   if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
+    src.push_str(&m.helpers);
+    src.push('\n');
+   }
+  }
+  if let Some(node) = exported_flock.filter(|_| isf_flock.is_none()) {
    src.push_str(&multipass_export::mask(node, graph.input_connection(node.id, 1).is_some()));
   } else if !production {
    for node in graph.nodes.iter().filter(|node| reachable.contains(&node.id) && is_live_flock(&node.module_id)) {
@@ -392,6 +466,8 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    for signature in &callable.signatures { src.push_str(signature); }
    text_block::emit_helpers(&mut src, graph, graph.nodes.iter().filter(|node|
     node.module_id == text_block::ID && reachable.contains(&node.id)));
+   text_block::emit_crawl_helpers(&mut src, graph.nodes.iter().filter(|node|
+    node.module_id == text_block::CRAWL_ID && reachable.contains(&node.id)));
    for definition in &callable.definitions { src.push_str(definition); }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == HEIGHT_FIELD_INTERSECTION) {
    let connection = graph.input_connection(n.id, 0).ok_or_else(||
@@ -870,6 +946,20 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
  }else{
   src.push_str("void main(){\n  vec2 maker_uv=(gl_FragCoord.xy-u_viewport_origin-0.5*u_resolution)/max(u_resolution.y,1.0);\n");
  }
+ if isf_flock.is_some() {
+  src.push_str("  if (PASSINDEX == 0) { fragColor = maker_isf_flock_state(gl_FragCoord.xy); return; }\n");
+  src.push_str("  if (PASSINDEX == 1) { fragColor = maker_isf_flock_tiles(gl_FragCoord.xy); return; }\n");
+  if let Some(connection) = isf_flock_shape {
+   src.push_str("  if (PASSINDEX == 2) {\n    maker_uv *= 1.5;\n");
+   emit(graph, connection.from, &reachable, &mut HashSet::new(), &mut src)?;
+   src.push_str(&format!("    fragColor = vec4(clamp(v{}_p{}, 0.0, 1.0), 1.0);\n    return;\n  }}\n",
+    connection.from, connection.from_port));
+  }
+ }
+ if isf_slime {
+  src.push_str("  if (PASSINDEX == 0) { fragColor = maker_isf_slime_agents(gl_FragCoord.xy); return; }\n");
+  src.push_str("  if (PASSINDEX == 1) { fragColor = maker_isf_slime_trails(gl_FragCoord.xy); return; }\n");
+ }
  if stamp { src.push_str("  maker_uv *= 1.5 * u_resolution.y / max(min(u_resolution.x, u_resolution.y), 1.0);\n"); }
  if graph.input_connection(out.id,0).is_some(){
   let c=graph.input_connection(out.id,0).unwrap();emit(graph,c.from,&reachable,&mut emitted,&mut src)?;
@@ -1010,6 +1100,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
 
  if is_live_flock(&m.id) { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
  if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
+ if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -1218,6 +1309,7 @@ impl<'a> CallableGenerator<'a> {
    for parameter in &m.parameters{vars.insert(parameter.id.clone(),format!("u_n{}_{}",id,parameter.id));}
    if is_live_flock(&m.id) { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
  if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
+ if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
    substitute(&m.glsl_outputs[port],&vars)
   })();
   self.active.remove(&(id,port));

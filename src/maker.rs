@@ -339,10 +339,23 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
         node.expanded=n["expanded"].as_bool().unwrap_or(true);
         if let Some(name)=n["module_name"].as_str(){node.module_name=name.into();}
         if let Some(params)=n["parameters"].as_object(){node.parameters=params.iter().map(|(k,v)|(k.clone(),v.clone())).collect();}
+        if module == "screenshaver.patterns.spur_gear_train_2d" {
+            if let Some(previous) = node.parameters.remove("body_style") {
+                let style = match previous.as_f64().unwrap_or(0.0).round() as i32 {
+                    1 => 2, // Spoked was a four-spoke body.
+                    2 => 4, // Hubless.
+                    _ => 0,
+                };
+                for gear in 1..=8 {
+                    node.parameters.entry(format!("body_{gear}")).or_insert_with(|| serde_json::json!(style));
+                }
+            }
+        }
         // Fill in newly added controls on older saved nodes, preserving stored overrides.
         if let Some(def) = definition.filter(|def| matches!(def.id.as_str(),
             "screenshaver.fields.volume_density_ray_integrator"
             | "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d"
+            | "screenshaver.patterns.spur_gear_train_2d"
             | "screenshaver.coordinates.iterative_inversion_fold_3d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());

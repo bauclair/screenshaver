@@ -28,6 +28,7 @@ fn identity(graph:&Graph)->serde_json::Value {
     let edges:Vec<_>=graph.connections.iter().map(|c|(c.from,c.from_port,c.to,c.to_port)).collect();
     serde_json::json!([nodes,edges])
 }
+const SPUR_GEARS: &str = "screenshaver.patterns.spur_gear_train_2d";
 const POLYTOPE_120: &str = "screenshaver.geometry.polytope_120_cell_3d";
 
 // Use the same packed edge table and rotations as the portable shader.
@@ -47,6 +48,8 @@ fn raster_node(graph: &Graph) -> Option<&crate::maker_graph::Node> {
     let definition=source.resolved_definition()?;
     let supported = match source.module_id.as_str() {
         "screenshaver.geometry.deforming_hilbert_curve_3d" => true,
+        SPUR_GEARS => definition.helpers.contains("MakerSpurFrame maker_spur_frame(")
+            && output.definition().inputs.len() == 1,
         POLYTOPE_120 => polytope_raster_helpers(&definition.helpers).is_some()
             && output.definition().inputs.len() == 1,
         _ => false,
@@ -185,7 +188,18 @@ impl Preview {
             let limit=self.adaptive.as_ref().map_or(INITIAL_WORK,|a|a.limit);
             crate::maker_ui::rendering_admission_with_limit(graph,w,h,limit)?;
             let raster=raster_node(graph);
+            let mut gear_fragment = None;
             let (source, raster_fragment) = match raster {
+                Some(node) if node.module_id == SPUR_GEARS => {
+                    // Both stages use the same planning and profile routines
+                    // as portable GLSL. The unused routines are optimized out.
+                    let helpers = &node.definition().helpers;
+                    let common = format!("#version 330 core\nuniform vec2 u_resolution;\n{helpers}\n");
+                    gear_fragment = Some(format!("{common}{}",
+                        include_str!("../assets/maker/runtime/spur_gear_preview/raster.frag")));
+                    (format!("{common}{}",
+                        include_str!("../assets/maker/runtime/spur_gear_preview/raster.vert")), None)
+                }
                 Some(node) if node.module_id == POLYTOPE_120 => {
                     let helpers = polytope_raster_helpers(&node.definition().helpers)
                         .ok_or_else(|| runtime_text("maker.preview.status.deferred"))?;
@@ -205,7 +219,7 @@ impl Preview {
                 trace::snapshot_best_effort(graph,&source,w,h,t,self.adaptive.as_ref().map_or(0,|a|a.work));
                 trace::mark("live compile/link begin",true);
                 let started=Instant::now();
-                let (program,feedback)=if let Some(fragment) = raster_fragment {
+                let (program,feedback)=if let Some(fragment) = raster_fragment.or(gear_fragment.as_deref()) {
                     (link(&source,fragment)?,None)
                 } else {
                     build_preview_program(&source)?
@@ -755,6 +769,10 @@ impl Preview {
     }
 }
 fn draw_raster_geometry(program: u32, node: &crate::maker_graph::Node, time: f32) {
+    if node.module_id == SPUR_GEARS {
+        draw_spur_gears(program, node);
+        return;
+    }
     let number=|key: &str, default: f32, lower: f32, upper: f32| {
         node.parameters.get(key).and_then(|value| value.as_f64())
             .map(|value| value as f32).filter(|value| value.is_finite())
@@ -810,6 +828,50 @@ fn draw_raster_geometry(program: u32, node: &crate::maker_graph::Node, time: f32
         gl::DepthFunc(depth_func as u32);
         gl::DepthMask(depth_mask);
         if blend_enabled { gl::Enable(gl::BLEND); }
+    }
+}
+
+fn draw_spur_gears(program: u32, node: &crate::maker_graph::Node) {
+    let mut count = 4;
+    let mut background = [0.015, 0.019, 0.026];
+    for parameter in &node.definition().parameters {
+        let value = node.parameters.get(&parameter.id).unwrap_or(&parameter.default);
+        if parameter.id == "background" {
+            for (index, channel) in background.iter_mut().enumerate() {
+                if let Some(v) = value.get(index).and_then(|v| v.as_f64()) {
+                    *channel = v.clamp(0.0, 1.0) as f32;
+                }
+            }
+        } else {
+            let v = value.as_f64().or_else(|| parameter.default.as_f64()).unwrap_or(0.0)
+                .clamp(f64::from(parameter.min), f64::from(parameter.max)) as f32;
+            uniform_1f(program, &format!("u_gear_{}", parameter.id), v);
+            if parameter.id == "count" {
+                count = v.round().clamp(2.0, 16.0) as i32;
+            }
+        }
+    }
+    unsafe {
+        let depth = gl::IsEnabled(gl::DEPTH_TEST) == gl::TRUE;
+        let blend = gl::IsEnabled(gl::BLEND) == gl::TRUE;
+        let mut state = [0; 6];
+        for (value, key) in state.iter_mut().zip([
+            gl::BLEND_SRC_RGB, gl::BLEND_DST_RGB, gl::BLEND_SRC_ALPHA,
+            gl::BLEND_DST_ALPHA, gl::BLEND_EQUATION_RGB, gl::BLEND_EQUATION_ALPHA,
+        ]) {
+            gl::GetIntegerv(key, value);
+        }
+        gl::Disable(gl::DEPTH_TEST);
+        gl::Enable(gl::BLEND);
+        gl::BlendEquationSeparate(gl::FUNC_ADD, gl::FUNC_ADD);
+        gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+        gl::ClearColor(background[0], background[1], background[2], 1.0);
+        gl::Clear(gl::COLOR_BUFFER_BIT);
+        gl::DrawArraysInstanced(gl::TRIANGLE_STRIP, 0, 4, count);
+        gl::BlendFuncSeparate(state[0] as u32, state[1] as u32, state[2] as u32, state[3] as u32);
+        gl::BlendEquationSeparate(state[4] as u32, state[5] as u32);
+        if !blend { gl::Disable(gl::BLEND); }
+        if depth { gl::Enable(gl::DEPTH_TEST); }
     }
 }
 
