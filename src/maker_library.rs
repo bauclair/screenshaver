@@ -230,6 +230,8 @@ impl Library {
         ("patterns/ammann_beenker_tiling_field_2d.smmod", include_str!("../assets/maker/modules/patterns/ammann_beenker_tiling_field_2d.smmod")),
         ("patterns/hyperbolic_tessellation_field_2d.smmod", include_str!("../assets/maker/modules/patterns/hyperbolic_tessellation_field_2d.smmod")),
         ("patterns/poincare_disk_tiling_2d.smmod", include_str!("../assets/maker/modules/patterns/poincare_disk_tiling_2d.smmod")),
+        ("patterns/perspective_text_crawl_2d.smmod", include_str!("../assets/maker/modules/patterns/perspective_text_crawl_2d.smmod")),
+        ("patterns/spur_gear_train_2d.smmod", include_str!("../assets/maker/modules/patterns/spur_gear_train_2d.smmod")),
         ("patterns/archimedean_tiling_coordinates_2d.smmod", include_str!("../assets/maker/modules/patterns/archimedean_tiling_coordinates_2d.smmod")),
         ("fields/phyllotactic_point_distribution_field.smmod", include_str!("../assets/maker/modules/fields/phyllotactic_point_distribution_field.smmod")),
         ("geometry/triply_periodic_surface_field_3d.smmod", include_str!("../assets/maker/modules/geometry/triply_periodic_surface_field_3d.smmod")),

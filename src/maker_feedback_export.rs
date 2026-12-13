@@ -9,7 +9,7 @@ const CHAMBER_DEMO: &str = include_str!("../assets/maker/runtime/optical_feedbac
 const CHAMBER_UPDATE: &str = include_str!("../assets/maker/runtime/optical_feedback/update.glsl");
 const TRAIL_DEMO: &str = include_str!("../assets/maker/runtime/persistent_trail/demo.glsl");
 const TRAIL_UPDATE: &str = include_str!("../assets/maker/runtime/persistent_trail/accumulate.glsl");
-const SLIME_ID: &str = "screenshaver.fields.slime_trail_network_2d";
+pub(super) const SLIME_ID: &str = "screenshaver.fields.slime_trail_network_2d";
 const SLIME_AGENTS: &str = include_str!("../assets/maker/runtime/slime_trail/agents.glsl");
 const SLIME_TRAILS: &str = include_str!("../assets/maker/runtime/slime_trail/trails.glsl");
 const CAPILLARY_ID: &str = "screenshaver.fields.capillary_ink_on_paper_2d";
@@ -26,10 +26,15 @@ const INK_ID: &str = "screenshaver.fields.flow_advected_ink_2d";
 const INK_UPDATE: &str = include_str!("../assets/maker/runtime/flow_advected_ink/update.glsl");
 const UPDATE: &str = include_str!("../assets/maker/runtime/reaction_diffusion/update.glsl");
 
+pub(super) fn is_feedback_module(id: &str) -> bool {
+    matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID
+        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID)
+}
+
 pub(super) fn nodes(graph: &Graph) -> impl Iterator<Item = &Node> {
     let reachable = graph.output_reachable_ids();
     graph.nodes.iter().filter(move |node| {
-        matches!(node.module_id.as_str(), MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID) && reachable.contains(&node.id)
+        is_feedback_module(&node.module_id) && reachable.contains(&node.id)
     })
 }
 
@@ -130,6 +135,45 @@ fn emitter_feedback(node: &Node) -> String {
     let retention = number(node, "retention", 0.965, 0.7, 0.995);
     let black = number(node, "black_level", 0.02, 0.0, 0.8);
     format!("const float TRAIL_RETENTION={retention:e}, TRAIL_BLACK={black:e};\n{TRAIL_UPDATE}")
+}
+
+pub(super) fn slime_isf_header() -> String {
+    let metadata = serde_json::json!({
+        "ISFVSN": "2.0",
+        "DESCRIPTION": "Created using Screenshaver Maker",
+        "CATEGORIES": ["Generator"],
+        "INPUTS": [],
+        "PASSES": [
+            {"TARGET": "makerSlimeAgents", "WIDTH": "8", "HEIGHT": "8", "PERSISTENT": true},
+            {"TARGET": "makerSlimeTrails", "WIDTH": "128", "HEIGHT": "128", "PERSISTENT": true},
+            {}
+        ]
+    });
+    format!("/*{metadata}*/\n")
+}
+
+pub(super) fn slime_isf_helpers(node: &Node) -> String {
+    let speed = number(node, "speed", 0.012, 0.004, 0.025);
+    let sensor = number(node, "sensor", 0.035, 0.012, 0.09);
+    let turn = number(node, "turn", 0.48, 0.05, 1.1);
+    let retention = number(node, "retention", 0.975, 0.9, 0.998);
+    let diffusion = number(node, "diffusion", 0.16, 0.02, 0.45);
+    let seed = number(node, "seed", 0.0, 0.0, 65535.0).round();
+    let source = include_str!("../assets/maker/runtime/slime_trail/isf.glsl");
+    format!(r#"
+#define MAKER_ISF_SLIME_TRAIL
+#ifdef GL_ES
+precision highp float;
+precision highp int;
+#endif
+const float makerSlimeSpeed = {speed:e};
+const float makerSlimeSensor = {sensor:e};
+const float makerSlimeTurn = {turn:e};
+const float makerSlimeRetention = {retention:e};
+const float makerSlimeDiffusion = {diffusion:e};
+const float makerSlimeSeed = {seed:e};
+{source}
+"#)
 }
 
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {

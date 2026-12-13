@@ -21,12 +21,13 @@ MakerHeightHit maker_height_intersection_ID(vec3 origin, vec3 direction,
         if (far_t < near_t) return miss;
     }
 
-    int count = int(clamp(round(samples),8.0,32.0));
+    int count = int(clamp(floor(clamp(samples,8.0,32.0)+0.5),8.0,32.0));
     float lo = near_t;
     float hi = near_t;
     float a = maker_height_residual_ID(origin+ray*lo);
     bool found = abs(a) < 1e-5;
-    for (int i=1; i<=count && !found; ++i) {
+    for (int i=1; i<=32; ++i) {
+        if (i>count || found) break;
         hi = mix(near_t,far_t,float(i)/float(count));
         float b = maker_height_residual_ID(origin+ray*hi);
         if (abs(b) < 1e-5) {
@@ -41,7 +42,8 @@ MakerHeightHit maker_height_intersection_ID(vec3 origin, vec3 direction,
     }
     if (!found) return miss;
 
-    for (int i=0; i<6 && hi > lo; ++i) {
+    for (int i=0; i<6; ++i) {
+        if (hi <= lo) break;
         float mid = 0.5*(lo+hi);
         float b = maker_height_residual_ID(origin+ray*mid);
         if ((a < 0.0) == (b < 0.0)) {
