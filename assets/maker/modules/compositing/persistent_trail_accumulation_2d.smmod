@@ -58,7 +58,7 @@
       "max": 0.8
     }
   ],
-  "helpers": "vec3 maker_persistent_trail_sample(vec2 p) {\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    return textureLod(iChannel0, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).rgb;\n}",
+  "helpers": "vec3 maker_persistent_trail_sample(vec2 p) {\n#ifdef MAKER_ISF_COLOR_HISTORY\n    return maker_isf_history_sample(p);\n#else\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    return textureLod(iChannel0, clamp(uv, vec2(0.0), vec2(1.0)), 0.0).rgb;\n#endif\n}",
   "glsl_outputs": {
     "color": "maker_persistent_trail_sample({position})",
     "intensity": "dot(maker_persistent_trail_sample({position}), vec3(0.2126, 0.7152, 0.0722))"

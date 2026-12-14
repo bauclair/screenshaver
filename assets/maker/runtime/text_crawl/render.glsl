@@ -1,3 +1,21 @@
+#ifdef MAKER_ISF_TEXT_CRAWL
+vec2 maker_crawl_row_pair(int glyph, ivec2 pos) {
+    if (pos.y < 0 || pos.y >= 24) return vec2(0.0);
+    float word = maker_crawl_font_word(float(glyph*24+pos.y));
+    vec2 columns = vec2(float(pos.x), float(pos.x + 1));
+    vec2 valid = step(0.0, columns) * (1.0 - step(24.0, columns));
+    return mod(floor(word / exp2(clamp(columns, 0.0, 23.0))), 2.0) * valid;
+}
+
+float maker_crawl_glyph(int glyph, vec2 uv) {
+    vec2 at = uv * 24.0 - 0.5;
+    ivec2 p = ivec2(floor(at));
+    vec2 f = fract(at);
+    vec2 first = maker_crawl_row_pair(glyph, p);
+    vec2 second = maker_crawl_row_pair(glyph, p + ivec2(0, 1));
+    return mix(mix(first.x, first.y, f.x), mix(second.x, second.y, f.x), f.y);
+}
+#else
 float maker_crawl_texel(int glyph, ivec2 pos) {
     if (any(lessThan(pos,ivec2(0))) || any(greaterThanEqual(pos,ivec2(24)))) return 0.0;
     uint word = maker_crawl_font[glyph*24+pos.y];
@@ -11,6 +29,8 @@ float maker_crawl_glyph(int glyph, vec2 uv) {
     return mix(mix(maker_crawl_texel(glyph,p),maker_crawl_texel(glyph,p+ivec2(1,0)),f.x),
                mix(maker_crawl_texel(glyph,p+ivec2(0,1)),maker_crawl_texel(glyph,p+ivec2(1,1)),f.x),f.y);
 }
+
+#endif
 
 // x/y are column and row in text space; z/w are opacity and projection scale.
 vec4 maker_crawl_coordinates(vec2 position, float time, int lines, float speed,

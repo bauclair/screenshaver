@@ -7,16 +7,22 @@ const MARKER: &str = "// Screenshaver-Multipass-v1: ";
 const MAX_BUFFERS: usize = 4;
 const BUFFER_BUDGET: u64 = 256 * 1024 * 1024;
 
-fn playback_size(size: (i32, i32), passes: usize) -> Result<(i32, i32), String> {
+fn playback_size(size: (i32, i32), passes: usize, fixed_bytes: u64) -> Result<(i32, i32), String> {
     let (w, h) = size;
     if w <= 0 || h <= 0 {
         return Err("Invalid Screenshaver multipass scene dimensions".into());
     }
     let pixels = w as u64 * h as u64;
-    let pixel_budget = BUFFER_BUDGET / (32 * passes as u64);
+    let available = BUFFER_BUDGET.checked_sub(fixed_bytes)
+        .ok_or("Screenshaver multipass buffers exceed the 256 MiB allocation budget")?;
+    if passes == 0 { return Ok(size); }
+    if available < 32 * passes as u64 + 4 {
+        return Err("Screenshaver multipass buffers exceed the 256 MiB allocation budget".into());
+    }
+    let pixel_budget = available / (32 * passes as u64);
     if pixels <= pixel_budget { return Ok(size); }
     // Reserve an additional RGBA8 surface for the final, scaled Image pass.
-    let pixel_budget = BUFFER_BUDGET / (32 * passes as u64 + 4);
+    let pixel_budget = available / (32 * passes as u64 + 4);
     let scale = (pixel_budget as f64 / pixels as f64).sqrt();
     Ok((((w as f64 * scale).floor() as i32).max(1),
         ((h as f64 * scale).floor() as i32).max(1)))
@@ -45,6 +51,8 @@ type Channels = [Option<Channel>; 4];
 struct Buffer {
     source: String,
     #[serde(default)]
+    size: Option<(i32, i32)>,
+    #[serde(default)]
     channels: Channels,
 }
 
@@ -70,6 +78,12 @@ fn parse(source: &str) -> Result<Option<Manifest>, String> {
     let manifest: Manifest = serde_json::from_str(json)
         .map_err(|error| format!("Invalid Screenshaver multipass manifest: {error}"))?;
     let count = manifest.buffers.len();
+    if manifest.buffers.iter().filter_map(|pass| pass.size)
+        .any(|(width, height)| !(1..=2048).contains(&width) || !(1..=2048).contains(&height))
+    {
+        return Err("Invalid Screenshaver multipass buffer dimensions".into());
+    }
+
     if !(1..=MAX_BUFFERS).contains(&count) {
         return Err("A Screenshaver multipass shader requires one to four buffers".into());
     }
@@ -98,6 +112,7 @@ pub(crate) fn build(vertex: &str, source: &str) -> Result<(u32, Option<Runtime>)
 
 struct Pass {
     program: u32,
+    size: Option<(i32, i32)>,
     channels: Channels,
     textures: [u32; 2],
     fbos: [u32; 2],
@@ -278,7 +293,7 @@ impl Runtime {
                 has_feedback = true;
                 runtime.fractional_feedback &= location(program, "screenshaverFeedbackStep") >= 0;
             }
-            runtime.passes.push(Pass { program, channels: buffer.channels.clone(), textures: [0; 2], fbos: [0; 2] });
+            runtime.passes.push(Pass { program, size: buffer.size, channels: buffer.channels.clone(), textures: [0; 2], fbos: [0; 2] });
         }
         runtime.fractional_feedback &= has_feedback;
         Ok(runtime)
@@ -289,13 +304,17 @@ impl Runtime {
     }
 
     fn reset(&mut self, size: (i32, i32)) -> Result<(), String> {
-        let bytes = i64::from(size.0) * i64::from(size.1) * 32 * self.passes.len() as i64;
-        if size.0 <= 0 || size.1 <= 0 || bytes > 256 * 1024 * 1024 {
+        let bytes: i64 = self.passes.iter().map(|pass| {
+            let (width, height) = pass.size.unwrap_or(size);
+            i64::from(width) * i64::from(height) * 32
+        }).sum();
+        if size.0 <= 0 || size.1 <= 0 || bytes > BUFFER_BUDGET as i64 {
             return Err("Screenshaver multipass buffers exceed the 256 MiB allocation budget".into());
         }
         // A failed reallocation leaves no valid complete set of render targets.
         self.size = (0, 0);
         for pass in &mut self.passes {
+            let (width, height) = pass.size.unwrap_or(size);
             unsafe {
                 if pass.textures[0] == 0 {
                     gl::GenTextures(2, pass.textures.as_mut_ptr());
@@ -311,7 +330,7 @@ impl Runtime {
                     ] {
                         gl::TexParameteri(gl::TEXTURE_2D, parameter, value as i32);
                     }
-                    gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGBA32F as i32, size.0, size.1, 0,
+                    gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGBA32F as i32, width, height, 0,
                                    gl::RGBA, gl::FLOAT, std::ptr::null());
                     gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, fbo);
                     gl::FramebufferTexture2D(gl::DRAW_FRAMEBUFFER, gl::COLOR_ATTACHMENT0, gl::TEXTURE_2D, texture, 0);
@@ -376,7 +395,10 @@ impl Runtime {
     }
 
     fn render(&mut self, image: Option<u32>, target_size: (i32, i32), time: f32, speed: f32, reset_on_rewind: bool) -> Result<(), String> {
-        let size = playback_size(target_size, self.passes.len())?;
+        let dynamic_passes = self.passes.iter().filter(|pass| pass.size.is_none()).count();
+        let fixed_bytes = self.passes.iter().filter_map(|pass| pass.size)
+            .map(|(width, height)| width as u64 * height as u64 * 32).sum();
+        let size = playback_size(target_size, dynamic_passes, fixed_bytes)?;
         let state = DrawState::capture();
         let restore_program = image.unwrap_or_else(|| integer(gl::CURRENT_PROGRAM) as u32);
         let mut external = [0; 4];
@@ -392,6 +414,9 @@ impl Runtime {
             gl::Viewport(0, 0, size.0, size.1);
         }
         let result = (|| {
+            if dynamic_passes == 0 && self.size != (0, 0) {
+                self.size = size;
+            }
             if self.size != size || self.frame >= i32::MAX - MAX_PLAYBACK_STEPS as i32
                 || (reset_on_rewind && self.last_presentation.is_some_and(|last| time < last)) {
                 self.reset(size)?;
@@ -419,8 +444,15 @@ impl Runtime {
                 }
                 let tick = (self.feedback_ticks + 0.000001).floor() as i32;
                 for pass in &self.passes {
-                    unsafe { gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, pass.fbos[self.frame as usize % 2]); }
+                    let (width, height) = pass.size.unwrap_or(size);
+                    unsafe {
+                        gl::Viewport(0, 0, width, height);
+                        gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, pass.fbos[self.frame as usize % 2]);
+                    }
                     self.bind(pass.program, &pass.channels, &external, step_time, delta, self.frame);
+                    if pass.size.is_some() {
+                        unsafe { gl::Uniform3f(location(pass.program, "iResolution"), width as f32, height as f32, 1.0); }
+                    }
                     if self.fractional_feedback {
                         unsafe {
                             gl::Uniform1f(location(pass.program, "screenshaverFeedbackStep"), step_size);
@@ -460,6 +492,7 @@ impl Runtime {
                     scaled.resize(size)?;
                     let (fbo, program, texture) = (scaled.fbo, scaled.program, scaled.texture);
                     unsafe {
+                        gl::Viewport(0, 0, size.0, size.1);
                         gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, fbo);
                         gl::ClearBufferfv(gl::COLOR, 0, state.clear_color.as_ptr());
                     }
