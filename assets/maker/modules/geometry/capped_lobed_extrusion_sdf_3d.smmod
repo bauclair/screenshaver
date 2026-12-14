@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.capped_lobed_extrusion_sdf_3d",
+  "name": "Capped Lobed Extrusion SDF 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Creates a finite twisted solid with a round core, rounded blades, and flat ends.",
+  "uses": "Connect Distance to SDF Ray March Distance. Set Twist Turns negative to reverse the helix.",
+  "notes": "The extrusion follows the Y axis. Twist Turns span the full length. The distance accounts for stretching from the twist to bound ray-march steps.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "blade_count",
+      "name": "Blade Count",
+      "type": "float",
+      "default": 3,
+      "min": 2,
+      "max": 8
+    },
+    {
+      "id": "outer_radius",
+      "name": "Outer Radius",
+      "type": "float",
+      "default": 0.38,
+      "min": 0.05,
+      "max": 2
+    },
+    {
+      "id": "length",
+      "name": "Length",
+      "type": "float",
+      "default": 1.45,
+      "min": 0.15,
+      "max": 6
+    },
+    {
+      "id": "core_ratio",
+      "name": "Core Radius Ratio",
+      "type": "float",
+      "default": 0.38,
+      "min": 0.1,
+      "max": 0.95
+    },
+    {
+      "id": "blade_rounding",
+      "name": "Blade Rounding",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.02,
+      "max": 0.49
+    },
+    {
+      "id": "twist_turns",
+      "name": "Twist Turns",
+      "type": "float",
+      "default": 1.25,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "phase",
+      "name": "Phase",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_rate_x",
+      "name": "X-Axis Rotation Rate (°/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_rate_y",
+      "name": "Y-Axis Rotation Rate (°/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_rate_z",
+      "name": "Z-Axis Rotation Rate (°/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    }
+  ],
+  "helpers": "// Map a world sample into the rotating object's local space. The inverse\n// applies negative Z, Y, then X for an object rotated X, Y, then Z.\nvec3 maker_lobed_inverse_rotation(vec3 p, vec3 rates, float time) {\n    if (all(equal(rates, vec3(0.0)))) return p;\n    vec3 angle = -radians(mod(rates * time, 360.0));\n    vec3 c = cos(angle), s = sin(angle);\n    p.xy = vec2(c.z*p.x-s.z*p.y, s.z*p.x+c.z*p.y);\n    p.xz = vec2(c.y*p.x+s.y*p.z, -s.y*p.x+c.y*p.z);\n    p.yz = vec2(c.x*p.y-s.x*p.z, s.x*p.y+c.x*p.z);\n    return p;\n}\n\nfloat maker_capped_lobed_extrusion(vec3 p, float bladeCount, float radius,\n        float lengthValue, float coreRatio, float rounding, float turns, float phase) {\n    const float tau = 6.28318530718;\n    float rate = tau * turns / lengthValue;\n    float radial = length(p.xz);\n    float boundedRadius = min(radial, radius);\n\n    // The closest spoke also gives the closest radial segment. Fold into\n    // its sector, then evaluate a rounded blade and the circular core.\n    float angle = radial > 1e-7 ? atan(p.z, p.x) : 0.0;\n    float sector = tau / clamp(floor(bladeCount + 0.5), 2.0, 8.0);\n    angle -= rate * clamp(p.y, -0.5*lengthValue, 0.5*lengthValue) + radians(phase);\n    float folded = mod(angle + 0.5*sector, sector) - 0.5*sector;\n    vec2 q = boundedRadius * vec2(cos(folded), sin(folded));\n    float bladeRadius = rounding * radius;\n    float bladeEnd = radius - bladeRadius;\n    float blade = length(vec2(q.x - clamp(q.x, 0.0, bladeEnd), q.y)) - bladeRadius;\n    float section = min(blade, boundedRadius - coreRatio * radius);\n\n    // Radial clamping limits the twist shear to |rate|*radius. The factor\n    // below bounds its largest singular value. Combine the side bound\n    // with independent radial and flat end-cap bounds.\n    float shear = 0.5 * abs(rate) * radius;\n    float stretch = sqrt(1.0 + shear * shear) + shear;\n    return max(max(section / stretch, radial - radius), abs(p.y) - 0.5 * lengthValue);\n}\n",
+  "glsl": "maker_capped_lobed_extrusion(maker_lobed_inverse_rotation({position},vec3({rotation_rate_x},{rotation_rate_y},{rotation_rate_z}),u_time),{blade_count},{outer_radius},{length},{core_ratio},{blade_rounding},{twist_turns},{phase})"
+}

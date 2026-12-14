@@ -20,7 +20,13 @@ vec4 TEXT_RENDER(vec2 pixel,
                                textBlockBounce(time * 0.53 + 0.67, seed + 19.0));
     if (any(greaterThan(abs(pixel - center), cell * extent))) return vec4(0.0);
 
+#ifdef MAKER_ISF_TEXT_BLOCK
+    mat3 inverseRotation = mat3(rotation[0].x, rotation[1].x, rotation[2].x,
+                                rotation[0].y, rotation[1].y, rotation[2].y,
+                                rotation[0].z, rotation[1].z, rotation[2].z);
+#else
     mat3 inverseRotation = transpose(rotation);
+#endif
     vec3 origin = inverseRotation * vec3((pixel - center) / cell, 2048.0) + halfSize;
     vec3 ray = inverseRotation * vec3(0, 0, -1);
     // Regularize exactly parallel directions for the slab intersection.
@@ -40,8 +46,13 @@ vec4 TEXT_RENDER(vec2 pixel,
         vec3 here = origin + (t + 0.001) * ray;
         ivec2 tile = ivec2(clamp(floor(here.xy), vec2(0.0), size.xy - 1.0));
         int bit = tile.y * TEXT_WIDTH + tile.x;
+#ifdef MAKER_ISF_TEXT_BLOCK
+        float word = TEXT_MASK(floor(float(bit) / 16.0));
+        if (mod(floor(word / exp2(mod(float(bit), 16.0))), 2.0) >= 1.0) {
+#else
         uint bits = TEXT_MASK[bit / 32];
         if (((bits >> uint(bit % 32)) & 1u) != 0u) {
+#endif
             vec3 n = rotation * normal;
             vec3 model = (here - halfSize) * (clamp(patternScale, 0.1, 12.0) / 48.0);
             vec4 surface = TEXT_SURFACE(model, finish >= 0.5 ? vec3(1.0) : tint);

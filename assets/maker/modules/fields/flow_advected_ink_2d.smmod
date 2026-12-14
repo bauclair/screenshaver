@@ -95,7 +95,7 @@
       ]
     }
   ],
-  "helpers": "vec2 maker_ink_sample(sampler2D state, vec2 p) {\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(256));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n}\nvec3 maker_ink_color(vec2 ink, vec3 a, vec3 b) {\n    return vec3(0.014, 0.019, 0.037) + (1.0 - exp(-2.3 * (ink.x * a + ink.y * b)));\n}",
+  "helpers": "vec2 maker_ink_sample(sampler2D state, vec2 p) {\n#ifdef MAKER_ISF_FEEDBACK_PAIR\n    return maker_isf_feedback_sample(p);\n#else\n    ivec2 size = clamp(textureSize(state, 0), ivec2(1), ivec2(256));\n    vec2 uv = p * vec2(u_resolution.y / max(u_resolution.x, 1.0), 1.0) + 0.5;\n    vec2 grid = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));\n    ivec2 a = ivec2(grid);\n    ivec2 b = min(a + 1, size - 1);\n    vec2 f = fract(grid);\n    return mix(mix(texelFetch(state, a, 0).rg, texelFetch(state, ivec2(b.x,a.y), 0).rg, f.x),\n               mix(texelFetch(state, ivec2(a.x,b.y), 0).rg, texelFetch(state, b, 0).rg, f.x), f.y);\n#endif\n}\nvec3 maker_ink_color(vec2 ink, vec3 a, vec3 b) {\n    return vec3(0.014, 0.019, 0.037) + (1.0 - exp(-2.3 * (ink.x * a + ink.y * b)));\n}",
   "glsl_outputs": {
     "density": "clamp(length(maker_ink_sample(iChannel0, {position})), 0.0, 1.0)",
     "color": "maker_ink_color(maker_ink_sample(iChannel0, {position}), {pigment_a}, {pigment_b})"

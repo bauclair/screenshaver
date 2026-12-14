@@ -774,6 +774,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.procedural_city_block_field_3d" => (4096, 1),
         "screenshaver.particles.live_murmuration_field_2d" => (64, 1),
         "screenshaver.particles.live_fish_school_field_2d" => (64, 1),
+        "screenshaver.particles.interactive_vortex_particles_2d" => (512, 1),
         "screenshaver.particles.live_gravitational_attraction_field_2d" => (256, 1),
         // One bounded five-sample feedback stencil plus bilinear Image sampling.
         "screenshaver.fields.reaction_diffusion_field_2d" => (256, 1),
@@ -792,6 +793,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         // Allow for separate evaluation of the Color and Mask expressions.
         "screenshaver.fields.ferrofluid_spike_field_2d" => (256, 1),
         "screenshaver.fields.slime_trail_network_2d" => (512, 1),
+        "screenshaver.compositing.twisted_slit_scan_2d" => (512, 2),
         "screenshaver.compositing.persistent_trail_accumulation_2d" => (128, 2),
         "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => (8192, 1),
         "screenshaver.geometry.parametric_bridge_tube_field_3d" => (2048, 1),
@@ -1002,6 +1004,9 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.sdf_sequential_morph" => (512, 1),
         "screenshaver.geometry.sdf_sphere" => (8, 1),
         "screenshaver.geometry.sdf_torus" => (8, 1),
+        "screenshaver.materials.stained_glass_material_2d" => (128, 2),
+        "screenshaver.geometry.deformed_grid_surface_3d" => (1024, 1),
+        "screenshaver.geometry.capped_lobed_extrusion_sdf_3d" => (128, 1),
         "screenshaver.geometry.sdf_triangular_prism" => (8, 1),
         "screenshaver.geometry.sdf_twisted_ring" => (8, 1),
         "screenshaver.geometry.spherical_aperture_mask" => (1024, 1),
@@ -3930,7 +3935,13 @@ impl MakerUi {
                                 *filename=path.with_extension(extension).to_string_lossy().into_owned();
                             }
                         }
-                        if *export_format!=ExportFormat::Native {
+                        let sandbox_notice = (*export_format == ExportFormat::Sandbox)
+                            .then(|| crate::maker_compiler::sandbox_export_notice(graph))
+                            .flatten();
+                        if let Some(notice) = &sandbox_notice {
+                            ui.colored_label(ui.visuals().warn_fg_color, notice);
+                        }
+                        if sandbox_notice.is_none() && *export_format!=ExportFormat::Native {
                             ui.label(maker_text("maker.ui.d53c33d74945", "External host compatibility depends on GLSL features; not yet runtime verified."));
                         }
                         if !*clipboard {
@@ -3950,7 +3961,8 @@ impl MakerUi {
                             ui.colored_label(egui::Color32::YELLOW,maker_text("maker.audit.replace_file", "File exists. Replace it?"));
                         }
                         ui.horizontal(|ui|{
-                            if ui.button(if *clipboard {maker_text("maker.ui.901b77e56d66", "Copy GLSL")} else if *confirm_overwrite {maker_text("maker.ui.421c37653ead", "Confirm Overwrite")} else {maker_text("maker.ui.3664895579f0", "Export")}).clicked(){
+                            let action = if *clipboard {maker_text("maker.ui.901b77e56d66", "Copy GLSL")} else if *confirm_overwrite {maker_text("maker.ui.421c37653ead", "Confirm Overwrite")} else {maker_text("maker.ui.3664895579f0", "Export")};
+                            if ui.add_enabled(sandbox_notice.is_none(), egui::Button::new(action)).clicked(){
                                 if *clipboard {
                                     match crate::maker_compiler::fragment_source_for_export(graph,curator,*export_format){
                                         Ok(source)=>{
@@ -6470,8 +6482,13 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.gothic_vault_tracery_field_3d" => "maker.geometry.gothic_vault_tracery_field_3d",
             "screenshaver.geometry.procedural_city_block_field_3d" => "maker.geometry.procedural_city_block_field_3d",
             "screenshaver.particles.live_fish_school_field_2d" => "maker.particles.live_fish_school_field_2d",
+            "screenshaver.particles.interactive_vortex_particles_2d" => "maker.particles.interactive_vortex_particles_2d",
             "screenshaver.particles.live_gravitational_attraction_field_2d" => "maker.particles.live_gravitational_attraction_field_2d",
             "screenshaver.particles.live_murmuration_field_2d" => "maker.particles.live_murmuration_field_2d",
+            "screenshaver.materials.stained_glass_material_2d" => "maker.materials.stained_glass_material_2d",
+            "screenshaver.geometry.deformed_grid_surface_3d" => "maker.geometry.deformed_grid_surface_3d",
+            "screenshaver.geometry.capped_lobed_extrusion_sdf_3d" => "maker.geometry.capped_lobed_extrusion_sdf_3d",
+            "screenshaver.compositing.twisted_slit_scan_2d" => "maker.compositing.twisted_slit_scan_2d",
             "screenshaver.compositing.persistent_trail_accumulation_2d" => "maker.compositing.persistent_trail_accumulation_2d",
             "screenshaver.fields.slime_trail_network_2d" => "maker.fields.slime_trail_network_2d",
             "screenshaver.geometry.epicycle_accumulation_2d" => "maker.geometry.epicycle_accumulation_2d",

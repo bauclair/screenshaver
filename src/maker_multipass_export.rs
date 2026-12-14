@@ -76,19 +76,28 @@ fn number_parameter(node: &Node, key: &str, fallback: f32, min: f32, max: f32) -
 }
 
 fn isf_member_count(node: &Node) -> u32 {
-    number_parameter(node, "member_count", 512.0, 8.0, 1024.0).round() as u32
+    let fallback = if node.module_id == LIVE_FISH_SCHOOL_ID || node.module_id == LIVE_GRAVITY_ID { 256.0 } else { 512.0 };
+    number_parameter(node, "member_count", fallback, 8.0, 1024.0).round() as u32
 }
 
 pub(super) fn isf_helpers(node: &Node, shape: bool) -> String {
     let count = isf_member_count(node);
     let groups = count.div_ceil(32);
+    let fish = node.module_id == LIVE_FISH_SCHOOL_ID;
+    let gravity = node.module_id == LIVE_GRAVITY_ID;
     let appearance = number_parameter(node, "appearance", 1.0, 0.0, 1.0).round() as u32;
+    let appearance = if gravity { 0 } else if fish && appearance != 0 { 2 } else { appearance };
+    let fish_mode = u8::from(fish);
+    let gravity_mode = u8::from(gravity);
+    let perception = number_parameter(node, "perception", 0.8, 0.18, 2.5);
+    let milling = number_parameter(node, "milling", 0.55, -1.5, 1.5);
+    let GravitySettings { center: [x,y,z], strength, softening, loop_seconds } = GravitySettings::from_node(node);
     let seed = number_parameter(node, "seed", 0.0, 0.0, 65535.0).round() as u32;
     let seed_hi = (seed / 256) as f32;
     let seed_lo = (seed % 256) as f32;
     let speed = number_parameter(node, "speed", 1.0, 0.0, 2.0);
     let yaw = number_parameter(node, "yaw", 17.0, -180.0, 180.0);
-    let radius = number_parameter(node, "radius", 0.024, 0.006, 0.1);
+    let radius = number_parameter(node, "radius", if fish { 0.048 } else { 0.024 }, 0.006, 0.1);
     let shape = u8::from(shape);
     let source = include_str!("../assets/maker/runtime/murmuration/export/isf.glsl");
     let sampler = sampler_function(node.id);
@@ -98,6 +107,13 @@ precision highp float;
 precision highp int;
 #endif
 #define FLOCK_CUSTOM_SHAPE {shape}
+#define FLOCK_FISH {fish_mode}
+#define FLOCK_GRAVITY {gravity_mode}
+const float flock_fish_perception={perception:e}, flock_fish_milling={milling:e};
+const vec3 flock_gravity_center=vec3({x:e},{y:e},{z:e});
+const float flock_gravity_strength={strength:e}, flock_gravity_softening={softening:e};
+const float flock_gravity_loop={loop_seconds:e};
+{FISH_SPRITE}
 const int FLOCK_COUNT = {count};
 const int FLOCK_GROUPS = {groups};
 const int FLOCK_APPEARANCE = {appearance};

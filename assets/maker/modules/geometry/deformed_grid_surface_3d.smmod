@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.deformed_grid_surface_3d",
+  "name": "Deformed Grid Surface 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Displaces a finite procedural grid in height and renders it as a shaded surface with grid lines.",
+  "uses": "Choose a Deformation preset or connect a geometric Field 2D to Height Field 2D. Connect Color to Output Color.",
+  "notes": "A connected field overrides the preset. The XY grid moves along Z, so Twist raises opposite edges without creating overhangs. The source is sampled from minus one to one on both axes.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Height Field 2D",
+      "type": "field2d",
+      "default": "0.0",
+      "semantic_role": ""
+    },
+    {
+      "id": "origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,-3.3,2.8)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(maker_uv.x,1.0+0.65*maker_uv.y,-0.82+0.76*maker_uv.y))",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "grid_mask",
+      "name": "Grid Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "uv",
+      "name": "Surface UV",
+      "type": "vec2",
+      "semantic_role": "uv"
+    },
+    {
+      "id": "position",
+      "name": "Hit Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "mask",
+      "name": "Hit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "deformation",
+      "name": "Deformation",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 7,
+      "options": [
+        "Flat",
+        "Waves",
+        "Ripples",
+        "Bend",
+        "Twist",
+        "Parabola",
+        "Hyperbola",
+        "Möbius Loop"
+      ]
+    },
+    {
+      "id": "half_width",
+      "name": "Half Width",
+      "type": "float",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "strength",
+      "name": "Strength",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "grid_density",
+      "name": "Grid Density",
+      "type": "float",
+      "default": 18,
+      "min": 2,
+      "max": 64
+    },
+    {
+      "id": "frequency",
+      "name": "Deformation Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "line_width",
+      "name": "Grid Line Width",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.2
+    },
+    {
+      "id": "wave_speed",
+      "name": "Deformation Speed",
+      "type": "float",
+      "default": 1,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "surface_color",
+      "name": "Surface Color",
+      "type": "color3",
+      "default": [
+        0.045,
+        0.16,
+        0.27
+      ]
+    },
+    {
+      "id": "line_color",
+      "name": "Line Color",
+      "type": "color3",
+      "default": [
+        0.28,
+        0.82,
+        1.0
+      ]
+    },
+    {
+      "id": "rotation_rate_x",
+      "name": "X-Axis Rotation Rate (°/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_rate_y",
+      "name": "Y-Axis Rotation Rate (°/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_rate_z",
+      "name": "Z-Axis Rotation Rate (°/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    }
+  ],
+  "helpers": "struct MakerGridHit { vec3 hit_position; vec2 surface_xy; vec3 normal; float distance; float mask; };\nstruct MakerGridResult { vec3 color; float grid_mask; vec3 normal; vec2 uv; vec3 position; float mask; };\n",
+  "glsl_outputs": {
+    "color": "(vec3(0.0))",
+    "grid_mask": "(float(0.0))",
+    "normal": "(vec3(0.0))",
+    "uv": "(vec2(0.0))",
+    "position": "(vec3(0.0))",
+    "mask": "(float(0.0))"
+  }
+}

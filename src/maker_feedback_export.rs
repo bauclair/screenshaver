@@ -25,10 +25,78 @@ const RIPPLE_UPDATE: &str = include_str!("../assets/maker/runtime/damped_ripple/
 const INK_ID: &str = "screenshaver.fields.flow_advected_ink_2d";
 const INK_UPDATE: &str = include_str!("../assets/maker/runtime/flow_advected_ink/update.glsl");
 const UPDATE: &str = include_str!("../assets/maker/runtime/reaction_diffusion/update.glsl");
+pub(super) const VORTEX_ID: &str = "screenshaver.particles.interactive_vortex_particles_2d";
+const VORTEX_UPDATE: &str = include_str!("../assets/maker/runtime/vortex_particles/update.glsl");
+const VORTEX_RASTER: &str = include_str!("../assets/maker/runtime/vortex_particles/raster.glsl");
+
+fn vortex_constants(node: &Node) -> String {
+    let count = number(node, "count", 256.0, 32.0, 600.0).round() as u32;
+    let preset = number(node, "preset", 0.0, 0.0, 2.0).round() as u32;
+    let seed = number(node, "seed", 0.0, 0.0, 65535.0).round();
+    let speed = number(node, "speed", 1.0, 0.0, 2.0);
+    let attraction = number(node, "attraction", 1.0, 0.0, 3.0);
+    let repulsion = number(node, "repulsion", 0.085, 0.0, 0.4);
+    let spin = number(node, "spin", 0.85, -3.0, 3.0);
+    let damping = number(node, "damping", 0.20, 0.0, 1.0);
+    let size = number(node, "size", 0.022, 0.018, 0.06);
+    format!("const int VORTEX_COUNT={count}, VORTEX_PRESET={preset};\nconst float VORTEX_SEED={seed:e}, VORTEX_SPEED={speed:e}, VORTEX_ATTRACTION={attraction:e}, VORTEX_REPULSION={repulsion:e}, VORTEX_SPIN={spin:e}, VORTEX_DAMPING={damping:e}, VORTEX_SIZE={size:e};\n")
+}
+
+fn vortex_sources(node: &Node, shape: bool) -> (String, String) {
+    let constants = vortex_constants(node);
+    let reader = "vec4 vortexRead(vec2 cell) { return texelFetch(iChannel0, ivec2(cell), 0); }";
+    let stamp = if shape {
+        "#define MAKER_VORTEX_STAMP\nvec3 vortexStamp(vec2 uv) { return texture(iChannel1, uv * 128.0 / vec2(textureSize(iChannel1, 0))).rgb; }"
+    } else { "" };
+
+    (
+        format!("{constants}{reader}\n{VORTEX_UPDATE}\nvoid mainImage(out vec4 color, in vec2 pixel) {{ color = vortexUpdate(pixel, float(iFrame), 0.025 * VORTEX_SPEED * makerFeedbackStep()); }}"),
+        format!("{constants}{reader}\n{stamp}\n{VORTEX_RASTER}\nvoid mainImage(out vec4 color, in vec2 pixel) {{ color = vortexRaster(pixel); }}"),
+    )
+}
+
+pub(super) fn vortex_isf_header(shape: bool) -> String {
+    let mut passes = vec![serde_json::json!({"TARGET": "makerVortexState", "WIDTH": "32", "HEIGHT": "32", "PERSISTENT": true, "FLOAT": true})];
+    if shape {
+        passes.push(serde_json::json!({"TARGET": "makerVortexStamp", "WIDTH": "128", "HEIGHT": "128"}));
+    }
+    passes.extend([
+        serde_json::json!({"TARGET": "makerVortexRaster", "WIDTH": "128", "HEIGHT": "128"}),
+        serde_json::json!({}),
+    ]);
+    let metadata = serde_json::json!({
+        "ISFVSN": "2.0",
+        "DESCRIPTION": "Created using Screenshaver Maker",
+        "CATEGORIES": ["Generator"],
+        "INPUTS": [],
+        "PASSES": passes
+    });
+    format!("/*{metadata}*/\n")
+}
+
+pub(super) fn vortex_isf_helpers(node: &Node, shape: bool) -> String {
+    let constants = vortex_constants(node);
+    let stamp = if shape {
+        "#define MAKER_VORTEX_STAMP\nvec3 vortexStamp(vec2 uv) { return IMG_NORM_PIXEL(makerVortexStamp, uv).rgb; }"
+    } else { "" };
+    format!(r#"
+#define MAKER_ISF_VORTEX
+#ifdef GL_ES
+precision highp float;
+precision highp int;
+#endif
+{constants}
+vec4 vortexRead(vec2 cell) {{ return IMG_NORM_PIXEL(makerVortexState, (cell + 0.5) / 32.0); }}
+{VORTEX_UPDATE}
+{stamp}
+{VORTEX_RASTER}
+"#)
+}
+
 
 pub(super) fn is_feedback_module(id: &str) -> bool {
     matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID
-        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID)
+        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID)
 }
 
 pub(super) fn nodes(graph: &Graph) -> impl Iterator<Item = &Node> {
@@ -76,16 +144,7 @@ fn source(node: &Node) -> String {
         return format!("const float RIPPLE_SPEED={speed:e}, RIPPLE_DAMPING={damping:e}, RIPPLE_INTERVAL={interval:e}, RIPPLE_WIDTH={width:e}, RIPPLE_STRENGTH={strength:e};\n{RIPPLE_UPDATE}");
     }
     if node.module_id == CAPILLARY_ID {
-        let wick = parameter("wick", 0.21, 0.0, 0.24);
-        let dry = parameter("dry", 0.0017, 0.0003, 0.009);
-        let grain = parameter("grain", 0.72, 0.0, 1.0);
-        let angle = parameter("angle", 22.0, -180.0, 180.0).to_radians();
-        let ring = parameter("ring", 1.1, 0.0, 2.0);
-        let drops = parameter("drop_rate", 1.5, 0.0, 12.0);
-        let vanish = u8::from(parameter("vanishing", 1.0, 0.0, 1.0) >= 0.5);
-        let half_life = parameter("fadeout", 7.0, 0.5, 60.0);
-        let capillary = parameter("capillary_branching", 0.55, 0.0, 1.0);
-        return format!("const float PAPER_WICK={wick:e}, PAPER_DRY={dry:e}, PAPER_GRAIN={grain:e};\nconst float PAPER_ANGLE={angle:e}, PAPER_RING={ring:e};\nconst float PAPER_DROPS={drops:e}, PAPER_HALF_LIFE={half_life:e}, PAPER_CAPILLARY={capillary:e};\nconst int PAPER_VANISH={vanish};\n{CAPILLARY_UPDATE}");
+        return state_parameters(node) + CAPILLARY_UPDATE;
     }
     if node.module_id == MAGNETIC_ID {
         let reach = parameter("reach", 7.0, 3.0, 14.0).round() as u32;
@@ -94,18 +153,10 @@ fn source(node: &Node) -> String {
         return format!("const int MAGNETIC_REACH={reach};\nconst float MAGNETIC_BIAS={bias:e}, MAGNETIC_SWEEP={sweep:e};\n{MAGNETIC_UPDATE}");
     }
     if node.module_id == FROST_ID {
-        let speed = parameter("speed", 0.8, 0.0, 1.6);
-        let spacing = parameter("spacing", 0.048, 0.025, 0.11);
-        let seeds = parameter("seeds", 3.0, 1.0, 6.0).round() as u32;
-        return format!("const float FROST_SPEED={speed:e}, FROST_SPACING={spacing:e};\nconst int FROST_SEEDS={seeds};\n{FROST_UPDATE}");
+        return state_parameters(node) + FROST_UPDATE;
     }
     if node.module_id == EROSION_ID {
-        let rain = parameter("rain", 0.008, 0.0, 0.024);
-        let evaporation = parameter("evaporation", 0.047, 0.01, 0.18);
-        let erosion = parameter("erosion", 0.55, 0.0, 1.0);
-        let deposition = parameter("deposition", 0.30, 0.03, 0.9);
-        let seed = parameter("seed", 0.0, 0.0, 6.283185);
-        return format!("const float EROSION_RAIN={rain:e}, EROSION_EVAPORATION={evaporation:e}, EROSION_STRENGTH={erosion:e}, EROSION_DEPOSITION={deposition:e}, EROSION_SEED={seed:e};\n{EROSION_UPDATE}");
+        return state_parameters(node) + EROSION_UPDATE;
     }
     let feed = parameter("feed", 0.0367, 0.01, 0.08);
     let kill = parameter("kill", 0.0649, 0.03, 0.075);
@@ -122,7 +173,7 @@ fn emitter_demo(node: &Node) -> &'static str {
     if node.module_id == CHAMBER_ID { CHAMBER_DEMO } else { TRAIL_DEMO }
 }
 
-fn emitter_feedback(node: &Node) -> String {
+fn emitter_parameters(node: &Node) -> String {
     if node.module_id == CHAMBER_ID {
         let mirrors = number(node, "mirrors", 7.0, 1.0, 16.0).round();
         let twist = number(node, "twist", 1.15, -5.0, 5.0);
@@ -130,11 +181,129 @@ fn emitter_feedback(node: &Node) -> String {
         let retention = number(node, "retention", 0.962, 0.75, 0.995);
         let hue = number(node, "hue", 2.4, -12.0, 12.0);
         let gain = number(node, "gain", 0.38, 0.0, 1.0);
-        return format!("const float CHAMBER_MIRRORS={mirrors:e}, CHAMBER_TWIST={twist:e}, CHAMBER_ZOOM={zoom:e};\nconst float CHAMBER_RETENTION={retention:e}, CHAMBER_HUE={hue:e}, CHAMBER_GAIN={gain:e};\n{CHAMBER_UPDATE}");
+        return format!("const float CHAMBER_MIRRORS={mirrors:e}, CHAMBER_TWIST={twist:e}, CHAMBER_ZOOM={zoom:e};\nconst float CHAMBER_RETENTION={retention:e}, CHAMBER_HUE={hue:e}, CHAMBER_GAIN={gain:e};\n");
     }
     let retention = number(node, "retention", 0.965, 0.7, 0.995);
     let black = number(node, "black_level", 0.02, 0.0, 0.8);
-    format!("const float TRAIL_RETENTION={retention:e}, TRAIL_BLACK={black:e};\n{TRAIL_UPDATE}")
+    format!("const float TRAIL_RETENTION={retention:e}, TRAIL_BLACK={black:e};\n")
+}
+
+fn emitter_feedback(node: &Node) -> String {
+    let source = if node.module_id == CHAMBER_ID { CHAMBER_UPDATE } else { TRAIL_UPDATE };
+    format!("{}{source}", emitter_parameters(node))
+}
+
+pub(super) fn isf_color_header() -> String {
+    let metadata = serde_json::json!({
+        "ISFVSN": "2.0", "DESCRIPTION": "Created using Screenshaver Maker",
+        "CATEGORIES": ["Generator"], "INPUTS": [],
+        "PASSES": [
+            {"TARGET": "makerIsfEmitter"},
+            {"TARGET": "makerIsfHistory", "PERSISTENT": true},
+            {}
+        ]
+    });
+    format!("/*{metadata}*/\n")
+}
+
+pub(super) fn isf_color_helpers(node: &Node, connected: bool) -> String {
+    let shared = include_str!("../assets/maker/runtime/isf/color_history.glsl");
+    let effect = if node.module_id == CHAMBER_ID {
+        include_str!("../assets/maker/runtime/isf/optical_feedback.glsl")
+    } else {
+        include_str!("../assets/maker/runtime/isf/persistent_trail.glsl")
+    };
+    let parameters = emitter_parameters(node);
+    let mut source = format!("\n#define MAKER_ISF_COLOR_HISTORY\n{parameters}{shared}\n{effect}\n");
+    if !connected {
+        source.push_str(&emitter_demo(node).replace("mainImage", "maker_isf_emitter_demo")
+            .replace("iResolution.xy", "RENDERSIZE").replace("iResolution.y", "RENDERSIZE.y")
+            .replace("iTime", "TIME"));
+    }
+    source
+}
+
+pub(super) fn supports_isf_pair(id: &str) -> bool {
+    matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | MAGNETIC_ID)
+}
+
+fn isf_pair_size(node: &Node) -> u32 {
+    if node.module_id == MAGNETIC_ID { 192 } else { 256 }
+}
+
+pub(super) fn isf_pair_header(node: &Node) -> String {
+    let size = isf_pair_size(node).to_string();
+    let metadata = serde_json::json!({
+        "ISFVSN": "2.0", "DESCRIPTION": "Created using Screenshaver Maker",
+        "CATEGORIES": ["Generator"], "INPUTS": [],
+        "PASSES": [
+            {"TARGET": "makerIsfFeedback", "WIDTH": size, "HEIGHT": size, "PERSISTENT": true},
+            {}
+        ]
+    });
+    format!("/*{metadata}*/\n")
+}
+
+pub(super) fn isf_pair_helpers(node: &Node) -> String {
+    let parameter = |key, default, min, max| number(node, key, default, min, max);
+    let (min, span) = if node.module_id == RIPPLE_ID {
+        (-2.0, 65535.0 / 16384.0)
+    } else {
+        (0.0, 1.0)
+    };
+    let (constants, simulation) = match node.module_id.as_str() {
+        INK_ID => {
+            let speed = parameter("speed", 1.0, 0.0, 2.0);
+            let swirl = parameter("swirl", 0.8, 0.0, 2.0);
+            let retention = parameter("retention", 0.985, 0.9, 0.999);
+            let width = parameter("width", 0.024, 0.012, 0.09);
+            let phase = parameter("phase", 0.0, 0.0, 6.283185);
+            (format!("const float INK_SPEED={speed:e}, INK_SWIRL={swirl:e}, INK_RETENTION={retention:e}, INK_WIDTH={width:e}, INK_PHASE={phase:e};"),
+             include_str!("../assets/maker/runtime/isf/flow_advected_ink.glsl"))
+        }
+        RIPPLE_ID => {
+            let speed = parameter("speed", 0.58, 0.12, 0.69);
+            let damping = parameter("damping", 0.986, 0.9, 0.999);
+            let interval = parameter("interval", 54.0, 12.0, 240.0);
+            let width = parameter("width", 0.024, 0.008, 0.12);
+            let strength = parameter("strength", 0.9, 0.1, 1.4);
+            (format!("const float RIPPLE_SPEED={speed:e}, RIPPLE_DAMPING={damping:e}, RIPPLE_INTERVAL={interval:e}, RIPPLE_WIDTH={width:e}, RIPPLE_STRENGTH={strength:e};"),
+             include_str!("../assets/maker/runtime/isf/damped_ripple.glsl"))
+        }
+        MAGNETIC_ID => {
+            let reach = parameter("reach", 7.0, 3.0, 14.0).round();
+            let bias = parameter("bias", 0.0, -1.0, 1.0);
+            let sweep = parameter("sweep", 0.65, 0.0, 1.0);
+            (format!("const float MAGNETIC_REACH={reach:e}, MAGNETIC_BIAS={bias:e}, MAGNETIC_SWEEP={sweep:e};"),
+             include_str!("../assets/maker/runtime/isf/magnetic_domain.glsl"))
+        }
+        _ => {
+            let feed = parameter("feed", 0.0367, 0.01, 0.08);
+            let kill = parameter("kill", 0.0649, 0.03, 0.075);
+            let step = parameter("step", 1.0, 0.1, 1.0);
+            let seed = parameter("seed", 0.0, 0.0, 65535.0).round() as u32;
+            let hi = (seed / 256) as f32;
+            let lo = (seed % 256) as f32;
+            (format!("const float RD_FEED={feed:e}, RD_KILL={kill:e}, RD_STEP={step:e}, RD_SEED_HI={hi:e}, RD_SEED_LO={lo:e};"),
+             include_str!("../assets/maker/runtime/isf/reaction_diffusion.glsl"))
+        }
+    };
+    let size = isf_pair_size(node);
+    let pair = include_str!("../assets/maker/runtime/isf/feedback_pair.glsl");
+    format!(r#"
+#ifdef GL_ES
+precision highp float;
+precision highp int;
+#endif
+#define MAKER_ISF_FEEDBACK_PAIR
+#define iChannel0 makerIsfFeedback
+const float maker_isf_feedback_size = {size}.0;
+const float maker_isf_feedback_min = {min:e};
+const float maker_isf_feedback_span = {span:e};
+{constants}
+{pair}
+{simulation}
+"#)
 }
 
 pub(super) fn slime_isf_header() -> String {
@@ -177,6 +346,23 @@ const float makerSlimeSeed = {seed:e};
 }
 
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {
+    if node.module_id == VORTEX_ID {
+        let (update, raster) = vortex_sources(node, emitter.is_some());
+        let mut buffers = vec![serde_json::json!({
+            "source": native_feedback_pass(&update), "size": [32, 32],
+            "channels": [{"buffer": 0, "previous": true}, null, null, null]
+        })];
+        if let Some(stamp) = emitter {
+            buffers.push(serde_json::json!({"source": stamp, "size": [128, 128]}));
+        }
+        let stamp_channel = emitter.map(|_| serde_json::json!({"buffer": 1}));
+        let raster_index = buffers.len();
+        buffers.push(serde_json::json!({
+            "source": super::multipass_export::native_pass(&raster), "size": [128, 128],
+            "channels": [{"buffer": 0}, stamp_channel, null, null]
+        }));
+        return serde_json::json!({"buffers": buffers, "image": [{"buffer": raster_index}, null, null, null]});
+    }
     if uses_emitter(&node.module_id) {
         let emitter = emitter.map_or_else(|| super::multipass_export::native_pass(emitter_demo(node)), str::to_owned);
         return serde_json::json!({
@@ -209,6 +395,21 @@ pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json:
 
 pub(super) fn shadertoy_archive(node: &Node, image: &str, emitter: Option<&str>) -> Result<Vec<u8>, String> {
     let precision = "precision highp float;\nprecision highp int;\n";
+    if node.module_id == VORTEX_ID {
+        let (update, raster) = vortex_sources(node, emitter.is_some());
+        let mut files = vec![("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{update}"))];
+        let wiring = if let Some(stamp) = emitter {
+            files.push(("Buffer_B.glsl", format!("{precision}{stamp}")));
+            files.push(("Buffer_C.glsl", format!("{precision}{raster}")));
+            "Buffer B: leave channels empty.\nBuffer C: iChannel0 = Buffer A; iChannel1 = Buffer B (linear filtering).\nImage: iChannel0 = Buffer C."
+        } else {
+            files.push(("Buffer_B.glsl", format!("{precision}{raster}")));
+            "Buffer B: iChannel0 = Buffer A.\nImage: iChannel0 = Buffer B."
+        };
+        files.push(("Image.glsl", format!("{precision}{image}")));
+        files.push(("README.txt", format!("Paste each GLSL file into its corresponding tab. Leave Common empty.\nBuffer A: iChannel0 = Buffer A (feedback).\n{wiring}\nUse nearest filtering unless specified and clamp wrapping. Leave other channels empty. Render at 128 by 128 pixels or larger. Restart playback to reseed.\n")));
+        return super::multipass_export::archive(files);
+    }
     if uses_emitter(&node.module_id) {
         return super::multipass_export::archive(vec![
             ("Buffer_A.glsl", format!("{precision}{}", emitter.unwrap_or_else(|| emitter_demo(node)))),
@@ -231,4 +432,64 @@ pub(super) fn shadertoy_archive(node: &Node, image: &str, emitter: Option<&str>)
         ("Image.glsl", format!("{precision}{image}")),
         ("README.txt", "Paste Buffer_A.glsl into Buffer A and Image.glsl into Image.\nSet iChannel0 in both tabs to Buffer A. Use nearest filtering and clamp wrapping. Leave the other channels empty. Restart playback to reseed.\n".into()),
     ])
+}
+
+fn state_parameters(node: &Node) -> String {
+    let parameter = |key, default, min, max| number(node, key, default, min, max);
+    if node.module_id == CAPILLARY_ID {
+        let wick = parameter("wick", 0.21, 0.0, 0.24);
+        let dry = parameter("dry", 0.0017, 0.0003, 0.009);
+        let grain = parameter("grain", 0.72, 0.0, 1.0);
+        let angle = parameter("angle", 22.0, -180.0, 180.0).to_radians();
+        let ring = parameter("ring", 1.1, 0.0, 2.0);
+        let drops = parameter("drop_rate", 1.5, 0.0, 12.0);
+        let vanish = u8::from(parameter("vanishing", 1.0, 0.0, 1.0) >= 0.5);
+        let half_life = parameter("fadeout", 7.0, 0.5, 60.0);
+        let capillary = parameter("capillary_branching", 0.55, 0.0, 1.0);
+        return format!("const float PAPER_WICK={wick:e}, PAPER_DRY={dry:e}, PAPER_GRAIN={grain:e};\nconst float PAPER_ANGLE={angle:e}, PAPER_RING={ring:e};\nconst float PAPER_DROPS={drops:e}, PAPER_HALF_LIFE={half_life:e}, PAPER_CAPILLARY={capillary:e};\nconst int PAPER_VANISH={vanish};\n");
+    }
+    if node.module_id == FROST_ID {
+        let speed = parameter("speed", 0.8, 0.0, 1.6);
+        let spacing = parameter("spacing", 0.048, 0.025, 0.11);
+        let seeds = parameter("seeds", 3.0, 1.0, 6.0).round() as u32;
+        return format!("const float FROST_SPEED={speed:e}, FROST_SPACING={spacing:e};\nconst int FROST_SEEDS={seeds};\n");
+    }
+    if node.module_id == EROSION_ID {
+        let rain = parameter("rain", 0.008, 0.0, 0.024);
+        let evaporation = parameter("evaporation", 0.047, 0.01, 0.18);
+        let erosion = parameter("erosion", 0.55, 0.0, 1.0);
+        let deposition = parameter("deposition", 0.30, 0.03, 0.9);
+        let seed = parameter("seed", 0.0, 0.0, 6.283185);
+        return format!("const float EROSION_RAIN={rain:e}, EROSION_EVAPORATION={evaporation:e}, EROSION_STRENGTH={erosion:e}, EROSION_DEPOSITION={deposition:e}, EROSION_SEED={seed:e};\n");
+    }
+    unreachable!("parameters requested for an unrelated feedback module")
+}
+
+pub(super) fn supports_isf_state(id: &str) -> bool {
+    matches!(id, FROST_ID | EROSION_ID | CAPILLARY_ID)
+}
+
+pub(super) fn isf_state_header() -> String {
+    let metadata = serde_json::json!({
+        "ISFVSN": "2.0", "DESCRIPTION": "Created using Screenshaver Maker",
+        "CATEGORIES": ["Generator"], "INPUTS": [],
+        "PASSES": [
+            {"TARGET": "makerIsfState", "WIDTH": "384", "HEIGHT": "192", "PERSISTENT": true},
+            {}
+        ]
+    });
+    format!("/*{metadata}*/\n")
+}
+
+pub(super) fn isf_state_helpers(node: &Node) -> String {
+    let (range, update) = match node.module_id.as_str() {
+        FROST_ID => ("vec4(1.0)", include_str!("../assets/maker/runtime/isf/crystal_frost.glsl")),
+        EROSION_ID => ("vec4(1.0, 0.25, 1.0, 1.0)", include_str!("../assets/maker/runtime/isf/erosion_sediment.glsl")),
+        CAPILLARY_ID => ("vec4(1.0, 4.0, 8.0, 1023.0)", include_str!("../assets/maker/runtime/isf/capillary_ink.glsl")),
+        _ => unreachable!("ISF state requested for an unrelated feedback module"),
+    };
+    let state = include_str!("../assets/maker/runtime/isf/feedback_state.glsl");
+    let step = include_str!("../assets/maker/runtime/isf/feedback_state_update.glsl");
+    let parameters = state_parameters(node);
+    format!("const vec4 maker_isf_state_range = {range};\n{parameters}{state}{update}{step}")
 }

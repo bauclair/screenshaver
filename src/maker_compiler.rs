@@ -79,6 +79,7 @@ pub(crate) const FRACTURED_DIELECTRIC: &str = "screenshaver.optics.fractured_die
 
 pub(crate) const LIT_VOLUMETRIC_FOG: &str = "screenshaver.volumetrics.lit_volumetric_fog_3d";
 
+const DEFORMED_GRID: &str = "screenshaver.geometry.deformed_grid_surface_3d";
 const HEIGHT_FIELD_INTERSECTION: &str = "screenshaver.geometry.height_field_ray_intersection_3d";
 
 pub fn fragment_source(graph:&Graph)->Result<String,String>{
@@ -145,6 +146,14 @@ pub(crate) fn flock_stamp_source(graph: &Graph, flock: NodeId, format: Option<Ex
 }
 
 fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, format: ExportFormat) -> Result<Option<String>, String> {
+ if node.module_id == feedback_export::VORTEX_ID {
+  let source = flock_stamp_source(graph, node.id, Some(format))?;
+  return Ok(if format == ExportFormat::Shadertoy {
+   source.map(|source| source
+    .replace("#define u_resolution (iResolution.xy)", "#define u_resolution (vec2(128.0))")
+    .replace("in vec2 fragCoord){\n", "in vec2 fragCoord){\n  if (any(greaterThanEqual(fragCoord, vec2(128.0)))) { fragColor = vec4(0.0); return; }\n"))
+  } else { source });
+ }
  if !feedback_export::uses_emitter(&node.module_id) { return Ok(None); }
  let Some(connection) = graph.input_connection(node.id, 0) else { return Ok(None) };
  let mut emitter = graph.clone();
@@ -157,7 +166,9 @@ fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, forma
 
 fn deferred_input(module: &str, port: usize) -> bool {
  (is_live_flock(module) && port == 1)
+  || (module == feedback_export::VORTEX_ID && port == 1)
   || (feedback_export::uses_emitter(module) && port == 0)
+  || (module == DEFORMED_GRID && port == 0)
   || (module == text_block::ID && port > 0)
 }
 
@@ -167,26 +178,55 @@ fn export_float(value:Option<&serde_json::Value>)->Result<String,String>{
  Ok(format!("{:e}",number))
 }
 
+const POLYTOPE_120_CELL_ID: &str = "screenshaver.geometry.polytope_120_cell_3d";
+
+pub(crate) fn sandbox_export_notice(graph: &Graph) -> Option<String> {
+ let reachable = graph.output_reachable_ids();
+ let names: std::collections::BTreeSet<_> = graph.nodes.iter()
+  .filter(|node| reachable.contains(&node.id))
+  .filter(|node| {
+   let id = node.module_id.as_str();
+   id == POLYTOPE_120_CELL_ID || feedback_export::is_feedback_module(id) || is_live_flock(id)
+  })
+  .map(|node| node.definition().name.as_str())
+  .collect();
+ if names.is_empty() { return None; }
+ let modules = names.into_iter().collect::<Vec<_>>().join(", ");
+ Some(format_named_parameters(
+  &runtime_text_or_factory_english("maker.compiler.export.sandbox_unsupported_modules"),
+  &[("modules", &modules)],
+ ))
+}
+
 fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool)->Result<String,String>{
  let production=format.is_some();
  graph.validate_renderable()?;
  let reachable=graph.output_reachable_ids();
- if matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf))
-  && graph.nodes.iter().any(|node| node.module_id == text_block::CRAWL_ID && reachable.contains(&node.id))
- {
-  return Err(runtime_text_or_factory_english("maker.patterns.perspective_text_crawl_2d.export_format"));
+ let legacy_web_export = matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf));
+ if format == Some(ExportFormat::Sandbox) {
+  if let Some(notice) = sandbox_export_notice(graph) { return Err(notice); }
  }
- if matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf))
-  && graph.nodes.iter().any(|node| node.module_id == text_block::ID && reachable.contains(&node.id))
- {
-  return Err(runtime_text_or_factory_english("maker.geometry.bouncing_text_block_3d.export_format"));
- }
+ let isf_cell_atlas = format == Some(ExportFormat::Isf)
+  && graph.nodes.iter().any(|node| reachable.contains(&node.id)
+     && node.module_id == POLYTOPE_120_CELL_ID);
  let mut feedback = feedback_export::nodes(graph);
  let exported_feedback = feedback.next();
  let isf_slime = format == Some(ExportFormat::Isf)
   && exported_feedback.is_some_and(|node| node.module_id == feedback_export::SLIME_ID);
+ let vortex_shape = exported_feedback.filter(|node| node.module_id == feedback_export::VORTEX_ID)
+  .and_then(|node| graph.input_connection(node.id, 1));
+ let isf_vortex = format == Some(ExportFormat::Isf)
+  && exported_feedback.is_some_and(|node| node.module_id == feedback_export::VORTEX_ID);
+ let isf_color = format == Some(ExportFormat::Isf)
+  && exported_feedback.is_some_and(|node| feedback_export::uses_emitter(&node.module_id));
+ let isf_color_emitter = exported_feedback.filter(|_| isf_color)
+  .and_then(|node| graph.input_connection(node.id, 0));
+ let isf_feedback_pair = format == Some(ExportFormat::Isf)
+  && exported_feedback.is_some_and(|node| feedback_export::supports_isf_pair(&node.module_id));
+ let isf_feedback_state = format == Some(ExportFormat::Isf)
+  && exported_feedback.is_some_and(|node| feedback_export::supports_isf_state(&node.module_id));
  if exported_feedback.is_some() {
-  if stamp || (!isf_slime && !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy))) {
+  if stamp || (!isf_slime && !isf_vortex && !isf_feedback_pair && !isf_feedback_state && !isf_color && !matches!(format, Some(ExportFormat::Native | ExportFormat::Shadertoy))) {
    return Err(runtime_text_or_factory_english("maker.feedback.export_format"));
   }
   if feedback.next().is_some() || multipass_export::flocks(graph).next().is_some() {
@@ -196,7 +236,7 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
  let mut flocks = multipass_export::flocks(graph);
  let exported_flock = if production { flocks.next() } else { None };
  let isf_flock = exported_flock.filter(|node| {
-  format == Some(ExportFormat::Isf) && !stamp && node.module_id == LIVE_MURMURATION_ID
+  format == Some(ExportFormat::Isf) && !stamp && is_live_flock(&node.module_id)
  });
  let isf_flock_shape = isf_flock.and_then(|node| graph.input_connection(node.id, 1));
  if exported_flock.is_some() {
@@ -217,9 +257,22 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
  match format {
   None | Some(ExportFormat::Native)=>src.push_str("#version 330 core\n"),
   Some(ExportFormat::Isf) if isf_flock.is_some()=>{},
+  Some(ExportFormat::Isf) if isf_feedback_state=>src.push_str(&feedback_export::isf_state_header()),
+  Some(ExportFormat::Isf) if isf_feedback_pair=>src.push_str(&feedback_export::isf_pair_header(exported_feedback.expect("feedback pair node"))),
+  Some(ExportFormat::Isf) if isf_color=>src.push_str(&feedback_export::isf_color_header()),
   Some(ExportFormat::Isf) if isf_slime=>src.push_str(&feedback_export::slime_isf_header()),
+  Some(ExportFormat::Isf) if isf_vortex=>src.push_str(&feedback_export::vortex_isf_header(vortex_shape.is_some())),
   Some(ExportFormat::Isf)=>src.push_str("/*{\n  \"ISFVSN\": \"2.0\",\n  \"DESCRIPTION\": \"Created using Screenshaver Maker\",\n  \"CATEGORIES\": [\"Generator\"],\n  \"INPUTS\": []\n}*/\n"),
   _=>{}
+ }
+ if isf_cell_atlas {
+  let end = src.find("*/").expect("ISF header");
+  let mut metadata: serde_json::Value = serde_json::from_str(&src[2..end]).expect("ISF metadata");
+  if metadata.get("PASSES").is_none() { metadata["PASSES"] = serde_json::json!([{}]); }
+  metadata["PASSES"].as_array_mut().expect("ISF passes").insert(0, serde_json::json!({
+   "TARGET": "makerCellAtlas", "WIDTH": "128", "HEIGHT": "38"
+  }));
+  src = format!("/*{metadata}*/\n");
  }
  src.push_str("/*\n * Created using Screenshaver Maker\n");
  if production {src.push_str(" * Download Screenshaver at https://github.com/bauclair/screenshaver\n");}
@@ -248,6 +301,9 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
   Some(ExportFormat::Sandbox)=>src.push_str("#ifdef GL_ES\nprecision highp float;\nprecision highp int;\n#endif\nuniform vec2 resolution;\nuniform float time;\n#define u_resolution (resolution)\n#define u_time (time)\n#define fragColor gl_FragColor\n"),
   Some(ExportFormat::Isf)=>{
    src.push_str("#define u_resolution (RENDERSIZE)\n#define u_time (TIME)\n#define fragColor gl_FragColor\n");
+  }
+ }
+ if legacy_web_export {
    src.push_str(r#"// GLSL ES 1.00 (WebGL 1) and older desktop profiles lack these built-ins.
 #if __VERSION__ < 130
 #ifdef GL_ES
@@ -287,11 +343,26 @@ bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
 #define isinf(x) maker_isf_isinf(x)
 #endif
 "#);
-  }
+   if graph.nodes.iter().any(|node| reachable.contains(&node.id)
+      && matches!(node.module_id.as_str(), text_block::ID | text_block::CRAWL_ID)) {
+    src.push_str("#ifdef GL_ES\nprecision highp float;\nprecision highp int;\n#endif\n");
+   }
+   src.push_str(include_str!("../assets/maker/runtime/isf/es100_builtins.glsl"));
  }
  if production {src.push_str("const vec2 u_viewport_origin=vec2(0.0);\n");}
  if let Some(node) = exported_feedback.filter(|_| isf_slime) {
   src.push_str(&feedback_export::slime_isf_helpers(node));
+ } else if let Some(node) = exported_feedback.filter(|_| isf_feedback_state) {
+  src.push_str(&feedback_export::isf_state_helpers(node));
+ } else if let Some(node) = exported_feedback.filter(|_| isf_feedback_pair) {
+  src.push_str(&feedback_export::isf_pair_helpers(node));
+ } else if let Some(node) = exported_feedback.filter(|_| isf_color) {
+  src.push_str(&feedback_export::isf_color_helpers(node, isf_color_emitter.is_some()));
+ }
+ if let Some(node) = exported_feedback.filter(|_| isf_vortex) {
+  src.push_str(&feedback_export::vortex_isf_helpers(node, vortex_shape.is_some()));
+ } else if vortex_shape.is_some() {
+  src.push_str("#define MAKER_VORTEX_STAMP\n");
  }
  if (exported_flock.is_some() || exported_feedback.is_some()) && format == Some(ExportFormat::Native) {
   src.push_str("uniform sampler2D iChannel0, iChannel1, iChannel2;\n");
@@ -334,6 +405,10 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
  p.xy=a*p.xy;p.yz=b*p.yz;p.xz=c*p.xz;return p;
 }
 "#);
+  if isf_cell_atlas {
+   src.push_str("#define MAKER_ISF_120_CELL 1\n#ifdef GL_ES\nprecision highp float;\nprecision highp int;\n#endif\n");
+   src.push_str(include_str!("../assets/maker/runtime/isf/polytope_120_atlas.glsl"));
+  }
   // Helper functions are emitted once per distinct source.
   if let Some(node) = isf_flock {
    src.push_str(&multipass_export::isf_helpers(node, isf_flock_shape.is_some()));
@@ -447,7 +522,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     for (port,input) in n.definition().inputs.iter().enumerate() {
      if input.ty=="field2d"||input.ty=="field3d" {
       let Some(c)=graph.input_connection(n.id,port) else {
-       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == INTERNAL_REFLECTION && port == 2) || (n.module_id == LIT_VOLUMETRIC_FOG && port == 1) {continue}
+       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == DEFORMED_GRID && port == 0) || (n.module_id == INTERNAL_REFLECTION && port == 2) || (n.module_id == LIT_VOLUMETRIC_FOG && port == 1) {continue}
        return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.required_input"), &[("module", &n.definition().name), ("input", &input.name)]));
       };
       let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_callable_source"))?;
@@ -464,11 +539,27 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     }
    }
    for signature in &callable.signatures { src.push_str(signature); }
-   text_block::emit_helpers(&mut src, graph, graph.nodes.iter().filter(|node|
+   text_block::emit_helpers(&mut src, graph, legacy_web_export, graph.nodes.iter().filter(|node|
     node.module_id == text_block::ID && reachable.contains(&node.id)));
-   text_block::emit_crawl_helpers(&mut src, graph.nodes.iter().filter(|node|
+   text_block::emit_crawl_helpers(&mut src, legacy_web_export, graph.nodes.iter().filter(|node|
     node.module_id == text_block::CRAWL_ID && reachable.contains(&node.id)));
    for definition in &callable.definitions { src.push_str(definition); }
+  for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == DEFORMED_GRID) {
+   let field = graph.input_connection(n.id, 0);
+   let sample = field
+    .map(|c| format!("maker_field2d_{}_{}(uv)", c.from, c.from_port))
+    .unwrap_or_else(|| format!("maker_grid_preset_{}(uv)", n.id));
+   let intersection=include_str!("../assets/maker/modules/geometry/height_field_ray_intersection_3d.glsl")
+    .replace("MakerHeightHit", "MakerGridHit")
+    .replace("maker_height_", "maker_grid_height_")
+    .replace("HEIGHT_SAMPLE", "maker_grid_sample_ID");
+   src.push_str(&include_str!("../assets/maker/modules/geometry/deformed_grid_surface_3d.glsl")
+    .replace("GRID_INTERSECTION", &intersection)
+    .replace("GRID_SOURCE", &sample)
+    .replace("GRID_HAS_FIELD", if field.is_some() { "true" } else { "false" })
+    .replace("_ID", &format!("_{}", n.id))
+    .replace("nID_", &format!("n{}_", n.id)));
+  }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == HEIGHT_FIELD_INTERSECTION) {
    let connection = graph.input_connection(n.id, 0).ok_or_else(||
     format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.requires_callable"),
@@ -946,19 +1037,54 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
  }else{
   src.push_str("void main(){\n  vec2 maker_uv=(gl_FragCoord.xy-u_viewport_origin-0.5*u_resolution)/max(u_resolution.y,1.0);\n");
  }
+ if isf_cell_atlas {
+  src.push_str("  if (PASSINDEX == 0) { fragColor = maker_cell_atlas_value(gl_FragCoord.xy); return; }\n");
+  src.push_str("  int maker_pass_index = PASSINDEX - 1;\n");
+ } else if isf_flock.is_some() || isf_color || isf_vortex || isf_slime || isf_feedback_state || isf_feedback_pair {
+  src.push_str("  int maker_pass_index = PASSINDEX;\n");
+ }
  if isf_flock.is_some() {
-  src.push_str("  if (PASSINDEX == 0) { fragColor = maker_isf_flock_state(gl_FragCoord.xy); return; }\n");
-  src.push_str("  if (PASSINDEX == 1) { fragColor = maker_isf_flock_tiles(gl_FragCoord.xy); return; }\n");
+  src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_flock_state(gl_FragCoord.xy); return; }\n");
+  src.push_str("  if (maker_pass_index == 1) { fragColor = maker_isf_flock_tiles(gl_FragCoord.xy); return; }\n");
   if let Some(connection) = isf_flock_shape {
-   src.push_str("  if (PASSINDEX == 2) {\n    maker_uv *= 1.5;\n");
+   src.push_str("  if (maker_pass_index == 2) {\n    maker_uv *= 1.5;\n");
    emit(graph, connection.from, &reachable, &mut HashSet::new(), &mut src)?;
    src.push_str(&format!("    fragColor = vec4(clamp(v{}_p{}, 0.0, 1.0), 1.0);\n    return;\n  }}\n",
     connection.from, connection.from_port));
   }
  }
+ if isf_color {
+  src.push_str("  if (maker_pass_index == 0) {\n");
+  if let Some(connection) = isf_color_emitter {
+   emit(graph, connection.from, &reachable, &mut HashSet::new(), &mut src)?;
+   src.push_str(&format!("    fragColor = vec4(clamp(v{}_p{}, 0.0, 1.0), 1.0);\n",
+    connection.from, connection.from_port));
+  } else {
+   src.push_str("    maker_isf_emitter_demo(fragColor, gl_FragCoord.xy);\n");
+  }
+  src.push_str("    return;\n  }\n");
+  src.push_str("  if (maker_pass_index == 1) { fragColor = maker_isf_history_update(gl_FragCoord.xy); return; }\n");
+ }
+ if isf_vortex {
+  src.push_str("  if (maker_pass_index == 0) { fragColor = vortexUpdate(gl_FragCoord.xy, float(FRAMEINDEX), 0.025 * VORTEX_SPEED * clamp(TIMEDELTA * 30.0, 0.0, 2.0)); return; }\n");
+  let raster_pass = if let Some(connection) = vortex_shape {
+   src.push_str("  if (maker_pass_index == 1) {\n    maker_uv *= 1.5;\n");
+   emit(graph, connection.from, &reachable, &mut HashSet::new(), &mut src)?;
+   src.push_str(&format!("    fragColor = vec4(clamp(v{}_p{}, 0.0, 1.0), 1.0);\n    return;\n  }}\n",
+    connection.from, connection.from_port));
+   2
+  } else { 1 };
+  src.push_str(&format!("  if (maker_pass_index == {raster_pass}) {{ fragColor = vortexRaster(gl_FragCoord.xy); return; }}\n"));
+ }
  if isf_slime {
-  src.push_str("  if (PASSINDEX == 0) { fragColor = maker_isf_slime_agents(gl_FragCoord.xy); return; }\n");
-  src.push_str("  if (PASSINDEX == 1) { fragColor = maker_isf_slime_trails(gl_FragCoord.xy); return; }\n");
+  src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_slime_agents(gl_FragCoord.xy); return; }\n");
+  src.push_str("  if (maker_pass_index == 1) { fragColor = maker_isf_slime_trails(gl_FragCoord.xy); return; }\n");
+ }
+ if isf_feedback_state {
+  src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_state_update(gl_FragCoord.xy); return; }\n");
+ }
+ if isf_feedback_pair {
+  src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_feedback_update(gl_FragCoord.xy); return; }\n");
  }
  if stamp { src.push_str("  maker_uv *= 1.5 * u_resolution.y / max(min(u_resolution.x, u_resolution.y), 1.0);\n"); }
  if graph.input_connection(out.id,0).is_some(){
@@ -1031,6 +1157,25 @@ fn field3d_reference(
  callable.reference(connection.from, scalar, "position", "float")
 }
 
+// Resolve official optional-input sentinels directly from node parameters.
+fn disconnected_input(module: &str, port: &crate::maker_module::Port, id: NodeId) -> String {
+ let key = port.id.as_str();
+ match (module, key, port.default.as_str()) {
+  ("screenshaver.compositing.normalized_weighted_rgb_blend" |
+   "screenshaver.compositing.dominant_weighted_color_selector",
+   "color_a" | "color_b" | "color_c", "vec3(uintBitsToFloat(0x7fc00000u))") |
+  ("screenshaver.compositing.normalized_weighted_rgb_blend" |
+   "screenshaver.compositing.dominant_weighted_color_selector",
+   "weight_a" | "weight_b" | "weight_c", "uintBitsToFloat(0x7fc00000u)") =>
+    format!("u_n{id}_default_{key}"),
+  ("screenshaver.coordinates.mobius_coordinate_transformation_2d" |
+   "screenshaver.coordinates.hyperbolic_mobius_coordinate_transformation_3d",
+   "a" | "b" | "c" | "d", "vec2(uintBitsToFloat(0x7fc00000u))") =>
+    format!("vec2(u_n{id}_{key}_real, u_n{id}_{key}_imaginary)"),
+  _ => port.default.clone(),
+ }
+}
+
 fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String)->Result<(),String>{
  if emitted.contains(&id){return Ok(())}
  let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
@@ -1059,11 +1204,20 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
     };
     if p.ty=="field2d" {format!("maker_field2d_{}_{}",c.from,c.from_port)}
     else {format!("maker_callable_{}_{}",c.from,if graph.node(c.from).is_some_and(|n|n.module_id=="screenshaver.test.universal_test") {c.from_port} else {graph.node(c.from).and_then(|n|n.callable_spec()).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.invalid_callable_source"))?.0})}
-   } else {graph.input_connection(id,port).map(|c|format!("v{}_p{}",c.from,c.from_port)).unwrap_or_else(||p.default.clone())};
+   } else {graph.input_connection(id,port).map(|c|format!("v{}_p{}",c.from,c.from_port)).unwrap_or_else(||disconnected_input(&m.id,p,id))};
   if expression.is_empty(){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.missing_default"), &[("module", &m.id), ("input", &p.id)]))}
   vars.insert(p.id.clone(),expression);
  }
  for p in &m.parameters{vars.insert(p.id.clone(),format!("u_n{}_{}",id,p.id));}
+ if m.id == DEFORMED_GRID {
+  let temporary = format!("maker_grid_result_{id}");
+  src.push_str(&format!("  MakerGridResult {temporary}=maker_grid_render_{id}({},{});\n",vars["origin"],vars["direction"]));
+  for (index, port) in m.outputs.iter().enumerate() {
+   src.push_str(&format!("  {} v{id}_p{index}={temporary}.{};\n",port.ty,port.id));
+  }
+  emitted.insert(id);
+  return Ok(());
+ }
  if m.id == HEIGHT_FIELD_INTERSECTION {
   let temporary = format!("maker_height_hit_{id}");
   src.push_str(&format!(
@@ -1249,6 +1403,9 @@ impl<'a> CallableGenerator<'a> {
  fn require(&mut self,id:NodeId,port:usize,expected:&str)->Result<(),String>{
   let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
   let m=n.definition();
+  if m.id == DEFORMED_GRID {
+   return Err(runtime_text_or_factory_english("maker.geometry.deformed_grid_surface_3d.not_callable"));
+  }
   if m.id == LIT_VOLUMETRIC_FOG {
    return Err(runtime_text_or_factory_english("maker.volumetrics.lit_fog.not_callable"));
   }
@@ -1302,7 +1459,7 @@ impl<'a> CallableGenerator<'a> {
     else if let Some(c)=self.graph.input_connection(id,index){
      self.require(c.from,c.from_port,&input.ty)?;
      format!("{}({position})",Self::name(c.from,c.from_port))
-    }else{input.default.clone()};
+    }else{disconnected_input(&m.id,input,id)};
     if value.is_empty(){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.missing_callable"), &[("module", &m.id), ("input", &input.id)]))}
     vars.insert(input.id.clone(),value);
    }

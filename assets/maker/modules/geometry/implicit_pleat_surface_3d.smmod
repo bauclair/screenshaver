@@ -85,7 +85,5 @@
     }
   ],
   "helpers": "float maker_implicit_pleat_distance(vec3 p, float time, float spacing, float height,\n                                    float bend, float bend_frequency, float curl, float speed) {\n    const float tau = 6.28318530718;\n    float kx = tau / clamp(spacing, 0.12, 4.0);\n    float ky = tau * clamp(bend_frequency, 0.0, 3.0);\n    float amplitude = clamp(height, 0.0, 0.6);\n    float swing = clamp(bend, 0.0, 2.0);\n    float twist = clamp(curl, 0.0, 3.0);\n    float depth_scale = max(amplitude, 0.05);\n    float phase = kx * p.x + swing * sin(ky * p.y - time * speed)\n                + twist * tanh(p.z / depth_scale);\n    float implicit_value = p.z - amplitude * cos(phase);\n\n    // Bound the gradient at fixed time. Each trigonometric factor and the\n    // derivative of tanh have magnitude at most one.\n    vec3 component_bounds = vec3(amplitude * kx, amplitude * swing * ky,\n                                 1.0 + amplitude * twist / depth_scale);\n    return implicit_value / length(component_bounds);\n}\n",
-  "glsl_outputs": {
-    "march_distance": "maker_implicit_pleat_distance({position}, {time}, {spacing}, {height}, {bend}, {bend_frequency}, {curl}, {speed})"
-  }
+  "glsl": "maker_implicit_pleat_distance({position}, {time}, {spacing}, {height}, {bend}, {bend_frequency}, {curl}, {speed})"
 }

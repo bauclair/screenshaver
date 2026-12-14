@@ -58,7 +58,7 @@
       "type": "float"
     }
   ],
-  "helpers": "struct MakerW_ford_circle_packing_field_2d{float distance;float outline;float inside;float order;};\nMakerW_ford_circle_packing_field_2d maker_w_ford_circle_packing_field_2d(vec2 position,float denominator,float width){\nvec2 z=vec2(fract(position.x),position.y);float best=1e6,sd=1e6,order=0.;for(int q=1;q<=16;q++){if(float(q)>denominator+.5)break;for(int p=0;p<=16;p++){if(p>q)break;int a=p,b=q;for(int k=0;k<8;k++){if(b==0)break;int r=a%b;a=b;b=r;}if(a!=1)continue;float r=.5/float(q*q);float d=length(z-vec2(float(p)/float(q),r))-r;sd=min(sd,d);if(abs(d)<best){best=abs(d);order=float(q);}}}return MakerW_ford_circle_packing_field_2d(sd,1.-smoothstep(width,width*2.,best),1.-step(0.,sd),order);\n}",
+  "helpers": "struct MakerW_ford_circle_packing_field_2d{float distance;float outline;float inside;float order;};\nMakerW_ford_circle_packing_field_2d maker_w_ford_circle_packing_field_2d(vec2 position,float denominator,float width){\nvec2 z=vec2(fract(position.x),position.y);float best=1e6,sd=1e6,order=0.;for(int q=1;q<=16;q++){if(float(q)>denominator+.5)break;for(int p=0;p<=16;p++){if(p>q)break;int a=p,b=q;for(int k=0;k<8;k++){if(b==0)break;int r=((a) - ((a) / (b)) * (b));a=b;b=r;}if(a!=1)continue;float r=.5/float(q*q);float d=length(z-vec2(float(p)/float(q),r))-r;sd=min(sd,d);if(abs(d)<best){best=abs(d);order=float(q);}}}return MakerW_ford_circle_packing_field_2d(sd,1.-smoothstep(width,width*2.,best),1.-step(0.,sd),order);\n}",
   "glsl_outputs": {
     "distance": "maker_w_ford_circle_packing_field_2d({position},{denominator},{width}).distance",
     "outline": "maker_w_ford_circle_packing_field_2d({position},{denominator},{width}).outline",

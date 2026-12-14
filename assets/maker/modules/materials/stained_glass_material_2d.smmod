@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.materials.stained_glass_material_2d",
+  "name": "Stained Glass Material 2D",
+  "category": "Materials",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#675FA8",
+  "terminal": false,
+  "description": "Shades colored panes with uneven transmission, rippled highlights, and dark joints.",
+  "uses": "Connect Mosaic Color to Pane Color and Tile Mask to Pane Coverage. Connect Color to Output Color.",
+  "notes": "Pane Coverage is one inside the glass and zero on joints. The ripples vary the apparent transmission and highlights.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "pane_color",
+      "name": "Pane Color",
+      "type": "vec3",
+      "default": "vec3(0.92,0.43,0.12)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "coverage",
+      "name": "Pane Coverage",
+      "type": "float",
+      "default": "1.0",
+      "semantic_role": "mask"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "transmission",
+      "name": "Transmission",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "thickness",
+      "name": "Glass Thickness",
+      "type": "float",
+      "default": 0.9,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "ripple_scale",
+      "name": "Ripple Scale",
+      "type": "float",
+      "default": 26,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "id": "ripple_amount",
+      "name": "Ripple Strength",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "backlight",
+      "name": "Backlight",
+      "type": "float",
+      "default": 1.15,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight Strength",
+      "type": "float",
+      "default": 0.24,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "joint_color",
+      "name": "Joint Color",
+      "type": "color3",
+      "default": [
+        0.015,
+        0.012,
+        0.022
+      ]
+    }
+  ],
+  "helpers": "struct MakerStainedGlass { vec3 color; float transmission; };\n\nMakerStainedGlass maker_stained_glass(vec2 position, vec3 tint, float coverage,\n        float thickness, float scale, float ripple, float backlight,\n        float highlight, vec3 jointColor) {\n    // Interfering waves give the glass a rolled surface at three scales.\n    vec2 p = position * scale;\n    float a = dot(p, vec2(0.79, 0.61));\n    float b = dot(p, vec2(-0.52, 0.85));\n    float c = dot(p, vec2(1.83, -1.17));\n    float textureHeight = 0.50*sin(a) + 0.33*sin(b) + 0.17*cos(c);\n    vec2 slope = 0.50*cos(a)*vec2(0.79,0.61) + 0.33*cos(b)*vec2(-0.52,0.85)\n               - 0.17*sin(c)*vec2(1.83,-1.17);\n\n    float opticalDepth = thickness * (1.0 + 0.42*ripple*textureHeight);\n    vec3 transmitted = pow(clamp(tint,0.001,1.0), vec3(opticalDepth));\n    vec3 normal = normalize(vec3(-ripple*slope,1.0));\n    float focus = mix(1.0, 0.78 + 0.44*dot(normal,vec3(0.52,0.40,0.75)), ripple);\n    float reflection = pow(max(0.0,dot(normal,vec3(0.32,-0.27,0.908))),24.0);\n    // Surface glare is independent of transmitted pane color.\n    vec3 glass = transmitted * (backlight * focus)\n               + vec3(0.84,0.92,1.0) * (highlight * ripple * reflection);\n    float mask = clamp(coverage,0.0,1.0);\n    return MakerStainedGlass(mix(jointColor,glass,mask),\n        mask * dot(transmitted,vec3(0.2126,0.7152,0.0722)));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_stained_glass({position},{pane_color},{coverage},{thickness},{ripple_scale},{ripple_amount},{backlight},{highlight},{joint_color}).color",
+    "transmission": "maker_stained_glass({position},{pane_color},{coverage},{thickness},{ripple_scale},{ripple_amount},{backlight},{highlight},{joint_color}).transmission"
+  }
+}
