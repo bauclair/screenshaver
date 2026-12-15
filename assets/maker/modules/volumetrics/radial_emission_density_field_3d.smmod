@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.radial_emission_density_field_3d",
+  "name": "Radial Emission Density Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#557E88",
+  "terminal": false,
+  "description": "Produces a dense core and broad halo with animated three-dimensional density modulation.",
+  "uses": "Connect Field 3D to the Density Field input of Lit Volumetric Fog 3D for glowing clouds and energy halos.",
+  "notes": "Radius sets the overall scale. The density is nonnegative and fades to zero beyond three radii.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time_offset",
+      "name": "Time Offset",
+      "type": "float",
+      "default": "0.0",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.85,
+      "min": 0.01,
+      "max": 10
+    },
+    {
+      "id": "core_strength",
+      "name": "Core Strength",
+      "type": "float",
+      "default": 1.5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "halo_strength",
+      "name": "Halo Strength",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "turbulence",
+      "name": "Turbulence",
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Drift Speed",
+      "type": "float",
+      "default": 0.3,
+      "min": -3,
+      "max": 3
+    }
+  ],
+  "helpers": "float maker_radial_emission_density(vec3 position, vec3 center, float clock,\n                                   float radius, float core, float halo, float turbulence, float speed) {\n    vec3 p = (position - center) / radius;\n    float r2 = dot(p, p);\n    if (isnan(r2) || r2 >= 9.0 || isnan(clock) || isinf(clock)) return 0.0;\n    float phase = mod(clamp(clock, -1e6, 1e6) * speed, 6.2831853);\n    vec3 q = 4.0 * p + vec3(1.1, 0.8, 0.65) * sin(phase + vec3(0.0, 2.1, 4.2));\n    float waves = dot(sin(q + 0.75 * sin(2.0 * q.zxy)), cos(q.yzx)) / 3.0;\n    float envelope = core * exp(-12.0 * r2) + halo * exp(-1.45 * r2);\n    return envelope * (1.0 + turbulence * waves) * (1.0 - smoothstep(4.0, 9.0, r2));\n}",
+  "glsl": "maker_radial_emission_density({position},{center},u_time+{time_offset},{radius},{core_strength},{halo_strength},{turbulence},{speed})"
+}

@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.bidirectional_path_pulse",
+  "name": "Bidirectional Path Pulse",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A49",
+  "terminal": false,
+  "description": "Sends two pulse trains in opposite directions along a normalized path.",
+  "uses": "Connect a Path Fraction output and use the envelopes to drive color or emission.",
+  "notes": "Equal speeds and phases make pulses meet at the midpoint. Zero speed freezes that pulse train.",
+  "inputs": [
+    {
+      "id": "path_fraction",
+      "name": "Path Fraction",
+      "type": "float",
+      "default": "clamp(maker_uv.x * 0.5 + 0.5, 0.0, 1.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "forward",
+      "name": "Forward Pulse",
+      "type": "float"
+    },
+    {
+      "id": "reverse",
+      "name": "Reverse Pulse",
+      "type": "float"
+    },
+    {
+      "id": "overlap",
+      "name": "Pulse Overlap",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "forward_speed",
+      "name": "Forward Speed",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "reverse_speed",
+      "name": "Reverse Speed",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "forward_phase",
+      "name": "Forward Phase",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "reverse_phase",
+      "name": "Reverse Phase",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "pulse_width",
+      "name": "Pulse Width",
+      "type": "float",
+      "default": 0.18,
+      "min": 0.01,
+      "max": 0.9
+    }
+  ],
+  "helpers": "struct MakerPathPulseResult { float forward; float reverse; float overlap; };\n\nMakerPathPulseResult maker_bidirectional_path_pulse(float path, float time, float forwardSpeed,\n    float reverseSpeed, float forwardPhase, float reversePhase, float width) {\n    float s = clamp(path, 0.0, 1.0);\n    float halfWidth = max(width * 0.5, 0.0001);\n    float forwardDistance = abs(fract(s - time * forwardSpeed - forwardPhase + 0.5) - 0.5);\n    float reverseDistance = abs(fract(1.0 - s - time * reverseSpeed - reversePhase + 0.5) - 0.5);\n    float forward = 1.0 - smoothstep(0.0, halfWidth, forwardDistance);\n    float reverse = 1.0 - smoothstep(0.0, halfWidth, reverseDistance);\n    return MakerPathPulseResult(forward, reverse, forward * reverse);\n}",
+  "glsl_outputs": {
+    "forward": "maker_bidirectional_path_pulse({path_fraction},{time},{forward_speed},{reverse_speed},{forward_phase},{reverse_phase},{pulse_width}).forward",
+    "reverse": "maker_bidirectional_path_pulse({path_fraction},{time},{forward_speed},{reverse_speed},{forward_phase},{reverse_phase},{pulse_width}).reverse",
+    "overlap": "maker_bidirectional_path_pulse({path_fraction},{time},{forward_speed},{reverse_speed},{forward_phase},{reverse_phase},{pulse_width}).overlap"
+  }
+}

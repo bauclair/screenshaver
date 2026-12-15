@@ -1,0 +1,151 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.particles.interactive_vortex_particles_2d",
+  "name": "Interactive Vortex Particles 2D",
+  "category": "Particles",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#26758A",
+  "terminal": false,
+  "description": "Particles attract, repel, and circulate around each other to form a changing 2D pattern.",
+  "uses": "Connect Particle Color to Output Color. Connect a procedural Color to Particle Shape to stamp it on every particle.",
+  "notes": "Black areas in Particle Shape are transparent. Presets set the starting arrangement. More particles increase simulation cost.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "particle_shape",
+      "name": "Particle Shape",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Particle Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Particle Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "preset",
+      "name": "Starting Pattern",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Orbiting Core",
+        "Filament Clusters",
+        "Hollow Ring"
+      ]
+    },
+    {
+      "id": "count",
+      "name": "Particle Count",
+      "type": "float",
+      "default": 256,
+      "min": 32,
+      "max": 600
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "speed",
+      "name": "Simulation Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "attraction",
+      "name": "Attraction",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "repulsion",
+      "name": "Repulsion",
+      "type": "float",
+      "default": 0.085,
+      "min": 0,
+      "max": 0.4
+    },
+    {
+      "id": "spin",
+      "name": "Circulation",
+      "type": "float",
+      "default": 0.85,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "damping",
+      "name": "Damping",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "size",
+      "name": "Particle Size",
+      "type": "float",
+      "default": 0.022,
+      "min": 0.018,
+      "max": 0.06
+    },
+    {
+      "id": "cool",
+      "name": "Slow Particle Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.55,
+        0.83
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "warm",
+      "name": "Fast Particle Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.34,
+        0.07
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec4 maker_vortex_read(vec2 cell) {\n#ifdef MAKER_ISF_VORTEX\n    return IMG_NORM_PIXEL(makerVortexRaster, (cell + 0.5) / 128.0);\n#else\n    return texelFetch(iChannel0, ivec2(cell), 0);\n#endif\n}\nvec4 maker_vortex_sample(vec2 position) {\n    vec2 uv = position * 0.98 + 0.5;\n    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec4(0.0);\n    vec2 grid = clamp(128.0 * uv - 0.5, 0.0, 127.0);\n    vec2 a = floor(grid), b = min(a + 1.0, 127.0), f = fract(grid);\n    return mix(mix(maker_vortex_read(a), maker_vortex_read(vec2(b.x, a.y)), f.x),\n               mix(maker_vortex_read(vec2(a.x, b.y)), maker_vortex_read(b), f.x), f.y);\n}\nvec3 maker_vortex_color(vec4 sampleState, vec3 cool, vec3 warm) {\n#ifdef MAKER_VORTEX_STAMP\n    return sampleState.rgb;\n#else\n    return mix(cool, warm, sampleState.g) * sampleState.a;\n#endif\n}\n",
+  "glsl_outputs": {
+    "color": "maker_vortex_color(maker_vortex_sample({position}), {cool}, {warm})",
+    "mask": "maker_vortex_sample({position}).a"
+  }
+}

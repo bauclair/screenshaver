@@ -10,6 +10,10 @@ use crate::manage_localization::{runtime_text, runtime_text_with_params};
 const VERT:&str="#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));\nvoid main(){gl_Position=vec4(p[gl_VertexID],0,1);}";
 // Runtime policy, not a hardware profile. Initial draws retain the old budget.
 const INITIAL_WORK:u64=500_000_000;
+// A dense Hilbert curve needs a bounded first draw even in native preview.
+const HILBERT_INITIAL_WORK:u64=96_000_000;
+#[path = "maker_murmuration.rs"]
+pub(crate) mod murmuration;
 mod trace { include!("maker_render_trace.rs"); }
 // Native-first live preview is the production default. Explicit 0 restores the legacy budget.
 fn native_preview_enabled()->bool { std::env::var("SCREENSHAVER_MAKER_NATIVE_PREVIEW").as_deref()!=Ok("0") }
@@ -23,6 +27,54 @@ fn identity(graph:&Graph)->serde_json::Value {
     let nodes:Vec<_>=graph.nodes.iter().map(|n|serde_json::json!([n.id,n.module_id,n.parameters,n.invalid_reason])).collect();
     let edges:Vec<_>=graph.connections.iter().map(|c|(c.from,c.from_port,c.to,c.to_port)).collect();
     serde_json::json!([nodes,edges])
+}
+const SPUR_GEARS: &str = "screenshaver.patterns.spur_gear_train_2d";
+const POLYTOPE_120: &str = "screenshaver.geometry.polytope_120_cell_3d";
+
+// Use the same packed edge table and rotations as the portable shader.
+// The raster stages only need vertex data, so omit the fragment traversal.
+fn polytope_raster_helpers(helpers: &str) -> Option<String> {
+    let (tables, _) = helpers.split_once("const uint maker_cell_min[")?;
+    let (_, functions) = helpers.split_once("vec4 maker_cell_vertex(")?;
+    let (functions, _) = functions.split_once("struct MakerCellProjection")?;
+    Some(format!("{tables}\nvec4 maker_cell_vertex({functions}"))
+}
+
+fn raster_node(graph: &Graph) -> Option<&crate::maker_graph::Node> {
+    if !native_preview_enabled() { return None; }
+    let output=graph.nodes.iter().find(|node| node.module_id=="screenshaver.output.color")?;
+    let edge=graph.input_connection(output.id,0)?;
+    let source=graph.node(edge.from)?;
+    let definition=source.resolved_definition()?;
+    let supported = match source.module_id.as_str() {
+        "screenshaver.geometry.deforming_hilbert_curve_3d" => true,
+        SPUR_GEARS => definition.helpers.contains("MakerSpurFrame maker_spur_frame(")
+            && output.definition().inputs.len() == 1,
+        POLYTOPE_120 => polytope_raster_helpers(&definition.helpers).is_some()
+            && output.definition().inputs.len() == 1,
+        _ => false,
+    };
+    if supported
+        && definition.outputs.get(edge.from_port).is_some_and(|port| port.id=="color")
+        && !(0..definition.inputs.len()).any(|port| graph.input_connection(source.id,port).is_some())
+    {
+        Some(source)
+    } else {
+        None
+    }
+}
+
+fn dense_hilbert(graph: &Graph) -> bool {
+    graph.output_reachable_ids().into_iter().any(|id| graph.node(id).is_some_and(|node| {
+        node.module_id == "screenshaver.geometry.deforming_hilbert_curve_3d"
+            && node.parameters.get("order").and_then(|value| value.as_f64())
+                .is_some_and(|order| order >= 2.5)
+    }))
+}
+fn minimum_preview_size(target: (i32, i32)) -> (i32, i32) {
+    let scale=(f64::from(target.0.min(32))/f64::from(target.0))
+        .max(f64::from(target.1.min(32))/f64::from(target.1));
+    ((f64::from(target.0)*scale).ceil() as i32,(f64::from(target.1)*scale).ceil() as i32)
 }
 fn bounded_size(target:(i32,i32),work:u64,limit:u64,scale:f64)->(i32,i32){
     let pixels=target.0 as f64*target.1 as f64;
@@ -76,7 +128,7 @@ pub(crate) fn localize_candidate_frame_error(error: &str) -> String {
     }
 }
 
-struct Adaptive { key:serde_json::Value, target:(i32,i32), hardware:(i32,i32), work:u64, limit:u64, size:(i32,i32), low:u8, reduced:bool, reported_limit:bool }
+struct Adaptive { key:serde_json::Value, target:(i32,i32), hardware:(i32,i32), work:u64, limit:u64, size:(i32,i32), low:u8, reduced:bool, reported_limit:bool, dense_hilbert:bool }
 impl Adaptive {
     fn observe(&mut self,ms:f64)->Result<(),String>{
         if ms>33.333{return Err(runtime_text_with_params("maker.preview.status.draw_limit", &[("ms", &format!("{ms:.2}"))]))}
@@ -85,8 +137,19 @@ impl Adaptive {
         if ms>8.0 {
             self.low=0;self.reduced=true;
             let next=bounded_size(self.target,self.work,self.limit,scale*0.75);
-            if next==old || next.0<self.target.0.min(32) || next.1<self.target.1.min(32){return Err(runtime_text("maker.preview.status.minimum_workload"))}
-            self.size=next;
+            if self.dense_hilbert {
+                // At the resolution floor, keep presenting frames under the
+                // hard limit and pace submissions using the measured GPU time.
+                let floor=minimum_preview_size(self.target);
+                let clamped=(next.0.max(floor.0).min(self.hardware.0),
+                             next.1.max(floor.1).min(self.hardware.1));
+                if self.work.saturating_mul(clamped.0 as u64).saturating_mul(clamped.1 as u64)<=self.limit {
+                    self.size=clamped;
+                }
+            } else {
+                if next==old || next.0<self.target.0.min(32) || next.1<self.target.1.min(32){return Err(runtime_text("maker.preview.status.minimum_workload"))}
+                self.size=next;
+            }
         }else if ms < (if self.reduced {2.0} else {4.0}) {
             self.low=self.low.saturating_add(1);
             if self.low >= (if self.reduced {120} else {8}) {
@@ -104,26 +167,65 @@ impl Adaptive {
         Ok(())
     }
 }
-pub struct Preview { adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, fbo:u32, tex:u32, size:(i32,i32), fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool }
+#[derive(Default)]
+struct LiveFrame {
+    depth: u32,
+    fbo: u32,
+    texture: u32,
+    size: (i32, i32),
+}
+
+pub struct Preview { rasterized_geometry: bool, feedback: Option<crate::compile_shader::multipass::Runtime>, submitted_flock_rows:i32, flock_live: murmuration::Runtime, flock_candidate: murmuration::Runtime, adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool, recoverable_workload:bool }
 impl Preview {
-    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,fbo:0,tex:0,size:(0,0),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false})}}
+    pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{rasterized_geometry:false,feedback:None,submitted_flock_rows:0,flock_live:Default::default(),flock_candidate:Default::default(),adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false,recoverable_workload:false})}}
     fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32){
         // Exact render identity, independent of project-local revision counters and layout.
         let key=(identity(graph),w,h);
         if self.revision.as_ref()==Some(&key){return}
         self.revision=Some(key);
-        self.ready=false;self.admitted=false;
+        self.admitted=false;
         let result=(||->Result<(),String>{
             let limit=self.adaptive.as_ref().map_or(INITIAL_WORK,|a|a.limit);
             crate::maker_ui::rendering_admission_with_limit(graph,w,h,limit)?;
-            let source=crate::maker_compiler::fragment_source(graph)?;
-            if self.program==0 || self.source!=source {
+            let raster=raster_node(graph);
+            let mut gear_fragment = None;
+            let (source, raster_fragment) = match raster {
+                Some(node) if node.module_id == SPUR_GEARS => {
+                    // Both stages use the same planning and profile routines
+                    // as portable GLSL. The unused routines are optimized out.
+                    let helpers = &node.definition().helpers;
+                    let common = format!("#version 330 core\nuniform vec2 u_resolution;\n{helpers}\n");
+                    gear_fragment = Some(format!("{common}{}",
+                        include_str!("../assets/maker/runtime/spur_gear_preview/raster.frag")));
+                    (format!("{common}{}",
+                        include_str!("../assets/maker/runtime/spur_gear_preview/raster.vert")), None)
+                }
+                Some(node) if node.module_id == POLYTOPE_120 => {
+                    let helpers = polytope_raster_helpers(&node.definition().helpers)
+                        .ok_or_else(|| runtime_text("maker.preview.status.deferred"))?;
+                    (format!("#version 330 core\n{helpers}\n{}",
+                        include_str!("../assets/maker/runtime/polytope_120_preview/raster.vert")),
+                     Some(include_str!("../assets/maker/runtime/polytope_120_preview/raster.frag")))
+                }
+                Some(node) => (format!("#version 330 core\nuniform vec2 u_resolution;\n{}\n{}",
+                    node.definition().helpers,
+                    include_str!("../assets/maker/runtime/hilbert_preview/raster.vert")),
+                    Some(include_str!("../assets/maker/runtime/hilbert_preview/raster.frag"))),
+                None => (crate::maker_compiler::fragment_source(graph)?, None),
+            };
+            if self.program==0 || self.source!=source || self.rasterized_geometry!=raster.is_some() {
                 crate::maker::candidate_complexity_gate(&source)?;
                 crate::maker::record_activation("live","before-compile",graph,&source,w,h,t)?;
                 trace::snapshot_best_effort(graph,&source,w,h,t,self.adaptive.as_ref().map_or(0,|a|a.work));
                 trace::mark("live compile/link begin",true);
                 let started=Instant::now();
-                let program=link(VERT,&source)?;
+                let (program,feedback)=if let Some(fragment) = raster_fragment.or(gear_fragment.as_deref()) {
+                    (link(&source,fragment)?,None)
+                } else {
+                    build_preview_program(&source)?
+                };
+                self.rasterized_geometry=raster.is_some();
+                self.feedback = feedback;
                 trace::mark("live compile/link end",true);
                 unsafe{if self.program!=0{gl::DeleteProgram(self.program);}}
                 self.program=program;self.source=source;
@@ -133,7 +235,7 @@ impl Preview {
         })();
         match result{Ok(())=>{self.admitted=true;self.error=None;self.first_draw=true},Err(e)=>{
             if self.error.as_deref()!=Some(e.as_str()){crate::maker::operational_log(format_args!("[MAKER SAFETY] preview deferred: {e}"));}
-            self.error=Some(e)
+            self.ready=false;self.error=Some(e)
         }}
     }
     // Poll first, even after presentation stalls. Never infer GPU execution time
@@ -164,18 +266,43 @@ impl Preview {
             trace::mark("live query result begin",false);
             let mut ns=0u64;gl::GetQueryObjectui64v(self.query,gl::QUERY_RESULT,&mut ns);
             trace::mark("live query result returned",false);
-            gl::DeleteSync(self.fence);self.fence=std::ptr::null();self.ready=true;self.poll_started=None;
+            gl::DeleteSync(self.fence);self.fence=std::ptr::null();self.poll_started=None;
             let ms=ns as f64/1_000_000.0;
             trace::mark(&format!("live completion gpu_ms={ms:.3}"),self.first_pending);
-            if ms>250.0{self.suspend(&runtime_text_with_params("maker.preview.status.measured_draw_limit", &[("ms", &format!("{ms:.2}"))]));return}
-            if let Some(a)=self.adaptive.as_mut(){
-                if let Err(e)=a.observe(ms){self.suspend(&e);return}
+            if ms>250.0{self.suspend_for_workload(&runtime_text_with_params("maker.preview.status.measured_draw_limit", &[("ms", &format!("{ms:.2}"))]));return}
+            // Image resolution does not change the work of advancing flock state.
+            // Keep the hard draw/fence limits and reduce the state pass first.
+            let reduced_flock = ms > 8.0 && ms <= 33.333
+                && self.flock_live.reduce_live_work(self.submitted_flock_rows);
+            if !reduced_flock {
+                if let Some(a)=self.adaptive.as_mut(){
+                    if let Err(e)=a.observe(ms){self.suspend_for_workload(&e);return}
+                }
             }
+            if self.adaptive.as_ref().is_some_and(|a| a.dense_hilbert) && ms>8.0 {
+                let interval=Duration::from_secs_f64(ms*0.004).max(LIVE_FRAME_INTERVAL);
+                self.next_submission=Some(self.submitted+interval);
+            }
+            std::mem::swap(&mut self.draw_frame, &mut self.completed_frame);
+            self.ready = true;
             self.samples+=1;self.max_gpu_ms=self.max_gpu_ms.max(ms);
             if self.first_pending{crate::maker::operational_log(format_args!("[MAKER GPU] initial frame completed gpu_ms={ms:.3} observed_latency_ms={:.1}",self.submitted.elapsed().as_secs_f64()*1000.0));self.first_pending=false;}
             if self.stats_at.elapsed().as_secs()>=10{crate::maker::operational_log(format_args!("[MAKER GPU] completed_frames={} max_gpu_ms={:.3} interval_ms={:.1}",self.samples,self.max_gpu_ms,now.duration_since(self.stats_at).as_secs_f64()*1000.0));self.stats_at=now;self.samples=0;self.max_gpu_ms=0.0;}
         }
     }
+    fn present_completed_frame(&self, x: i32, y: i32, width: i32, height: i32) {
+        if !self.ready || !self.admitted {
+            return;
+        }
+        let frame = &self.completed_frame;
+        unsafe {
+            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, frame.fbo);
+            gl::BlitFramebuffer(0, 0, frame.size.0, frame.size.1, x, y,
+                                x + width, y + height, gl::COLOR_BUFFER_BIT, gl::LINEAR);
+            gl::BindFramebuffer(gl::READ_FRAMEBUFFER, 0);
+        }
+    }
+
     pub fn render(&mut self,w:i32,h:i32,scale:f32,rect:egui::Rect,t:f32,graph:&Graph){
         unsafe{
             gl::Viewport(0,0,w,h);gl::Disable(gl::SCISSOR_TEST);gl::Disable(gl::DEPTH_TEST);
@@ -189,21 +316,25 @@ impl Preview {
             let x=x.clamp(0,w);let y=y.clamp(0,h);
             let pw=pw.min(w-x);let ph=ph.min(h-y);
             if pw<=0 || ph<=0{return}
-            if self.suspended{return}
-            if !self.fence.is_null(){return}
-            // Adapt only after the previous draw completes and the deadline expires.
-
-            // Coalesce edits: only inspect/admit the latest graph when a draw
-            // is eligible. Neither graph activation nor framebuffer readiness
-            // may reset the submission deadline. Present the last completed
-            // image during the short cooldown without executing its shader.
-            if self.next_submission.is_some_and(|deadline|Instant::now()<deadline){
-                if self.ready && self.admitted && self.size.0>0 && self.size.1>0{
-                    gl::BindFramebuffer(gl::READ_FRAMEBUFFER,self.fbo);
-                    gl::BlitFramebuffer(0,0,self.size.0,self.size.1,x,y,x+pw,y+ph,gl::COLOR_BUFFER_BIT,gl::LINEAR);
-                    gl::BindFramebuffer(gl::READ_FRAMEBUFFER,0);
-                }
-                return
+            if self.suspended {
+                let can_retry = self.recoverable_workload && self.fence.is_null()
+                    && self.adaptive.as_ref().is_some_and(|previous| previous.key != identity(graph));
+                if !can_retry { return; }
+                self.suspended = false;
+                self.recoverable_workload = false;
+                self.admitted = false;
+                self.ready = false;
+                self.adaptive = None;
+                self.revision = None;
+                self.error = None;
+                self.flock_live = Default::default();
+                crate::maker::operational_log(format_args!("[MAKER SAFETY] preview resumed for a different graph"));
+            }
+            // A slow draw or its cooldown must not present a cleared preview.
+            // The completed texture remains separate from the in-flight draw.
+            if !self.fence.is_null() || self.next_submission.is_some_and(|deadline| Instant::now() < deadline) {
+                self.present_completed_frame(x, y, pw, ph);
+                return;
             }
             let key=identity(graph);
             if let Some(a)=self.adaptive.as_mut().filter(|a|a.key==key && a.target!=(pw,ph)) {
@@ -214,7 +345,7 @@ impl Preview {
                 let was_full=a.size==a.hardware;
                 a.target=(pw,ph);
                 a.hardware=hardware_size(a.target);
-                let next=if native_preview_enabled() && !a.reduced && was_full { a.hardware } else { bounded_size(a.target,a.work,budget,1.0) };
+                let next=if a.limit==u64::MAX && !a.reduced && was_full { a.hardware } else { bounded_size(a.target,a.work,budget,1.0) };
                 a.size=(next.0.min(a.hardware.0),next.1.min(a.hardware.1));
                 a.low=0;a.reported_limit=false;
             }
@@ -222,13 +353,33 @@ impl Preview {
                 self.admitted=false;self.ready=false;self.revision=None;self.adaptive=None;
                 let (work,mut limit)=match crate::maker_ui::adaptive_preview_work(graph){Ok(v)=>v,Err(e)=>{self.error=Some(e);return}};
                 let hardware=hardware_size((pw,ph));
-                if native_preview_enabled(){limit=u64::MAX;}
-                let initial=if native_preview_enabled(){hardware}else{bounded_size((pw,ph),work,INITIAL_WORK,1.0)};
+                let budgeted_hilbert=raster_node(graph).is_none() && dense_hilbert(graph);
+                let native=native_preview_enabled();
+                if budgeted_hilbert {
+                    limit=limit.min(INITIAL_WORK);
+                } else if native {
+                    limit=u64::MAX;
+                }
+                let initial=if budgeted_hilbert {
+                    // Preserve the existing 32-pixel minimum on narrow preview
+                    // panes when it still fits the bounded adaptive ceiling.
+                    let floor=minimum_preview_size((pw,ph));
+                    let min_pixels=floor.0 as u64*floor.1 as u64;
+                    let initial_limit=HILBERT_INITIAL_WORK.max(work.saturating_mul(min_pixels)).min(limit);
+                    let initial=bounded_size((pw,ph),work,initial_limit,1.0);
+                    if work.saturating_mul(min_pixels)<=limit {
+                        (initial.0.max(floor.0),initial.1.max(floor.1))
+                    } else { initial }
+                } else if native {
+                    hardware
+                } else {
+                    bounded_size((pw,ph),work,INITIAL_WORK,1.0)
+                };
                 let size=(initial.0.min(hardware.0),initial.1.min(hardware.1));
                 if size.0<pw.min(32) || size.1<ph.min(32){self.error=Some(runtime_text("maker.preview.status.deferred"));return}
-                if let Err(e)=crate::maker_ui::rendering_admission_with_limit(graph,size.0,size.1,if native_preview_enabled(){limit}else{INITIAL_WORK}){self.error=Some(e);return}
+                if let Err(e)=crate::maker_ui::rendering_admission_with_limit(graph,size.0,size.1,if native || budgeted_hilbert {limit} else {INITIAL_WORK}){self.error=Some(e);return}
                 crate::maker::operational_log(format_args!("[MAKER ADAPTIVE] initial={}x{} target={}x{} work_per_pixel={work} limit={limit}",size.0,size.1,pw,ph));
-                self.adaptive=Some(Adaptive{key,target:(pw,ph),hardware,work,limit,size,low:0,reduced:false,reported_limit:false});
+                self.adaptive=Some(Adaptive{key,target:(pw,ph),hardware,work,limit,size,low:0,reduced:false,reported_limit:false,dense_hilbert:budgeted_hilbert});
             }
             let (rw,rh)=self.adaptive.as_ref().unwrap().size;
             self.update(graph,rw,rh,t);
@@ -236,25 +387,39 @@ impl Preview {
             if self.first_draw {
                 trace::snapshot_best_effort(graph,&self.source,rw,rh,t,self.adaptive.as_ref().map_or(0,|a|a.work));
             }
-            if self.size!=(rw,rh){
+            self.present_completed_frame(x, y, pw, ph);
+            let raster=raster_node(graph);
+            if self.draw_frame.size != (rw, rh) || (self.draw_frame.depth != 0)!=raster.is_some() {
                 trace::mark(&format!("live framebuffer begin {rw}x{rh}"),true);
-                self.ready=false;
-                if self.fbo==0{gl::GenFramebuffers(1,&mut self.fbo);gl::GenTextures(1,&mut self.tex);}
-                gl::BindTexture(gl::TEXTURE_2D,self.tex);
+                let frame = &mut self.draw_frame;
+                if frame.fbo == 0 {
+                    gl::GenFramebuffers(1, &mut frame.fbo);
+                    gl::GenTextures(1, &mut frame.texture);
+                }
+                gl::BindTexture(gl::TEXTURE_2D, frame.texture);
                 gl::TexParameteri(gl::TEXTURE_2D,gl::TEXTURE_MIN_FILTER,gl::LINEAR as i32);
                 gl::TexParameteri(gl::TEXTURE_2D,gl::TEXTURE_MAG_FILTER,gl::LINEAR as i32);
                 gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,rw,rh,0,gl::RGBA,gl::UNSIGNED_BYTE,std::ptr::null());
-                gl::BindFramebuffer(gl::FRAMEBUFFER,self.fbo);
-                gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,self.tex,0);
-                let ok=gl::CheckFramebufferStatus(gl::FRAMEBUFFER)==gl::FRAMEBUFFER_COMPLETE;
+                gl::BindFramebuffer(gl::FRAMEBUFFER, frame.fbo);
+                gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,frame.texture,0);
+                if raster.is_some() {
+                    if frame.depth==0 { gl::GenRenderbuffers(1,&mut frame.depth); }
+                    gl::BindRenderbuffer(gl::RENDERBUFFER,frame.depth);
+                    gl::RenderbufferStorage(gl::RENDERBUFFER,gl::DEPTH_COMPONENT24,rw,rh);
+                    gl::FramebufferRenderbuffer(gl::FRAMEBUFFER,gl::DEPTH_ATTACHMENT,gl::RENDERBUFFER,frame.depth);
+                    gl::BindRenderbuffer(gl::RENDERBUFFER,0);
+                } else if frame.depth!=0 {
+                    gl::FramebufferRenderbuffer(gl::FRAMEBUFFER,gl::DEPTH_ATTACHMENT,gl::RENDERBUFFER,0);
+                    gl::DeleteRenderbuffers(1,&frame.depth);
+                    frame.depth=0;
+                }
+                let ok = frame.fbo != 0 && frame.texture != 0
+                    && (raster.is_none() || frame.depth!=0)
+                    && gl::CheckFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
                 gl::BindFramebuffer(gl::FRAMEBUFFER,0);gl::BindTexture(gl::TEXTURE_2D,0);
                 if !ok{self.suspend(&runtime_text("maker.preview.status.framebuffer"));return}
-                self.size=(rw,rh);trace::mark("live framebuffer end",true);
-            }
-            if self.ready{
-                gl::BindFramebuffer(gl::READ_FRAMEBUFFER,self.fbo);
-                gl::BlitFramebuffer(0,0,rw,rh,x,y,x+pw,y+ph,gl::COLOR_BUFFER_BIT,gl::LINEAR);
-                gl::BindFramebuffer(gl::READ_FRAMEBUFFER,0);
+                frame.size = (rw, rh);
+                trace::mark("live framebuffer end",true);
             }
             if self.query==0{
                 if !gl::GenQueries::is_loaded() || !gl::BeginQuery::is_loaded() || !gl::EndQuery::is_loaded() || !gl::GetQueryObjectiv::is_loaded() || !gl::GetQueryObjectui64v::is_loaded() || !gl::DeleteQueries::is_loaded(){self.suspend(&runtime_text("maker.preview.status.timers_unavailable"));return}
@@ -265,7 +430,19 @@ impl Preview {
                 if let Err(e)=crate::maker::record_activation("live","before-first-draw",graph,&self.source,rw,rh,t){self.suspend(&e);return}
                 self.first_draw=false;self.first_pending=true;
             }
-            gl::BindFramebuffer(gl::FRAMEBUFFER,self.fbo);
+            gl::BeginQuery(gl::TIME_ELAPSED,self.query);
+            let masks = match self.flock_live.prepare(graph, self.vao, (rw, rh), t, false) {
+                Ok(masks) => masks,
+                Err(error) => {
+                    gl::EndQuery(gl::TIME_ELAPSED);
+                    self.admitted = false;
+                    self.ready = false;
+                    self.error = Some(error);
+                    return;
+                }
+            };
+            self.submitted_flock_rows = masks.1;
+            gl::BindFramebuffer(gl::FRAMEBUFFER,self.draw_frame.fbo);
             gl::Viewport(0,0,rw,rh);
             gl::UseProgram(self.program);
             uniform_1f(self.program,"u_time",t);uniform_2f(self.program,"u_resolution",rw as f32,rh as f32);
@@ -292,8 +469,18 @@ impl Preview {
             self.submitted=Instant::now();
             self.next_submission=Some(self.submitted+LIVE_FRAME_INTERVAL);
             self.last_poll=self.submitted;self.poll_started=None;
-            gl::BeginQuery(gl::TIME_ELAPSED,self.query);
-            gl::BindVertexArray(self.vao);gl::DrawArrays(gl::TRIANGLES,0,3);
+            gl::BindVertexArray(self.vao);
+            if let Some(node)=raster {
+                draw_raster_geometry(self.program,node,t);
+            } else if let Some(feedback) = self.feedback.as_mut() {
+                if let Err(error) = feedback.draw(self.program, (rw, rh), t) {
+                    gl::EndQuery(gl::TIME_ELAPSED);
+                    self.suspend(&error);
+                    return;
+                }
+            } else {
+                masks.render(self.program, || gl::DrawArrays(gl::TRIANGLES,0,3));
+            }
             trace::mark("live draw returned",false);
             gl::EndQuery(gl::TIME_ELAPSED);
             trace::mark("live fence/flush begin",false);
@@ -305,17 +492,30 @@ impl Preview {
     }
     pub fn resolution_warning(&self)->Option<String>{
         let a=self.adaptive.as_ref()?;
-        if self.suspended || !self.admitted || self.size.0<=0 || self.size.1<=0 || self.size==a.target{return None}
-        let reason=if self.size==a.hardware && a.hardware!=a.target {runtime_text("maker.preview.status.hardware_limit")}else if a.reduced {runtime_text("maker.preview.status.performance")}else if !native_preview_enabled(){runtime_text("maker.preview.status.work_budget")}else{runtime_text("maker.preview.status.recovery")};
+        if self.suspended || !self.admitted || self.completed_frame.size.0<=0 || self.completed_frame.size.1<=0 || self.completed_frame.size==a.target{return None}
+        let reason=if self.completed_frame.size==a.hardware && a.hardware!=a.target {runtime_text("maker.preview.status.hardware_limit")}else if a.reduced {runtime_text("maker.preview.status.performance")}else if a.limit!=u64::MAX {runtime_text("maker.preview.status.work_budget")}else{runtime_text("maker.preview.status.recovery")};
         Some(runtime_text_with_params("maker.preview.status.resolution", &[
-            ("width", &self.size.0.to_string()),
-            ("height", &self.size.1.to_string()),
+            ("width", &self.completed_frame.size.0.to_string()),
+            ("height", &self.completed_frame.size.1.to_string()),
             ("target_width", &a.target.0.to_string()),
             ("target_height", &a.target.1.to_string()),
             ("reason", &reason),
         ]))
     }
+    fn suspend_for_workload(&mut self, reason: &str) {
+        // This is called only after the fence and timing query have completed.
+        self.suspend(reason);
+        if self.fence.is_null() && self.adaptive.is_some() {
+            self.recoverable_workload = true;
+            self.error = Some(runtime_text_with_params(
+                "maker.preview.status.workload_suspended",
+                &[("reason", reason)],
+            ));
+        }
+    }
+
     fn suspend(&mut self,reason:&str){
+        self.recoverable_workload = false;
         trace::mark(&format!("live suspended: {reason}"),true);
         self.suspended=true;self.error=Some(runtime_text_with_params("maker.preview.status.suspended", &[("reason", reason)]));
         crate::maker::operational_log(format_args!("[MAKER SAFETY] {reason}; live preview suspended"));
@@ -391,9 +591,13 @@ impl Preview {
         let glsl_ms=0.0;
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin compile size={}x{} t={time:.1} glsl_ms={glsl_ms:.1} bytes={}",w,h,frag.len()));
         let compile_started=Instant::now();
-        let program=link(VERT,&frag)?;
+        let (program, mut feedback) = build_preview_program(frag)?;
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} compile finished ms={:.1}",compile_started.elapsed().as_secs_f64()*1000.0));
         if let Err(e)=crate::maker::record_activation("worker","before-draw",graph,frag,w,h,time){unsafe{gl::DeleteProgram(program)};return Err(e)}
+        let masks = match self.flock_candidate.prepare(graph, self.vao, (w, h), time, true) {
+            Ok(masks) => masks,
+            Err(error) => { unsafe { gl::DeleteProgram(program); } return Err(error); }
+        };
         unsafe {
             let mut fbo=0;let mut tex=0;
             gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
@@ -414,6 +618,7 @@ impl Preview {
             gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
             let complete=gl::CheckFramebufferStatus(gl::FRAMEBUFFER)==gl::FRAMEBUFFER_COMPLETE;
             let mut pixels=vec![0u8;(W*H*4) as usize];
+            let mut draw_result = Ok(());
             if complete {
                 gl::Viewport(0,0,W,H);gl::Disable(gl::SCISSOR_TEST);gl::Disable(gl::DEPTH_TEST);
                 gl::ClearColor(0.0,0.0,0.0,1.0);gl::Clear(gl::COLOR_BUFFER_BIT);
@@ -430,7 +635,18 @@ impl Preview {
                     }
                 }}
                 trace::mark(&format!("worker draw begin {W}x{H}"),true);
-                gl::BindVertexArray(self.vao);gl::DrawArrays(gl::TRIANGLES,0,3);
+                gl::BindVertexArray(self.vao);
+                if let Some(feedback) = feedback.as_mut() {
+                    // Every candidate starts at frame zero and receives the same bounded warm-up.
+                    draw_result = (|| {
+                        for frame in 0..11 {
+                            feedback.advance_feedback((W, H), time + frame as f32 / 30.0)?;
+                        }
+                        feedback.draw(program, (W, H), time + 11.0 / 30.0)
+                    })();
+                } else {
+                    masks.render(program, || gl::DrawArrays(gl::TRIANGLES,0,3));
+                }
                 trace::mark("worker draw returned; readback begin",true);
                 crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin readpixels size={}x{}",W,H));
                 let read_started=Instant::now();
@@ -445,6 +661,7 @@ impl Preview {
             if previous_scissor{gl::Enable(gl::SCISSOR_TEST)}else{gl::Disable(gl::SCISSOR_TEST)}
             if previous_depth{gl::Enable(gl::DEPTH_TEST)}else{gl::Disable(gl::DEPTH_TEST)}
             gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteProgram(program);
+            draw_result?;
             if !complete{return Err(CANDIDATE_FRAMEBUFFER.into())}
             // Reject only essentially uniform output. Preserve dark starfields and
             // predominantly bright compositions with sparse visible structure.
@@ -534,12 +751,142 @@ impl Preview {
         lines.push(CandidateAnalysisLine::new("maker.analysis.next_steps", &[]));
         lines
     }
-    pub fn destroy(&mut self){unsafe{if self.query!=0{gl::DeleteQueries(1,&self.query);}if !self.fence.is_null(){gl::DeleteSync(self.fence);}gl::DeleteFramebuffers(1,&self.fbo);gl::DeleteTextures(1,&self.tex);gl::DeleteVertexArrays(1,&self.vao);if self.program!=0{gl::DeleteProgram(self.program)}}}
+    pub fn destroy(&mut self) {
+        self.flock_live = Default::default();
+        self.flock_candidate = Default::default();
+        self.feedback = None;
+        unsafe {
+            if self.query != 0 { gl::DeleteQueries(1, &self.query); }
+            if !self.fence.is_null() { gl::DeleteSync(self.fence); }
+            for frame in [&self.draw_frame, &self.completed_frame] {
+                gl::DeleteFramebuffers(1, &frame.fbo);
+                gl::DeleteTextures(1, &frame.texture);
+                if frame.depth!=0 { gl::DeleteRenderbuffers(1,&frame.depth); }
+            }
+            gl::DeleteVertexArrays(1, &self.vao);
+            if self.program != 0 { gl::DeleteProgram(self.program); }
+        }
+    }
 }
+fn draw_raster_geometry(program: u32, node: &crate::maker_graph::Node, time: f32) {
+    if node.module_id == SPUR_GEARS {
+        draw_spur_gears(program, node);
+        return;
+    }
+    let number=|key: &str, default: f32, lower: f32, upper: f32| {
+        node.parameters.get(key).and_then(|value| value.as_f64())
+            .map(|value| value as f32).filter(|value| value.is_finite())
+            .unwrap_or(default).clamp(lower,upper)
+    };
+    let color=|key: &str, default: [f32;3]| -> [f32;3] {
+        std::array::from_fn(|i| node.parameters.get(key).and_then(|value| value.get(i))
+            .and_then(|value| value.as_f64()).map(|value| value as f32)
+            .filter(|value| value.is_finite()).unwrap_or(default[i]).clamp(0.0,1.0))
+    };
+    let (instances, background) = if node.module_id == POLYTOPE_120 {
+        let configuration = number("configuration",0.0,0.0,9.0).round() as usize;
+        let instances = [1200,720,720,720,1200,1200,720,720,720,1200][configuration];
+        uniform_1f(program,"u_configuration",configuration as f32);
+        uniform_1f(program,"u_size",number("size",0.44,0.05,1.2));
+        uniform_1f(program,"u_thickness",number("thickness",0.0035,0.001,0.025));
+        uniform_1f(program,"u_spin",number("spin",0.09,-0.5,0.5));
+        uniform_1f(program,"u_yaw",number("yaw",28.0,-180.0,180.0));
+        uniform_1f(program,"u_tilt",number("tilt",17.0,-85.0,85.0));
+        uniform_3f(program,"u_near_color",color("near_color",[0.2,0.85,1.0]));
+        uniform_3f(program,"u_far_color",color("far_color",[0.65,0.15,0.55]));
+        (instances,color("background",[0.01,0.01,0.01]))
+    } else {
+        let order=number("order",2.0,1.0,4.0).round() as u32;
+        uniform_1f(program,"u_order",order as f32);
+        uniform_1f(program,"u_form",number("form",0.0,0.0,5.0));
+        uniform_1f(program,"u_interval",number("interval",4.0,1.0,45.0));
+        uniform_1f(program,"u_spin",number("spin",9.0,-90.0,90.0));
+        uniform_1f(program,"u_pitch",number("pitch",20.0,-85.0,85.0));
+        uniform_1f(program,"u_scale",number("scale",0.75,0.2,1.2));
+        uniform_1f(program,"u_thickness",number("thickness",0.016,0.003,0.045));
+        uniform_3f(program,"u_a",color("a",[0.05,0.68,0.84]));
+        uniform_3f(program,"u_b",color("b",[0.95,0.29,0.5]));
+        ((1i32<<(3*order))-1,color("background",[0.013,0.018,0.043]))
+    };
+    uniform_1f(program,"u_time",time);
+    uniform_3f(program,"u_background",background);
+    unsafe {
+        let mut depth_func=0;
+        let mut depth_mask=0;
+        gl::GetIntegerv(gl::DEPTH_FUNC,&mut depth_func);
+        gl::GetBooleanv(gl::DEPTH_WRITEMASK,&mut depth_mask);
+        let blend_enabled=gl::IsEnabled(gl::BLEND)==gl::TRUE;
+        gl::Disable(gl::BLEND);
+        gl::Enable(gl::DEPTH_TEST);
+        gl::DepthFunc(gl::LESS);
+        gl::DepthMask(gl::TRUE);
+        gl::ClearColor(background[0],background[1],background[2],1.0);
+        gl::ClearDepth(1.0);
+        gl::Clear(gl::COLOR_BUFFER_BIT | gl::DEPTH_BUFFER_BIT);
+        gl::DrawArraysInstanced(gl::TRIANGLE_STRIP,0,4,instances);
+        gl::Disable(gl::DEPTH_TEST);
+        gl::DepthFunc(depth_func as u32);
+        gl::DepthMask(depth_mask);
+        if blend_enabled { gl::Enable(gl::BLEND); }
+    }
+}
+
+fn draw_spur_gears(program: u32, node: &crate::maker_graph::Node) {
+    let mut count = 4;
+    let mut background = [0.015, 0.019, 0.026];
+    for parameter in &node.definition().parameters {
+        let value = node.parameters.get(&parameter.id).unwrap_or(&parameter.default);
+        if parameter.id == "background" {
+            for (index, channel) in background.iter_mut().enumerate() {
+                if let Some(v) = value.get(index).and_then(|v| v.as_f64()) {
+                    *channel = v.clamp(0.0, 1.0) as f32;
+                }
+            }
+        } else {
+            let v = value.as_f64().or_else(|| parameter.default.as_f64()).unwrap_or(0.0)
+                .clamp(f64::from(parameter.min), f64::from(parameter.max)) as f32;
+            uniform_1f(program, &format!("u_gear_{}", parameter.id), v);
+            if parameter.id == "count" {
+                count = v.round().clamp(2.0, 16.0) as i32;
+            }
+        }
+    }
+    unsafe {
+        let depth = gl::IsEnabled(gl::DEPTH_TEST) == gl::TRUE;
+        let blend = gl::IsEnabled(gl::BLEND) == gl::TRUE;
+        let mut state = [0; 6];
+        for (value, key) in state.iter_mut().zip([
+            gl::BLEND_SRC_RGB, gl::BLEND_DST_RGB, gl::BLEND_SRC_ALPHA,
+            gl::BLEND_DST_ALPHA, gl::BLEND_EQUATION_RGB, gl::BLEND_EQUATION_ALPHA,
+        ]) {
+            gl::GetIntegerv(key, value);
+        }
+        gl::Disable(gl::DEPTH_TEST);
+        gl::Enable(gl::BLEND);
+        gl::BlendEquationSeparate(gl::FUNC_ADD, gl::FUNC_ADD);
+        gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+        gl::ClearColor(background[0], background[1], background[2], 1.0);
+        gl::Clear(gl::COLOR_BUFFER_BIT);
+        gl::DrawArraysInstanced(gl::TRIANGLE_STRIP, 0, 4, count);
+        gl::BlendFuncSeparate(state[0] as u32, state[1] as u32, state[2] as u32, state[3] as u32);
+        gl::BlendEquationSeparate(state[4] as u32, state[5] as u32);
+        if !blend { gl::Disable(gl::BLEND); }
+        if depth { gl::Enable(gl::DEPTH_TEST); }
+    }
+}
+
 unsafe fn location(p:u32,n:&str)->i32{unsafe{gl::GetUniformLocation(p,CString::new(n).unwrap().as_ptr())}}
 fn uniform_1f(p:u32,n:&str,x:f32){unsafe{gl::Uniform1f(location(p,n),x)}}
 fn uniform_2f(p:u32,n:&str,x:f32,y:f32){unsafe{gl::Uniform2f(location(p,n),x,y)}}
 fn uniform_3f(p:u32,n:&str,v:[f32;3]){unsafe{gl::Uniform3f(location(p,n),v[0],v[1],v[2])}}
+fn build_preview_program(source: &str) -> Result<(u32, Option<crate::compile_shader::multipass::Runtime>), String> {
+    if crate::compile_shader::multipass::has_marker(source) {
+        crate::compile_shader::multipass::build(VERT, source)
+    } else {
+        link(VERT, source).map(|program| (program, None))
+    }
+}
+
 fn link(vertex:&str,fragment:&str)->Result<u32,String>{unsafe{
     let vs=compile(gl::VERTEX_SHADER,vertex)?;
     let fs=match compile(gl::FRAGMENT_SHADER,fragment){Ok(s)=>s,Err(e)=>{gl::DeleteShader(vs);return Err(e)}};

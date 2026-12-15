@@ -49,8 +49,6 @@ macro_rules! localized_edit {
     }};
 }
 
-// Window foundation.  The editor dock and canvas viewport will be separated
-// in the next layout checkpoint; do not scale the existing UI to fit the window.
 // Owns the SDL window and its GL context across the transition from the
 // policy-list Control Center to the shader editor. The compositor sees one
 // unchanged native window ID throughout the transition.
@@ -61,9 +59,26 @@ struct ControlCenterSession {
     gl_context: sdl2::video::GLContext,
 }
 
-const CONTROL_CENTER_INITIAL_WIDTH: u32 = 1440;
-const CONTROL_CENTER_INITIAL_HEIGHT: u32 = 720;
-pub(crate) const CONTROL_CENTER_DOCK_WIDTH: u32 = 800;
+const CONTROL_CENTER_INITIAL_WIDTH: u32 = 900;
+pub(crate) const CONTROL_CENTER_DOCK_HEIGHT: u32 = 692;
+const CONTROL_CENTER_INITIAL_PREVIEW_HEIGHT: u32 = 240;
+const CONTROL_CENTER_MIN_PREVIEW_HEIGHT: f32 = 140.0;
+
+pub(crate) fn clamp_control_center_dock_height(requested: f32, available: f32) -> f32 {
+    let maximum = (available - CONTROL_CENTER_MIN_PREVIEW_HEIGHT).max(0.0);
+    requested.clamp(220.0_f32.min(maximum), maximum)
+}
+
+pub(crate) fn control_center_preview_size(
+    window: &sdl2::video::Window,
+    dock_height_points: f32,
+) -> (u32, u32) {
+    let (width, height) = window.drawable_size();
+    let scale = (width as f32 / window.size().0.max(1) as f32).max(1.0);
+    let dock_height = clamp_control_center_dock_height(dock_height_points, height as f32 / scale);
+    let dock_pixels = (dock_height * scale).round() as u32;
+    (width.max(1), height.saturating_sub(dock_pixels).max(1))
+}
 
 const FPS_AVERAGE_WINDOW: Duration =
 Duration::from_secs(5);
@@ -730,6 +745,9 @@ struct ActivePreviewShader {
     program:
     u32,
 
+    multipass: Option<crate::compile_shader::multipass::Runtime>,
+    multipass_error: Option<String>,
+
     channel_usage:
     crate::preprocess_shader::ShaderChannelUsage,
 
@@ -996,19 +1014,25 @@ impl Drop for ControlCenterStatusGuard {
     }
 }
 
-// Tray presentation has already been paused by the resident coordinator.
-// Do not acquire another pause transaction from inside Control Center.
 /// Open the Control Center directly in policy-management mode during normal
 /// startup, after shader reconciliation has found at least one policyless shader.
 pub fn run_startup_assignment_session(
     audio_bands: Option<crate::audio_backend::SharedAudioBands>,
 ) -> Result<(), String> {
-    run_empty_session_impl_with_assignments(audio_bands, true, true)
+    run_empty_session_impl(audio_bands, true)
 }
 
 pub fn run_empty_session_prepaused(
     audio_bands: Option<crate::audio_backend::SharedAudioBands>,
 ) -> Result<(), String> {
+    // The resident process may have started before new shaders were added.
+    // Standalone Effects Manager already reconciles in main before launching.
+    let refresh = crate::open_database::open()
+        .and_then(|mut connection| crate::reconcile_shaders::reconcile(&mut connection));
+    if let Err(error) = refresh {
+        log_warning(&format!("[POLICIES] Unable to refresh shaders before Effects Manager: {error}"));
+    }
+    // The tray coordinator already paused presentation.
     run_empty_session_impl(audio_bands, false)
 }
 
@@ -1021,14 +1045,6 @@ fn run_empty_session(
 fn run_empty_session_impl(
     audio_bands: Option<crate::audio_backend::SharedAudioBands>,
     acquire_presentation_pause: bool,
-) -> Result<(), String> {
-    run_empty_session_impl_with_assignments(audio_bands, acquire_presentation_pause, false)
-}
-
-fn run_empty_session_impl_with_assignments(
-    audio_bands: Option<crate::audio_backend::SharedAudioBands>,
-    acquire_presentation_pause: bool,
-    show_startup_assignments: bool,
 ) -> Result<(), String> {
     let _renderer_status_guard = ControlCenterStatusGuard::begin();
 
@@ -1109,7 +1125,7 @@ fn run_empty_session_impl_with_assignments(
     .window(
         &localized_edit!("edit.control_center"),
         CONTROL_CENTER_INITIAL_WIDTH,
-        CONTROL_CENTER_INITIAL_HEIGHT,
+        CONTROL_CENTER_DOCK_HEIGHT,
     )
     .position_centered()
     .resizable()
@@ -1127,7 +1143,7 @@ fn run_empty_session_impl_with_assignments(
     )?;
 
 
-    let _ = window.set_minimum_size(1100, 700);
+    let _ = window.set_minimum_size(800, 540);
 
     let gl_context =
     window
@@ -1173,10 +1189,14 @@ fn run_empty_session_impl_with_assignments(
         &policy_display_rows,
     );
 
-    if show_startup_assignments {
-        let rows = crate::assign_shader_policies::load_managed_assignments()?;
-        if rows.iter().any(|row| row.has_no_policies) {
+    match crate::assign_shader_policies::load_managed_assignments() {
+        Ok(rows) if rows.iter().any(|row| row.has_no_policies) => {
             edit_window.begin_manage_assignments(rows);
+        }
+        Ok(_) => {}
+        Err(error) => {
+            log_warning(&format!("[POLICIES] Unable to inspect startup assignments: {error}"));
+            edit_window.set_status_message(localized_edit!("editor.status.assignments_load", error));
         }
     }
 
@@ -1291,6 +1311,7 @@ fn run_empty_session_impl_with_assignments(
                 let editor_output =
                 edit_window.display(
                     &window,
+                    false,
                     crate::define_constants::DEFAULT_RENDER_FPS,
                     crate::define_constants::SCREENSAVER_SPEED_DEFAULT,
                     0.0,
@@ -3008,9 +3029,18 @@ fn run_paths(
 
 
             let ControlCenterSession { sdl, video, mut window, gl_context } =
-                if let Some(session) = existing_session {
-                    // The existing SDL window remains mapped and tiled. Never
-                    // raise or reposition it when opening a shader.
+                if let Some(mut session) = existing_session {
+                    // Add preview space when the controls-only window is still at
+                    // its initial size. Keep the same window and its position.
+                    if session.window.size() == (CONTROL_CENTER_INITIAL_WIDTH, CONTROL_CENTER_DOCK_HEIGHT)
+                        && !session.window.is_maximized()
+                        && session.window.fullscreen_state() == sdl2::video::FullscreenType::Off
+                    {
+                        let _ = session.window.set_size(
+                            CONTROL_CENTER_INITIAL_WIDTH,
+                            CONTROL_CENTER_DOCK_HEIGHT + CONTROL_CENTER_INITIAL_PREVIEW_HEIGHT,
+                        );
+                    }
                     session
                 } else {
             let sdl =
@@ -3063,7 +3093,7 @@ fn run_paths(
             .window(
                 &localized_edit!("edit.control_center"),
                 CONTROL_CENTER_INITIAL_WIDTH,
-                CONTROL_CENTER_INITIAL_HEIGHT,
+                CONTROL_CENTER_DOCK_HEIGHT + CONTROL_CENTER_INITIAL_PREVIEW_HEIGHT,
             )
             .position_centered()
             .resizable()
@@ -3083,8 +3113,7 @@ fn run_paths(
 
             // Match the normal Edit entry point. A fixed-height maximum can
             // cause tiling compositors to classify this window as floating.
-            // The full-height egui dock follows the actual client height.
-            let _ = window.set_minimum_size(1100, 700);
+            let _ = window.set_minimum_size(800, 540);
 
             let gl_context =
             window
@@ -3208,17 +3237,7 @@ fn run_paths(
             }
 
 
-            let (
-                width,
-                 height,
-            ) =
-            window.drawable_size();
-
-            let dock_pixels = ((CONTROL_CENTER_DOCK_WIDTH as f64)
-
-                * (width as f64 / window.size().0.max(1) as f64)).round() as u32;
-
-            let width = width.saturating_sub(dock_pixels).max(1);
+            let (width, height) = control_center_preview_size(&window, edit_window.dock_height());
 
 
             let (
@@ -3506,6 +3525,7 @@ fn run_paths(
                             let editor_output =
                             edit_window.display(
                                 &window,
+                                true,
                                 configured_fps,
                                 animation_speed,
                                 starting_offset_seconds,
@@ -4218,17 +4238,7 @@ process_export_destination_browse_request(
                             Instant::now();
 
 
-                            let (
-                                width,
-                                 height,
-                            ) =
-                            window.drawable_size();
-
-                            let dock_pixels = ((CONTROL_CENTER_DOCK_WIDTH as f64)
-
-                                * (width as f64 / window.size().0.max(1) as f64)).round() as u32;
-
-                            let width = width.saturating_sub(dock_pixels).max(1);
+                            let (width, height) = control_center_preview_size(&window, edit_window.dock_height());
 
 
                             let elapsed =
@@ -4445,11 +4455,24 @@ process_export_destination_browse_request(
                                     );
 
 
-                                    gl::DrawArrays(
-                                        gl::TRIANGLES,
-                                        0,
-                                        3,
-                                    );
+                                    if let Some(runtime) = active.multipass.as_mut() {
+                                        match runtime.draw_with_speed(
+                                            active.program,
+                                            (scene_width as i32, scene_height as i32),
+                                            elapsed,
+                                            if starting_offset_scrubbing { 0.0 } else { animation_speed },
+                                        ) {
+                                            Ok(()) => active.multipass_error = None,
+                                            Err(error) => {
+                                                if active.multipass_error.as_ref() != Some(&error) {
+                                                    log_warning(&format!("[EDIT_SHADER] Multipass preview failed: {error}"));
+                                                    active.multipass_error = Some(error);
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        gl::DrawArrays(gl::TRIANGLES, 0, 3);
+                                    }
                                 }
 
 
@@ -4467,13 +4490,7 @@ process_export_destination_browse_request(
 
 
                                 postprocess
-                                .present_scene_in_viewport(
-                                    bloom_diagnostic,
-                                    ((CONTROL_CENTER_DOCK_WIDTH as f32)
-                                        * (window.drawable_size().0 as f32 / window.size().0.max(1) as f32))
-                                        .round() as i32,
-                                    0,
-                                );
+                                .present_scene_in_viewport(bloom_diagnostic, 0, 0);
 
 
 
@@ -4717,6 +4734,7 @@ process_export_destination_browse_request(
                                         let editor_output =
                                         edit_window.display(
                                             &window,
+                                            true,
                                             configured_fps,
                                             animation_speed,
                                             starting_offset_seconds,
@@ -9717,7 +9735,8 @@ fn load_database_policy_display_rows(
         p.policy_target,
         strftime('%m/%d/%Y %H:%M:%S', s.shader_added_at, 'localtime'),
              strftime('%m/%d/%Y %H:%M:%S', p.policy_created_at, 'localtime'),
-             strftime('%m/%d/%Y %H:%M:%S', p.policy_modified_at, 'localtime')
+             strftime('%m/%d/%Y %H:%M:%S', p.policy_modified_at, 'localtime'),
+             s.shader_id, s.source_hash
     FROM shader_policies AS p
     JOIN shaders AS s
     ON s.shader_id = p.shader_id
@@ -9756,6 +9775,8 @@ fn load_database_policy_display_rows(
                  row.get::<_, String>(9)?,
                  row.get::<_, String>(10)?,
                  row.get::<_, String>(11)?,
+                 row.get::<_, i64>(12)?,
+                 row.get::<_, Option<String>>(13)?,
                 )
             )
         },
@@ -9791,6 +9812,8 @@ fn load_database_policy_display_rows(
              shader_added_local,
              policy_created_local,
              policy_modified_local,
+             shader_id,
+             source_hash,
         ) =
         query_row.map_err(
             |error| {
@@ -9848,6 +9871,8 @@ fn load_database_policy_display_rows(
         display_rows.push(
             crate::editor_layout::PolicyDisplayRow {
                 policy_id,
+                shader_id,
+                source_hash,
 
                 policy_key:
                 policy_name,
@@ -10470,8 +10495,8 @@ String,
     };
 
 
-    let program =
-    crate::compile_shader::build_program(
+    let (program, multipass) =
+    crate::compile_shader::multipass::build(
         crate::define_constants::VERTEX_SHADER,
         &source,
     )?;
@@ -10609,6 +10634,8 @@ String,
                 path.to_path_buf(),
            shader_name,
            program,
+           multipass,
+           multipass_error: None,
            channel_usage,
            shader_inputs,
            texture_manager,
@@ -10720,6 +10747,7 @@ fn destroy_active_shader(
     active: &mut ActivePreviewShader,
 ) {
 
+    active.multipass = None;
     active.subtitle_overlay =
     None;
 

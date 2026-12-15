@@ -246,7 +246,7 @@ static void bridge_cursor_initialize(struct bridge_test_window *w) {
 }
 
 /* Stage 28C2: the callback is installed only for the native production session.
- * 1=left-button press, 0=pointer motion. Returns 0 when not handled. */
+ * 1=left-button press, 0=pointer motion, -1=pointer leave. Returns 0 when not handled. */
 void screenshaver_decor_bridge_set_lyrics_pointer_event(
     int (*callback)(double, double, int)) {
     bridge_lyrics_pointer_event = callback;
@@ -276,6 +276,7 @@ static void bridge_pointer_leave(void *data, struct wl_pointer *pointer,
     (void)pointer; (void)serial;
     if (surface == w->surface) {
         w->pointer_on_surface = 0;
+        if (bridge_lyrics_pointer_event) (void)bridge_lyrics_pointer_event(0.0, 0.0, -1);
         w->pointer_enter_serial = 0;
         w->pointer_cursor_kind = -1;
         if (w->diagnostic_mode)
@@ -352,6 +353,7 @@ static void bridge_seat_capabilities(void *data, struct wl_seat *seat, uint32_t 
         else wl_pointer_destroy(w->input_pointer);
         w->input_pointer = NULL;
         w->pointer_on_surface = 0;
+        if (bridge_lyrics_pointer_event) (void)bridge_lyrics_pointer_event(0.0, 0.0, -1);
         fprintf(stderr, "[LIBDECOR POINTER] capability removed\n");
     }
 }
@@ -387,6 +389,7 @@ static const struct wl_registry_listener bridge_test_registry_listener = {
 };
 /* Stage 3C-6D2C-5: opt-in swap-interval experiment; Rust owns GL objects. */
 extern int screenshaver_libdecor_rust_gl_initialize(void);
+extern void screenshaver_libdecor_rust_presented(int width, int height, unsigned fps);
 extern int screenshaver_libdecor_rust_gl_draw(int width, int height, unsigned frame);
 extern void screenshaver_libdecor_rust_gl_release(void);
 extern int screenshaver_libdecor_rust_gl_replace(const char *name);
@@ -901,6 +904,8 @@ static int bridge_run_windowshader_with_rotation(
                 w.width, w.height);
     }
     int result = 1;
+    int workspace_diag = 0;
+    char *last_applied_title = NULL;
     if (bridge_diagnostic_window_open(&w, 1, initial_title) < 0) goto cleanup;
     if (initial_maximized) {
         libdecor_frame_set_maximized(w.frame);
@@ -936,7 +941,7 @@ static int bridge_run_windowshader_with_rotation(
     int rotation_have_callback_tick = 0;
     /* Stage 13: observation only. This is NOT a compositor visibility signal. */
     const char *workspace_diag_env = diagnostic_mode ? getenv("SCREENSHAVER_LIBDECOR_DIAG_WORKSPACE") : NULL;
-    int workspace_diag = workspace_diag_env && workspace_diag_env[0] == '1';
+    workspace_diag = workspace_diag_env && workspace_diag_env[0] == '1';
     struct timespec workspace_last;
     clock_gettime(CLOCK_MONOTONIC, &workspace_last);
     unsigned workspace_last_frames = 0;
@@ -955,7 +960,6 @@ static int bridge_run_windowshader_with_rotation(
     /* Track metadata changes independently of policy rotation. The callback
      * returns a borrowed Rust CString valid until the next callback; libdecor
      * consumes the title synchronously on this native dispatch thread. */
-    char *last_applied_title = NULL;
     while (w.running) {
         if (!diagnostic_mode && current_title && w.frame) {
             const char *title = current_title(policy_userdata);
@@ -984,6 +988,8 @@ static int bridge_run_windowshader_with_rotation(
         struct timespec rotation_now;
         clock_gettime(CLOCK_MONOTONIC, &rotation_now);
         if (paused) {
+            if (!was_paused && !diagnostic_mode)
+                screenshaver_libdecor_rust_presented(0, 0, 0);
             was_paused = 1;
             rotation_have_callback_tick = 0;
             rotation_last_done = w.workspace_frame_done;
@@ -1108,6 +1114,8 @@ static int bridge_run_windowshader_with_rotation(
                         diagnostic_mode ? "LIBDECOR BRIDGE TEST" : "LIBDECOR WINDOWSHADER", eglGetError());
                 w.failed = 1; break;
             }
+            if (!diagnostic_mode && !(fps_env && *fps_env))
+                screenshaver_libdecor_rust_presented(w.width, w.height, diagnostic_fps);
         }
         if (w.configured && pause_status) (void)pause_status(pause_userdata, 1);
         /* Sleep only the remaining frame budget. The pause callback runs before

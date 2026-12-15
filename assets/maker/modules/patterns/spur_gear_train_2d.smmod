@@ -1,0 +1,574 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.spur_gear_train_2d",
+  "name": "Spur Gear Train 2D",
+  "category": "Patterns",
+  "terminal": false,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#967342",
+  "description": "An animated flat-color train of external spur gears with involute flanks.",
+  "uses": "Connect Color to Output Color. Gear Mask and Gear-Local Coordinates can drive custom colors and patterns.",
+  "notes": "Gear Train Size is the requested large gear pitch radius. Tooth Pitch is the spacing along the pitch circle. Maker rounds to whole teeth and adjusts the radius. Base Speed is the large gear speed in RPM. Lower Gear Spread values turn the train toward vertical. Dynamic sizes change in steps as the shafts briefly move apart. One compound stage requires four gears. Two stages require six. Both gears on each shared shaft count toward the total. The train automatically chooses a compact layout without scaling down the gears. Random and Dynamic also choose a body style for each gear. Each gear uses a distinct color from a fixed Glasbey-style palette.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "offset2d",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Gear Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "local",
+      "name": "Gear-Local Coordinates",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Gear Count",
+      "type": "float",
+      "default": 4,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "compound_stages",
+      "name": "Compound Stages",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Off",
+        "1",
+        "2"
+      ]
+    },
+    {
+      "id": "sizing",
+      "name": "Sizing Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Manual",
+        "Random",
+        "Dynamic"
+      ]
+    },
+    {
+      "id": "allow_plain",
+      "name": "Plain",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "allow_spoked",
+      "name": "Spoked",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "allow_hubless",
+      "name": "Hubless",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "gear_seed",
+      "name": "Random",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1048575
+    },
+    {
+      "id": "period",
+      "name": "Change Period (s)",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "id": "numbers",
+      "name": "Show Gear Numbers",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "size_1",
+      "name": "Gear 1 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_1",
+      "name": "Gear 1 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_2",
+      "name": "Gear 2 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_2",
+      "name": "Gear 2 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_3",
+      "name": "Gear 3 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_3",
+      "name": "Gear 3 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_4",
+      "name": "Gear 4 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_4",
+      "name": "Gear 4 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_5",
+      "name": "Gear 5 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_5",
+      "name": "Gear 5 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_6",
+      "name": "Gear 6 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_6",
+      "name": "Gear 6 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_7",
+      "name": "Gear 7 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_7",
+      "name": "Gear 7 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_8",
+      "name": "Gear 8 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_8",
+      "name": "Gear 8 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_9",
+      "name": "Gear 9 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_9",
+      "name": "Gear 9 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_10",
+      "name": "Gear 10 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_10",
+      "name": "Gear 10 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_11",
+      "name": "Gear 11 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_11",
+      "name": "Gear 11 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_12",
+      "name": "Gear 12 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_12",
+      "name": "Gear 12 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_13",
+      "name": "Gear 13 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_13",
+      "name": "Gear 13 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_14",
+      "name": "Gear 14 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_14",
+      "name": "Gear 14 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_15",
+      "name": "Gear 15 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_15",
+      "name": "Gear 15 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size_16",
+      "name": "Gear 16 Size (%)",
+      "type": "float",
+      "default": 100,
+      "min": 30,
+      "max": 175
+    },
+    {
+      "id": "body_16",
+      "name": "Gear 16 Body Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Plain",
+        "3-Spoked",
+        "4-Spoked",
+        "5-Spoked",
+        "Hubless"
+      ]
+    },
+    {
+      "id": "size",
+      "name": "Gear Train Size",
+      "type": "float",
+      "default": 0.125,
+      "min": 0.03,
+      "max": 0.52
+    },
+    {
+      "id": "pitch",
+      "name": "Tooth Pitch",
+      "type": "float",
+      "default": 0.021,
+      "min": 0.008,
+      "max": 0.038
+    },
+    {
+      "id": "rpm",
+      "name": "Base Speed (RPM)",
+      "type": "float",
+      "default": 10,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "spread",
+      "name": "Gear Spread",
+      "type": "float",
+      "default": 100,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "id": "angle",
+      "name": "Layout Angle",
+      "type": "float",
+      "default": 9,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "layout_rotation",
+      "name": "Layout Rotation (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.015,
+        0.019,
+        0.026
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "struct MakerSpurTrain {\n    vec3 color;\n    float mask;\n    vec2 local;\n};\n\nfloat maker_spur_profile(vec2 p, float teeth, float moduleSize, float phase, bool finePinion) {\n    const float pi = 3.14159265359;\n    float pitch = 0.5*teeth*moduleSize;\n    float base = pitch*(finePinion ? 0.906307787 : 0.939692621);\n    float r = length(p);\n    float root = pitch-1.25*moduleSize;\n    float tip = pitch+moduleSize;\n    float body = root-r;\n    if (r < root-0.25*moduleSize) return body;\n    float angle = atan(p.y,p.x)-phase;\n    float gap = abs(mod(angle*teeth+pi,2.0*pi)-pi)/teeth;\n    float tangent = sqrt(max(r*r/(base*base)-1.0,0.0));\n    float involute = tangent-atan(tangent);\n    float rootBlend = clamp((base-r)/max(base-root,0.001*moduleSize),0.0,1.0);\n    float halfWidth = 0.48*pi/teeth+(finePinion ? 0.029975345 : 0.014904384)-involute\n                    +0.30*rootBlend*rootBlend/teeth;\n    float flank = (halfWidth-gap)*r;\n    return max(body,min(tip-r,flank));\n}\n\n#if __VERSION__ < 130\n#ifdef GL_ES\nprecision highp float;\nprecision highp int;\n#endif\nfloat maker_spur_es_digit(int i) {\n    if (i == 0) return 63.0;\n    if (i == 1) return 6.0;\n    if (i == 2) return 91.0;\n    if (i == 3) return 79.0;\n    if (i == 4) return 102.0;\n    if (i == 5) return 109.0;\n    if (i == 6) return 125.0;\n    if (i == 7) return 7.0;\n    if (i == 8) return 127.0;\n    return 111.0;\n}\nvec2 maker_spur_es_stroke(int i) {\n    if (i == 0) return vec2(0,.86);\n    if (i == 1) return vec2(.48,.43);\n    if (i == 2) return vec2(.48,-.43);\n    if (i == 3) return vec2(0,-.86);\n    if (i == 4) return vec2(-.48,-.43);\n    if (i == 5) return vec2(-.48,.43);\n    return vec2(0,0);\n}\nvec3 maker_spur_es_palette(int i) {\n    if (i == 0) return vec3(0.92549020,0.48627451,0.15686275);\n    if (i == 1) return vec3(0.73333333,0.07450980,0.92549020);\n    if (i == 2) return vec3(0.07450980,0.89803922,0.07450980);\n    if (i == 3) return vec3(0.07450980,0.73333333,0.92549020);\n    if (i == 4) return vec3(0.92549020,0.10196078,0.48627451);\n    if (i == 5) return vec3(0.34901961,0.51372549,0.23921569);\n    if (i == 6) return vec3(0.07450980,0.43137255,0.92549020);\n    if (i == 7) return vec3(0.92549020,0.67843137,0.92549020);\n    if (i == 8) return vec3(0.84313725,0.78823529,0.07450980);\n    if (i == 9) return vec3(0.07450980,0.89803922,0.56862745);\n    if (i == 10) return vec3(0.67843137,0.37647059,0.37647059);\n    if (i == 11) return vec3(0.92549020,0.76078431,0.54117647);\n    if (i == 12) return vec3(0.92549020,0.07450980,0.18431373);\n    if (i == 13) return vec3(0.70588235,0.26666667,0.67843137);\n    if (i == 14) return vec3(0.43137255,0.84313725,0.76078431);\n    return vec3(0.43137255,0.70588235,0.10196078);\n}\nvec3 maker_spur_es_headings(int i) {\n    if (i == 0) return vec3(414768.0,47769.0,69905.0);\n    if (i == 1) return vec3(410128.0,764310.0,0.0);\n    if (i == 2) return vec3(279584.0,563574.0,768955.0);\n    if (i == 3) return vec3(274944.0,345734.0,349525.0);\n    if (i == 4) return vec3(209152.0,38757.0,69905.0);\n    if (i == 5) return vec3(414512.0,624552.0,768955.0);\n    if (i == 6) return vec3(178976.0,418899.0,629145.0);\n    if (i == 7) return vec3(406272.0,279401.0,209715.0);\n    if (i == 8) return vec3(111280.0,410675.0,427654.0);\n    if (i == 9) return vec3(270496.0,419121.0,133510.0);\n    if (i == 10) return vec3(176656.0,545635.0,83049.0);\n    if (i == 11) return vec3(213248.0,497491.0,357940.0);\n    if (i == 12) return vec3(484128.0,47751.0,72625.0);\n    return vec3(409856.0,624740.0,655370.0);\n}\nvec2 maker_spur_es_direction(int i) {\n    if (i == 0) return vec2(1,0);\n    if (i == 1) return vec2(.866025404,.5);\n    if (i == 2) return vec2(.5,.866025404);\n    if (i == 3) return vec2(0,1);\n    if (i == 4) return vec2(-.5,.866025404);\n    if (i == 5) return vec2(-.866025404,.5);\n    if (i == 6) return vec2(-1,0);\n    if (i == 7) return vec2(-.866025404,-.5);\n    if (i == 8) return vec2(-.5,-.866025404);\n    if (i == 9) return vec2(0,-1);\n    if (i == 10) return vec2(.5,-.866025404);\n    return vec2(.866025404,-.5);\n}\nfloat maker_spur_es_turn(int i) {\n    if (i == 0) return 0.261799388;\n    if (i == 1) return -0.261799388;\n    if (i == 2) return 0.523598776;\n    if (i == 3) return -0.523598776;\n    if (i == 4) return 0.785398163;\n    if (i == 5) return -0.785398163;\n    return 1.570796327;\n}\n\nint maker_spur_es_heading(int pattern, int link) {\n    vec3 row = maker_spur_es_headings(pattern);\n    float word = link < 5 ? row.x : link < 10 ? row.y : row.z;\n    return int(mod(floor(word / exp2(4.0 * mod(float(link), 5.0))), 16.0));\n}\n\n// A fixed-bound lookup avoids dynamically indexing a local array in WebGL 1.\nfloat maker_spur_es_value(float values[16], int index) {\n    for (int i = 0; i < 16; ++i) { if (i == index) return values[i]; }\n    return 0.0;\n}\n\nfloat maker_spur_es_random(float seed, float epoch, float index) {\n    vec3 q = fract(vec3(seed, epoch, index) * vec3(0.1031, 0.1030, 0.0973)\n                   + vec3(0.31, 0.57, 0.73));\n    q += dot(q, q.yzx + 19.19);\n    return fract((q.x + q.y) * q.z);\n}\n\n#else\n#endif\nbool maker_spur_rear(int gear, int stages) {\n#if __VERSION__ < 130\n    return gear >= 0 && mod(floor(float(stages) / exp2(max(float(gear), 0.0))), 2.0) >= 1.0;\n#else\n    return gear>=0 && (stages & (1<<max(gear,0)))!=0;\n#endif\n}\n\nbool maker_spur_front(int gear, int stages) {\n    return maker_spur_rear(gear-1,stages);\n}\n\nbool maker_spur_large_gear(int index, int stages) {\n    if (maker_spur_rear(index,stages)) return true;\n    if (maker_spur_front(index,stages)) return false;\n    if (maker_spur_rear(index-2,stages)) return true;\n    if (maker_spur_rear(index+1,stages)) return false;\n#if __VERSION__ < 130\n    return mod(float(index), 2.0) < 1.0;\n#else\n    return index%2==0;\n#endif\n}\n\n#if __VERSION__ < 130\nfloat maker_spur_random_teeth(float baseline, int index, float seed, float epoch) {\n    float low = clamp(baseline - 10.0, 12.0, 60.0);\n    float high = min(low + 18.0, 72.0);\n    float random = maker_spur_es_random(seed, epoch, float(index));\n    if (index == 0) {\n        low += mod(seed + epoch - low, 2.0);\n        return low + 2.0 * floor(random * (floor((high - low) * 0.5) + 1.0));\n#else\nuint maker_spur_shuffle(uint bits) {\n    bits ^= bits >> 16u;\n    bits *= 2246822519u;\n    bits ^= bits >> 13u;\n    bits *= 3266489917u;\n    return bits ^ (bits >> 16u);\n}\n\nfloat maker_spur_random_teeth(float baseline, int index, uint seed, uint epoch) {\n    int low = int(clamp(baseline-10.0,12.0,60.0));\n    int high = min(low+18,72);\n    uint bits = maker_spur_shuffle(seed+65537u*epoch+104729u*uint(index));\n    // Alternate the first gear's parity so each reroll changes an active gear.\n    if (index==0) {\n        low += (int(seed+epoch)-low)&1;\n        return float(low+2*int(bits%uint((high-low)/2+1)));\n#endif\n    }\n#if __VERSION__ < 130\n    return low + floor(random * (high - low + 1.0));\n#else\n    return float(low+int(bits%uint(high-low+1)));\n#endif\n}\n\nfloat maker_spur_digit(vec2 p, int value, float aa) {\n#if __VERSION__ < 130\n#else\n    const int digits[10] = int[10](63,6,91,79,102,109,125,7,127,111);\n    const vec2 points[7] = vec2[7](vec2(0,.86),vec2(.48,.43),vec2(.48,-.43),\n        vec2(0,-.86),vec2(-.48,-.43),vec2(-.48,.43),vec2(0,0));\n#endif\n    float distanceToStroke = 10.0;\n    for (int k=0;k<7;++k) {\n#if __VERSION__ < 130\n        if (mod(floor(maker_spur_es_digit(value) / exp2(float(k))), 2.0) < 1.0) continue;\n#else\n        if ((digits[value] & (1<<k))==0) continue;\n#endif\n        bool horizontal = k==0 || k==3 || k==6;\n#if __VERSION__ < 130\n        vec2 q = abs(p-maker_spur_es_stroke(k));\n#else\n        vec2 q = abs(p-points[k]);\n#endif\n        q = horizontal ? q-vec2(.36,0.0) : q-vec2(0.0,.31);\n        distanceToStroke = min(distanceToStroke,length(max(q,0.0)));\n    }\n    return 1.0-smoothstep(max(.095-aa,0.0),.095+aa,distanceToStroke);\n}\n\nfloat maker_spur_number(vec2 p, int number, float aa) {\n    if (number<10) return maker_spur_digit(p,number,aa);\n    vec2 q = 1.32*p;\n    return max(maker_spur_digit(q+vec2(0.60,0.0),1,1.32*aa),\n               maker_spur_digit(q-vec2(0.60,0.0),number-10,1.32*aa));\n}\n\n// Glasbey-style maximin palette selected offline in CIE Lab.\n#if __VERSION__ < 130\n#else\nconst vec3 maker_spur_palette[16] = vec3[16](\n    vec3(0.92549020,0.48627451,0.15686275),\n    vec3(0.73333333,0.07450980,0.92549020),\n    vec3(0.07450980,0.89803922,0.07450980),\n    vec3(0.07450980,0.73333333,0.92549020),\n    vec3(0.92549020,0.10196078,0.48627451),\n    vec3(0.34901961,0.51372549,0.23921569),\n    vec3(0.07450980,0.43137255,0.92549020),\n    vec3(0.92549020,0.67843137,0.92549020),\n    vec3(0.84313725,0.78823529,0.07450980),\n    vec3(0.07450980,0.89803922,0.56862745),\n    vec3(0.67843137,0.37647059,0.37647059),\n    vec3(0.92549020,0.76078431,0.54117647),\n    vec3(0.92549020,0.07450980,0.18431373),\n    vec3(0.70588235,0.26666667,0.67843137),\n    vec3(0.43137255,0.84313725,0.76078431),\n    vec3(0.43137255,0.70588235,0.10196078));\n#endif\n\nvoid maker_spur_layout(int n, int stages, float stride[16], float tips[16],\n        float stepX, float direction,\n        out vec2 points[16], out vec2 lower, out vec2 upper) {\n    vec2 axis = vec2(cos(direction),sin(direction));\n    vec2 normal = vec2(-axis.y,axis.x);\n    float stepY = sqrt(max(1.0-stepX*stepX,0.0));\n    lower = vec2(1e10);\n    upper = vec2(-1e10);\n    vec2 shaft = vec2(0.0);\n    for (int index=0;index<16;++index) {\n        if (index>=n) break;\n        if (index>0 && !maker_spur_front(index,stages)) {\n#if __VERSION__ < 130\n            shaft += stride[index]*vec2(stepX,mod(float(index), 2.0) >= 1.0 ? stepY : -stepY);\n#else\n            shaft += stride[index]*vec2(stepX,index%2==1 ? stepY : -stepY);\n#endif\n        }\n        points[index] = shaft;\n        vec2 screen = shaft.x*axis+shaft.y*normal;\n        lower = min(lower,screen-tips[index]);\n        upper = max(upper,screen+tips[index]);\n    }\n}\n\nfloat maker_spur_overflow(vec2 lower, vec2 upper, vec2 halfCanvas) {\n    vec2 ratio = (upper-lower)/max(2.0*halfCanvas,vec2(1e-6));\n    return max(ratio.x,ratio.y);\n}\n\nvoid maker_spur_bounds(int n, vec2 points[16], float tips[16],\n        float direction, out vec2 lower, out vec2 upper) {\n    vec2 axis = vec2(cos(direction),sin(direction));\n    vec2 normal = vec2(-axis.y,axis.x);\n    lower = vec2(1e10);\n    upper = vec2(-1e10);\n    for (int index=0;index<16;++index) {\n        if (index>=n) break;\n        vec2 screen = points[index].x*axis+points[index].y*normal;\n        lower = min(lower,screen-tips[index]);\n        upper = max(upper,screen+tips[index]);\n    }\n}\n\n// Gears on adjacent shafts counter-rotate. The unmeshed gear in a\n// compound stack can project over the gear on an adjacent shaft because\n// they are in different planes. Beyond that pair, reserve full clearance.\nfloat maker_spur_clearance(int a, int b, int stages, float tips[16], float gap) {\n    bool adjacentShafts = (b==a+2 && (maker_spur_rear(a,stages) || maker_spur_front(b,stages)))\n        || (b==a+3 && maker_spur_rear(a,stages) && maker_spur_front(b,stages));\n    if (adjacentShafts) return 0.0;\n#if __VERSION__ < 130\n    return maker_spur_es_value(tips, a) + maker_spur_es_value(tips, b)+gap;\n#else\n    return tips[a]+tips[b]+gap;\n#endif\n}\n\nbool maker_spur_pack(int n, int stages, int pattern, float stride[16],\n        float tips[16], float gap, out vec2 points[16]) {\n    // Two open paths for short trains and six candidates sized for 9–12\n    // gears. Longer tails need room to turn without crossing earlier gears.\n    // A candidate is accepted only after testing non-meshing gear pairs.\n#if __VERSION__ < 130\n#else\n    const int headings[210] = int[210](\n        0,3,4,5,6,9,9,10,11,0,1,1,1,1,1,\n        0,1,2,4,6,6,9,9,10,11,0,0,0,0,0,\n        0,2,4,4,4,6,7,9,9,8,11,11,11,11,11,\n        0,0,2,3,4,6,8,6,4,5,5,5,5,5,5,\n        0,0,1,3,3,5,6,7,9,0,1,1,1,1,1,\n        0,3,3,5,6,8,10,7,8,9,11,11,11,11,11,\n        0,2,11,11,2,3,5,4,6,6,9,9,9,9,9,\n        0,0,3,3,6,9,6,3,4,4,3,3,3,3,3,\n        0,11,2,11,1,3,3,4,4,6,6,8,6,8,6,\n        0,10,0,2,4,1,3,5,6,6,6,8,9,0,2,\n        0,1,2,11,2,3,6,3,5,8,9,6,4,4,1,\n        0,0,1,4,3,3,5,7,9,7,4,3,6,7,5,\n        0,2,3,6,7,7,8,10,11,0,1,11,11,1,1,\n        0,0,1,4,6,4,6,8,8,9,10,0,0,0,10);\n    const vec2 directions[12] = vec2[12](\n        vec2(1,0),vec2(.866025404,.5),vec2(.5,.866025404),vec2(0,1),\n        vec2(-.5,.866025404),vec2(-.866025404,.5),vec2(-1,0),vec2(-.866025404,-.5),\n        vec2(-.5,-.866025404),vec2(0,-1),vec2(.5,-.866025404),vec2(.866025404,-.5));\n#endif\n    points[0] = vec2(0.0);\n    int linkIndex = 0;\n    for (int i=1;i<16;++i) {\n        if (i>=n) break;\n        points[i] = points[i-1];\n        if (maker_spur_front(i,stages)) continue;\n#if __VERSION__ < 130\n        vec2 ray = maker_spur_es_direction(maker_spur_es_heading(pattern, linkIndex));\n#else\n        vec2 ray = directions[headings[pattern*15+linkIndex]];\n#endif\n        points[i] += stride[i]*ray;\n        ++linkIndex;\n        for (int other=0;other<15;++other) {\n            if (other>=i-1) break;\n            float clearance = maker_spur_clearance(other,i,stages,tips,gap);\n            vec2 delta = points[i]-points[other];\n            if (dot(delta,delta)<clearance*clearance) return false;\n        }\n    }\n    return true;\n}\n\n// Bend a straight train at the shaft nearest its midpoint. Derive the\n// largest legal turn from circle clearance across the elbow.\nvoid maker_spur_elbow(int n, int stages, float stride[16], float tips[16],\n        float gap, out vec2 points[16]) {\n    float path[16];\n    path[0] = 0.0;\n    for (int i=1;i<16;++i) {\n        if (i>=n) break;\n        path[i] = path[i-1]+(maker_spur_front(i,stages) ? 0.0 : stride[i]);\n    }\n    int pivot = 1;\n#if __VERSION__ < 130\n    float middle = 0.5*maker_spur_es_value(path, n - 1);\n#else\n    float middle = 0.5*path[n-1];\n#endif\n    for (int i=2;i<15;++i) {\n        if (i>=n-1) break;\n#if __VERSION__ < 130\n        if (abs(path[i]-middle)<abs(maker_spur_es_value(path, pivot)-middle)) pivot=i;\n#else\n        if (abs(path[i]-middle)<abs(path[pivot]-middle)) pivot=i;\n#endif\n    }\n    float turnCos = 0.0;\n    for (int a=0;a<15;++a) {\n        if (a>=pivot) break;\n#if __VERSION__ < 130\n        float left = maker_spur_es_value(path, pivot)-path[a];\n#else\n        float left = path[pivot]-path[a];\n#endif\n        if (left<=1e-8) continue;\n#if __VERSION__ < 130\n        for (int b=1;b<16;++b) {\n#else\n        for (int b=pivot+1;b<16;++b) {\n#endif\n            if (b>=n) break;\n#if __VERSION__ < 130\n            if (b<=pivot) continue;\n            float right = path[b]-maker_spur_es_value(path, pivot);\n#else\n            float right = path[b]-path[pivot];\n#endif\n            if (right<=1e-8) continue;\n            float clearance = maker_spur_clearance(a,b,stages,tips,gap);\n            if (clearance<=0.0) continue;\n            float cosLimit = (clearance*clearance-left*left-right*right)/(2.0*left*right);\n            turnCos = max(turnCos,cosLimit+0.002);\n        }\n    }\n    turnCos = clamp(turnCos,0.0,1.0);\n    vec2 heading = vec2(turnCos,sqrt(max(0.0,1.0-turnCos*turnCos)));\n    for (int i=0;i<16;++i) {\n        if (i>=n) break;\n#if __VERSION__ < 130\n        float along = path[i]-maker_spur_es_value(path, pivot);\n        points[i] = vec2(maker_spur_es_value(path, pivot),0.0)+(along<=0.0 ? vec2(along,0.0) : along*heading);\n#else\n        float along = path[i]-path[pivot];\n        points[i] = vec2(path[pivot],0.0)+(along<=0.0 ? vec2(along,0.0) : along*heading);\n#endif\n    }\n}\n\nfloat maker_spur_pack_score(vec2 lower, vec2 upper) {\n    vec2 span = upper-lower;\n    return max(span.x,span.y)+0.12*abs(span.x-span.y);\n}\n\nfloat maker_spur_inner_radius(float radius, float moduleSize) {\n    return min(0.80*radius,radius-1.85*moduleSize);\n}\n\nfloat maker_spur_body(vec2 p, float spin, float radius, float moduleSize, int style) {\n    float r = length(p);\n    float rim = r-maker_spur_inner_radius(radius,moduleSize);\n    if (style==4 || rim>=0.0) return rim;\n    float hub = 0.30*radius-r;\n    if (hub>=0.0) return hub;\n    float spacing = 6.283185307/float(style+2);\n    float angle = atan(p.y,p.x)-spin;\n    float offset = mod(angle+0.5*spacing,spacing)-0.5*spacing;\n    float arm = 0.10*radius-r*abs(sin(offset));\n    return max(rim,max(hub,arm));\n}\n\nstruct MakerSpurPart {\n    vec2 center;\n    float teeth;\n    float spin;\n    float labelOffset;\n    int style;\n};\n\nstruct MakerSpurFrame {\n    MakerSpurPart gears[16];\n    vec2 origin;\n    vec2 axis;\n    float moduleSize;\n    float aa;\n    bool finePinion;\n    bool labels;\n    int count;\n};\n\nvec4 maker_spur_paint(vec2 point, vec2 axis, MakerSpurPart part,\n        float moduleSize, float aa, bool finePinion, bool labels, int index) {\n    float radius = 0.5*moduleSize*part.teeth;\n    float extent = radius+moduleSize+aa;\n    if (dot(point,point)>=extent*extent) return vec4(0.0);\n    float profile = maker_spur_profile(point,part.teeth,moduleSize,part.spin,finePinion);\n    if (part.style!=0) {\n        profile = min(profile,maker_spur_body(point,part.spin,radius,moduleSize,part.style));\n    }\n    float coverage = smoothstep(-aa,aa,profile);\n    if (coverage<=0.0) return vec4(0.0);\n#if __VERSION__ < 130\n    vec3 paint = maker_spur_es_palette(index);\n#else\n    vec3 paint = maker_spur_palette[index];\n#endif\n    if (labels && part.style!=4) {\n        vec2 normal = vec2(-axis.y,axis.x);\n        vec2 upright = point.x*axis+point.y*normal-vec2(0.0,part.labelOffset);\n        if (length(upright)<0.28*radius) {\n            float digit = maker_spur_number(upright/(0.21*radius),index+1,aa/(0.21*radius));\n            paint = mix(paint,vec3(0.98,0.96,0.86),digit);\n        }\n    }\n    return vec4(paint,coverage);\n}\n\n#if __VERSION__ < 130\nvoid maker_spur_frame(out MakerSpurFrame frame, vec2 center, float time,\n#else\nMakerSpurFrame maker_spur_frame(vec2 center, float time,\n#endif\n        float count, float gearSize, float pitch, float rpm, float angle, float spread, float layoutRotation,\n        float sizing, float seedValue,\n        float period, float labels, float size1, float size2, float size3,\n        float size4, float size5, float size6, float size7, float size8, float size9, float size10,\n        float size11, float size12, float size13, float size14, float size15, float size16,\n        float compoundStages, float body1, float body2, float body3, float body4,\n        float body5, float body6, float body7, float body8, float body9, float body10, float body11, float body12, float body13, float body14, float body15, float body16,\n        float allowPlain, float allowSpoked, float allowHubless) {\n    const float pi = 3.14159265359;\n    int n = int(clamp(floor(count+0.5),2.0,16.0));\n    // Each stage consumes two gear slots on one shaft. Keep an input and\n    // output shaft, so two stages need a minimum of six visible gears.\n#if __VERSION__ < 130\n    int stageCount = int(min(clamp(floor(compoundStages+0.5),0.0,2.0), floor(float(n-2)*0.5)));\n#else\n    int stageCount = min(int(clamp(floor(compoundStages+0.5),0.0,2.0)),(n-2)/2);\n#endif\n    int stages = 0;\n    if (stageCount==1) {\n#if __VERSION__ < 130\n        stages = int(exp2(floor(float(n-2)*0.5)));\n#else\n        stages = 1<<((n-2)/2);\n#endif\n    } else if (stageCount==2) {\n#if __VERSION__ < 130\n        stages = int(exp2(floor(float(n-1)/3.0)) + exp2(floor(float(2*n-1)/3.0)));\n#else\n        stages = (1<<((n-1)/3)) | (1<<((2*n-1)/3));\n#endif\n    }\n    float largeRadius = max(gearSize,0.03);\n    float smallRadius = 0.62*largeRadius;\n    int mode = int(clamp(floor(sizing+0.5),0.0,2.0));\n    float cycle = max(time,0.0)/max(period,1.0);\n#if __VERSION__ < 130\n    float roundIndex = mode==2 ? mod(floor(cycle),65536.0) : 0.0;\n    float seed = clamp(floor(seedValue+0.5),0.0,1048575.0);\n#else\n    uint roundIndex = mode==2 ? uint(mod(floor(cycle),65536.0)) : 0u;\n    uint seed = uint(clamp(floor(seedValue+0.5),0.0,1048575.0));\n#endif\n    float transition = 0.0;\n    if (mode==2) {\n        float window = min(0.65,0.9/max(period,1.0));\n        transition = clamp((fract(cycle)-(1.0-window))/window,0.0,1.0);\n    }\n    float sizingMix = smoothstep(0.22,0.78,transition);\n#if __VERSION__ < 130\n    float sizes[16];\n    sizes[0] = size1;\n    sizes[1] = size2;\n    sizes[2] = size3;\n    sizes[3] = size4;\n    sizes[4] = size5;\n    sizes[5] = size6;\n    sizes[6] = size7;\n    sizes[7] = size8;\n    sizes[8] = size9;\n    sizes[9] = size10;\n    sizes[10] = size11;\n    sizes[11] = size12;\n    sizes[12] = size13;\n    sizes[13] = size14;\n    sizes[14] = size15;\n    sizes[15] = size16;\n#else\n    float sizes[16] = float[16](size1,size2,size3,size4,size5,size6,size7,size8,size9,size10,size11,size12,size13,size14,size15,size16);\n#endif\n    float radii[16];\n    float smallestRadius = largeRadius;\n    for (int index=0;index<16;++index) {\n        if (index>=n) break;\n        bool even = maker_spur_large_gear(index,stages);\n        float reference = even ? largeRadius : smallRadius;\n        if (mode==0) {\n            radii[index] = reference*0.01*clamp(sizes[index],30.0,175.0);\n            smallestRadius = min(smallestRadius,radii[index]);\n        } else {\n            // Generate sizes in a fixed reference system, independent of pitch.\n            float nominal = even ? 36.0 : 22.0;\n            float current = maker_spur_random_teeth(nominal,index,seed,roundIndex);\n            float next = mode==2 && sizingMix>0.0\n#if __VERSION__ < 130\n                ? maker_spur_random_teeth(nominal,index,seed,mod(roundIndex+1.0,65536.0)) : current;\n#else\n                ? maker_spur_random_teeth(nominal,index,seed,(roundIndex+1u)%65536u) : current;\n#endif\n            radii[index] = reference*mix(current,next,sizingMix)/nominal;\n        }\n    }\n\n    // A common module and integer teeth constrain the attainable radii.\n    // Anchor the first gear in Manual mode, and the nominal large gear in\n    // Random/Dynamic so a size transition never changes the tooth pitch.\n    float anchor = mode==0 ? radii[0] : largeRadius;\n    float minimum = mode==0 ? smallestRadius : smallRadius*(12.0/22.0);\n    float anchorTeeth = max(ceil(12.0*anchor/minimum),\n                            floor(2.0*pi*anchor/max(pitch,0.0001)+0.5));\n    float moduleSize = 2.0*anchor/anchorTeeth;\n    float separation = 3.8*moduleSize*smoothstep(0.0,0.22,transition)\n                     *(1.0-smoothstep(0.78,1.0,transition));\n\n    float toothCounts[16];\n    float placementCounts[16];\n    float smallest = 1e10;\n    float largest = 0.0;\n    for (int index=0;index<16;++index) {\n        if (index>=n) break;\n        float desiredTeeth = 2.0*radii[index]/moduleSize;\n        // Reserve a visible annulus and keep whole teeth at the common pitch.\n        bool front = maker_spur_front(index,stages);\n        if (maker_spur_rear(index,stages)) desiredTeeth = max(desiredTeeth,18.0);\n        if (front) {\n            float rear = placementCounts[index-1];\n            desiredTeeth = min(desiredTeeth,min(0.80*rear,rear-4.0));\n        }\n        float teeth = max(12.0,floor(desiredTeeth+0.5));\n        if (front) {\n            float rear = toothCounts[index-1];\n            teeth = min(teeth,min(floor(0.80*rear),rear-4.0));\n        }\n        toothCounts[index] = teeth;\n        placementCounts[index] = (sizingMix>0.0 && sizingMix<1.0)\n            ? desiredTeeth : teeth;\n        smallest = min(smallest,toothCounts[index]);\n        largest = max(largest,toothCounts[index]);\n    }\n    // Reduce the zigzag for extreme large-small-large combinations so\n    // the two nonadjacent tooth-tip circles cannot collide.\n    // The straight baseline leaves clearance for the two gear planes.\n    float pixel = 1.0/max(u_resolution.y,1.0);\n    float gap = max(1.25*pixel,0.45*moduleSize);\n    // The fallback also has to clear non-adjacent gear pairs. Along its\n    // forward axis every such pair spans at least one intervening shaft.\n    float clearanceBound = (largest+2.0+gap/moduleSize)/(largest+smallest);\n    float stepX = stages!=0 ? 1.0 : clamp(max(0.866025404,clearanceBound),0.0,1.0);\n    float verticalTurn = 81.0*(1.0-clamp(spread*0.01,0.0,1.0));\n    float direction = radians(angle+verticalTurn+mod(time*layoutRotation*6.0,360.0));\n    vec2 halfCanvas = max(0.5*u_resolution*pixel-1.5*pixel,vec2(0.0));\n    float stride[16], tips[16];\n    for (int index=0;index<16;++index) {\n        if (index>=n) break;\n        stride[index] = 0.0;\n        if (index>0) {\n            stride[index] = 0.5*moduleSize*(placementCounts[index-1]+placementCounts[index])+separation;\n        }\n        tips[index] = moduleSize*(0.5*toothCounts[index]+1.0);\n    }\n\n    vec2 points[16], lower, upper;\n    maker_spur_layout(n,stages,stride,tips,stepX,direction,points,lower,upper);\n    // Select a compact train in its own coordinate system so rotating the\n    // layout does not continually change the shape of the packing.\n    if (n>=3) {\n        vec2 localLower, localUpper;\n        maker_spur_bounds(n,points,tips,0.0,localLower,localUpper);\n        float bestScore = maker_spur_pack_score(localLower,localUpper);\n        float straightScore = bestScore;\n        if (n>8) {\n            bestScore += 4.0*straightScore*max(0.0,maker_spur_overflow(lower,upper,halfCanvas)-1.0);\n        }\n        int firstPattern = n>12 ? 8 : 0;\n        int lastPattern = n>12 ? 14 : (n>8 ? 8 : 2);\n        float sufficient = n>8 ? 0.65 : 0.82;\n#if __VERSION__ < 130\n        for (int pattern=0;pattern<14;++pattern) {\n#else\n        for (int pattern=firstPattern;pattern<14;++pattern) {\n#endif\n            if (pattern>=lastPattern) break;\n#if __VERSION__ < 130\n            if (pattern<firstPattern) continue;\n#else\n#endif\n            vec2 candidate[16];\n            if (!maker_spur_pack(n,stages,pattern,stride,tips,gap,candidate)) continue;\n            maker_spur_bounds(n,candidate,tips,0.0,localLower,localUpper);\n            float score = maker_spur_pack_score(localLower,localUpper);\n            if (n>8) {\n                vec2 displayLower, displayUpper;\n                maker_spur_bounds(n,candidate,tips,direction,displayLower,displayUpper);\n                float candidateFit = maker_spur_overflow(displayLower,displayUpper,halfCanvas);\n                if (n>12 && candidateFit>1.0) {\n#if __VERSION__ < 130\n#else\n                    const float turns[6] = float[6](0.261799388,-0.261799388,0.523598776,\n                                                   -0.523598776,0.785398163,1.570796327);\n#endif\n                    for (int turn=0;turn<6;++turn) {\n#if __VERSION__ < 130\n                        maker_spur_bounds(n,candidate,tips,direction+maker_spur_es_turn(turn==5 ? 6 : turn),displayLower,displayUpper);\n#else\n                        maker_spur_bounds(n,candidate,tips,direction+turns[turn],displayLower,displayUpper);\n#endif\n                        candidateFit = min(candidateFit,maker_spur_overflow(displayLower,displayUpper,halfCanvas));\n                        if (candidateFit<=1.0) break;\n                    }\n                }\n                score += (n>12 ? 12.0 : 4.0)*straightScore*max(0.0,candidateFit-1.0);\n            }\n            if (score>=bestScore) continue;\n            bestScore = score;\n            for (int i=0;i<16;++i) {\n                if (i>=n) break;\n                points[i] = candidate[i];\n            }\n            if (bestScore<=sufficient*straightScore && n<=12 && (n<=8 || pattern>=1)) break;\n        }\n        if (n>8 && bestScore>0.78*straightScore) {\n            vec2 candidate[16];\n            maker_spur_elbow(n,stages,stride,tips,gap,candidate);\n            maker_spur_bounds(n,candidate,tips,0.0,localLower,localUpper);\n            float score = maker_spur_pack_score(localLower,localUpper);\n            vec2 displayLower, displayUpper;\n            maker_spur_bounds(n,candidate,tips,direction,displayLower,displayUpper);\n            score += 4.0*straightScore*max(0.0,maker_spur_overflow(displayLower,displayUpper,halfCanvas)-1.0);\n            if (score<bestScore) {\n                for (int i=0;i<16;++i) {\n                    if (i>=n) break;\n                    points[i] = candidate[i];\n                }\n            }\n        }\n        maker_spur_bounds(n,points,tips,direction,lower,upper);\n    }\n    float fit = maker_spur_overflow(lower,upper,halfCanvas);\n    if (fit>1.0) {\n        float initialDirection = direction;\n#if __VERSION__ < 130\n        for (int attempt=0;attempt<7;++attempt) {\n            if (n<=8 && attempt>=3) break;\n            float candidateDirection = initialDirection+maker_spur_es_turn(n>8 ? attempt : (attempt==2 ? 6 : attempt+2));\n#else\n        const float turns[7] = float[7](0.261799388,-0.261799388,0.523598776,-0.523598776,0.785398163,-0.785398163,1.570796327);\n        for (int attempt=0;attempt<(n>8 ? 7 : 3);++attempt) {\n            float candidateDirection = initialDirection+turns[n>8 ? attempt : (attempt==2 ? 6 : attempt+2)];\n#endif\n            vec2 a, b;\n            maker_spur_bounds(n,points,tips,candidateDirection,a,b);\n            float candidateFit = maker_spur_overflow(a,b,halfCanvas);\n            if (candidateFit>=fit) continue;\n            fit = candidateFit;\n            direction = candidateDirection;\n            lower = a;\n            upper = b;\n            if (fit<=1.0) break;\n        }\n    }\n    vec2 axis = vec2(cos(direction),sin(direction));\n    vec2 normal = vec2(-axis.y,axis.x);\n    vec2 nominal = 0.5*(lower+upper);\n    // Center overflow on an axis that cannot hold the rigid layout.\n    vec2 minOrigin = -halfCanvas-lower;\n    vec2 maxOrigin = halfCanvas-upper;\n    vec2 origin = clamp(center-nominal,minOrigin,max(minOrigin,maxOrigin));\n    if (minOrigin.x>maxOrigin.x) origin.x = -0.5*(lower.x+upper.x);\n    if (minOrigin.y>maxOrigin.y) origin.y = -0.5*(lower.y+upper.y);\n    float aa = 0.65*pixel;\n    // Compound gears share one rigid shaft angle. Update it only when\n    // crossing a mesh between separate shafts.\n    float shaftDisplacement = time*rpm*(2.0*pi/60.0);\n    float shaftPhase = 0.0;\n    float shaftAngle = shaftDisplacement;\n    // Use one pressure angle across the train. The steeper flank permits\n    // smaller pinions and remains fixed during an automatic resize.\n    bool finePinion = mode==0 ? smallest<18.0 : 2.0*minimum/moduleSize<18.0;\n    // Choose the incoming styles while the shafts are fully disengaged.\n#if __VERSION__ < 130\n    float bodyEpoch = mode==2 && transition>=0.5\n        ? mod(roundIndex+1.0,65536.0) : roundIndex;\n#else\n    uint bodyEpoch = mode==2 && transition>=0.5\n        ? (roundIndex+1u)%65536u : roundIndex;\n    // Preserve the existing random body choices for the first eight gears.\n    uint styleBits = (40503u*(seed+113u*bodyEpoch)+23981u)&1048575u;\n    styleBits ^= styleBits>>9u;\n#endif\n    bool emptyStyles = allowPlain<0.5 && allowSpoked<0.5 && allowHubless<0.5;\n#if __VERSION__ < 130\n    int plainStyles = (allowPlain>=0.5 || emptyStyles) ? 1 : 0;\n    int spokeStyles = allowSpoked>=0.5 ? 3 : 0;\n    int styleCount = plainStyles+spokeStyles+(allowHubless>=0.5 ? 1 : 0);\n    float bodies[16];\n    bodies[0] = body1;\n    bodies[1] = body2;\n    bodies[2] = body3;\n    bodies[3] = body4;\n    bodies[4] = body5;\n    bodies[5] = body6;\n    bodies[6] = body7;\n    bodies[7] = body8;\n    bodies[8] = body9;\n    bodies[9] = body10;\n    bodies[10] = body11;\n    bodies[11] = body12;\n    bodies[12] = body13;\n    bodies[13] = body14;\n    bodies[14] = body15;\n    bodies[15] = body16;\n#else\n    uint plainStyles = (allowPlain>=0.5 || emptyStyles) ? 1u : 0u;\n    uint spokeStyles = allowSpoked>=0.5 ? 3u : 0u;\n    uint styleCount = plainStyles+spokeStyles+(allowHubless>=0.5 ? 1u : 0u);\n    float bodies[16] = float[16](body1,body2,body3,body4,body5,body6,body7,body8,body9,body10,body11,body12,body13,body14,body15,body16);\n    MakerSpurFrame frame;\n#endif\n    frame.origin = origin;\n    frame.axis = axis;\n    frame.moduleSize = moduleSize;\n    frame.aa = aa;\n    frame.finePinion = finePinion;\n    frame.labels = labels>=0.5;\n    frame.count = n;\n    for (int i=0;i<16;++i) {\n        if (i>=n) break;\n#if __VERSION__ < 130\n#else\n        if (i==8) styleBits = maker_spur_shuffle(seed+65537u*bodyEpoch+1013904223u);\n#endif\n        int selectedStyle = int(clamp(floor(bodies[i]+0.5),0.0,4.0));\n        if (mode!=0) {\n#if __VERSION__ < 130\n            int pick = int(floor(maker_spur_es_random(seed, bodyEpoch, float(i) + 37.0) * float(styleCount)));\n#else\n            uint pick = styleBits%styleCount;\n            styleBits /= styleCount;\n#endif\n            if (pick<plainStyles) selectedStyle = 0;\n            else if (pick<plainStyles+spokeStyles) selectedStyle = 1+int(pick-plainStyles);\n            else selectedStyle = 4;\n        }\n        float teeth = toothCounts[i];\n        float labelOffset = 0.0;\n        if (maker_spur_rear(i,stages)) labelOffset = 0.5*moduleSize*(0.5*(teeth+toothCounts[i+1])+1.0);\n        frame.gears[i] = MakerSpurPart(points[i],teeth,shaftAngle,labelOffset,selectedStyle);\n        // On the line of centers the two tooth coordinates sum to pi,\n        // placing a tooth on one gear opposite a gap on its neighbor.\n        if (i+1>=n) break;\n        float nextTeeth = toothCounts[i+1];\n        if (maker_spur_rear(i,stages)) continue;\n        vec2 mesh = points[i+1]-points[i];\n        float contact = atan(mesh.y,mesh.x);\n        shaftDisplacement *= -teeth/nextTeeth;\n        shaftPhase = mod(contact+pi+(teeth*(contact-shaftPhase)-pi)/nextTeeth,2.0*pi/nextTeeth);\n        shaftAngle = shaftPhase + shaftDisplacement;\n    }\n#if __VERSION__ < 130\n#else\n    return frame;\n#endif\n}\n\nMakerSpurTrain maker_spur_train(vec2 position, vec2 center, float time,\n        float count, float gearSize, float pitch, float rpm, float angle, float spread, float layoutRotation,\n        vec3 background, float sizing, float seedValue,\n        float period, float labels, float size1, float size2, float size3,\n        float size4, float size5, float size6, float size7, float size8, float size9, float size10,\n        float size11, float size12, float size13, float size14, float size15, float size16,\n        float compoundStages, float body1, float body2, float body3, float body4,\n        float body5, float body6, float body7, float body8, float body9, float body10, float body11, float body12, float body13, float body14, float body15, float body16,\n        float allowPlain, float allowSpoked, float allowHubless) {\n#if __VERSION__ < 130\n    MakerSpurFrame frame;\n    maker_spur_frame(frame, center, time, count, gearSize, pitch, rpm, angle, spread, layoutRotation, sizing, seedValue, period, labels, size1, size2, size3, size4, size5, size6, size7, size8, size9, size10, size11, size12, size13, size14, size15, size16, compoundStages, body1, body2, body3, body4, body5, body6, body7, body8, body9, body10, body11, body12, body13, body14, body15, body16, allowPlain, allowSpoked, allowHubless);\n#else\n    MakerSpurFrame frame = maker_spur_frame(center, time, count, gearSize, pitch, rpm, angle, spread, layoutRotation, sizing, seedValue, period, labels, size1, size2, size3, size4, size5, size6, size7, size8, size9, size10, size11, size12, size13, size14, size15, size16, compoundStages, body1, body2, body3, body4, body5, body6, body7, body8, body9, body10, body11, body12, body13, body14, body15, body16, allowPlain, allowSpoked, allowHubless);\n#endif\n    vec2 normal = vec2(-frame.axis.y,frame.axis.x);\n    vec2 offset = position-frame.origin;\n    vec2 uv = vec2(dot(offset,frame.axis),dot(offset,normal));\n    vec3 color = background;\n    float mask = 0.0;\n    vec2 local = vec2(0.0);\n    for (int i=0;i<16;++i) {\n        if (i>=frame.count) break;\n        MakerSpurPart part = frame.gears[i];\n        vec2 point = uv-part.center;\n        vec4 sampleColor = maker_spur_paint(point,frame.axis,part,frame.moduleSize,\n            frame.aa,frame.finePinion,frame.labels,i);\n        if (sampleColor.a<=0.0) continue;\n        color = mix(color,sampleColor.rgb,sampleColor.a);\n        mask = max(mask,sampleColor.a);\n        vec2 rotation = vec2(cos(part.spin),sin(part.spin));\n        local = vec2(dot(point,rotation),dot(point,vec2(-rotation.y,rotation.x)))\n              / (0.5*frame.moduleSize*part.teeth);\n    }\n    return MakerSpurTrain(color,mask,local);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_spur_train({position}, {center}, {time}, {count}, {size}, {pitch}, {rpm}, {angle}, {spread}, {layout_rotation}, {background}, {sizing}, {gear_seed}, {period}, {numbers}, {size_1}, {size_2}, {size_3}, {size_4}, {size_5}, {size_6}, {size_7}, {size_8}, {size_9}, {size_10}, {size_11}, {size_12}, {size_13}, {size_14}, {size_15}, {size_16}, {compound_stages}, {body_1}, {body_2}, {body_3}, {body_4}, {body_5}, {body_6}, {body_7}, {body_8}, {body_9}, {body_10}, {body_11}, {body_12}, {body_13}, {body_14}, {body_15}, {body_16}, {allow_plain}, {allow_spoked}, {allow_hubless}).color",
+    "mask": "maker_spur_train({position}, {center}, {time}, {count}, {size}, {pitch}, {rpm}, {angle}, {spread}, {layout_rotation}, {background}, {sizing}, {gear_seed}, {period}, {numbers}, {size_1}, {size_2}, {size_3}, {size_4}, {size_5}, {size_6}, {size_7}, {size_8}, {size_9}, {size_10}, {size_11}, {size_12}, {size_13}, {size_14}, {size_15}, {size_16}, {compound_stages}, {body_1}, {body_2}, {body_3}, {body_4}, {body_5}, {body_6}, {body_7}, {body_8}, {body_9}, {body_10}, {body_11}, {body_12}, {body_13}, {body_14}, {body_15}, {body_16}, {allow_plain}, {allow_spoked}, {allow_hubless}).mask",
+    "local": "maker_spur_train({position}, {center}, {time}, {count}, {size}, {pitch}, {rpm}, {angle}, {spread}, {layout_rotation}, {background}, {sizing}, {gear_seed}, {period}, {numbers}, {size_1}, {size_2}, {size_3}, {size_4}, {size_5}, {size_6}, {size_7}, {size_8}, {size_9}, {size_10}, {size_11}, {size_12}, {size_13}, {size_14}, {size_15}, {size_16}, {compound_stages}, {body_1}, {body_2}, {body_3}, {body_4}, {body_5}, {body_6}, {body_7}, {body_8}, {body_9}, {body_10}, {body_11}, {body_12}, {body_13}, {body_14}, {body_15}, {body_16}, {allow_plain}, {allow_spoked}, {allow_hubless}).local"
+  }
+}

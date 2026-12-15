@@ -1,0 +1,238 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.fiber_optic_splay_2d",
+  "name": "Fiber Optic Splay 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3268A3",
+  "terminal": false,
+  "description": "A bouquet of luminous fibers with colored strands and glowing tips.",
+  "uses": "Connect Color to Output Color or Mask to a blend. Connect a procedural Color to Tip Shape to use its visible pattern with the strand color.",
+  "notes": "Sphericity spreads the fibers into a sphere. Tip Size scales the connected shape. Use a shape with a black background.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "tint",
+      "name": "Tint",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(1.0)"
+    },
+    {
+      "id": "tip_shape",
+      "name": "Tip Shape",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "splay",
+      "name": "Sphericity",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "count",
+      "name": "Strand Count",
+      "type": "float",
+      "default": 28,
+      "min": 4,
+      "max": 500
+    },
+    {
+      "id": "spread",
+      "name": "Spread",
+      "type": "float",
+      "default": 0.37,
+      "min": 0.05,
+      "max": 0.68
+    },
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "default": 0.69,
+      "min": 0.18,
+      "max": 0.78
+    },
+    {
+      "id": "sway",
+      "name": "Sway",
+      "type": "float",
+      "default": 0.012,
+      "min": 0,
+      "max": 0.1
+    },
+    {
+      "id": "color_mode",
+      "name": "Display Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 7,
+      "options": [
+        "Steady Glow",
+        "Color Change",
+        "Slow Color Fade",
+        "Chase",
+        "Flash or Pulse",
+        "Twinkle",
+        "Rainbow",
+        "Rainbow Twinkle"
+      ]
+    },
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.63,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "color3",
+      "default": [
+        1,
+        0.09,
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 0.65,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Strand Width",
+      "type": "float",
+      "default": 0.0023,
+      "min": 0.0005,
+      "max": 0.009
+    },
+    {
+      "id": "shaft",
+      "name": "Strand Brightness",
+      "type": "float",
+      "default": 0.38,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "tip_size",
+      "name": "Tip Size",
+      "type": "float",
+      "default": 0.007,
+      "min": 0.002,
+      "max": 0.025
+    },
+    {
+      "id": "tip_light",
+      "name": "Tip Brightness",
+      "type": "float",
+      "default": 1.35,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "glow",
+      "name": "Glow Amount",
+      "type": "float",
+      "default": 0.95,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "halo",
+      "name": "Glow Radius",
+      "type": "float",
+      "default": 0.026,
+      "min": 0.004,
+      "max": 0.065
+    },
+    {
+      "id": "fade_palette",
+      "name": "Fade Palette",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Spectrum",
+        "Two Colors"
+      ]
+    },
+    {
+      "id": "change_style",
+      "name": "Color Change Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Smooth",
+        "Stepped"
+      ]
+    },
+    {
+      "id": "flash_style",
+      "name": "Flash Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Pulse",
+        "Blink"
+      ]
+    }
+  ],
+  "helpers": "float maker_fiber_random(float index) {\n    float n = fract(index * 0.1031);\n    n *= n + 33.33;\n    return fract(n * (n + n));\n}\n\nfloat maker_fiber_droop(float angle) {\n    return sin(angle) * (0.65 - 0.35 * cos(angle));\n}\n\nvec4 maker_fiber_art(vec2 p, float time, vec3 tint, vec4 shape, vec4 motion,\n                     vec4 light, float tipSize, vec3 colorA, vec3 colorB, vec3 styles) {\n    const float tau = 6.28318530718;\n    float count = clamp(floor(shape.x + 0.5), 4.0, 500.0);\n    float sphere = clamp(shape.y / 3.0, 0.0, 1.0);\n    float aa = 0.75 / max(u_resolution.y, 1.0);\n    float shaftWidth = max(light.x * min(1.0, sqrt(56.0 / count)), aa);\n    float haloWidth = max(light.w, aa);\n    float height = shape.w;\n    vec2 scale = mix(vec2(shape.z, height), vec2(mix(0.30, 0.47, clamp(height / 0.78, 0.0, 1.0))), sphere);\n    p.y += (1.0 - sphere) * min(0.34, 0.57 * height);\n    float stampRadius = (MAKER_FIBER_CUSTOM_TIP ? 4.0 : 1.0) * tipSize;\n    float margin = stampRadius + 2.5 * max(shaftWidth, haloWidth) + 2.0 * aa;\n    if (any(greaterThan(abs(p), scale + margin))) return vec4(0.0);\n\n    float phase = time * motion.y;\n    vec2 q = p / scale;\n    float radius = length(q);\n    float bend = sin(phase * 2.1) * motion.z * 3.0;\n    float swirl = bend * min(radius, 1.0);\n    float angle = radius > 0.00001 ? atan(q.x, q.y) : 0.0;\n    float gravity = 0.52 * min(radius, 1.0);\n    // Invert the angular bend before selecting neighboring fibers.\n    float unbent = angle - swirl;\n    for (int iteration = 0; iteration < 3; ++iteration) {\n        float c = cos(unbent);\n        float derivative = 0.65 * c - 0.35 * cos(2.0 * unbent);\n        unbent -= (unbent + gravity * maker_fiber_droop(unbent) - (angle - swirl))\n                / (1.0 + gravity * derivative);\n    }\n    float arc = mix(0.78, 0.5 * tau, sphere);\n    float stepAngle = 2.0 * arc / count;\n    // Unwrap across the seam as the arc approaches a full circle.\n    float relative = mod(unbent + 0.5 * tau, tau) - 0.5 * tau;\n    float center = clamp(floor((relative + arc) / stepAngle), 0.0, count - 1.0);\n    float wrap = step(0.90, sphere);\n    float window = min(floor(count * 0.5),\n                       ceil(1.5 + margin / max(0.001, radius * min(scale.x, scale.y) * stepAngle)));\n    float stride = max(1.0, ceil((window - 8.0) / 12.0));\n    vec3 emission = vec3(0.0);\n    float coverage = 0.0;\n    int sampledTips = 0;\n    // Sample 17 neighboring fibers exactly and sample wider halo contributions\n    // at increasing intervals. Even at 500 strands, the loop has 41 iterations.\n    for (int strand = 0; strand < 41; ++strand) {\n        float order = float(strand);\n        float slot = floor((order + 1.0) * 0.5) * (2.0 * mod(order, 2.0) - 1.0);\n        float distanceSlot = abs(slot);\n        float offset = sign(slot) * (min(distanceSlot, 8.0)\n                                     + max(distanceSlot - 8.0, 0.0) * stride);\n        float index = center + offset;\n        if (abs(offset) > window || (wrap > 0.5 && offset >= ceil(count * 0.5))) continue;\n        if (wrap > 0.5) index = mod(index, count);\n        if (index < 0.0 || index >= count) continue;\n        float random = maker_fiber_random(index + 1.0);\n        float f = (index + 0.5 + (random - 0.5) * 0.72) / count;\n        float theta = mix(-arc, arc, f);\n        // Project points on a sphere. A fiber nearer the view axis has a\n        // shorter projection, so tips fill the disk as well as its perimeter.\n        float z = 2.0 * maker_fiber_random(index + 71.0) - 1.0;\n        float lengthScale = mix(mix(0.72, 1.0, random),\n                                sqrt(max(0.016, 1.0 - z * z)), sphere);\n        float angularBend = bend + 0.52 * maker_fiber_droop(theta);\n        float endAngle = theta + angularBend * lengthScale;\n        vec2 tipPosition = scale * lengthScale * vec2(sin(endAngle), cos(endAngle));\n        float along = min(radius, lengthScale);\n        float t = along / lengthScale;\n        float shaftAngle = theta + angularBend * along;\n        vec2 direction = vec2(sin(shaftAngle), cos(shaftAngle));\n        vec2 shaftPosition = scale * along * direction;\n        vec2 tangent = scale * (direction\n                     + along * angularBend * vec2(direction.y, -direction.x));\n        vec2 residual = p - shaftPosition;\n        float correction = clamp(dot(residual, tangent) / dot(tangent, tangent),\n                                 -along, lengthScale - along);\n        float distanceToShaft = length(residual - correction * tangent);\n        float distanceToTip = length(p - tipPosition);\n        if (distanceToShaft > margin && distanceToTip > margin) continue;\n\n        vec3 strandColor = colorA;\n        float pulse = 1.0;\n        if (motion.x > 0.5 && motion.x < 1.5) {\n            // A and B alternate globally with either a fade or a hard switch.\n            float cycle = fract(0.6 * phase);\n            float blend = styles.y < 0.5 ? 0.5 - 0.5 * cos(6.2831853 * cycle)\n                                         : step(0.5, cycle);\n            strandColor = mix(colorA, colorB, blend);\n        } else if (motion.x > 1.5 && motion.x < 2.5) {\n            float hue = 6.2831853 * fract(0.10 * phase);\n            strandColor = styles.x < 0.5\n                ? 0.52 + 0.48 * cos(vec3(0.0, 4.1887902, 2.0943951) + hue)\n                : mix(colorA, colorB, 0.5 - 0.5 * cos(hue));\n        } else if (motion.x > 2.5 && motion.x < 3.5) {\n            // Advance in strand order so the light travels across the splay.\n            float travel = fract(f - 0.55 * phase + 0.5) - 0.5;\n            float head = 1.0 - smoothstep(0.025, 0.18, abs(travel));\n            strandColor = mix(colorA, colorB, head);\n            pulse = mix(0.18, 1.0, head);\n        } else if (motion.x > 3.5 && motion.x < 4.5) {\n            float cycle = fract(0.85 * phase);\n            pulse = styles.z < 0.5 ? 0.5 + 0.5 * cos(6.2831853 * cycle)\n                                   : 1.0 - step(0.34, cycle);\n            pulse = mix(0.035, 1.0, pulse);\n        } else if ((motion.x > 4.5 && motion.x < 5.5) || motion.x > 6.5) {\n            float clock = abs(phase) * mix(0.8, 1.55, random) + random * 23.0;\n            float interval = floor(clock);\n            float offset = fract(clock);\n            float event = maker_fiber_random(index * 7.37 + mod(interval, 4096.0) * 13.19 + 2.0);\n            float spark = smoothstep(0.0, 0.075, offset)\n                        * (1.0 - smoothstep(0.09, 0.38, offset))\n                        * step(0.38, event);\n            pulse = mix(0.21, 1.0, spark);\n            strandColor = mix(colorA, colorB, spark * 0.65);\n            if (motion.x > 6.5) {\n                // Hold one hue for the duration of each strand's flash.\n                float hue = maker_fiber_random(index * 11.73 + mod(interval, 4096.0) * 19.31 + 51.0);\n                vec3 spectrum = 0.52 + 0.48 * cos(vec3(0.0, 4.1887902, 2.0943951) + tau * hue);\n                strandColor = mix(vec3(0.28), spectrum, spark);\n            }\n        } else if (motion.x > 5.5) {\n            // Display the full spectrum across the strand order at once.\n            strandColor = 0.52 + 0.48 * cos(vec3(0.0, 4.1887902, 2.0943951)\n                                        + tau * (f - 0.22 * phase));\n        }\n        float shaft = 1.0 - smoothstep(0.15 * shaftWidth, shaftWidth + aa, distanceToShaft);\n        float tip = 0.0;\n        float tipHalo = 0.0;\n        if (MAKER_FIBER_CUSTOM_TIP) {\n            if (distanceToTip < stampRadius && sampledTips < 6) {\n                ++sampledTips;\n                vec2 uv = 0.75 * (p - tipPosition) / stampRadius;\n                vec3 pattern = max(vec3(0.0), maker_fiber_tip_sample(uv));\n                // Max-channel coverage keeps saturated red, green and blue equally visible.\n                float shapeMask = clamp(max(pattern.r, max(pattern.g, pattern.b)), 0.0, 1.0);\n                tip = shapeMask * (1.0 - smoothstep(0.88 * stampRadius, stampRadius, distanceToTip));\n                tipHalo = 0.35 * tip;\n            }\n        } else {\n            tip = 1.0 - smoothstep(0.24 * tipSize, tipSize + aa, distanceToTip);\n            tipHalo = exp(-2.0 * distanceToTip / (tipSize + haloWidth));\n        }\n        float halo = tipHalo + 0.11 * light.y * exp(-2.0 * distanceToShaft / haloWidth);\n        float intensity = pulse * (light.y * shaft * mix(0.36, 0.82, t)\n                                 + light.z * tip);\n        intensity += pulse * motion.w * halo;\n        float densityGain = min(1.0, sqrt(48.0 / count));\n        intensity *= densityGain;\n        emission += strandColor * intensity;\n        coverage += intensity;\n    }\n    return vec4(vec3(1.0) - exp(-max(tint, vec3(0.0)) * emission),\n                1.0 - exp(-coverage));\n}\n",
+  "glsl_outputs": {
+    "color": "{fiber_art}({position}, {time}, {tint}, vec4({count}, {splay}, {spread}, {height}), vec4({color_mode}, {speed}, {sway}, {glow}), vec4({width}, {shaft}, {tip_light}, {halo}), {tip_size}, {color_a}, {color_b}, vec3({fade_palette}, {change_style}, {flash_style})).rgb",
+    "mask": "{fiber_art}({position}, {time}, {tint}, vec4({count}, {splay}, {spread}, {height}), vec4({color_mode}, {speed}, {sway}, {glow}), vec4({width}, {shaft}, {tip_light}, {halo}), {tip_size}, {color_a}, {color_b}, vec3({fade_palette}, {change_style}, {flash_style})).a"
+  }
+}

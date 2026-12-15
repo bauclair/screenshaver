@@ -915,6 +915,13 @@ fn existing_record_can_be_reused(
                     "compile_error"
                 )
             {
+                // Earlier preview builds stored this backend capability error as
+                // a shader rejection. Retry it without clearing real GLSL failures.
+                if existing.validation_message.as_deref().is_some_and(
+                    crate::compile_shader::is_multipass_path_unsupported,
+                ) {
+                    return false;
+                }
                 // Runtime compiler failures are persistent validation results,
                 // not preprocessing failures.  Preserve the Compile Error
                 // across ordinary reconciliation only while the physical

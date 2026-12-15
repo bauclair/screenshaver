@@ -2302,6 +2302,7 @@ impl Dispatch<wayland_client::protocol::wl_seat::WlSeat, ()> for WindowshaderDis
                 if let Some(device) = state.cursor_shape_device.take() { device.destroy(); }
                 if let Some(pointer) = state.pointer.take() { pointer.release(); }
                 state.pointer_position = None;
+                crate::windowshader_album_art::set_pointer(None);
                 state.lyrics_hover_fraction = None;
                 state.pointer_enter_serial = None;
                 state.pending_lyrics_click = None;
@@ -2320,17 +2321,20 @@ impl Dispatch<wayland_client::protocol::wl_pointer::WlPointer, ()> for Windowsha
             wl_pointer::Event::Enter { serial, surface_x, surface_y, .. } => {
                 state.pointer_enter_serial = Some(serial);
                 state.pointer_position = Some((surface_x, surface_y));
+                crate::windowshader_album_art::set_pointer(state.pointer_position);
                 state.refresh_lyrics_cursor();
             }
             wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
                 if state.pointer_enter_serial.is_some() {
                     state.pointer_position = Some((surface_x, surface_y));
-                state.refresh_lyrics_cursor();
+                    crate::windowshader_album_art::set_pointer(state.pointer_position);
+                    state.refresh_lyrics_cursor();
                 }
             }
             wl_pointer::Event::Leave { .. } => {
                 state.pointer_enter_serial = None;
                 state.pointer_position = None;
+                crate::windowshader_album_art::set_pointer(None);
                 state.lyrics_hover_fraction = None;
                 state.lyrics_cursor_seek_shape = None;
             }

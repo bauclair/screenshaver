@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.layered_star_field_2d",
+  "name": "Layered Star Field 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#59799C",
+  "terminal": false,
+  "description": "Scatters stars across three spatial scales with independent brightness and twinkle.",
+  "uses": "Add Star Color over a sky or nebula. Use Star Mask to tint the stars or control their visibility separately.",
+  "notes": "Star Color already includes brightness and coverage. Star Mask stays between zero and one.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time_offset",
+      "name": "Time Offset",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Star Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Star Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Star Density",
+      "type": "float",
+      "default": 0.22,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "scale",
+      "name": "Field Scale",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "size",
+      "name": "Star Size",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.02,
+      "max": 0.2
+    },
+    {
+      "id": "twinkle",
+      "name": "Twinkle Amount",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Twinkle Speed",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "cool_color",
+      "name": "Cool Star Color",
+      "type": "color3",
+      "default": [
+        0.56,
+        0.76,
+        1.0
+      ]
+    },
+    {
+      "id": "warm_color",
+      "name": "Warm Star Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.82,
+        0.58
+      ]
+    }
+  ],
+  "helpers": "float maker_layered_star_hash(vec2 cell) {\n    vec3 p = fract(vec3(cell.x, cell.y, cell.x + cell.y) * vec3(0.1031, 0.11369, 0.13787));\n    p += dot(p, p.yzx + 19.19);\n    return fract((p.x + p.z) * p.y);\n}\n\nvec4 maker_layered_star_field(vec2 position, float clock, float density, float scale,\n                             float size, float twinkle, float speed, vec3 cool_color, vec3 warm_color) {\n    if (any(isnan(position)) || any(isinf(position)) || isnan(clock) || isinf(clock)) {\n        return vec4(0.0);\n    }\n\n    vec3 color = vec3(0.0);\n    float mask = 0.0;\n    float elapsed = clamp(clock, -1e6, 1e6) * speed;\n    vec2 grid = clamp(position, vec2(-1e4), vec2(1e4)) * scale;\n    for (int layer = 0; layer < 3; ++layer) {\n        float level = float(layer);\n        vec2 seed = floor(grid) + level * vec2(91.0, 37.0);\n        if (maker_layered_star_hash(seed) < density) {\n            vec2 offset = vec2(maker_layered_star_hash(seed + vec2(13.0, 7.0)),\n                               maker_layered_star_hash(seed + vec2(23.0, 11.0)));\n            vec2 center = mix(vec2(0.22), vec2(0.78), offset);\n            float variety = maker_layered_star_hash(seed + vec2(5.0, 29.0));\n            float radius = size * mix(0.55, 1.0, variety);\n            float distance_to_center = length(fract(grid) - center);\n            float coverage = 1.0 - smoothstep(0.25 * radius, radius, distance_to_center);\n            float wave = 0.5 + 0.5 * cos(elapsed * mix(0.65, 1.35, offset.x) + 6.2831853 * offset.y);\n            float brightness = coverage * mix(1.0, wave, twinkle) * mix(0.35, 1.0, variety);\n            color += mix(cool_color, warm_color, offset.y) * brightness / (1.0 + level);\n            mask = max(mask, brightness);\n        }\n        grid = mat2(1.6, 1.2, -1.2, 1.6) * grid + vec2(7.2, 3.4);\n    }\n    return vec4(color, mask);\n}",
+  "glsl_outputs": {
+    "color": "maker_layered_star_field({position},u_time+{time_offset},{density},{scale},{size},{twinkle},{speed},{cool_color},{warm_color}).rgb",
+    "mask": "maker_layered_star_field({position},u_time+{time_offset},{density},{scale},{size},{twinkle},{speed},{cool_color},{warm_color}).a"
+  }
+}

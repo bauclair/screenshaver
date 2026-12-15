@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.wave_crest_foam_field_2d",
+  "name": "Wave Crest Foam Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#536A9B",
+  "terminal": false,
+  "description": "Breaks a wave crest into bright foam flecks and stretched streaks.",
+  "uses": "Connect a crest mask and optionally a wave gradient. Use Foam Mask to blend foam over water.",
+  "notes": "Wave Gradient points across the crest. With no gradient, streaks run along X. The pattern is evaluated afresh each frame.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "crest",
+      "name": "Crest",
+      "type": "float",
+      "default": "1.0",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "gradient",
+      "name": "Wave Gradient",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "foam",
+      "name": "Foam Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "flecks",
+      "name": "Fleck Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Foam Scale",
+      "type": "float",
+      "default": 19,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "stretch",
+      "name": "Streak Stretch",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Drift Speed",
+      "type": "float",
+      "default": 0.45,
+      "min": -3,
+      "max": 3
+    }
+  ],
+  "helpers": "vec2 maker_wave_crest_foam(vec2 position, float crest, vec2 gradient, float clock,\n                         float scale, float stretch, float coverage, float speed) {\n    if (any(isnan(position)) || any(isinf(position)) || isnan(crest) ||\n        isnan(clock) || isinf(clock) || coverage <= 0.0) return vec2(0.0);\n    float amount = smoothstep(0.08, 0.8, clamp(crest, 0.0, 1.0));\n    float slope = length(gradient);\n    vec2 normal = vec2(0.0, 1.0);\n    if (slope > 1e-5 && !isinf(slope)) {\n        normal = gradient / slope;\n    }\n    vec2 tangent = vec2(normal.y, -normal.x);\n    vec2 p = clamp(position, vec2(-1e4), vec2(1e4));\n    float phase = clamp(clock, -1e6, 1e6) * speed;\n    float x = dot(tangent, p) * scale / max(stretch, 1.0);\n    float y = dot(normal, p) * scale - phase;\n    float veins = 0.5 + 0.5 * sin(y * 2.8 + 1.5 * sin(1.7 * x + 0.24 * phase));\n    float breakup = 0.5 + 0.5 * sin(x * 3.1 + y * 0.68 + cos(y * 2.1 - x));\n    float noise_floor = mix(1.0, 0.22, clamp(coverage, 0.0, 1.0));\n    float stripes = smoothstep(noise_floor - 0.09, noise_floor + 0.02, veins * breakup);\n    float grains = 0.5 + 0.5 * sin(7.0 * x + y * 3.4 + 2.0 * cos(y - 4.0 * x));\n    float flecks = smoothstep(0.67, 0.95, grains * veins) * amount * coverage;\n    return vec2(max(stripes * amount * smoothstep(0.0, 0.12, coverage), flecks), flecks);\n}",
+  "glsl_outputs": {
+    "foam": "maker_wave_crest_foam({position},{crest},{gradient},u_time,{scale},{stretch},{coverage},{speed}).x",
+    "flecks": "maker_wave_crest_foam({position},{crest},{gradient},u_time,{scale},{stretch},{coverage},{speed}).y"
+  }
+}

@@ -511,12 +511,18 @@ fn render_shared_engine_frame(
     wallpaper_window: &X11WindowshaderWindow,
     engine: &mut FrameRenderEngine,
     status_panel: &mut crate::display_overlay::RendererStatusPanel,
+    album_art: &mut crate::windowshader_album_art::WindowAlbumArt,
+    track: Option<&crate::manage_lyrics::LyricsTrackMetadata>,
 ) -> FrameRenderEvents {
     let status =
         engine.render_frame(
             wallpaper_window.width as u32,
             wallpaper_window.height as u32,
         );
+
+    if wallpaper_window.windowed {
+        album_art.draw(track, wallpaper_window.width.max(0) as u32, wallpaper_window.height.max(0) as u32);
+    }
 
     let status_text = crate::renderer_status::enabled()
         .then(crate::renderer_status::panel_text);
@@ -670,17 +676,20 @@ fn drain_x11_events(
                 xlib::MotionNotify => {
                     let e = event.motion;
                     if e.window == window.window {
+                        crate::windowshader_album_art::set_pointer(Some((f64::from(e.x), f64::from(e.y))));
                         update_lyrics_cursor(display, window, lyrics_cursor_at(engine, runtime, e.x, e.y));
                     }
                 }
                 xlib::EnterNotify => {
                     let e = event.crossing;
                     if e.window == window.window {
+                        crate::windowshader_album_art::set_pointer(Some((f64::from(e.x), f64::from(e.y))));
                         update_lyrics_cursor(display, window, lyrics_cursor_at(engine, runtime, e.x, e.y));
                     }
                 }
                 xlib::LeaveNotify => {
                     if event.crossing.window == window.window {
+                        crate::windowshader_album_art::set_pointer(None);
                         update_lyrics_cursor(display, window, 0);
                     }
                 }
@@ -759,6 +768,8 @@ fn run_window_loop(
     }
     let mut status_heartbeat = Instant::now() - Duration::from_secs(2);
     let mut status_panel = crate::display_overlay::RendererStatusPanel::new();
+    crate::windowshader_album_art::set_pointer(None);
+    let mut album_art = crate::windowshader_album_art::WindowAlbumArt::default();
 
 
     let title_monitor = if runtime.lyrics_state.is_none() {
@@ -845,12 +856,17 @@ fn run_window_loop(
             }
         }
 
+        let track = runtime.lyrics_state.as_ref()
+            .and_then(|state| state.lock().ok())
+            .and_then(|state| state.track_metadata.clone());
         let status =
             render_shared_engine_frame(
                 display,
                 wallpaper_window,
                 engine,
                 &mut status_panel,
+                &mut album_art,
+                track.as_ref(),
             );
 
         if status_enabled && (paused || status_heartbeat.elapsed() >= Duration::from_secs(1)) {

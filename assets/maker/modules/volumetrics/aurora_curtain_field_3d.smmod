@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.aurora_curtain_field_3d",
+  "name": "Aurora Curtain Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#536A9B",
+  "terminal": false,
+  "description": "Creates a thin luminous curtain with animated folds and vertically tapered rays.",
+  "uses": "Connect Field 3D to Lit Volumetric Fog 3D. Use Altitude to shade a direct sample with a palette.",
+  "notes": "The density occupies a folded sheet above Origin. Thin sheets can require more ray samples.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "origin",
+      "name": "Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,-0.45,0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "altitude",
+      "name": "Altitude",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "span",
+      "name": "Half Span",
+      "type": "float",
+      "default": 1.6,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "thickness",
+      "name": "Thickness",
+      "type": "float",
+      "default": 0.12,
+      "min": 0.025,
+      "max": 1
+    },
+    {
+      "id": "fold",
+      "name": "Fold Depth",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "speed",
+      "name": "Drift Speed",
+      "type": "float",
+      "default": 0.36,
+      "min": -3,
+      "max": 3
+    }
+  ],
+  "helpers": "vec2 maker_aurora_curtain(vec3 position, vec3 origin, float clock, float height,\n                        float span, float thickness, float fold, float speed) {\n    vec3 p = position - origin;\n    if (any(isnan(p)) || any(isinf(p)) || isnan(clock) || isinf(clock)) return vec2(0.0);\n    float x = p.x / max(span, 0.1);\n    float y = p.y / max(height, 0.1);\n    if (abs(x) >= 1.0 || y < -0.2 || y > 1.4) return vec2(0.0);\n    float phase = clamp(clock, -1e6, 1e6) * speed;\n    float foot = 0.10 * sin(5.0 * x - phase) + 0.055 * sin(13.0 * x + phase);\n    float altitude = y - foot;\n    float bend = fold * (sin(5.4 * x - phase) + 0.32 * sin(13.0 * x + phase + altitude));\n    float across = abs(p.z - bend) / max(thickness, 0.025);\n    float sheet = exp(-2.0 * across * across);\n    float edge = 1.0 - smoothstep(0.72, 1.0, abs(x));\n    float vertical = smoothstep(0.0, 0.10, altitude) * (1.0 - smoothstep(0.24, 1.0, altitude));\n    float rays = 0.58 + 0.25 * cos(63.0 * x + 2.0 * sin(14.0 * x - phase))\n                       + 0.17 * cos(99.0 * x + 2.0 * phase);\n    return vec2(sheet * edge * vertical * rays, clamp(altitude, 0.0, 1.0));\n}",
+  "glsl_outputs": {
+    "density": "maker_aurora_curtain({position},{origin},u_time,{height},{span},{thickness},{fold},{speed}).x",
+    "altitude": "maker_aurora_curtain({position},{origin},u_time,{height},{span},{thickness},{fold},{speed}).y"
+  }
+}

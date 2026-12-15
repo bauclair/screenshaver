@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -171,6 +172,58 @@ fn install_bundled_shader(directory: &Path, name: &str, contents: &[u8]) -> io::
     result.and(cleanup)
 }
 
+// Older installations have no marker directory yet. Reconciliation keeps
+// catalog rows for missing shaders, so those names are also prior offers.
+fn previously_cataloged_shaders(database: &Path, directory: &Path) -> rusqlite::Result<HashSet<String>> {
+    let connection = rusqlite::Connection::open_with_flags(
+        database,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    connection.busy_timeout(std::time::Duration::from_millis(150))?;
+    let mut statement = connection.prepare("SELECT filename FROM shaders WHERE source_path = ?1")?;
+    let source_path = directory.to_string_lossy();
+    let rows = statement.query_map([source_path.as_ref()], |row| row.get(0))?;
+    rows.collect()
+}
+
+fn provision_bundled_shaders(
+    directory: &Path,
+    installed: &Path,
+    database: &Path,
+    shaders: &[(&str, &[u8])],
+) -> io::Result<()> {
+    fs::create_dir_all(directory)?;
+    fs::create_dir_all(installed)?;
+    // Serialize first-time offers across separate Screenshaver processes.
+    let lock = OpenOptions::new().write(true).create(true).truncate(false)
+        .open(installed.join(".lock"))?;
+    fs2::FileExt::lock_exclusive(&lock)?;
+    let mut previous = None;
+    for &(name, contents) in shaders {
+        let marker = installed.join(name);
+        if marker.try_exists()? {
+            continue;
+        }
+        let destination = directory.join(name);
+        let exists = match fs::symlink_metadata(&destination) {
+            Ok(_) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
+        // The database can be absent before first launch or still use an
+        // older schema. The per-name markers are authoritative once seeded.
+        if !exists && !previous.get_or_insert_with(|| {
+            previously_cataloged_shaders(database, directory).unwrap_or_default()
+        }).contains(name) {
+            install_bundled_shader(directory, name, contents).map_err(|error| {
+                io::Error::new(error.kind(), format!("{}: {error}", destination.display()))
+            })?;
+        }
+        create_file_if_missing(&marker, "")?;
+    }
+    Ok(())
+}
+
 /// Ensures that all required Screenshaver user directories and files exist.
 ///
 /// Existing directories and files are preserved unchanged.
@@ -192,12 +245,12 @@ pub fn initialize() -> io::Result<PathBuf> {
     if !BUNDLED_SHADERS.is_empty() {
         // Reconciliation and the policy dialog use the managed shader directory.
         let managed_shaders = crate::locate_paths::shader_dir();
-        fs::create_dir_all(&managed_shaders)?;
-        for &(name, contents) in BUNDLED_SHADERS {
-            install_bundled_shader(&managed_shaders, name, contents).map_err(|error| {
-                io::Error::new(error.kind(), format!("{}: {}", managed_shaders.join(name).display(), error))
-            })?;
-        }
+        provision_bundled_shaders(
+            &managed_shaders,
+            &crate::locate_paths::screenshaver_dir().join("bundled-shaders-installed"),
+            &crate::locate_paths::database_path(),
+            BUNDLED_SHADERS,
+        )?;
     }
 
     Ok(config_dir)
@@ -228,4 +281,50 @@ mod tests {
         let cleanup = fs::remove_dir_all(directory);
         result.and(cleanup)
     }
+
+    #[test]
+    fn deleted_bundle_stays_deleted_and_new_bundle_is_offered() -> io::Result<()> {
+        let root = env::temp_dir().join(format!("screenshaver-bundle-history-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let result = (|| {
+            let directory = root.join("shaders");
+            let installed = root.join("installed");
+            let database = root.join("missing.db");
+            provision_bundled_shaders(&directory, &installed, &database, &[("old.glsl", b"old")])?;
+            fs::remove_file(directory.join("old.glsl"))?;
+            provision_bundled_shaders(&directory, &installed, &database,
+                &[("old.glsl", b"replacement"), ("new.glsl", b"new")])?;
+            assert!(!directory.join("old.glsl").exists());
+            assert_eq!(fs::read(directory.join("new.glsl"))?, b"new");
+            Ok(())
+        })();
+        result.and(fs::remove_dir_all(root))
+    }
+
+    #[test]
+    fn missing_cataloged_bundle_is_not_recreated_on_upgrade() -> Result<(), Box<dyn std::error::Error>> {
+        let root = env::temp_dir().join(format!("screenshaver-bundle-upgrade-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let directory = root.join("shaders");
+            let installed = root.join("installed");
+            let database = root.join("catalog.db");
+            let connection = rusqlite::Connection::open(&database)?;
+            connection.execute_batch("CREATE TABLE shaders (filename TEXT, source_path TEXT)")?;
+            connection.execute("INSERT INTO shaders VALUES (?1, ?2)",
+                ["old.glsl", directory.to_string_lossy().as_ref()])?;
+            drop(connection);
+            provision_bundled_shaders(&directory, &installed, &database,
+                &[("old.glsl", b"old"), ("new.glsl", b"new")])?;
+            assert!(!directory.join("old.glsl").exists());
+            assert!(installed.join("old.glsl").is_file());
+            assert!(directory.join("new.glsl").is_file());
+            Ok(())
+        })();
+        let cleanup = fs::remove_dir_all(root);
+        result?;
+        cleanup?;
+        Ok(())
+    }
+
 }

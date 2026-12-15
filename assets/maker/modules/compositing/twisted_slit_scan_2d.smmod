@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.twisted_slit_scan_2d",
+  "name": "Twisted Slit-Scan 2D",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#6550A0",
+  "terminal": false,
+  "description": "Records a moving image through an angled slit and twists the recorded slices across the canvas.",
+  "uses": "Connect an animated color source or leave Source Color empty for the rotating rosette. Connect Color to Output Color.",
+  "notes": "Scan Angle and Slit Width control capture. Twist turns older slices progressively. Age is zero at the newest slice and one at the oldest.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "age",
+      "name": "Age",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scan_angle",
+      "name": "Scan Angle",
+      "type": "float",
+      "default": 38,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "slit_offset",
+      "name": "Slit Offset",
+      "type": "float",
+      "default": 0.09,
+      "min": -0.4,
+      "max": 0.4
+    },
+    {
+      "id": "slit_width",
+      "name": "Slit Width",
+      "type": "float",
+      "default": 0.012,
+      "min": 0,
+      "max": 0.08
+    },
+    {
+      "id": "history_seconds",
+      "name": "History Duration",
+      "type": "float",
+      "default": 4,
+      "min": 0.5,
+      "max": 12
+    },
+    {
+      "id": "twist",
+      "name": "Twist",
+      "type": "float",
+      "default": 180,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "fade",
+      "name": "Age Fade",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec3 maker_slit_read(vec2 cell,vec2 extent) {\n#ifdef MAKER_ISF_SLIT_SCAN\n    vec2 uv=(cell+0.5)/extent;\n    return IMG_NORM_PIXEL(makerIsfHistory,uv).rgb;\n#else\n    return texelFetch(iChannel0,ivec2(cell),0).rgb;\n#endif\n}\n\nfloat maker_slit_cross(vec2 a,vec2 b){ return a.x*b.y-a.y*b.x; }\n\nvec3 maker_slit_weights(vec2 p,vec2 a,vec2 b,vec2 c) {\n    vec2 ab=b-a, ac=c-a, ap=p-a;\n    float determinant=maker_slit_cross(ab,ac);\n    if(abs(determinant)<1e-7) return vec3(-1.0);\n    float v=maker_slit_cross(ap,ac)/determinant;\n    float w=maker_slit_cross(ab,ap)/determinant;\n    return vec3(1.0-v-w,v,w);\n}\n\nvec2 maker_slit_axis(float age,float twist) {\n    float angle=radians(28.0+age*twist);\n    return vec2(0.15*cos(angle),0.21*sin(angle));\n}\n\nvec4 maker_slit_image(vec2 p,float twist,float fade) {\n#ifdef MAKER_ISF_SLIT_SCAN\n    vec2 extent=RENDERSIZE;\n#else\n    vec2 extent=vec2(textureSize(iChannel0,0));\n#endif\n    vec2 grid=max(vec2(1.0),min(extent,vec2(256.0,120.0)));\n    p.x*=u_resolution.y/max(u_resolution.x,1.0);\n    vec3 color=vec3(0.0);\n    float ageOutput=0.0;\n    float strongest=0.0;\n    vec2 center=vec2(0.32,-0.12);\n    const vec2 travel=vec2(-0.64,0.24);\n    vec2 axis=maker_slit_axis(0.0,twist);\n    vec2 a=center-axis,b=center+axis;\n    // A triangulated strip allows folded parts of the history to overlap.\n    for(int i=0;i<16;++i) {\n        float age=float(i+1)/16.0;\n        center=vec2(0.32,-0.12)+travel*age;\n        axis=maker_slit_axis(age,twist);\n        vec2 c=center-axis,d=center+axis;\n        vec2 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));\n        if(all(greaterThanEqual(p,lo)) && all(lessThanEqual(p,hi))) {\n            vec3 w=maker_slit_weights(p,a,b,c);\n            vec2 st=vec2(w.y,(float(i)+w.z)/16.0);\n            if(any(lessThan(w,vec3(-0.00001)))) {\n                w=maker_slit_weights(p,b,d,c);\n                st=vec2(w.x+w.y,(float(i)+w.y+w.z)/16.0);\n            }\n            if(all(greaterThanEqual(w,vec3(-0.00001)))) {\n                vec2 tap=clamp(st,0.0,1.0)*(grid-1.0);\n                vec2 first=floor(tap),next=min(first+1.0,grid-1.0),f=fract(tap);\n                vec3 young=mix(maker_slit_read(first,extent),maker_slit_read(vec2(next.x,first.y),extent),f.x);\n                vec3 old=mix(maker_slit_read(vec2(first.x,next.y),extent),maker_slit_read(next,extent),f.x);\n                vec3 sampleColor=mix(young,old,f.y)*(1.0-fade*st.y);\n                color=max(color,sampleColor);\n                float intensity=max(sampleColor.r,max(sampleColor.g,sampleColor.b));\n                if(intensity>strongest){ strongest=intensity; ageOutput=clamp(st.y,0.0,1.0); }\n            }\n        }\n        a=c;b=d;\n    }\n    return vec4(color,ageOutput);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_slit_image({position},{twist},{fade}).rgb",
+    "age": "maker_slit_image({position},{twist},{fade}).a"
+  }
+}

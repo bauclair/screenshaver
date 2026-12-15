@@ -16,7 +16,10 @@ static LOG_LEVEL: AtomicU8 = AtomicU8::new(DEFAULT_LOG_LEVEL);
 fn timestamp() -> String {
     let now = SystemTime::now();
     let duration = now.duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = duration.as_secs() as i64;
+    format_local_unix_timestamp(duration.as_secs())
+}
+
+pub(crate) fn format_local_unix_timestamp(secs: u64) -> String {
 
     let tm = unsafe {
         let mut t: libc::tm = std::mem::zeroed();

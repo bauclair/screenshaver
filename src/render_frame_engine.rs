@@ -9,6 +9,8 @@ use crate::fps_monitor::{
 
 struct ActiveShader {
     program: u32,
+    multipass: Option<crate::compile_shader::multipass::Runtime>,
+    multipass_error: Option<String>,
     policy_id: i64,
     policy_name: String,
     shader_name: String,
@@ -141,6 +143,7 @@ pub(crate) struct FrameRenderEngine {
     output_policy: FrameOutputPolicy,
     configured_fps: u32,
     fps_warning_state: FpsWarningState,
+    policy_fps_monitor: crate::fps_warnings::Monitor,
     fps_blink_visible: bool,
     last_fps_blink: Instant,
     frame_times: FrameTimeWindow,
@@ -474,6 +477,7 @@ impl FrameRenderEngine {
                 audio_motion_lyrics_manager,
                 output_policy,
                 configured_fps,
+                policy_fps_monitor: Default::default(),
                 fps_warning_state:
                     FpsWarningState::Normal,
                 fps_blink_visible:
@@ -620,6 +624,7 @@ impl FrameRenderEngine {
         self.last_fps_blink =
             Instant::now();
         self.frame_times.clear();
+        self.policy_fps_monitor = Default::default();
 
         log_information(
             &format!(
@@ -648,6 +653,7 @@ impl FrameRenderEngine {
             Instant::now();
 
         self.frame_times.clear();
+        self.policy_fps_monitor = Default::default();
 
         self.last_frame =
             Instant::now();
@@ -839,11 +845,19 @@ impl FrameRenderEngine {
                 );
             }
 
-            gl::DrawArrays(
-                gl::TRIANGLES,
-                0,
-                3,
-            );
+            if let Some(runtime) = self.active_shader.multipass.as_mut() {
+                let result = runtime.draw_with_speed(program, (scene_width as i32, scene_height as i32), time, self.animation_speed);
+                if let Err(error) = result {
+                    if self.active_shader.multipass_error.as_ref() != Some(&error) {
+                        log_warning(&format!("[RENDER] Multipass draw failed: {error}"));
+                        self.active_shader.multipass_error = Some(error);
+                    }
+                } else {
+                    self.active_shader.multipass_error = None;
+                }
+            } else {
+                gl::DrawArrays(gl::TRIANGLES, 0, 3);
+            }
 
             if self.output_policy
                 == FrameOutputPolicy::ForceOpaque
@@ -1027,6 +1041,12 @@ impl FrameRenderEngine {
                 height,
                 output_framebuffer,
             );
+
+        if !self.active_shader.built_in_default && self.active_shader.multipass_error.is_none() {
+            self.policy_fps_monitor.frame(
+                self.active_shader.policy_id, width, height, self.configured_fps,
+            );
+        }
 
         let warning_changed =
             warning_state
@@ -1519,6 +1539,7 @@ impl FrameRenderEngine {
                     FpsWarningState::Normal;
 
                 self.frame_times.clear();
+                self.policy_fps_monitor = Default::default();
 
                 unsafe {
                     if old_program
@@ -2013,16 +2034,18 @@ fn select_safe_shader_program(
                 channel_usage,
                 shader_inputs,
             } => {
-                match crate::compile_shader::build_program(
+                match crate::compile_shader::multipass::build(
                     crate::define_constants::VERTEX_SHADER,
                     &source,
                 ) {
 
-                    Ok(program) => {
+                    Ok((program, multipass)) => {
 
                         return Ok(
                             ActiveShader {
                                 program,
+                                multipass,
+                                multipass_error: None,
                                 policy_id:
                                     requested_shader.policy_id,
                                 policy_name:
@@ -2154,6 +2177,8 @@ fn select_safe_shader_program(
             Ok(
                 ActiveShader {
                     program,
+                    multipass: None,
+                    multipass_error: None,
                     policy_id:
                         0,
                     policy_name:

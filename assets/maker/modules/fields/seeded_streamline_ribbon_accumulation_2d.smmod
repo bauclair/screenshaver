@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d",
+  "name": "Seeded Streamline Ribbon Accumulation 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A49",
+  "terminal": false,
+  "description": "Draws ribbons along seeded trajectories in a smooth procedural current.",
+  "uses": "Use Ribbon Density for opacity and Path Fraction for color along the ribbons.",
+  "notes": "Each frame traces at most eight paths with twelve steps per path in a frozen flow. Path Fraction follows the strongest contribution.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Ribbon Density",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "path_fraction",
+      "name": "Path Fraction",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "seed_count",
+      "name": "Seed Count",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "ribbon_width",
+      "name": "Ribbon Width",
+      "type": "float",
+      "default": 0.032,
+      "min": 0.005,
+      "max": 0.15
+    },
+    {
+      "id": "curl_strength",
+      "name": "Curl Strength",
+      "type": "float",
+      "default": 0.34,
+      "min": 0,
+      "max": 0.65
+    },
+    {
+      "id": "flow_speed",
+      "name": "Flow Animation Speed",
+      "type": "float",
+      "default": 0.42,
+      "min": -2,
+      "max": 2
+    }
+  ],
+  "helpers": "struct MakerStreamlineRibbonResult { float density; float path_fraction; };\n\nvec2 maker_streamline_velocity(vec2 p, float phase, float curl) {\n    float x = 2.5*p.x + phase;\n    float y = 2.5*p.y - phase*0.7;\n    return vec2(1.0 + curl*sin(x)*cos(y), -curl*cos(x)*sin(y));\n}\n\nMakerStreamlineRibbonResult maker_streamline_ribbons(vec2 p, float time, float seed,\n                                        float count, float width, float curl, float speed) {\n    const float stepSize = 0.22;\n    int paths = int(clamp(round(count),1.0,8.0));\n    float phase = time*speed + round(seed)*0.61803398875;\n    float density = 0.0;\n    float strongest = 0.0;\n    float pathFraction = 0.0;\n    for (int path=0; path<8; ++path) {\n        if (path >= paths) break;\n        float index = float(path);\n        float jitter = sin(index*12.9898 + round(seed)*0.75487766);\n        vec2 start = vec2(-1.35,(index + 0.5 + 0.20*jitter)*2.2/float(paths)-1.1);\n        float best = width*width;\n        float progress = 0.0;\n        for (int stepIndex=0; stepIndex<12; ++stepIndex) {\n            vec2 velocity = maker_streamline_velocity(start,phase,curl);\n            vec2 edge = stepSize * maker_streamline_velocity(start+0.5*stepSize*velocity,phase,curl);\n            vec2 relative = p-start;\n            float fraction = clamp(dot(relative,edge)/max(dot(edge,edge),1e-10),0.0,1.0);\n            vec2 residual = relative-fraction*edge;\n            float squared = dot(residual,residual);\n            if (squared < best) {\n                best = squared;\n                progress = (float(stepIndex)+fraction)/12.0;\n            }\n            start += edge;\n        }\n        float alpha = 1.0-smoothstep(0.0,width,sqrt(best));\n        alpha *= smoothstep(0.0,0.12,progress)*(1.0-smoothstep(0.83,1.0,progress));\n        density = 1.0-(1.0-density)*(1.0-alpha);\n        if (alpha > strongest) {\n            strongest = alpha;\n            pathFraction = progress;\n        }\n    }\n    return MakerStreamlineRibbonResult(density,pathFraction);\n}",
+  "glsl_outputs": {
+    "density": "maker_streamline_ribbons({position},{time},{seed},{seed_count},{ribbon_width},{curl_strength},{flow_speed}).density",
+    "path_fraction": "maker_streamline_ribbons({position},{time},{seed},{seed_count},{ribbon_width},{curl_strength},{flow_speed}).path_fraction"
+  }
+}

@@ -38,11 +38,6 @@ pub(crate) const EDIT_WINDOW_SCALE_MAX: f32 =
 const EDIT_TABBED_CONTENT_HEIGHT: f32 =
     367.0;
 
-// The dock occupies the full 720-pixel SDL client height. Give its extra
-// vertical space to policy and playlist lists, not to other tab controls.
-const EDIT_DOCK_EXTRA_LIST_HEIGHT: f32 =
-    EDIT_WINDOW_REFERENCE_HEIGHT_PIXELS - 692.0;
-
 pub const STARTING_OFFSET_MIN: f32 =
     0.0;
 
@@ -665,6 +660,8 @@ fn format_texture_specification(
 #[derive(Clone, Debug)]
 pub struct PolicyDisplayRow {
     pub policy_id: i64,
+    pub shader_id: i64,
+    pub source_hash: Option<String>,
     pub policy_key: String,
     pub filename: String,
     pub full_path: String,
@@ -1358,6 +1355,8 @@ pub struct EditWindowOverlay {
     pixels_per_point:
         f32,
 
+    dock_height: f32,
+
     displayed_fps:
         Option<u32>,
 
@@ -1792,6 +1791,8 @@ impl EditWindowOverlay {
 
                 pixels_per_point:
                     1.0,
+
+                dock_height: crate::edit_shader::CONTROL_CENTER_DOCK_HEIGHT as f32,
 
                 displayed_fps:
                     None,
@@ -2403,9 +2404,14 @@ impl EditWindowOverlay {
     }
 
 
+    pub(crate) fn dock_height(&self) -> f32 {
+        self.dock_height
+    }
+
     pub fn display(
         &mut self,
         window: &sdl2::video::Window,
+        reserve_preview: bool,
         resolved_fps: u32,
         resolved_animation_speed: f32,
         resolved_starting_offset_seconds: f32,
@@ -3386,23 +3392,44 @@ impl EditWindowOverlay {
             };
 
 
+        let dock_height = if reserve_preview {
+            let (_, preview_pixels) =
+                crate::edit_shader::control_center_preview_size(window, self.dock_height);
+            drawable_height.saturating_sub(preview_pixels) as f32 / pixels_per_point
+        } else {
+            screen_size_points.y
+        };
+        let dock_height_delta =
+            dock_height - crate::edit_shader::CONTROL_CENTER_DOCK_HEIGHT as f32;
+        let mut next_dock_height = self.dock_height;
+
         crate::nested_tabs::expire_language_preview(&self.context);
         let full_output =
             self.context.run(
                 raw_input,
                 |context| {
                     crate::nested_tabs::draw_language_dialogs(context);
-                    // A SidePanel owns the complete client height. Unlike an
-                    // egui Window, it never shrink-wraps to its tab contents.
                     let main_window_response =
-                        egui::SidePanel::left("screenshaver_control_center_dock")
+                        egui::TopBottomPanel::top("screenshaver_control_center_dock")
                             .resizable(false)
-                            .exact_width(crate::edit_shader::CONTROL_CENTER_DOCK_WIDTH as f32 * resolution_scale)
+                            .exact_height(dock_height)
                             .frame(
                                 egui::Frame::side_top_panel(&context.style())
                                     .inner_margin(egui::Margin::same(8))
                             )
                             .show(context, |ui| {
+                                let divider_height = 12.0;
+                                let divider_space = if reserve_preview {
+                                    divider_height + ui.spacing().item_spacing.y
+                                } else {
+                                    0.0
+                                };
+                                let controls_height = (ui.available_height() - divider_space).max(0.0);
+                                egui::ScrollArea::vertical()
+                                    .id_salt("effects_manager_controls_scroll")
+                                    .auto_shrink([false, false])
+                                    .max_height(controls_height)
+                                    .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(egui::RichText::new(&editor_title).heading());
                                     ui.with_layout(
@@ -3652,11 +3679,7 @@ impl EditWindowOverlay {
                                 ui,
                                 |ui| {
                                     ui.set_min_height(
-                                        (EDIT_TABBED_CONTENT_HEIGHT
-                                            + if matches!(active_tab, EditorTab::Policies | EditorTab::Playlists) {
-                                                EDIT_DOCK_EXTRA_LIST_HEIGHT
-                                            } else { 0.0 })
-                                            * resolution_scale
+                                        EDIT_TABBED_CONTENT_HEIGHT * resolution_scale
                                     );
 
                                     match active_tab {
@@ -3664,6 +3687,7 @@ impl EditWindowOverlay {
                                             draw_policies_tab(
                                                 ui,
                                                 metrics,
+                                                dock_height_delta,
                                                 policy_rows,
                                                 &mut policy_sort_column,
                                                 &mut policy_sort_ascending,
@@ -3689,6 +3713,7 @@ impl EditWindowOverlay {
                                             draw_playlists_tab(
                                                 ui,
                                                 metrics,
+                                                dock_height_delta,
                                                 policy_rows,
                                                 &mut selected_policy_row,
                                                 &mut selected_playlist_id,
@@ -3993,8 +4018,27 @@ impl EditWindowOverlay {
                                 metrics,
                                 displayed_status,
                             );
-                        }
-                    );
+                                });
+
+                                if reserve_preview {
+                                    let (handle, response) = ui.allocate_exact_size(
+                                        egui::vec2(ui.available_width(), divider_height),
+                                        egui::Sense::drag(),
+                                    );
+                                    let response = response.on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
+                                    let visuals = ui.style().interact(&response);
+                                    let center = handle.center();
+                                    let grip = egui::Rect::from_center_size(center, egui::vec2(44.0, 4.0));
+                                    ui.painter().rect_filled(grip, 2.0, visuals.fg_stroke.color);
+                                    let delta = response.drag_delta().y;
+                                    if delta != 0.0 {
+                                        next_dock_height = crate::edit_shader::clamp_control_center_dock_height(
+                                            dock_height + delta,
+                                            screen_size_points.y,
+                                        );
+                                    }
+                                }
+                            });
 
                     observed_window_position =
                         Some(main_window_response.response.rect.min);
@@ -4170,6 +4214,10 @@ impl EditWindowOverlay {
                 }
             );
 
+
+        // Apply the divider movement on the next frame so the dock and the
+        // preview renderer use the same split throughout the current frame.
+        self.dock_height = next_dock_height;
 
         if let Some(position) =
             observed_window_position
@@ -6494,6 +6542,7 @@ fn truncate_middle(
 fn draw_policies_tab(
     ui: &mut egui::Ui,
     metrics: EditorMetrics,
+    dock_height_delta: f32,
     policy_rows: &[PolicyDisplayRow],
     sort_column: &mut PolicySortColumn,
     sort_ascending: &mut bool,
@@ -6635,6 +6684,21 @@ fn draw_policies_tab(
         )
         .inner
     }
+
+    let fps_poll_interval = std::time::Duration::from_secs(2);
+    let fps_cache_id = ui.id().with("policy_fps_warnings");
+    let now = std::time::Instant::now();
+    type FpsCache = (std::time::Instant, std::sync::Arc<Vec<crate::fps_warnings::Warning>>);
+    let cached = ui.ctx().data_mut(|data| data.get_temp::<FpsCache>(fps_cache_id));
+    let fps_warnings = match cached {
+        Some((loaded, warnings)) if now.duration_since(loaded) < fps_poll_interval => warnings,
+        _ => {
+            let warnings = std::sync::Arc::new(crate::fps_warnings::warnings());
+            ui.ctx().data_mut(|data| data.insert_temp(fps_cache_id, (now, warnings.clone())));
+            warnings
+        }
+    };
+    ui.ctx().request_repaint_after(fps_poll_interval);
 
     let mut rows: Vec<_> = policy_rows.iter()
         .filter(|row| quick_policy_target.is_none_or(|target| row.policy_target == target))
@@ -6898,13 +6962,10 @@ fn draw_policies_tab(
             18.0 * metrics.scale
         );
 
-    // Use the remaining height of the full-height SidePanel instead of the
-    // old fixed 270-pixel policy-list limit. Keep the QBE controls immediately
-    // below the table visible and leave room for their vertical layout.
-    // This is measured every frame, so Mango window-size changes are honored.
+    // Preserve the default layout's space for the header, query controls,
+    // and footer. Give the table the change in height from the divider.
     let policy_list_height =
-        (ui.available_height() - 100.0 * metrics.scale)
-            .max((270.0 + EDIT_DOCK_EXTRA_LIST_HEIGHT) * metrics.scale);
+        (270.0 * metrics.scale + dock_height_delta).max(3.0 * row_height);
 
     egui::ScrollArea::vertical()
         .auto_shrink(
@@ -7319,24 +7380,50 @@ fn draw_policies_tab(
                                 );
                             }
 
-                            let status_response =
-                                left_aligned_cell(
-                                    ui,
-                                    status_width,
-                                    row_height,
-                                    if !row.shader_renderable() {
-                                        "❌"
-                                    } else if row.unassigned {
-                                        "X"
-                                    } else {
-                                        "✅"
-                                    },
-                                    egui::Sense::click(),
-                                    row_selected,
-                                )
-                                .on_hover_text(
-                                    row.shader_status_tooltip()
-                                );
+                            let warning = fps_warnings.iter()
+                                .filter(|warning| row.source_hash.as_deref().is_some_and(|hash| {
+                                    warning.matches(row.shader_id, hash)
+                                }))
+                                .max_by_key(|warning| warning.observed_at);
+                            let status = if !row.shader_renderable() {
+                                "❌"
+                            } else if row.unassigned {
+                                "X"
+                            } else {
+                                "✅"
+                            };
+                            let mut tooltip = row.shader_status_tooltip();
+                            let mut label = egui::text::LayoutJob::default();
+                            label.append(status, 0.0, egui::TextFormat::simple(
+                                egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color(),
+                            ));
+                            if let Some(warning) = warning {
+                                label.append(" ▲", 0.0, egui::TextFormat::simple(
+                                    egui::TextStyle::Body.resolve(ui.style()),
+                                    egui::Color32::from_rgb(210, 157, 0),
+                                ));
+                                let target_key = match warning.target() {
+                                    "screensaver" => "target.screensaver",
+                                    "wallpaper" => "target.wallpaper",
+                                    _ => "target.windowshader",
+                                };
+                                tooltip.push_str("\n\n");
+                                tooltip.push_str(&editor_runtime_text_with_values(
+                                    "editor.shader_fps_warning",
+                                    &[
+                                        crate::manage_localization::runtime_text(target_key),
+                                        warning.policy_name.clone(),
+                                        warning.observed_fps.to_string(),
+                                        warning.target_fps.to_string(),
+                                        format!("{}×{}", warning.width, warning.height),
+                                        crate::logger::format_local_unix_timestamp(warning.observed_at),
+                                    ],
+                                ));
+                            }
+                            let status_response = left_aligned_cell(
+                                ui, status_width, row_height, label,
+                                egui::Sense::click(), row_selected,
+                            ).on_hover_text(tooltip);
 
                             let texture_response =
                                 left_aligned_cell(
@@ -9053,6 +9140,7 @@ fn sorted_playlist_policy_ids(
 fn draw_playlists_tab(
     ui: &mut egui::Ui,
     metrics: EditorMetrics,
+    dock_height_delta: f32,
     policy_rows: &[PolicyDisplayRow],
     selected_policy_row: &mut Option<PolicyRowReference>,
     selected_playlist_id: &mut Option<i64>,
@@ -9116,7 +9204,8 @@ fn draw_playlists_tab(
     }
 
     let available_width = ui.available_width();
-    let available_height = ui.available_height();
+    let available_height =
+        (EDIT_TABBED_CONTENT_HEIGHT * metrics.scale + dock_height_delta).max(160.0 * metrics.scale);
     let separator_allowance = 18.0 * metrics.scale;
     let master_width = (available_width * 0.30)
         .clamp(150.0 * metrics.scale, 220.0 * metrics.scale);
@@ -9139,6 +9228,7 @@ fn draw_playlists_tab(
                     ui.label(crate::manage_localization::runtime_text("editor.no_playlists_have_been_created"));
                 } else {
                     egui::ScrollArea::vertical()
+                        .max_height(ui.available_height())
                         .id_source("playlist_master_scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
@@ -9347,6 +9437,7 @@ fn draw_playlists_tab(
                                 .max(150.0 * metrics.scale);
 
                         egui::ScrollArea::vertical()
+                            .max_height(list_height)
                             .id_source("playlist_detail_scroll")
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
@@ -13495,6 +13586,16 @@ pub(crate) fn configure_editor_fonts(context: &egui::Context, diagnostic: &str) 
     // Keep egui's built-in fonts first. Select additional faces by actual
     // catalog glyph coverage, not just Fontconfig's language preference.
     let mut fonts = egui::FontDefinitions::default();
+    let bundled_ui_fonts: [(&str, &[u8]); 2] = [
+        ("screenshaver-japanese-ui", include_bytes!("../assets/fonts/ScreenshaverJapaneseUI-Regular.otf")),
+        ("screenshaver-hindi-ui", include_bytes!("../assets/fonts/ScreenshaverHindiUI-Regular.ttf")),
+    ];
+    for (name, bytes) in bundled_ui_fonts {
+        fonts.font_data.insert(name.to_owned(), egui::FontData::from_static(bytes).into());
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.to_owned());
+        }
+    }
     let mut seen = std::collections::HashSet::<(String, u32)>::new();
     let mut covered = std::collections::HashSet::<u32>::new();
     for &(code, _, native, _, _) in crate::database_factory::FACTORY_LYRIC_LANGUAGES {

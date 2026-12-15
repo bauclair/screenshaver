@@ -1,0 +1,181 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.jacobs_ladder_2d",
+  "name": "Jacob's Ladder 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#465EC4",
+  "terminal": false,
+  "description": "An animated arc climbs between diverging electrodes, fades at the top, and reignites at the base.",
+  "uses": "Connect Color to Output Color. Use Arc Mask or Electrode Mask to composite the arc and rails separately.",
+  "notes": "Cycle Duration includes a short dark interval. Set Electrode Color to black to show only the arc.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "arc_mask",
+      "name": "Arc Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "electrode_mask",
+      "name": "Electrode Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "height",
+      "name": "Rail Height",
+      "type": "float",
+      "default": 0.71,
+      "min": 0.15,
+      "max": 0.9
+    },
+    {
+      "id": "base_gap",
+      "name": "Base Gap",
+      "type": "float",
+      "default": 0.072,
+      "min": 0.025,
+      "max": 0.24
+    },
+    {
+      "id": "top_gap",
+      "name": "Top Gap",
+      "type": "float",
+      "default": 0.46,
+      "min": 0.07,
+      "max": 1.3
+    },
+    {
+      "id": "rail_width",
+      "name": "Rail Width",
+      "type": "float",
+      "default": 0.006,
+      "min": 0.001,
+      "max": 0.025
+    },
+    {
+      "id": "duration",
+      "name": "Cycle Duration",
+      "type": "float",
+      "default": 2.6,
+      "min": 0.65,
+      "max": 20
+    },
+    {
+      "id": "acceleration",
+      "name": "Climb Acceleration",
+      "type": "float",
+      "default": 1.55,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "roughness",
+      "name": "Arc Roughness",
+      "type": "float",
+      "default": 0.82,
+      "min": 0,
+      "max": 1.6
+    },
+    {
+      "id": "jitter",
+      "name": "Crackle Speed",
+      "type": "float",
+      "default": 13,
+      "min": 0,
+      "max": 36
+    },
+    {
+      "id": "core_width",
+      "name": "Core Width",
+      "type": "float",
+      "default": 0.005,
+      "min": 0.001,
+      "max": 0.026
+    },
+    {
+      "id": "glow_width",
+      "name": "Glow Radius",
+      "type": "float",
+      "default": 0.055,
+      "min": 0.006,
+      "max": 0.16
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 1.6,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "core_color",
+      "name": "Core Color",
+      "type": "color3",
+      "default": [
+        0.8,
+        0.96,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glow_color",
+      "name": "Glow Color",
+      "type": "color3",
+      "default": [
+        0.2,
+        0.29,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rail_color",
+      "name": "Electrode Color",
+      "type": "color3",
+      "default": [
+        0.24,
+        0.28,
+        0.37
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "float maker_jacob_hash(float x) {\n    float q = fract(x * 0.1031);\n    q *= q + 33.33;\n    return fract(q * (q + q));\n}\n\nfloat maker_jacob_noise(float x, float key) {\n    float i = floor(x);\n    float f = fract(x);\n    return mix(maker_jacob_hash(i + key), maker_jacob_hash(i + key + 1.0),\n               f * f * (3.0 - 2.0 * f));\n}\n\nfloat maker_jacob_segment(vec2 p, vec2 a, vec2 b) {\n    vec2 v = b - a;\n    return length(p - a - v * clamp(dot(p - a, v) / max(dot(v, v), 0.000001), 0.0, 1.0));\n}\n\nvec2 maker_jacob_arc_point(float u, float halfGap, float y, float crown, float roughness,\n                           float clock, float strike) {\n    float bow = 4.0 * u * (1.0 - u);\n    float broad = maker_jacob_noise(6.0 * u + clock, strike + 17.1) - 0.5;\n    float fine = maker_jacob_noise(21.0 * u - 1.7 * clock, strike + 61.7) - 0.5;\n    return vec2((2.0 * u - 1.0) * halfGap,\n                y + bow * (crown + roughness * (broad + 0.55 * fine)));\n}\n\n// r: core, g: corona, b: electrode mask\nvec3 maker_jacob_field(vec2 p, float time, vec4 rails, vec4 cycle, vec3 light) {\n    float height = max(rails.x, 0.01);\n    float baseGap = 0.5 * rails.y;\n    float topGap = max(baseGap, 0.5 * rails.z);\n    float aa = 0.8 / max(u_resolution.y, 1.0);\n    float railDistance = maker_jacob_segment(vec2(abs(p.x), p.y),\n        vec2(baseGap, -0.5 * height), vec2(topGap, 0.5 * height));\n    float electrode = 1.0 - smoothstep(max(0.0, rails.w - aa), rails.w + aa, railDistance);\n\n    float age = time / max(cycle.x, 0.01);\n    float phase = fract(age);\n    float climb = pow(clamp((phase - 0.04) / 0.88, 0.0, 1.0), cycle.y);\n    float ignition = smoothstep(0.04, 0.075, phase);\n    float fade = 1.0 - smoothstep(0.74, 0.92, phase);\n    float envelope = ignition * fade;\n    if (envelope <= 0.0) return vec3(0.0, 0.0, electrode);\n\n    float halfGap = mix(baseGap, topGap, climb);\n    float y = height * (climb - 0.5);\n    float roughness = min(0.075, 0.67 * halfGap) * cycle.z;\n    float crown = min(0.075, 0.48 * halfGap);\n    float coreWidth = max(aa, light.x * mix(0.35, 1.0, fade));\n    float glowWidth = max(aa, light.y);\n    float margin = 4.0 * glowWidth + coreWidth;\n    if (abs(p.x) > halfGap + margin || abs(p.y - y) > crown + roughness + margin) {\n        return vec3(0.0, 0.0, electrode);\n    }\n\n    float clock = mod(time * cycle.w, 4096.0);\n    float strike = mod(floor(age), 127.0) * 13.97;\n    float d = 1e4;\n    vec2 from = vec2(-halfGap, y);\n    for (int segment = 1; segment <= 18; ++segment) {\n        vec2 to = maker_jacob_arc_point(float(segment) / 18.0, halfGap, y, crown, roughness, clock, strike);\n        d = min(d, maker_jacob_segment(p, from, to));\n        from = to;\n    }\n    float flicker = mix(0.76, 1.06, maker_jacob_noise(1.7 * clock, strike + 91.5));\n    float core = envelope * flicker * (1.0 - smoothstep(0.2 * coreWidth, coreWidth + aa, d));\n    float halo = envelope * flicker * light.z * exp(-2.4 * d / glowWidth);\n    return vec3(core, halo, electrode);\n}\n\nvec3 maker_jacob_color(vec3 field, vec3 coreColor, vec3 glowColor, vec3 railColor) {\n    return clamp(railColor * field.b + glowColor * field.g + coreColor * field.r, 0.0, 1.0);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_jacob_color(maker_jacob_field({position}, {time}, vec4({height}, {base_gap}, {top_gap}, {rail_width}), vec4({duration}, {acceleration}, {roughness}, {jitter}), vec3({core_width}, {glow_width}, {glow})), {core_color}, {glow_color}, {rail_color})",
+    "arc_mask": "clamp(dot(maker_jacob_field({position}, {time}, vec4({height}, {base_gap}, {top_gap}, {rail_width}), vec4({duration}, {acceleration}, {roughness}, {jitter}), vec3({core_width}, {glow_width}, {glow})).rg, vec2(1.0)),0.0,1.0)",
+    "electrode_mask": "maker_jacob_field({position}, {time}, vec4({height}, {base_gap}, {top_gap}, {rail_width}), vec4({duration}, {acceleration}, {roughness}, {jitter}), vec3({core_width}, {glow_width}, {glow})).b"
+  }
+}

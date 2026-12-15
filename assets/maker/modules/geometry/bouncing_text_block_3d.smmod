@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.bouncing_text_block_3d",
+  "name": "Bouncing Text Block 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#765395",
+  "terminal": false,
+  "description": "Draws an extruded text block that tumbles and bounces across the canvas.",
+  "uses": "Connect Color to Output Color. Edit Text in the module parameters.",
+  "notes": "Up to 24 characters. Supports Latin letters, digits, spaces, and basic punctuation. The seed changes the bounce pattern.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "surface_color",
+      "name": "Surface Color",
+      "type": "vec3",
+      "default": "vec3(1.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_mask",
+      "name": "Surface Mask",
+      "type": "float",
+      "default": "1.0",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "surface_distance",
+      "name": "Surface Distance",
+      "type": "float",
+      "default": "-1.0",
+      "semantic_role": "distance"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "text",
+      "name": "Text",
+      "type": "text",
+      "default": "Hello, World!"
+    },
+    {
+      "id": "speed",
+      "name": "Motion Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "depth",
+      "name": "Extrusion",
+      "type": "float",
+      "default": 2.5,
+      "min": 0.5,
+      "max": 5
+    },
+    {
+      "id": "scale",
+      "name": "Size",
+      "type": "float",
+      "default": 1,
+      "min": 0.25,
+      "max": 2
+    },
+    {
+      "id": "seed",
+      "name": "Bounce Seed",
+      "type": "float",
+      "default": 12,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "tint",
+      "name": "Text Color",
+      "type": "color3",
+      "default": [
+        0.24,
+        0.67,
+        0.99
+      ]
+    },
+    {
+      "id": "finish",
+      "name": "Finish",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Painted",
+        "Chrome"
+      ]
+    },
+    {
+      "id": "roughness",
+      "name": "Chrome Roughness",
+      "type": "float",
+      "default": 0.24,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "pattern_scale",
+      "name": "Pattern Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 12
+    }
+  ],
+  "glsl_outputs": {
+    "color": "{text_block}({position}).rgb",
+    "mask": "{text_block}({position}).a"
+  }
+}

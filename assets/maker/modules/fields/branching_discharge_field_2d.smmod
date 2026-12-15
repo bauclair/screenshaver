@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.branching_discharge_field_2d",
+  "name": "Branching Discharge Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#536A9B",
+  "terminal": false,
+  "description": "Draws a shifting electrical channel between two anchors with smaller branches.",
+  "uses": "Use Core Mask for the bright channel and Halo Intensity for its surrounding glow.",
+  "notes": "The branches stay attached to the main channel. Zero Motion Speed freezes the pattern.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "start",
+      "name": "Start Anchor",
+      "type": "vec2",
+      "default": "vec2(-0.42,0.22)"
+    },
+    {
+      "id": "end",
+      "name": "End Anchor",
+      "type": "vec2",
+      "default": "vec2(0.42,-0.22)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "core",
+      "name": "Core Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "halo_intensity",
+      "name": "Halo Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "roughness",
+      "name": "Channel Roughness",
+      "type": "float",
+      "default": 0.16,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "width",
+      "name": "Core Width",
+      "type": "float",
+      "default": 0.009,
+      "min": 0.002,
+      "max": 0.045
+    },
+    {
+      "id": "halo",
+      "name": "Halo Width",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.2
+    },
+    {
+      "id": "speed",
+      "name": "Motion Speed",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 256
+    }
+  ],
+  "helpers": "float maker_discharge_segment(vec2 p, vec2 a, vec2 b) {\n    vec2 ab = b - a;\n    return length(p - a - ab * clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0));\n}\nvec2 maker_branching_discharge(vec2 p, vec2 start, vec2 end, float clock,\n                              float roughness, float width, float halo, float speed, float seed) {\n    if (any(isnan(p)) || any(isinf(p)) || any(isnan(start)) || any(isinf(start)) ||\n        any(isnan(end)) || any(isinf(end)) || isnan(clock) || isinf(clock)) return vec2(0.0);\n    vec2 axis = end - start;\n    float span = length(axis);\n    if (span < 1e-4 || isinf(span)) return vec2(0.0);\n    vec2 side = vec2(-axis.y, axis.x) / span;\n    float t = clamp(clock, -1e6, 1e6) * speed;\n    vec2 previous = start;\n    float main_distance = 1e6;\n    float branch_distance = 1e6;\n    for (int i = 1; i <= 12; ++i) {\n        float u = float(i) / 12.0;\n        float jag = sin(25.0 * u + t + seed) + 0.42 * sin(66.0 * u - 0.68 * t + 2.7 * seed);\n        vec2 next_point = mix(start, end, u) + side * (span * roughness * sin(3.14159265 * u) * jag);\n        main_distance = min(main_distance, maker_discharge_segment(p, previous, next_point));\n        if (i == 3 || i == 6 || i == 9) {\n            float sign_side = i == 6 ? -1.0 : 1.0;\n            float reach = 0.08 + 0.09 * roughness + 0.035 * cos(t + float(i) + seed);\n            vec2 elbow = next_point + axis * 0.075 + side * (sign_side * span * reach);\n            vec2 tip = next_point + axis * 0.19 + side * (sign_side * span * reach * 1.25);\n            branch_distance = min(branch_distance, maker_discharge_segment(p, next_point, elbow));\n            branch_distance = min(branch_distance, maker_discharge_segment(p, elbow, tip));\n        }\n        previous = next_point;\n    }\n    float main_core = 1.0 - smoothstep(0.2 * width, width, main_distance);\n    float branch_core = 0.55 * (1.0 - smoothstep(0.09 * width, 0.60 * width, branch_distance));\n    float glow = exp(-main_distance / halo) + 0.38 * exp(-branch_distance / (0.65 * halo));\n    return vec2(max(main_core, branch_core), glow);\n}",
+  "glsl_outputs": {
+    "core": "maker_branching_discharge({position},{start},{end},u_time,{roughness},{width},{halo},{speed},{seed}).x",
+    "halo_intensity": "maker_branching_discharge({position},{start},{end},u_time,{roughness},{width},{halo},{speed},{seed}).y"
+  }
+}

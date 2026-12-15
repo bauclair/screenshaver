@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.patterns.perspective_text_crawl_2d",
+  "name": "Perspective Text Crawl 2D",
+  "category": "Patterns",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#967342",
+  "terminal": false,
+  "description": "Scrolls text upward from the bottom of the canvas, shrinking and fading each line into the distance.",
+  "uses": "Connect Color to Output Color. Replace the placeholder in Text. Connect a color source to Background to place the crawl over another effect.",
+  "notes": "Supports up to 768 printable ASCII characters and 48 lines. Text wraps at 32 columns. Insert a line break to start a new line. The Repeat Pause applies only to Loop playback.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "background",
+      "name": "Background",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Text Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "text",
+      "name": "Text",
+      "type": "text",
+      "default": "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
+    },
+    {
+      "id": "speed",
+      "name": "Lines per Second",
+      "type": "float",
+      "default": 3.0,
+      "min": 0.15,
+      "max": 8
+    },
+    {
+      "id": "width",
+      "name": "Crawl Width",
+      "type": "float",
+      "default": 0.88,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "perspective",
+      "name": "Perspective",
+      "type": "float",
+      "default": 1,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "id": "horizon",
+      "name": "Horizon Height",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.45,
+      "max": 0.96
+    },
+    {
+      "id": "hold",
+      "name": "Repeat Pause (s)",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 15
+    },
+    {
+      "id": "playback",
+      "name": "Playback",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Loop",
+        "Play Once"
+      ]
+    },
+    {
+      "id": "ink_color",
+      "name": "Text Color",
+      "type": "color3",
+      "default": [
+        0.98,
+        0.81,
+        0.27
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "glsl_outputs": {
+    "color": "mix({background}, {ink_color}, {crawl_ink}({position}, {time}, {speed}, {width}, {perspective}, {horizon}, {hold}, {playback}))",
+    "mask": "{crawl_ink}({position}, {time}, {speed}, {width}, {perspective}, {horizon}, {hold}, {playback})"
+  }
+}

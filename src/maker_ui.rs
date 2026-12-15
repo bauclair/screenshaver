@@ -325,13 +325,17 @@ pub struct CandidateJob {
     pub source_revision: u64,
     pub connection_candidate: bool,
 }
-fn roll_library_random_count(available: usize, previous: usize) -> usize {
-    if available == 0 {
+const MIN_RANDOM_MODULES: usize = 25;
+
+fn roll_library_random_count(maximum: usize, previous: usize) -> usize {
+    if maximum < MIN_RANDOM_MODULES {
         return 0;
     }
-    let skip_previous = available > 1 && (1..=available).contains(&previous);
-    let choices = available - usize::from(skip_previous);
-    let mut count = 1 + (RandomState::new().hash_one("maker_bulk_count") % choices as u64) as usize;
+    let skip_previous = maximum > MIN_RANDOM_MODULES
+        && (MIN_RANDOM_MODULES..=maximum).contains(&previous);
+    let choices = maximum - MIN_RANDOM_MODULES + 1 - usize::from(skip_previous);
+    let mut count = MIN_RANDOM_MODULES
+        + (RandomState::new().hash_one("maker_bulk_count") % choices as u64) as usize;
     if skip_previous && count >= previous {
         count += 1;
     }
@@ -462,6 +466,23 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
 // Relative units only: no claim of a hardware-independent execution bound.
 fn safety_profile(id:&str)->Option<(u64,u64)> {
     Some(match id {
+        "screenshaver.fields.plasma_globe_discharge_field_2d" => (24576, 1),
+        "screenshaver.materials.procedural_opal_flake_field_3d" => (1024, 1),
+        "screenshaver.fields.procedural_crack_front_field_2d" => (4096, 1),
+        "screenshaver.geometry.soap_bubble_cluster_field_3d" => (2048, 1),
+        "screenshaver.dynamics.chaotic_attractor_ribbon_accumulation_3d" => (32768, 1),
+        "screenshaver.fields.wave_crest_foam_field_2d" => (512, 1),
+        "screenshaver.volumetrics.aurora_curtain_field_3d" => (384, 1),
+        "screenshaver.fields.branching_discharge_field_2d" => (8192, 1),
+        "screenshaver.patterns.lattice_ring_accumulation_2d" => (2048, 1),
+        "screenshaver.patterns.perspective_streak_field_2d" => (16384, 1),
+        "screenshaver.fields.looping_flame_field_2d" => (1024, 1),
+        "screenshaver.procedural_textures.directional_brush_relief_2d" => (512, 1),
+        "screenshaver.lighting.directional_light_band_environment_3d" => (512, 1),
+        "screenshaver.patterns.layered_star_field_2d" => (2048, 1),
+        "screenshaver.fractals.kaleidoscopic_fold_accumulation_2d" => (4096, 1),
+        "screenshaver.fractals.animated_julia_escape_field_2d" => (8192, 1),
+        "screenshaver.volumetrics.radial_emission_density_field_3d" => (1024, 1),
         "screenshaver.geometry.recursive_botanical_branch_field_2d" => (131072, 1),
         "screenshaver.geometry.recursive_botanical_branch_field_3d" => (262144, 1),
         "screenshaver.geometry.hierarchical_leaf_venation_field_2d" => (131072, 1),
@@ -506,6 +527,17 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fields.four_dimensional_cyclic_trigonometric_field" => (1024, 1),
         "screenshaver.geometry.convex_faced_box_field_3d" => (1024, 1),
         "screenshaver.coordinates.probabilistic_hierarchical_grid_coordinates_2d" => (8192, 1),
+        "screenshaver.volumetrics.tornadic_vortices_field_3d" => (1024, 1),
+        "screenshaver.fields.lava_lamp_field_2d" => (768, 1),
+        "screenshaver.geometry.deforming_hilbert_curve_3d" => (16384, 1),
+        "screenshaver.geometry.alexander_horned_sphere" => (4096, 1),
+        "screenshaver.geometry.polytope_120_cell_3d" => (4096, 1),
+        "screenshaver.particles.bezier_curve_particle_system_3d" => (3456, 1),
+        "screenshaver.patterns.stochastic_maze_field_2d" => (1024, 1),
+        "screenshaver.patterns.mosaic_tiling_field_2d" => (1536, 1),
+        "screenshaver.patterns.poincare_disk_tiling_2d" => (2048, 1),
+        "screenshaver.patterns.spur_gear_train_2d" => (2048, 1),
+        "screenshaver.patterns.polyomino_tiling_field_2d" => (1280, 1),
         "screenshaver.fields.truchet_tile_distance_field_2d" => (8192, 1),
         "screenshaver.lighting.ggx_microfacet_lighting" => (2048, 1),
         "screenshaver.coordinates.iterative_vector_reflection_field_2d" => (65536, 1),
@@ -738,6 +770,36 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.coordinates.reflection_axis_distance_coordinates_2d" => (2048, 1),
         "screenshaver.coordinates.component_wise_coordinate_transformation_2d" => (4096, 1),
         "screenshaver.geometry.axial_harmonic_tube_field_3d" => (8192, 1),
+        "screenshaver.geometry.gothic_vault_tracery_field_3d" => (4096, 1),
+        "screenshaver.geometry.procedural_city_block_field_3d" => (4096, 1),
+        "screenshaver.particles.live_murmuration_field_2d" => (64, 1),
+        "screenshaver.particles.live_fish_school_field_2d" => (64, 1),
+        "screenshaver.particles.interactive_vortex_particles_2d" => (512, 1),
+        "screenshaver.particles.live_gravitational_attraction_field_2d" => (256, 1),
+        // One bounded five-sample feedback stencil plus bilinear Image sampling.
+        "screenshaver.fields.reaction_diffusion_field_2d" => (256, 1),
+        "screenshaver.fields.flow_advected_ink_2d" => (384, 1),
+        "screenshaver.compositing.optical_feedback_chamber_2d" => (384, 1),
+        "screenshaver.fields.capillary_ink_on_paper_2d" => (768, 1),
+        "screenshaver.fields.magnetic_domain_mosaic_2d" => (768, 1),
+        "screenshaver.fields.crystal_frost_growth_2d" => (768, 1),
+        "screenshaver.fields.damped_ripple_field_2d" => (512, 1),
+        "screenshaver.fields.erosion_sediment_field_2d" => (512, 1),
+        "screenshaver.geometry.bouncing_text_block_3d" => (512, 1),
+        "screenshaver.patterns.perspective_text_crawl_2d" => (1024, 1),
+        "screenshaver.geometry.epicycle_accumulation_2d" => (3072, 1),
+        // Angular pore field and a bounded loop over 12 spine and collar axes.
+        "screenshaver.geometry.radiolarian_shell_3d" => (768, 1),
+        // Allow for separate evaluation of the Color and Mask expressions.
+        "screenshaver.fields.ferrofluid_spike_field_2d" => (256, 1),
+        "screenshaver.fields.jacobs_ladder_2d" => (2048, 1),
+        "screenshaver.fields.fiber_optic_splay_2d" => (3072, 1),
+        "screenshaver.fields.slime_trail_network_2d" => (512, 1),
+        "screenshaver.compositing.twisted_slit_scan_2d" => (512, 2),
+        "screenshaver.compositing.persistent_trail_accumulation_2d" => (128, 2),
+        "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => (8192, 1),
+        "screenshaver.geometry.parametric_bridge_tube_field_3d" => (2048, 1),
+        "screenshaver.fields.bidirectional_path_pulse" => (64, 1),
         "screenshaver.coordinates.radial_wave_coordinate_displacement_3d" => (4096, 1),
         "screenshaver.geometry.orthogonal_beam_lattice_field_3d" => (4096, 1),
         "screenshaver.fields.rotational_orbit_trap_field_2d" => (65536, 1),
@@ -944,6 +1006,9 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.sdf_sequential_morph" => (512, 1),
         "screenshaver.geometry.sdf_sphere" => (8, 1),
         "screenshaver.geometry.sdf_torus" => (8, 1),
+        "screenshaver.materials.stained_glass_material_2d" => (128, 2),
+        "screenshaver.geometry.deformed_grid_surface_3d" => (1024, 1),
+        "screenshaver.geometry.capped_lobed_extrusion_sdf_3d" => (128, 1),
         "screenshaver.geometry.sdf_triangular_prism" => (8, 1),
         "screenshaver.geometry.sdf_twisted_ring" => (8, 1),
         "screenshaver.geometry.spherical_aperture_mask" => (1024, 1),
@@ -1089,7 +1154,14 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
     let local=if n.module_id=="screenshaver.coordinates.iterative_coordinate_fold_2d" {
         fold_iteration_work(n.parameters.get("iterations").and_then(|v|v.as_f64()))
-    }else{local};
+    } else if n.module_id == "screenshaver.particles.bezier_curve_particle_system_3d" {
+        let count = n.parameters.get("count").and_then(|value| value.as_f64()).unwrap_or(24.0);
+        1152 + 96 * count.round().clamp(1.0, 64.0) as u64
+    } else if n.module_id == "screenshaver.geometry.deforming_hilbert_curve_3d"
+        && n.parameters.get("order").and_then(|v| v.as_f64()).is_some_and(|order| order >= 3.5)
+    {
+        65_536
+    } else { local };
     Some((local,multiplier))
 }
 // Walk once in dependency order, then propagate evaluation multiplicities
@@ -1578,6 +1650,7 @@ struct ConnectionSearch {
     constant_normal_candidates:usize,
     callable_time_hints:usize,
     enumeration_start:u64,
+    batch_number:u64,
     max_enumerations:usize,
     min_wire_connections:usize,
     max_wire_connections:usize,
@@ -1612,7 +1685,7 @@ struct ConnectionSearch {
     max_source_cost:u64,
 }
 impl ConnectionSearch {
-    fn new(graph:&Graph,max_enumerations:usize,min_wire_connections:usize,max_wire_connections:usize)->Option<Self>{
+    fn new(graph:&Graph,max_enumerations:usize,min_wire_connections:usize,max_wire_connections:usize,batch_number:u64)->Option<Self>{
         let output=graph.nodes.iter().find(|n|n.definition().terminal)?.id;
         let mut base=graph.clone();
         let test_ids:std::collections::HashSet<NodeId>=base.nodes.iter()
@@ -1622,7 +1695,7 @@ impl ConnectionSearch {
         base.connections.retain(|c|!test_ids.contains(&c.from)&&!test_ids.contains(&c.to));
         base.connections.clear();base.revision=graph.revision.wrapping_add(1);
         let callable_ports=base.nodes.iter().flat_map(|n|(0..n.output_count()).filter_map(move |p|n.output_port(p).filter(|port|port.ty=="field2d" || port.ty=="field3d").map(|_|(n.id,p)))).collect();
-        Some(Self{base:Some(base),canonical:None,callable_ports,constant_normal_candidates:0,callable_time_hints:0,enumeration_start:0,max_enumerations,min_wire_connections,max_wire_connections,discovery_error:None,seen:Default::default(),raw:Vec::new(),callable_raw:Vec::new(),callable_seen:0,callable_qualified:0,callable_admissible:0,qualified:Vec::new(),scores:Vec::new(),raw_seen:0,selected_jobs:Vec::new(),gpu_started:false,output,
+        Some(Self{base:Some(base),canonical:None,callable_ports,constant_normal_candidates:0,callable_time_hints:0,enumeration_start:0,batch_number,max_enumerations,min_wire_connections,max_wire_connections,discovery_error:None,seen:Default::default(),raw:Vec::new(),callable_raw:Vec::new(),callable_seen:0,callable_qualified:0,callable_admissible:0,qualified:Vec::new(),scores:Vec::new(),raw_seen:0,selected_jobs:Vec::new(),gpu_started:false,output,
             examined:0,generated:0,incomplete:0,duplicates:0,stage:DiscoveryStage::Feasibility,
             cursor:0,workers:discovery_threads(),started:Instant::now(),cpu_started:discovery_cpu_seconds(),
             reports:Vec::new(),peak_rss_kib:discovery_rss_kib(),deferred_complexity:0,min_runtime_cost:u64::MAX,max_runtime_cost:0,min_source_cost:u64::MAX,max_source_cost:0})
@@ -2080,10 +2153,12 @@ fn history_pairs(x: f32, y: f32) -> String {
     format!("{:.1}, {:.1}", x, y)
 }
 
-fn parameter_history_value(parameter: &crate::maker_module::Parameter, value: &Value) -> String {
+fn parameter_history_value(module: &Module, parameter: &crate::maker_module::Parameter, value: &Value) -> String {
     if parameter.ty == "choice" {
-        if let Some(choice) = value.as_f64().and_then(|index| parameter.options.get(index as usize)) {
-            return choice.clone();
+        if let Some(index) = value.as_f64().map(|index| index as usize) {
+            if let Some(choice) = parameter.options.get(index) {
+                return module_control_label(module, "option", &format!("{}.{index}", parameter.id), choice).into_owned();
+            }
         }
     }
     if let Some(number) = value.as_f64() { return (number as f32).to_string(); }
@@ -2105,8 +2180,8 @@ impl EditState {
                 history_text("maker.history.detail_parameter", &[
                     ("module", &history_node_label(graph, *node)),
                     ("parameter", &module_control_label(module, "parameter", &def.id, &def.name)),
-                    ("current", &parameter_history_value(def, current)),
-                    ("previous", &parameter_history_value(def, previous)),
+                    ("current", &parameter_history_value(module, def, current)),
+                    ("previous", &parameter_history_value(module, def, previous)),
                 ])
             }
             Self::Alias { node, previous } => history_text(
@@ -2494,6 +2569,7 @@ pub struct MakerUi {
     candidate_notice: String,
     library_expanded: HashMap<String,bool>,
     library_search: String,
+    library_feedback_only: bool,
     library_add_random: bool,
     library_next_random_count: usize,
     connection_search: Option<ConnectionSearch>,
@@ -2792,7 +2868,7 @@ impl MakerUi {
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_add_random:false,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_feedback_only:false,library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -3145,7 +3221,7 @@ impl MakerUi {
                     } else {
                         maker_text("maker.audit.resume_canonical", "GLSL-capable: {0} / {1}; resuming canonical checkpoint").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string())
                     };
-                    self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections);
+                    self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections,search.batch_number.saturating_add(1));
                 }
             }
         }
@@ -3255,6 +3331,7 @@ impl MakerUi {
         let candidate_rejections=&mut self.candidate_rejections;
         let library_expanded=&mut self.library_expanded;
         let library_search=&mut self.library_search;
+        let library_feedback_only=&mut self.library_feedback_only;
         let library_add_random = &mut self.library_add_random;
         let library_next_random_count = &mut self.library_next_random_count;
         let mut optimize_requested=false;
@@ -3486,6 +3563,9 @@ impl MakerUi {
                     else{ui.label(status.as_str());}
                 });
             });
+            let library = maker_library::get();
+            let library_module_count = library.modules.values().filter(|module| !module.terminal).count();
+            let random_cap = library_module_count.saturating_mul(3) / 10;
             let mut available_bulk_modules = 0;
             egui::SidePanel::left("maker_library")
                 .resizable(false)
@@ -3497,10 +3577,9 @@ impl MakerUi {
                 ui.label(egui::RichText::new(maker_text("maker.module_library", "Module Library")).heading());
                 ui.separator();
                 ui.horizontal(|ui|{
-                    ui.small(maker_text("maker.interface4.19", "Modules: {0}").replace("{0}", &(maker_library::get().modules.values().filter(|m| !m.terminal).count()).to_string()));
+                    ui.small(maker_text("maker.interface4.19", "Modules: {0}").replace("{0}", &library_module_count.to_string()));
                 });
                 // Both bulk actions use the same pool of missing modules.
-                let library = maker_library::get();
                 let represented: std::collections::HashSet<_> = graph.nodes.iter()
                     .map(|node| node.module_id.as_str()).collect();
                 let mut modules: Vec<_> = library.modules.values()
@@ -3509,11 +3588,13 @@ impl MakerUi {
                     .map(|module| module.id.as_str())
                     .collect();
                 available_bulk_modules = modules.len();
+                let random_maximum = random_cap.min(available_bulk_modules);
                 if *library_next_random_count == 0 {
-                    *library_next_random_count = roll_library_random_count(available_bulk_modules, *library_next_random_count);
+                    *library_next_random_count = roll_library_random_count(random_maximum, 0);
                 }
                 let can_add_modules = available_bulk_modules > 0
-                    && (!*library_add_random || *library_next_random_count <= available_bulk_modules);
+                    && (!*library_add_random
+                        || (MIN_RANDOM_MODULES..=random_maximum).contains(library_next_random_count));
                 let add = ui.horizontal(|ui| {
                     let add = ui.add_enabled(can_add_modules, egui::Button::new(
                         maker_text("maker.library.add.button", "+ Add")))
@@ -3567,8 +3648,9 @@ impl MakerUi {
                         library_search.clear();
                     }
                 });
+                ui.checkbox(library_feedback_only, maker_text("maker.library.show_multi_pass_only", "Show Multi-Pass Modules Only"));
                 let search_term=library_search.trim().to_lowercase();
-                let searching=!search_term.is_empty();
+                let searching=*library_feedback_only || !search_term.is_empty();
                 ui.add_enabled_ui(!searching, |ui| {
                 ui.horizontal(|ui|{
                     if ui.small_button(maker_text("maker.interface4.3", "Expand All")).clicked(){
@@ -3598,6 +3680,7 @@ impl MakerUi {
                 let library=maker_library::get();
                 let mut grouped:BTreeMap<String,Vec<&Module>>=BTreeMap::new();
                 for module in library.modules.values(){
+                    if *library_feedback_only && !crate::maker_compiler::is_feedback_module(&module.id) {continue}
                     if searching && !module.name.to_lowercase().contains(&search_term) {continue}
                     if module.terminal {continue}
                     let category=library.categories.get(&module.id).map(String::as_str).unwrap_or("Other");
@@ -3606,7 +3689,7 @@ impl MakerUi {
                 // Project-local unresolved definitions remain discoverable even when their
                 // .smmod file is missing or invalid. They are not addable modules.
                 for node in &graph.nodes {
-                    if !node.unresolved(){continue}
+                    if *library_feedback_only || !node.unresolved(){continue}
                     if searching && !node.display_name().to_lowercase().contains(&search_term)
                         && !node.module_id.to_lowercase().contains(&search_term){continue}
                     let category="Unresolved".to_owned();
@@ -3614,7 +3697,7 @@ impl MakerUi {
                     if !list.iter().any(|m|m.id==node.module_id){list.push(node.definition());}
                 }
                 // Advertise community module support even when no local modules are installed.
-                grouped.entry("third-party".to_owned()).or_default();
+                if !*library_feedback_only { grouped.entry("third-party".to_owned()).or_default(); }
                 // Size all category headers to the longest category caption,
                 // independent of the module-button and dock widths.
                 let category_header_font = egui::TextStyle::Button.resolve(ui.style());
@@ -3846,14 +3929,21 @@ impl MakerUi {
                         for target in ExportFormat::ALL {
                             ui.radio_value(export_format, target, target.label());
                         }
+                        let extension=crate::maker_compiler::export_extension(graph,*export_format);
                         if previous_format!=*export_format {
                             *confirm_overwrite=false;
                             if !*clipboard {
                                 let path=std::path::Path::new(filename.as_str());
-                                *filename=path.with_extension(export_format.extension()).to_string_lossy().into_owned();
+                                *filename=path.with_extension(extension).to_string_lossy().into_owned();
                             }
                         }
-                        if *export_format!=ExportFormat::Native {
+                        let sandbox_notice = (*export_format == ExportFormat::Sandbox)
+                            .then(|| crate::maker_compiler::sandbox_export_notice(graph))
+                            .flatten();
+                        if let Some(notice) = &sandbox_notice {
+                            ui.colored_label(ui.visuals().warn_fg_color, notice);
+                        }
+                        if sandbox_notice.is_none() && *export_format!=ExportFormat::Native {
                             ui.label(maker_text("maker.ui.d53c33d74945", "External host compatibility depends on GLSL features; not yet runtime verified."));
                         }
                         if !*clipboard {
@@ -3873,7 +3963,8 @@ impl MakerUi {
                             ui.colored_label(egui::Color32::YELLOW,maker_text("maker.audit.replace_file", "File exists. Replace it?"));
                         }
                         ui.horizontal(|ui|{
-                            if ui.button(if *clipboard {maker_text("maker.ui.901b77e56d66", "Copy GLSL")} else if *confirm_overwrite {maker_text("maker.ui.421c37653ead", "Confirm Overwrite")} else {maker_text("maker.ui.3664895579f0", "Export")}).clicked(){
+                            let action = if *clipboard {maker_text("maker.ui.901b77e56d66", "Copy GLSL")} else if *confirm_overwrite {maker_text("maker.ui.421c37653ead", "Confirm Overwrite")} else {maker_text("maker.ui.3664895579f0", "Export")};
+                            if ui.add_enabled(sandbox_notice.is_none(), egui::Button::new(action)).clicked(){
                                 if *clipboard {
                                     match crate::maker_compiler::fragment_source_for_export(graph,curator,*export_format){
                                         Ok(source)=>{
@@ -3891,21 +3982,21 @@ impl MakerUi {
                                 let valid_name=!name.is_empty()
                                     && name!="." && name!=".."
                                     && !name.contains('/') && !name.contains('\\')
-                                    && std::path::Path::new(name).extension().and_then(|v|v.to_str())==Some(export_format.extension());
+                                    && std::path::Path::new(name).extension().and_then(|v|v.to_str())==Some(extension);
                                 let path=std::path::PathBuf::from(dir).join(name);
                                 if dir.is_empty() {
                                     *status=maker_text("maker.dynamic.13", "Export directory cannot be empty");
                                 }else if !valid_name {
-                                    *status=maker_text("maker.audit.export_filename", "Export filename must be a .{0} filename without directory separators").replace("{0}", &export_format.extension());
+                                    *status=maker_text("maker.audit.export_filename", "Export filename must be a .{0} filename without directory separators").replace("{0}", &extension);
                                 }else if path.exists() && !*confirm_overwrite {
                                     *confirm_overwrite=true;
                                 }else{
-                                    match crate::maker_compiler::fragment_source_for_file_export(graph,curator,*export_format){
+                                    match crate::maker_compiler::export_file(graph,curator,*export_format){
                                         Ok(source)=>{
                                             let result=(||->Result<(),String>{
                                                 let parent=path.parent().ok_or_else(|| maker_text("maker.audit.bad_export_directory", "Invalid export directory"))?;
                                                 std::fs::create_dir_all(parent).map_err(|e|e.to_string())?;
-                                                std::fs::write(&path,source.as_bytes()).map_err(|e|e.to_string())
+                                                std::fs::write(&path,&source).map_err(|e|e.to_string())
                                             })();
                                             match result {
                                                 Ok(())=>{*last_glsl_curator=curator.clone();*status=maker_text("maker.dynamic.34", "Exported GLSL to {0}").replace("{0}", &(path.display()).to_string());close_export=true;},
@@ -3984,6 +4075,7 @@ impl MakerUi {
                         }
                     });
                     ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
+                        let random_maximum = random_cap.min(available_bulk_modules);
                         for (label, action, enabled) in [
                             (edit_history.label(false), "undo_edit", !edit_history.undo.is_empty()),
                             (edit_history.label(true), "redo_edit", !edit_history.redo.is_empty()),
@@ -3992,7 +4084,9 @@ impl MakerUi {
                             (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
                             (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
                             (maker_text("maker.library.add.reset_random", "Reset Random Modules"), "reset_random_modules",
-                                available_bulk_modules > 1 || (available_bulk_modules == 1 && *library_next_random_count != 1)),
+                                random_maximum >= MIN_RANDOM_MODULES
+                                    && (random_maximum > MIN_RANDOM_MODULES
+                                        || *library_next_random_count != MIN_RANDOM_MODULES)),
                         ] {
                             let shortcut = match action {
                                 "undo_edit" => "Ctrl+Z",
@@ -4236,9 +4330,9 @@ impl MakerUi {
                     Some("zoom_in") => *pending_zoom = Some((*canvas_zoom * 1.2, None)),
                     Some("zoom_out") => *pending_zoom = Some((*canvas_zoom / 1.2, None)),
                     Some("zoom_reset") => *pending_zoom = Some((1.0, None)),
-                    Some("reset_random_modules") if available_bulk_modules > 0 => {
+                    Some("reset_random_modules") if random_cap.min(available_bulk_modules) >= MIN_RANDOM_MODULES => {
                         *library_next_random_count = roll_library_random_count(
-                            available_bulk_modules, *library_next_random_count);
+                            random_cap.min(available_bulk_modules), *library_next_random_count);
                         ctx.request_repaint();
                     }
                     Some("undo_edit" | "redo_edit") => {
@@ -4402,7 +4496,7 @@ impl MakerUi {
                                 crate::maker::operational_log(format_args!("[MAKER STATE] Unable to save last discovery settings: {error}"));
                             }
                             maker_discovery::set_production_wire_limit(*max_wire_connections);
-                            *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections);
+                            *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections,1);
                             *candidate_notice=if maker_discovery::randomized_mode() {
                                 maker_text("maker.audit.discovery_start_random", "Randomized discovery (CPU only); exploring fresh composition branches...")
                             } else {
@@ -4415,7 +4509,7 @@ impl MakerUi {
                         // The selected batch size is not the lifetime graph limit.
                         let batch_size=search.max_enumerations as u64;
                         let total=search.enumeration_start.saturating_add(search.examined as u64);
-                        let batch_number=search.enumeration_start / batch_size + 1;
+                        let batch_number=search.batch_number;
                         let batch_progress=(search.examined as u64).min(batch_size);
                         ui.label(maker_text("maker.detail.examined", "Total states examined: {0}").replace("{0}", &total.to_string()));
                         if let Some(enumerator)=search.canonical.as_ref(){
@@ -4910,7 +5004,7 @@ impl MakerUi {
                                     egui::Align2::LEFT_CENTER,display_title,title_font,
                                     if is_unresolved {egui::Color32::WHITE} else {node_header_foreground(module)});
                                 let mut tooltip =
-                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_category(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string());
+                                    maker_text("maker.interface4.14", "{0}{1}\n{2}{3}{4}\nDrag title bar to move the module").replace("{0}", &(title).to_string()).replace("{1}", &(node_tooltip_details(module)).to_string()).replace("{2}", &(maker_text("maker.detail.created", "Created by: {0}").replace("{0}", &module.created_by)).to_string()).replace("{3}", &(module.creator_email.as_ref().map(|email|format!("\n{}",maker_text("maker.detail.email", "Creator Email: {0}").replace("{0}",email))).unwrap_or_default()).to_string()).replace("{4}", &(module.attributed_to.iter().map(|name|format!("\n{}",maker_text("maker.detail.attributed", "Attributed to: {0}").replace("{0}",name))).collect::<String>()).to_string());
                                 if let Some(alias) = &alias {
                                     let alias_line = history_text("maker.alias.tooltip", &[("alias", alias)]);
                                     let title_end = tooltip.find('\n').unwrap_or(tooltip.len());
@@ -5869,30 +5963,95 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
     let module=node.definition();
     if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
     if exploration {ui.small(maker_text("maker.interface4.12", "Test exploration: expanded numeric range (3×), Shift for fine adjustment."));}
+    let spur = module.id == "screenshaver.patterns.spur_gear_train_2d";
+    let sizing = node.parameters.get("sizing").and_then(Value::as_f64).unwrap_or(0.0).round() as usize;
+    let gear_count = node.parameters.get("count").and_then(Value::as_f64).unwrap_or(4.0).round() as usize;
     for p in &module.parameters {
+        let spur_style_filter = spur && matches!(p.id.as_str(), "allow_plain" | "allow_spoked" | "allow_hubless");
+        if spur_style_filter && sizing==0 { continue; }
+        if spur {
+            if (p.id == "period" && sizing != 2) || (p.id == "gear_seed" && sizing != 1) {
+                continue;
+            }
+            if let Some(index) = p.id.strip_prefix("size_").or_else(|| p.id.strip_prefix("body_")).and_then(|id| id.parse::<usize>().ok()) {
+                if sizing != 0 || index > gear_count { continue; }
+            }
+        }
         let Some(value)=node.parameters.get_mut(&p.id) else {continue};
         let before = value.clone();
         let mut merge = false;
         match p.ty.as_str(){
+            "text"=>{
+                let mut text=value.as_str().or_else(|| p.default.as_str()).unwrap_or("").to_owned();
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let edit = if module.id == "screenshaver.patterns.perspective_text_crawl_2d" {
+                    egui::TextEdit::multiline(&mut text)
+                        .desired_rows(6)
+                        .char_limit(crate::maker_compiler::text_block::CRAWL_MAX_CHARS)
+                } else {
+                    egui::TextEdit::singleline(&mut text)
+                        .char_limit(crate::maker_compiler::text_block::MAX_CHARS)
+                };
+                let response=ui.add(edit.id(ui.make_persistent_id((node.id, &p.id, "text"))));
+                if response.changed(){
+                    *value=Value::String(text);
+                    merge=response.has_focus();
+                } else if response.lost_focus() {
+                    history.parameter_gesture = None;
+                }
+            }
             "choice"=>{
                 let mut selected=value.as_f64().unwrap_or(0.0) as usize;
                 selected=selected.min(p.options.len().saturating_sub(1));
                 ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
                 let option_label = |index, label: &str| {
-                    if module.id == "screenshaver.dynamics.binary_merger_wave_field_2d" && p.id == "playback_mode" {
-                        maker_text(&format!("maker.dynamics.binary_merger_wave_field_2d.option.playback_mode.{index}"), label)
-                    } else {
-                        label.to_owned()
-                    }
+                    module_control_label(module, "option", &format!("{}.{index}", p.id), label).into_owned()
                 };
                 egui::ComboBox::from_id_salt((node.id,&p.id,"choice"))
                     .selected_text(p.options.get(selected).map(|label| option_label(selected,label)).unwrap_or_else(|| maker_text("maker.audit.parameter_select", "Select")))
                     .show_ui(ui,|ui|{
                         for (index,label) in p.options.iter().enumerate(){
+                            // Keep the old ring index for saved graphs, but new rings
+                            // are selected independently in Tile Arrangement.
+                            if module.id == "screenshaver.patterns.mosaic_tiling_field_2d"
+                                && p.id == "tile_style" && index == 5 { continue; }
                             ui.selectable_value(&mut selected,index,option_label(index,label));
                         }
                     });
                 if value.as_f64()!=Some(selected as f64){*value=serde_json::json!(selected as f64);}
+            }
+            "float" if spur_style_filter || (spur && p.id == "numbers") => {
+                let mut visible = value.as_f64().or_else(|| p.default.as_f64()).unwrap_or(0.0) >= 0.5;
+                let label = module_control_label(module, "parameter", &p.id, &p.name);
+                if ui.checkbox(&mut visible, label.as_ref()).changed() {
+                    *value = serde_json::json!(if visible { 1 } else { 0 });
+                }
+            }
+            "float" if spur && p.id == "gear_seed" => {
+                let label = module_control_label(module, "parameter", &p.id, &p.name);
+                if ui.button(label.as_ref()).clicked() {
+                    let seed = value.as_u64().or_else(|| value.as_f64().map(|v| v.round() as u64)).unwrap_or(0);
+                    *value = serde_json::json!((seed + 1) % (p.max as u64 + 1));
+                }
+            }
+            "float" if module.id == "screenshaver.geometry.deforming_hilbert_curve_3d" && p.id == "order" => {
+                let mut order = value.as_f64().unwrap_or(2.0).round().clamp(1.0, 4.0) as i32;
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let response = ui.add(egui::Slider::new(&mut order, 1..=4));
+                if response.changed() {
+                    *value = serde_json::json!(order);
+                    merge = response.dragged();
+                }
+            }
+            "float" if module.id == "screenshaver.patterns.polyomino_tiling_field_2d" && p.id == "layout" => {
+                // Saved graphs use offsets 0–3; the slider displays squares per piece.
+                let mut squares = value.as_f64().unwrap_or(2.0).round().clamp(0.0, 3.0) as i32 + 2;
+                ui.label(&*module_control_label(module, "parameter", &p.id, &p.name));
+                let response = ui.add(egui::Slider::new(&mut squares, 2..=5));
+                if response.changed() {
+                    *value = serde_json::json!(squares - 2);
+                    merge = response.dragged();
+                }
             }
             "float"=>{
                 // Match Control Center's draw_fine_slider: one authoritative
@@ -6268,7 +6427,7 @@ fn node_header_color(module:&Module)->egui::Color32 {
 }
 
 // Use the same loader-assigned category as the Module Library and node colors.
-fn node_tooltip_category(module: &Module) -> String {
+fn node_tooltip_details(module: &Module) -> String {
     if module.id == "screenshaver.output.color" { return String::new(); }
     let category = if module.category == "Unresolved" {
         "Unresolved"
@@ -6277,7 +6436,12 @@ fn node_tooltip_category(module: &Module) -> String {
             .map(String::as_str).unwrap_or("Other")
     };
     let display = maker_category_name(category);
-    format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display))
+    let mut details =format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display));
+    if crate::maker_compiler::is_feedback_module(&module.id) {
+        details.push('\n');
+        details.push_str(&multi_pass_module_label());
+    }
+    details
 }
 
 // Localize official module prose without changing module definitions or identifiers.
@@ -6292,8 +6456,61 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
+            "screenshaver.fields.plasma_globe_discharge_field_2d" => "maker.fields.plasma_globe_discharge_field_2d",
+            "screenshaver.coordinates.iterative_inversion_fold_3d" => "maker.coordinates.iterative_inversion_fold_3d",
+            "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d" => "maker.coordinates.multiscale_cyclic_vector_warp_3d",
+            "screenshaver.materials.procedural_opal_flake_field_3d" => "maker.materials.procedural_opal_flake_field_3d",
+            "screenshaver.fields.procedural_crack_front_field_2d" => "maker.fields.procedural_crack_front_field_2d",
+            "screenshaver.geometry.soap_bubble_cluster_field_3d" => "maker.geometry.soap_bubble_cluster_field_3d",
+            "screenshaver.fields.volume_density_ray_integrator" => "maker.fields.volume_density_ray_integrator",
+            "screenshaver.dynamics.chaotic_attractor_ribbon_accumulation_3d" => "maker.dynamics.chaotic_attractor_ribbon_accumulation_3d",
+            "screenshaver.fields.wave_crest_foam_field_2d" => "maker.fields.wave_crest_foam_field_2d",
+            "screenshaver.volumetrics.aurora_curtain_field_3d" => "maker.volumetrics.aurora_curtain_field_3d",
+            "screenshaver.fields.branching_discharge_field_2d" => "maker.fields.branching_discharge_field_2d",
+            "screenshaver.fields.looping_flame_field_2d" => "maker.fields.looping_flame_field_2d",
+            "screenshaver.fractals.animated_julia_escape_field_2d" => "maker.fractals.animated_julia_escape_field_2d",
+            "screenshaver.fractals.kaleidoscopic_fold_accumulation_2d" => "maker.fractals.kaleidoscopic_fold_accumulation_2d",
+            "screenshaver.lighting.directional_light_band_environment_3d" => "maker.lighting.directional_light_band_environment_3d",
+            "screenshaver.patterns.lattice_ring_accumulation_2d" => "maker.patterns.lattice_ring_accumulation_2d",
+            "screenshaver.patterns.layered_star_field_2d" => "maker.patterns.layered_star_field_2d",
+            "screenshaver.patterns.perspective_streak_field_2d" => "maker.patterns.perspective_streak_field_2d",
+            "screenshaver.procedural_textures.directional_brush_relief_2d" => "maker.procedural_textures.directional_brush_relief_2d",
+            "screenshaver.volumetrics.radial_emission_density_field_3d" => "maker.volumetrics.radial_emission_density_field_3d",
             "screenshaver.optics.projected_water_caustics" => "maker.optics.projected_water_caustics",
             "screenshaver.procedural_textures.marble_vein_field_3d" => "maker.procedural_textures.marble_vein_field_3d",
+            "screenshaver.geometry.parametric_bridge_tube_field_3d" => "maker.geometry.parametric_bridge_tube_field_3d",
+            "screenshaver.fields.bidirectional_path_pulse" => "maker.fields.bidirectional_path_pulse",
+            "screenshaver.coordinates.polar_coordinate_mapping_2d" => "maker.coordinates.polar_coordinate_mapping_2d",
+            "screenshaver.geometry.gothic_vault_tracery_field_3d" => "maker.geometry.gothic_vault_tracery_field_3d",
+            "screenshaver.geometry.procedural_city_block_field_3d" => "maker.geometry.procedural_city_block_field_3d",
+            "screenshaver.particles.live_fish_school_field_2d" => "maker.particles.live_fish_school_field_2d",
+            "screenshaver.particles.interactive_vortex_particles_2d" => "maker.particles.interactive_vortex_particles_2d",
+            "screenshaver.particles.live_gravitational_attraction_field_2d" => "maker.particles.live_gravitational_attraction_field_2d",
+            "screenshaver.particles.live_murmuration_field_2d" => "maker.particles.live_murmuration_field_2d",
+            "screenshaver.materials.stained_glass_material_2d" => "maker.materials.stained_glass_material_2d",
+            "screenshaver.geometry.deformed_grid_surface_3d" => "maker.geometry.deformed_grid_surface_3d",
+            "screenshaver.geometry.capped_lobed_extrusion_sdf_3d" => "maker.geometry.capped_lobed_extrusion_sdf_3d",
+            "screenshaver.compositing.twisted_slit_scan_2d" => "maker.compositing.twisted_slit_scan_2d",
+            "screenshaver.compositing.persistent_trail_accumulation_2d" => "maker.compositing.persistent_trail_accumulation_2d",
+            "screenshaver.fields.slime_trail_network_2d" => "maker.fields.slime_trail_network_2d",
+            "screenshaver.geometry.epicycle_accumulation_2d" => "maker.geometry.epicycle_accumulation_2d",
+            "screenshaver.geometry.bouncing_text_block_3d" => "maker.geometry.bouncing_text_block_3d",
+            "screenshaver.patterns.perspective_text_crawl_2d" => "maker.patterns.perspective_text_crawl_2d",
+            "screenshaver.fields.erosion_sediment_field_2d" => "maker.fields.erosion_sediment_field_2d",
+            "screenshaver.fields.damped_ripple_field_2d" => "maker.fields.damped_ripple_field_2d",
+            "screenshaver.fields.flow_advected_ink_2d" => "maker.fields.flow_advected_ink_2d",
+            "screenshaver.fields.reaction_diffusion_field_2d" => "maker.fields.reaction_diffusion_field_2d",
+            "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => "maker.fields.seeded_streamline_ribbon_accumulation_2d",
+            "screenshaver.fields.ferrofluid_spike_field_2d" => "maker.fields.ferrofluid_spike_field_2d",
+            "screenshaver.fields.jacobs_ladder_2d" => "maker.fields.jacobs_ladder_2d",
+            "screenshaver.fields.radial_wave_interference_field_2d" => "maker.fields.radial_wave_interference_field_2d",
+            "screenshaver.fields.fiber_optic_splay_2d" => "maker.fields.fiber_optic_splay_2d",
+            "screenshaver.compositing.optical_feedback_chamber_2d" => "maker.compositing.optical_feedback_chamber_2d",
+            "screenshaver.fields.capillary_ink_on_paper_2d" => "maker.fields.capillary_ink_on_paper_2d",
+            "screenshaver.fields.magnetic_domain_mosaic_2d" => "maker.fields.magnetic_domain_mosaic_2d",
+            "screenshaver.fields.crystal_frost_growth_2d" => "maker.fields.crystal_frost_growth_2d",
+            "screenshaver.geometry.radiolarian_shell_3d" => "maker.geometry.radiolarian_shell_3d",
+            "screenshaver.geometry.implicit_pleat_surface_3d" => "maker.geometry.implicit_pleat_surface_3d",
             "screenshaver.geometry.animated_pleat_field_3d" => "maker.geometry.animated_pleat_field_3d",
             "screenshaver.coordinates.traveling_band_phase_warp_3d" => "maker.coordinates.traveling_band_phase_warp_3d",
             "screenshaver.fields.harmonic_slice_field_4d" => "maker.fields.harmonic_slice_field_4d",
@@ -6310,6 +6527,17 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.projected_pursuit_polygon_field_4d" => "maker.geometry.projected_pursuit_polygon_field_4d",
             "screenshaver.geometry.polygonal_roulette_curve_field_2d" => "maker.geometry.polygonal_roulette_curve_field_2d",
             "screenshaver.geometry.curve_stitching_field_2d" => "maker.geometry.curve_stitching_field_2d",
+            "screenshaver.volumetrics.tornadic_vortices_field_3d" => "maker.volumetrics.tornadic_vortices_field_3d",
+            "screenshaver.fields.lava_lamp_field_2d" => "maker.fields.lava_lamp_field_2d",
+            "screenshaver.geometry.deforming_hilbert_curve_3d" => "maker.geometry.deforming_hilbert_curve_3d",
+            "screenshaver.geometry.alexander_horned_sphere" => "maker.geometry.alexander_horned_sphere",
+            "screenshaver.geometry.polytope_120_cell_3d" => "maker.geometry.polytope_120_cell_3d",
+            "screenshaver.particles.bezier_curve_particle_system_3d" => "maker.particles.bezier_curve_particle_system_3d",
+            "screenshaver.patterns.stochastic_maze_field_2d" => "maker.patterns.stochastic_maze_field_2d",
+            "screenshaver.patterns.mosaic_tiling_field_2d" => "maker.patterns.mosaic_tiling_field_2d",
+            "screenshaver.patterns.poincare_disk_tiling_2d" => "maker.patterns.poincare_disk_tiling_2d",
+            "screenshaver.patterns.spur_gear_train_2d" => "maker.patterns.spur_gear_train_2d",
+            "screenshaver.patterns.polyomino_tiling_field_2d" => "maker.patterns.polyomino_tiling_field_2d",
             "screenshaver.patterns.edge_matched_ribbon_tiling_2d" => "maker.patterns.edge_matched_ribbon_tiling_2d",
             "screenshaver.geometry.height_field_ray_intersection_3d" => "maker.geometry.height_field_ray_intersection_3d",
             "screenshaver.dynamics.binary_merger_wave_field_2d" => "maker.dynamics.binary_merger_wave_field_2d",
@@ -6329,7 +6557,14 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     std::borrow::Cow::Borrowed(english)
 }
 
+fn multi_pass_module_label() -> String {
+    maker_text("maker.library.multi_pass_module", "Multi-Pass Module")
+}
+
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
+    if crate::maker_compiler::is_feedback_module(&module.id) {
+        ui.strong(multi_pass_module_label());
+    }
     ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
     ui.label(maker_module_text(module, "description", &module.description));ui.add_space(5.0);
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
@@ -6534,6 +6769,87 @@ mod callable_quality_regression {
         assert_eq!(step(false), Some(EditAction::Parameter));
         assert_eq!(graph.node(id).unwrap().parameters["speed"], first);
         assert_eq!(history.redo.last().unwrap().0, EditAction::Parameter);
+    }
+
+    #[test]
+    fn feedback_colors_are_admitted_for_preview_and_discovery() {
+        let _ = crate::maker_library::initialize();
+        for (module, color_port) in [
+            ("screenshaver.fields.reaction_diffusion_field_2d", 2),
+            ("screenshaver.fields.flow_advected_ink_2d", 1),
+            ("screenshaver.fields.damped_ripple_field_2d", 3),
+            ("screenshaver.fields.erosion_sediment_field_2d", 4),
+            ("screenshaver.fields.slime_trail_network_2d", 1),
+            ("screenshaver.compositing.persistent_trail_accumulation_2d", 0),
+        ] {
+            let mut graph = Graph::blank();
+            let output = graph.nodes[0].id;
+            let feedback = graph.add(module, [0.0; 2]).unwrap();
+            graph.connect(feedback, color_port, output, 0).unwrap();
+
+            let (work, _) = adaptive_preview_work(&graph).unwrap();
+            assert!(work > 0);
+            rendering_admission_with_limit(&graph, 1280, 720, MAX_FRAME_WORK).unwrap();
+            candidate_admission(&graph).unwrap();
+            let source = crate::maker_compiler::fragment_source(&graph).unwrap();
+            assert!(crate::compile_shader::multipass::has_marker(&source));
+            assert_eq!(crate::maker_compiler::export_extension(&graph,
+                crate::maker_compiler::ExportFormat::Shadertoy), "zip");
+        }
+    }
+
+    #[test]
+    fn persistent_trail_compiles_connected_source_into_buffer_a() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let source = graph.add("screenshaver.color.angular_wave_background", [0.0; 2]).unwrap();
+        let trail = graph.add("screenshaver.compositing.persistent_trail_accumulation_2d", [0.0; 2]).unwrap();
+        graph.connect(source, 0, trail, 0).unwrap();
+        graph.connect(trail, 0, output, 0).unwrap();
+        let shader = crate::maker_compiler::fragment_source(&graph).unwrap();
+        let (image, manifest) = shader.split_once("// Screenshaver-Multipass-v1: ").unwrap();
+        let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
+        let emitter = manifest["buffers"][0]["source"].as_str().unwrap();
+        assert!(emitter.contains(&format!("vec3 v{source}_p0")));
+        assert!(!image.contains(&format!("vec3 v{source}_p0")));
+        assert_eq!(manifest["buffers"][1]["channels"][1]["previous"], true);
+        assert_eq!(manifest["image"][0]["buffer"], 1);
+    }
+
+    #[test]
+    fn bouncing_text_edits_change_only_numeric_glyph_data() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let out = graph.nodes[0].id;
+        let text = graph.add("screenshaver.geometry.bouncing_text_block_3d", [0.0; 2]).unwrap();
+        graph.connect(text, 0, out, 0).unwrap();
+        rendering_admission_with_limit(&graph, 1280, 720, MAX_FRAME_WORK).unwrap();
+        assert_eq!(graph.node(text).unwrap().parameters["text"], "Hello, World!");
+        let original = crate::maker_compiler::fragment_source(&graph).unwrap();
+        let replacement = "Orbit 42 <tag>";
+        graph.node_mut(text).unwrap().parameters.insert("text".into(), serde_json::json!(replacement));
+        let edited = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert_ne!(edited, original);
+        assert!(!edited.contains(replacement));
+        assert!(edited.contains("const uint text_block_mask_"));
+    }
+
+    #[test]
+    fn radiolarian_ray_march_has_a_bounded_preview_profile() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let shell = graph.add("screenshaver.geometry.radiolarian_shell_3d", [0.0; 2]).unwrap();
+        let march = graph.add("screenshaver.fields.sdf_raymarch", [0.0; 2]).unwrap();
+        graph.connect(shell, 0, march, 0).unwrap();
+        graph.connect(march, 0, output, 0).unwrap();
+
+        let (work, limit) = adaptive_preview_work(&graph).unwrap();
+        assert!(work >= 768 * 1024);
+        assert_eq!(limit, MAX_FRAME_WORK);
+        rendering_admission_with_limit(&graph, 24, 24, limit).unwrap();
+        assert!(rendering_admission_with_limit(&graph, 192, 108, limit).is_err());
     }
 
     #[test]

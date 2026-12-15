@@ -18,6 +18,7 @@ pub fn run(
     if runtime.display_format != crate::manage_configuration::WallpaperDisplayFormat::Windowed {
         return Err(crate::manage_localization::runtime_text_or_factory_english("windowshader.backend.dispatch_format"));
     }
+
     crate::manage_wallpaper::run_with_backend_for_target(
         configured_mode, runtime, running, control,
         crate::windowshader_backend::create_backend,

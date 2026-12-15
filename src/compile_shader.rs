@@ -1,3 +1,14 @@
+#[path = "shader_multipass.rs"]
+pub(crate) mod multipass;
+
+const MULTIPASS_PATH_UNSUPPORTED: &str =
+    "This rendering path does not support Screenshaver multipass shaders";
+
+pub(crate) fn is_multipass_path_unsupported(message: &str) -> bool {
+    matches!(message.trim().trim_end_matches('.'), MULTIPASS_PATH_UNSUPPORTED
+        | "This rendering path does not support Screenshaver multi-pass shaders")
+}
+
 use std::ffi::CString;
 
 
@@ -300,6 +311,10 @@ pub fn build_program(
     vertex_source: &str,
     fragment_source: &str,
 ) -> Result<u32, String> {
+
+    if multipass::has_marker(fragment_source) {
+        return Err(MULTIPASS_PATH_UNSUPPORTED.into());
+    }
 
     let vertex_shader =
         compile_shader(

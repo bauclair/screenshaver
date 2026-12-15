@@ -79,21 +79,10 @@ pub fn construct_with_fps_warning(
 
     let ttf_context = sdl2::ttf::init()
         .map_err(|error| format!("Unable to initialize SDL_ttf: {}", error))?;
-    let font_path = locate_subtitle_font()?;
-    let normal_font = ttf_context
-        .load_font(&font_path, font_size)
-        .map_err(|error| format!(
-            "Unable to load subtitle font '{}': {}",
-            font_path.display(),
-            error
-        ))?;
-    let mut critical_font = ttf_context
-        .load_font(&font_path, font_size)
-        .map_err(|error| format!(
-            "Unable to load bold subtitle font '{}': {}",
-            font_path.display(),
-            error
-        ))?;
+    let bundled_font = [&descriptor.shader, &descriptor.texture, &descriptor.palette]
+        .into_iter().flatten().find_map(|text| bundled_overlay_font(text));
+    let normal_font = load_overlay_font(&ttf_context, font_size, bundled_font)?;
+    let mut critical_font = load_overlay_font(&ttf_context, font_size, bundled_font)?;
     critical_font.set_style(FontStyle::BOLD);
 
     let fps_font = if matches!(
@@ -305,26 +294,7 @@ fn construct_message_with_background(
             )?;
 
 
-    let font_path =
-        locate_subtitle_font()?;
-
-
-    let font =
-        ttf_context
-            .load_font(
-                &font_path,
-                font_size,
-            )
-            .map_err(
-                |error| {
-                    format!(
-                        "Unable to load message-overlay font '{}': {}",
-                        font_path.display(),
-                        error,
-                    )
-                }
-            )?;
-
+    let font = load_overlay_font(&ttf_context, font_size, bundled_overlay_font(message))?;
 
     let available_text_width =
         maximum_width
@@ -664,6 +634,33 @@ fn text_fits(
         .size_of(text)
         .map_err(|error| format!("Unable to measure subtitle text: {}", error))?;
     Ok(width <= maximum_width)
+}
+
+fn bundled_overlay_font(text: &str) -> Option<&'static [u8]> {
+    if text.chars().any(|c| matches!(c, '\u{0900}'..='\u{097f}' | '\u{a8e0}'..='\u{a8ff}')) {
+        Some(include_bytes!("../assets/fonts/ScreenshaverHindiUI-Regular.ttf"))
+    } else if text.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}')) {
+        Some(include_bytes!("../assets/fonts/ScreenshaverJapaneseUI-Regular.otf"))
+    } else {
+        None
+    }
+}
+
+fn load_overlay_font<'ttf>(
+    ttf: &'ttf sdl2::ttf::Sdl2TtfContext,
+    size: u16,
+    bundled: Option<&'static [u8]>,
+) -> Result<sdl2::ttf::Font<'ttf, 'static>, String> {
+    if let Some(bytes) = bundled
+        && !std::env::var_os("SCREENSHAVER_SUBTITLE_FONT")
+            .is_some_and(|path| Path::new(&path).is_file())
+    {
+        let stream = sdl2::rwops::RWops::from_bytes(bytes)?;
+        return ttf.load_font_from_rwops(stream, size);
+    }
+    let path = locate_subtitle_font()?;
+    ttf.load_font(&path, size)
+        .map_err(|error| format!("Unable to load overlay font '{}': {}", path.display(), error))
 }
 
 fn locate_subtitle_font() -> Result<PathBuf, String> {

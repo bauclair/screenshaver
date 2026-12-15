@@ -7,9 +7,9 @@
   "name": "Volume Density Ray Integrator",
   "category": "Volumetrics",
   "header_color": "#536A9B",
-  "description": "Samples a connected 3D scalar density field along a ray and integrates absorption and constant-color emission.",
+  "description": "Integrates absorption and emission along a ray through a connected 3D scalar density field.",
   "uses": "Clouds, fog, smoke, volumetric light and procedural media.",
-  "notes": "Requires a connected position-dependent scalar density source. Density is sampled at each ray step; negative values are clamped to zero. Fixed midpoint integration (up to 64 steps), exponential attenuation and early termination. Direction is normalized; zero-length direction produces transparent output. Color is premultiplied accumulated emission, not a full scattering simulation.",
+  "notes": "Requires a connected position-dependent scalar density source. Density is sampled at each ray step; negative values are clamped to zero. Fixed midpoint integration (up to 64 steps), exponential attenuation and early termination. Direction is normalized; zero-length direction produces transparent output. Color is premultiplied accumulated emission, not a full scattering simulation. Altitude Color Blend enables a world-space Y ramp from Emission Color to Upper Emission Color. Zero keeps constant emission.",
   "inputs": [
     {
       "id": "density",
@@ -86,6 +86,40 @@
       "default": 32,
       "min": 4,
       "max": 64
+    },
+    {
+      "id": "altitude_blend",
+      "name": "Altitude Color Blend",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "altitude_base",
+      "name": "Base Altitude",
+      "type": "float",
+      "default": -0.45,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "altitude_span",
+      "name": "Altitude Span",
+      "type": "float",
+      "default": 1,
+      "min": 0.01,
+      "max": 12
+    },
+    {
+      "id": "upper_color",
+      "name": "Upper Emission Color",
+      "type": "color3",
+      "default": [
+        0.65,
+        0.18,
+        1.0
+      ]
     }
   ],
   "helpers": "",

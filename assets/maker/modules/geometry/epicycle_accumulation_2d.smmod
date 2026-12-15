@@ -1,0 +1,129 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.epicycle_accumulation_2d",
+  "name": "Epicycle Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5B4694",
+  "terminal": false,
+  "description": "Accumulates the curve traced by three chained rotating circles.",
+  "uses": "Connect Color to Output Color. Shorten Trail Length to follow the moving tip, or use Intensity as a mask.",
+  "notes": "Whole-number turns close the curve. Negative turns rotate an arm in the opposite direction.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.24,
+      "min": 0.04,
+      "max": 0.6
+    },
+    {
+      "id": "radius_two",
+      "name": "Second Radius",
+      "type": "float",
+      "default": 0.48,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "radius_three",
+      "name": "Third Radius",
+      "type": "float",
+      "default": 0.21,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "turns_two",
+      "name": "Second Turns",
+      "type": "float",
+      "default": -5,
+      "min": -12,
+      "max": 12
+    },
+    {
+      "id": "turns_three",
+      "name": "Third Turns",
+      "type": "float",
+      "default": 9,
+      "min": -12,
+      "max": 12
+    },
+    {
+      "id": "trail",
+      "name": "Trail Length",
+      "type": "float",
+      "default": 0.82,
+      "min": 0.05,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Trace Speed",
+      "type": "float",
+      "default": 0.12,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Stroke Width",
+      "type": "float",
+      "default": 0.006,
+      "min": 0.001,
+      "max": 0.04
+    },
+    {
+      "id": "hue",
+      "name": "Hue Cycles",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "helpers": "vec2 maker_epicycle_rotate(vec2 a, vec2 b) {\n    return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);\n}\nvec2 maker_epicycle_unit(float a) { return vec2(cos(a), sin(a)); }\n\nvec4 maker_epicycle_accumulate(vec2 p, float time, float radius, float ratio2, float ratio3,\n                               float turns2, float turns3, float length01, float speed,\n                               float width, float hue) {\n    const float tau = 6.28318530718;\n    width = clamp(width, 0.001, 0.04);\n    radius = clamp(radius, 0.04, 0.6);\n    ratio2 = clamp(ratio2, 0.0, 1.0);\n    ratio3 = clamp(ratio3, 0.0, 1.0);\n    float outer = radius * (1.0 + ratio2 + ratio3) + width * 2.0;\n    if (dot(p, p) > outer * outer) return vec4(0.0);\n\n    vec3 turns = vec3(1.0, floor(clamp(turns2, -12.0, 12.0) + 0.5),\n                          floor(clamp(turns3, -12.0, 12.0) + 0.5));\n    length01 = clamp(length01, 0.05, 1.0);\n    float head = fract(time * speed);\n    float start = length01 >= 1.0 ? 0.0 : head - length01;\n    vec3 phase = tau * start * turns + vec3(0.0, 0.0, 0.7);\n    vec3 stride = (tau * length01 / 128.0) * turns;\n    vec2 a = radius * maker_epicycle_unit(phase.x);\n    vec2 b = radius * ratio2 * maker_epicycle_unit(phase.y);\n    vec2 c = radius * ratio3 * maker_epicycle_unit(phase.z);\n    vec2 ra = maker_epicycle_unit(stride.x);\n    vec2 rb = maker_epicycle_unit(stride.y);\n    vec2 rc = maker_epicycle_unit(stride.z);\n    vec2 previous = a + b + c;\n    float hits = 0.0;\n    vec3 pigment = vec3(0.0);\n\n    for (int i = 0; i < 128; ++i) {\n        a = maker_epicycle_rotate(a, ra);\n        b = maker_epicycle_rotate(b, rb);\n        c = maker_epicycle_rotate(c, rc);\n        vec2 next = a + b + c;\n        vec2 edge = next - previous;\n        vec2 offset = p - previous;\n        float along = clamp(dot(offset, edge) / max(dot(edge, edge), 1e-8), 0.0, 1.0);\n        vec2 separation = offset - along * edge;\n        float coverage = 1.0 - smoothstep(0.18, 1.0, dot(separation, separation) / (width * width));\n        float progress = (float(i) + along) / 128.0;\n        float weight = coverage * mix(0.25 + 0.75 * progress, 1.0, smoothstep(0.93, 1.0, length01));\n        if (weight > 0.0) {\n            // Tying hue to curve phase keeps color continuous around the closed path.\n            vec3 color = 0.60 + 0.40 * cos(tau * (floor(hue + 0.5) * (start + progress * length01)\n                                                 + vec3(0.0, 0.34, 0.67)));\n            pigment += weight * color;\n            hits += weight;\n        }\n        previous = next;\n    }\n\n    float intensity = 1.0 - exp(-1.4 * hits);\n    return vec4(pigment * (intensity / max(hits, 0.00001)), intensity);\n}\n",
+  "glsl_outputs": {
+    "intensity": "maker_epicycle_accumulate({position} - {center}, {time}, {radius}, {radius_two}, {radius_three}, {turns_two}, {turns_three}, {trail}, {speed}, {width}, {hue}).a",
+    "color": "maker_epicycle_accumulate({position} - {center}, {time}, {radius}, {radius_two}, {radius_three}, {turns_two}, {turns_three}, {trail}, {speed}, {width}, {hue}).rgb"
+  }
+}
