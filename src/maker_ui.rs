@@ -792,6 +792,8 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.radiolarian_shell_3d" => (768, 1),
         // Allow for separate evaluation of the Color and Mask expressions.
         "screenshaver.fields.ferrofluid_spike_field_2d" => (256, 1),
+        "screenshaver.fields.jacobs_ladder_2d" => (2048, 1),
+        "screenshaver.fields.fiber_optic_splay_2d" => (3072, 1),
         "screenshaver.fields.slime_trail_network_2d" => (512, 1),
         "screenshaver.compositing.twisted_slit_scan_2d" => (512, 2),
         "screenshaver.compositing.persistent_trail_accumulation_2d" => (128, 2),
@@ -6500,6 +6502,9 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.reaction_diffusion_field_2d" => "maker.fields.reaction_diffusion_field_2d",
             "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => "maker.fields.seeded_streamline_ribbon_accumulation_2d",
             "screenshaver.fields.ferrofluid_spike_field_2d" => "maker.fields.ferrofluid_spike_field_2d",
+            "screenshaver.fields.jacobs_ladder_2d" => "maker.fields.jacobs_ladder_2d",
+            "screenshaver.fields.radial_wave_interference_field_2d" => "maker.fields.radial_wave_interference_field_2d",
+            "screenshaver.fields.fiber_optic_splay_2d" => "maker.fields.fiber_optic_splay_2d",
             "screenshaver.compositing.optical_feedback_chamber_2d" => "maker.compositing.optical_feedback_chamber_2d",
             "screenshaver.fields.capillary_ink_on_paper_2d" => "maker.fields.capillary_ink_on_paper_2d",
             "screenshaver.fields.magnetic_domain_mosaic_2d" => "maker.fields.magnetic_domain_mosaic_2d",

@@ -164,9 +164,13 @@ fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, forma
  fragment_source_impl(&emitter, "", Some(format), false, false).map(Some)
 }
 
+const FIBER_OPTIC_ID: &str = "screenshaver.fields.fiber_optic_splay_2d";
+const FIBER_TIP_PORT: usize = 3;
+
 fn deferred_input(module: &str, port: usize) -> bool {
  (is_live_flock(module) && port == 1)
   || (module == feedback_export::VORTEX_ID && port == 1)
+  || (module == FIBER_OPTIC_ID && port == FIBER_TIP_PORT)
   || (feedback_export::uses_emitter(module) && port == 0)
   || (module == DEFORMED_GRID && port == 0)
   || (module == text_block::ID && port > 0)
@@ -416,6 +420,16 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
    let m=n.definition();
    if isf_flock.is_some_and(|node| node.id == n.id) { continue; }
+   if m.id == FIBER_OPTIC_ID {
+    let id = n.id;
+    let custom = graph.input_connection(id, FIBER_TIP_PORT).is_some();
+    src.push_str(&format!("vec3 maker_fiber_{id}_tip_sample(vec2 p);\n"));
+    src.push_str(&m.helpers
+     .replace("MAKER_FIBER_CUSTOM_TIP", if custom { "true" } else { "false" })
+     .replace("maker_fiber_", &format!("maker_fiber_{id}_")));
+    src.push('\n');
+    continue;
+   }
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
     src.push_str(&m.helpers);
     src.push('\n');
@@ -449,6 +463,11 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
   let mut callable=CallableGenerator::new(graph);
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
    match n.module_id.as_str() {
+    FIBER_OPTIC_ID => {
+     if let Some(connection) = graph.input_connection(n.id, FIBER_TIP_PORT) {
+      callable.require(connection.from, connection.from_port, "vec3")?;
+     }
+    }
     text_block::ID => {
      for (port, ty) in [(1, "vec3"), (2, "float"), (3, "float")] {
       if let Some(connection) = graph.input_connection(n.id, port) {
@@ -544,6 +563,13 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    text_block::emit_crawl_helpers(&mut src, legacy_web_export, graph.nodes.iter().filter(|node|
     node.module_id == text_block::CRAWL_ID && reachable.contains(&node.id)));
    for definition in &callable.definitions { src.push_str(definition); }
+   for node in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == FIBER_OPTIC_ID) {
+    let sample = match graph.input_connection(node.id, FIBER_TIP_PORT) {
+     Some(c) => callable.reference(c.from, c.from_port, "vec3(p, 0.0)", "vec3")?,
+     None => "vec3(0.0)".into(),
+    };
+    src.push_str(&format!("vec3 maker_fiber_{}_tip_sample(vec2 p){{return {sample};}}\n", node.id));
+   }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == DEFORMED_GRID) {
    let field = graph.input_connection(n.id, 0);
    let sample = field
@@ -1255,6 +1281,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  if is_live_flock(&m.id) { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
  if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
+ if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -1467,6 +1494,7 @@ impl<'a> CallableGenerator<'a> {
    if is_live_flock(&m.id) { vars.insert("flock_mask".into(), multipass_export::sampler_function(id)); }
  if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
+ if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
    substitute(&m.glsl_outputs[port],&vars)
   })();
   self.active.remove(&(id,port));

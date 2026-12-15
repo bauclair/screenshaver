@@ -5,9 +5,9 @@
   "category": "Fields",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "description": "Bounded radial wave superposition; energy is mean squared emitter response, gradient is spatial derivative except at emitter centers.",
-  "uses": "Radial Wave Interference Field 2D",
-  "notes": "Bounded radial wave superposition; energy is mean squared emitter response, gradient is spatial derivative except at emitter centers.",
+  "description": "Superposes radial waves with optional phase focusing and coherent intensity.",
+  "uses": "Raise Focus Strength and connect a position to Focus Target to steer the bright focus. Map Coherent Intensity through a color ramp to show the interference fringes.",
+  "notes": "Wave Energy is the mean squared emitter response. Coherent Intensity includes reinforcement and cancellation. The gradient is undefined at emitter centers.",
   "header_color": "#267A49",
   "terminal": false,
   "inputs": [
@@ -35,6 +35,13 @@
       "name": "Amplitude Multiplier",
       "type": "float",
       "default": "1.0"
+    },
+    {
+      "id": "focus_target",
+      "name": "Focus Target",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": "position2d"
     }
   ],
   "outputs": [
@@ -67,6 +74,11 @@
       "id": "wave_gradient",
       "name": "Wave Gradient",
       "type": "vec2"
+    },
+    {
+      "id": "coherent_intensity",
+      "name": "Coherent Intensity",
+      "type": "float"
     }
   ],
   "parameters": [
@@ -187,8 +199,12 @@
       "default": 0,
       "options": [
         "Common Orbit",
-        "Independent Pair"
-      ]
+        "Independent Pair",
+        "Line",
+        "Jittered Line",
+        "Jittered Orbit"
+      ],
+      "max": 4
     },
     {
       "id": "e1_x_amplitude",
@@ -285,15 +301,24 @@
       "default": 90,
       "min": -360,
       "max": 360
+    },
+    {
+      "id": "focus_strength",
+      "name": "Focus Strength",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
     }
   ],
-  "helpers": "struct MakerB344RadialWaveInterferenceField2D {float signed_wave_field;float normalized_wave_field;float interference_mask;float wave_energy;float nearest_emitter_distance;vec2 wave_gradient;};\nMakerB344RadialWaveInterferenceField2D maker_b344_radial_wave_interference_field_2d(vec2 position,vec2 center,float time_offset,float amplitude_multiplier,float emitter_count,float emitter_radius,float wave_frequency,float propagation_speed,float orbital_speed,float distance_attenuation,float radial_oscillation,float oscillation_speed,float phase_distribution,float phase_spread,float interference_width,float seed,float tm,float mode,float arrangement,float e1_x_amplitude,float e1_x_frequency,float e1_x_phase,float e1_y_amplitude,float e1_y_frequency,float e1_y_phase,float e2_x_amplitude,float e2_x_frequency,float e2_x_phase,float e2_y_amplitude,float e2_y_frequency,float e2_y_phase){\nfloat t=tm+time_offset,k=6.2831853*wave_frequency;int n=int(clamp(round(emitter_count),2.,32.));if(arrangement>.5)n=2;float product=1.0,best=0.0;vec2 pg=vec2(0.0),bg=vec2(0.0);float sumv=0.,energy=0.,nearv=1e20;vec2 grad=vec2(0.);for(int j=0;j<32;j++){if(j>=n)break;float f=float(j)/float(n),a=6.2831853*(f+orbital_speed*t);float radius=max(0.,emitter_radius+radial_oscillation*sin(6.2831853*(oscillation_speed*t+f)));vec2 d=position-center-radius*vec2(cos(a),sin(a));if(arrangement>.5){vec2 q1=vec2(e1_x_amplitude*cos(6.2831853*e1_x_frequency*t+radians(e1_x_phase)),e1_y_amplitude*sin(6.2831853*e1_y_frequency*t+radians(e1_y_phase)));vec2 q2=vec2(e2_x_amplitude*cos(6.2831853*e2_x_frequency*t+radians(e2_x_phase)),e2_y_amplitude*sin(6.2831853*e2_y_frequency*t+radians(e2_y_phase)));d=position-center-(j==0?q1:q2);}float r=length(d),att=1./(1.+distance_attenuation*r);float ph=radians(phase_spread)*(phase_distribution<.5?0.:(phase_distribution<1.5?f:fract(sin(float(j)*91.73+seed)*13759.23)));float arg=k*(r-propagation_speed*t)+ph,v=att*sin(arg);sumv+=v;energy+=v*v;nearv=min(nearv,r);vec2 vg=(k*att*cos(arg)-distance_attenuation*att*att*sin(arg))*d/max(r,1e-6);grad+=vg;pg=pg*v+product*vg;product*=v;if(j==0||abs(v)>abs(best)){best=v;bg=vg;}}float f=sumv/float(n);vec2 g=grad/float(n);if(mode>.5){f=mode<1.5?product:best;g=mode<1.5?pg:bg;}return MakerB344RadialWaveInterferenceField2D(f*amplitude_multiplier,.5+.5*clamp(f,-1.,1.),1.-smoothstep(0.,max(interference_width,.001),abs(f)),energy/float(n)*amplitude_multiplier*amplitude_multiplier,nearv,g*amplitude_multiplier);\n}",
+  "helpers": "struct MakerB344RadialWaveInterferenceField2D {float signed_wave_field;float normalized_wave_field;float interference_mask;float wave_energy;float nearest_emitter_distance;vec2 wave_gradient;float coherent_intensity;};\nMakerB344RadialWaveInterferenceField2D maker_b344_radial_wave_interference_field_2d(vec2 position,vec2 center,float time_offset,float amplitude_multiplier,float emitter_count,float emitter_radius,float wave_frequency,float propagation_speed,float orbital_speed,float distance_attenuation,float radial_oscillation,float oscillation_speed,float phase_distribution,float phase_spread,float interference_width,float seed,float tm,float mode,float arrangement,float e1_x_amplitude,float e1_x_frequency,float e1_x_phase,float e1_y_amplitude,float e1_y_frequency,float e1_y_phase,float e2_x_amplitude,float e2_x_frequency,float e2_x_phase,float e2_y_amplitude,float e2_y_frequency,float e2_y_phase,vec2 focus_target,float focus_strength){\nfloat t=tm+time_offset,k=6.2831853*wave_frequency;int n=int(clamp(floor(emitter_count+0.5),2.,32.));bool pair=arrangement>.5&&arrangement<1.5;if(pair)n=2;\nvec2 phasorSum=vec2(0.0);\nfloat product=1.0,best=0.0;vec2 pg=vec2(0.0),bg=vec2(0.0);float sumv=0.,energy=0.,nearv=1e20;vec2 grad=vec2(0.);for(int j=0;j<32;j++){if(j>=n)break;float f=float(j)/float(n),a=6.2831853*(f+orbital_speed*t);float radius=max(0.,emitter_radius+radial_oscillation*sin(6.2831853*(oscillation_speed*t+f)));vec2 emitter=radius*vec2(cos(a),sin(a));\nif(arrangement>1.5){\n float jitter=fract(sin(float(j)*83.41+seed*1.19+2.0)*15731.47)-.5;\n if(arrangement<3.5){\n  float lineIndex=float(j)+(arrangement>2.5&&j>0&&j<n-1?.85*jitter:0.0);\n  float linePosition=2.0*lineIndex/float(n-1)-1.0;\n  float angle=6.2831853*orbital_speed*t;\n  emitter=radius*linePosition*vec2(cos(angle),sin(angle));\n }else{\n  float angle=a+5.0*jitter/float(n);\n  emitter=radius*vec2(cos(angle),sin(angle));\n }\n}\nif(pair){vec2 q1=vec2(e1_x_amplitude*cos(6.2831853*e1_x_frequency*t+radians(e1_x_phase)),e1_y_amplitude*sin(6.2831853*e1_y_frequency*t+radians(e1_y_phase)));vec2 q2=vec2(e2_x_amplitude*cos(6.2831853*e2_x_frequency*t+radians(e2_x_phase)),e2_y_amplitude*sin(6.2831853*e2_y_frequency*t+radians(e2_y_phase)));emitter=j==0?q1:q2;}\nvec2 d=position-center-emitter;\nfloat r=length(d),att=1./(1.+distance_attenuation*r);float ph=radians(phase_spread)*(phase_distribution<.5?0.:(phase_distribution<1.5?f:fract(sin(float(j)*91.73+seed)*13759.23)));if(focus_strength>0.0)ph=mix(ph,-k*length(focus_target-center-emitter),focus_strength);\nfloat phase=k*r+ph,arg=k*(r-propagation_speed*t)+ph,v=att*sin(arg);\nphasorSum+=att*vec2(cos(phase),sin(phase));sumv+=v;energy+=v*v;nearv=min(nearv,r);vec2 vg=(k*att*cos(arg)-distance_attenuation*att*att*sin(arg))*d/max(r,1e-6);grad+=vg;pg=pg*v+product*vg;product*=v;if(j==0||abs(v)>abs(best)){best=v;bg=vg;}}float f=sumv/float(n);vec2 g=grad/float(n);if(mode>.5){f=mode<1.5?product:best;g=mode<1.5?pg:bg;}return MakerB344RadialWaveInterferenceField2D(f*amplitude_multiplier,.5+.5*clamp(f,-1.,1.),1.-smoothstep(0.,max(interference_width,.001),abs(f)),energy/float(n)*amplitude_multiplier*amplitude_multiplier,nearv,g*amplitude_multiplier,dot(phasorSum,phasorSum)*(amplitude_multiplier/float(n))*(amplitude_multiplier/float(n)));\n}",
   "glsl_outputs": {
-    "signed_wave_field": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase}).signed_wave_field",
-    "normalized_wave_field": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase}).normalized_wave_field",
-    "interference_mask": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase}).interference_mask",
-    "wave_energy": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase}).wave_energy",
-    "nearest_emitter_distance": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase}).nearest_emitter_distance",
-    "wave_gradient": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase}).wave_gradient"
+    "signed_wave_field": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).signed_wave_field",
+    "normalized_wave_field": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).normalized_wave_field",
+    "interference_mask": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).interference_mask",
+    "wave_energy": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).wave_energy",
+    "nearest_emitter_distance": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).nearest_emitter_distance",
+    "wave_gradient": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).wave_gradient",
+    "coherent_intensity": "maker_b344_radial_wave_interference_field_2d({position},{center},{time_offset},{amplitude_multiplier},{emitter_count},{emitter_radius},{wave_frequency},{propagation_speed},{orbital_speed},{distance_attenuation},{radial_oscillation},{oscillation_speed},{phase_distribution},{phase_spread},{interference_width},{seed},u_time,{accumulation_mode},{emitter_arrangement},{e1_x_amplitude},{e1_x_frequency},{e1_x_phase},{e1_y_amplitude},{e1_y_frequency},{e1_y_phase},{e2_x_amplitude},{e2_x_frequency},{e2_x_phase},{e2_y_amplitude},{e2_y_frequency},{e2_y_phase},{focus_target},{focus_strength}).coherent_intensity"
   }
 }
