@@ -48,6 +48,8 @@ impl Library {
         ("particles/live_murmuration_field_2d.smmod", include_str!("../assets/maker/modules/particles/live_murmuration_field_2d.smmod")),
         ("fields/seeded_streamline_ribbon_accumulation_2d.smmod", include_str!("../assets/maker/modules/fields/seeded_streamline_ribbon_accumulation_2d.smmod")),
         ("fields/ferrofluid_spike_field_2d.smmod", include_str!("../assets/maker/modules/fields/ferrofluid_spike_field_2d.smmod")),
+        ("fields/jacobs_ladder_2d.smmod", include_str!("../assets/maker/modules/fields/jacobs_ladder_2d.smmod")),
+        ("fields/fiber_optic_splay_2d.smmod", include_str!("../assets/maker/modules/fields/fiber_optic_splay_2d.smmod")),
         ("compositing/optical_feedback_chamber_2d.smmod", include_str!("../assets/maker/modules/compositing/optical_feedback_chamber_2d.smmod")),
         ("fields/capillary_ink_on_paper_2d.smmod", include_str!("../assets/maker/modules/fields/capillary_ink_on_paper_2d.smmod")),
         ("fields/magnetic_domain_mosaic_2d.smmod", include_str!("../assets/maker/modules/fields/magnetic_domain_mosaic_2d.smmod")),
