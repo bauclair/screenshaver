@@ -6,9 +6,9 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "header_color": "#763699",
-  "description": "Central-difference curl of three independent smooth random potentials; approximately divergence-free.",
+  "description": "Generates a 3D curl field with classic and analytic fractal noise modes.",
   "uses": "Stateless procedural texture and flow.",
-  "notes": "Bounded procedural evaluation; no persistent state.",
+  "notes": "In Analytic fBm mode, Tile Period sets the repeat distance on all axes. Zero disables tiling. Connect a moving 3D Position to animate the field.",
   "terminal": false,
   "inputs": [
     {
@@ -42,6 +42,50 @@
       "default": 1,
       "min": 0,
       "max": 4
+    },
+    {
+      "id": "mode",
+      "name": "Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Classic",
+        "Analytic fBm"
+      ]
+    },
+    {
+      "id": "octaves",
+      "name": "Octaves",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "lacunarity",
+      "name": "Lacunarity",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "persistence",
+      "name": "Persistence",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tile_period",
+      "name": "Tile Period",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 16
     }
   ],
   "outputs": [
@@ -56,9 +100,9 @@
       "type": "float"
     }
   ],
-  "helpers": "float maker_ag_curl_noise_field_3d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_curl_noise_field_3d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_curl_noise_field_3d_H(i+b,s);}return 2.*r-1.;}\nvec3 maker_ag_curl_noise_field_3d_P(vec3 p,float s){return vec3(maker_ag_curl_noise_field_3d_V(p,s),maker_ag_curl_noise_field_3d_V(p,s+31.),maker_ag_curl_noise_field_3d_V(p,s+73.));}\nstruct MakerAG_curl_noise_field_3d {vec3 velocity;float speed;};\nMakerAG_curl_noise_field_3d maker_ag_curl_noise_field_3d(vec3 position,float scale,float seed,float strength){vec3 p=clamp(position*scale,vec3(-1e4),vec3(1e4));float h=.01;vec3 x=vec3(h,0,0),y=x.yxz,z=x.yzx;vec3 dx=(maker_ag_curl_noise_field_3d_P(p+x,seed)-maker_ag_curl_noise_field_3d_P(p-x,seed))/(2.*h),dy=(maker_ag_curl_noise_field_3d_P(p+y,seed)-maker_ag_curl_noise_field_3d_P(p-y,seed))/(2.*h),dz=(maker_ag_curl_noise_field_3d_P(p+z,seed)-maker_ag_curl_noise_field_3d_P(p-z,seed))/(2.*h);vec3 v=strength*scale*vec3(dy.z-dz.y,dz.x-dx.z,dx.y-dy.x);return MakerAG_curl_noise_field_3d(v,length(v));\n}",
+  "helpers": "float maker_ag_curl_noise_field_3d_H(vec3 p,float s){return fract(sin(dot(p,vec3(127.1,311.7,74.7))+s*19.19)*43758.5453);}\nfloat maker_ag_curl_noise_field_3d_V(vec3 p,float s){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);float r=0.;for(int z=0;z<2;z++)for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 b=vec3(x,y,z),w=mix(1.-f,f,b);r+=w.x*w.y*w.z*maker_ag_curl_noise_field_3d_H(i+b,s);}return 2.*r-1.;}\nvec3 maker_ag_curl_noise_field_3d_P(vec3 p,float s){return vec3(maker_ag_curl_noise_field_3d_V(p,s),maker_ag_curl_noise_field_3d_V(p,s+31.),maker_ag_curl_noise_field_3d_V(p,s+73.));}\nstruct MakerAG_curl_noise_field_3d {vec3 velocity;float speed;};\nMakerAG_curl_noise_field_3d maker_ag_curl_noise_field_3d(vec3 position,float scale,float seed,float strength){vec3 p=clamp(position*scale,vec3(-1e4),vec3(1e4));float h=.01;vec3 x=vec3(h,0,0),y=x.yxz,z=x.yzx;vec3 dx=(maker_ag_curl_noise_field_3d_P(p+x,seed)-maker_ag_curl_noise_field_3d_P(p-x,seed))/(2.*h),dy=(maker_ag_curl_noise_field_3d_P(p+y,seed)-maker_ag_curl_noise_field_3d_P(p-y,seed))/(2.*h),dz=(maker_ag_curl_noise_field_3d_P(p+z,seed)-maker_ag_curl_noise_field_3d_P(p-z,seed))/(2.*h);vec3 v=strength*scale*vec3(dy.z-dz.y,dz.x-dx.z,dx.y-dy.x);return MakerAG_curl_noise_field_3d(v,length(v));\n}\nvec3 maker_curl_fbm_corner(vec3 cell, float seed) {\n    vec3 key = vec3(dot(cell, vec3(19.7, 73.3, 41.1)),\n                    dot(cell, vec3(61.9, 13.7, 89.3)),\n                    dot(cell, vec3(37.1, 97.3, 17.9)));\n    return 2.0 * fract(sin(key + seed + vec3(5.1, 17.3, 31.7)) * 9719.37) - 1.0;\n}\n\nvec3 maker_curl_fbm_octave(vec3 p, float period, float seed) {\n    vec3 cell = floor(p);\n    vec3 f = fract(p);\n    vec3 w = f*f*f*(f*(6.0*f - 15.0) + 10.0);\n    vec3 d = 30.0 * f*f * (1.0-f)*(1.0-f);\n    vec3 dx = vec3(0.0), dy = vec3(0.0), dz = vec3(0.0);\n    for (int z = 0; z < 2; ++z) {\n        for (int y = 0; y < 2; ++y) {\n            for (int x = 0; x < 2; ++x) {\n                vec3 offset = vec3(float(x), float(y), float(z));\n                vec3 corner = cell + offset;\n                if (period > 0.0) corner = mod(corner, period);\n                vec3 value = maker_curl_fbm_corner(corner, seed);\n                vec3 weight = mix(1.0-w, w, offset);\n                vec3 deriv = d * (2.0*offset - 1.0);\n                dx += value * (deriv.x * weight.y * weight.z);\n                dy += value * (weight.x * deriv.y * weight.z);\n                dz += value * (weight.x * weight.y * deriv.z);\n            }\n        }\n    }\n    return vec3(dy.z-dz.y, dz.x-dx.z, dx.y-dy.x);\n}\n\nMakerAG_curl_noise_field_3d maker_curl_fbm_dispatch(vec3 p, float scale, float seed, float strength,\n                                      float mode, float octaves, float lacunarity,\n                                      float persistence, float tilePeriod) {\n    if (mode < 0.5) return maker_ag_curl_noise_field_3d(p,scale,seed,strength);\n    tilePeriod = tilePeriod > 0.0 ? max(tilePeriod, 0.001) : 0.0;\n    float count = clamp(floor(octaves + 0.5), 1.0, 6.0);\n    float frequency = max(scale, 0.05);\n    float amplitude = 1.0;\n    float normalization = 0.0;\n    vec3 curlSum = vec3(0.0);\n    for (int i = 0; i < 6; ++i) {\n        if (float(i) >= count) break;\n        float cells = 0.0;\n        float rate = frequency;\n        vec3 samplePosition = p;\n        if (tilePeriod > 0.0) {\n            cells = max(1.0, floor(frequency * tilePeriod + 0.5));\n            rate = cells / tilePeriod;\n            samplePosition = mod(p, tilePeriod);\n        }\n        // Convert the lattice-space derivative to world units.\n        curlSum += amplitude * rate * maker_curl_fbm_octave(\n            samplePosition * rate, cells, seed + 19.17 * float(i));\n        normalization += amplitude;\n        frequency *= max(lacunarity, 1.0);\n        amplitude *= clamp(persistence, 0.0, 1.0);\n    }\n    vec3 velocity = strength * curlSum / normalization;\n    return MakerAG_curl_noise_field_3d(velocity,length(velocity));\n}\n",
   "glsl_outputs": {
-    "velocity": "maker_ag_curl_noise_field_3d({position},{scale},{seed},{strength}).velocity",
-    "speed": "maker_ag_curl_noise_field_3d({position},{scale},{seed},{strength}).speed"
+    "velocity": "maker_curl_fbm_dispatch({position},{scale},{seed},{strength},{mode},{octaves},{lacunarity},{persistence},{tile_period}).velocity",
+    "speed": "maker_curl_fbm_dispatch({position},{scale},{seed},{strength},{mode},{octaves},{lacunarity},{persistence},{tile_period}).speed"
   }
 }

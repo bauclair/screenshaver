@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.aurora_curtain_field_2d",
+  "name": "Aurora Curtain Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#26756C",
+  "terminal": false,
+  "description": "Layers luminous auroral curtains with folding lower edges and fine vertical rays.",
+  "uses": "Connect Color to Output Color, or use Mask to blend the curtains over another effect.",
+  "notes": "Set Drift Speed to zero for a still curtain. The three colors follow the height above each curtain edge.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "base",
+      "name": "Base Height",
+      "type": "float",
+      "default": -0.19,
+      "min": -0.48,
+      "max": 0.32
+    },
+    {
+      "id": "height",
+      "name": "Curtain Height",
+      "type": "float",
+      "default": 0.56,
+      "min": 0.08,
+      "max": 1.5
+    },
+    {
+      "id": "fold",
+      "name": "Fold Depth",
+      "type": "float",
+      "default": 0.095,
+      "min": 0,
+      "max": 0.45
+    },
+    {
+      "id": "frequency",
+      "name": "Fold Frequency",
+      "type": "float",
+      "default": 5,
+      "min": 0.5,
+      "max": 18
+    },
+    {
+      "id": "speed",
+      "name": "Drift Speed",
+      "type": "float",
+      "default": 0.45,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "rays",
+      "name": "Ray Density",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 48
+    },
+    {
+      "id": "layers",
+      "name": "Layer Count",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.028,
+      "min": 0.004,
+      "max": 0.15
+    },
+    {
+      "id": "spacing",
+      "name": "Layer Spacing",
+      "type": "float",
+      "default": 0.085,
+      "min": 0,
+      "max": 0.32
+    },
+    {
+      "id": "rim",
+      "name": "Rim Color",
+      "type": "color3",
+      "default": [
+        0.45,
+        0.18,
+        0.82
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "body",
+      "name": "Body Color",
+      "type": "color3",
+      "default": [
+        0.18,
+        1,
+        0.56
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "crown",
+      "name": "Crown Color",
+      "type": "color3",
+      "default": [
+        0.14,
+        0.54,
+        0.92
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "float maker_aurora2_noise(float x) {\n    float cell = floor(x);\n    float u = fract(x);\n    vec2 h = fract(sin(cell + vec2(0.0, 1.0)) * 43758.5453);\n    return mix(h.x, h.y, u*u*(3.0-2.0*u));\n}\n\nvec4 maker_aurora2_curtains(vec2 p, float time, vec4 shape, vec4 motion, float layerSpacing,\n                           vec3 rimColor, vec3 bodyColor, vec3 crownColor) {\n    float height = max(shape.y, 0.01);\n    float softness = max(motion.w, 0.001);\n    float layers = clamp(floor(motion.z + 0.5), 1.0, 4.0);\n    vec3 emission = vec3(0.0);\n    float coverage = 0.0;\n    for (int i = 0; i < 4; ++i) {\n        float layer = float(i);\n        if (layer >= layers) break;\n        float drift = time * motion.x * (1.0 + 0.17 * layer);\n        float x = p.x * shape.w + layer * 1.73;\n        float fold = sin(x + drift) * (0.66 + 0.16 * sin(x * 0.67 - drift * 0.57))\n                   + 0.21 * sin(x * 2.8 - drift * 0.81 + layer);\n        float base = shape.x + layer * layerSpacing + shape.z * fold;\n        float h = (p.y - base) / height;\n        if (h <= -softness || h >= 1.0) continue;\n        float envelope = smoothstep(-softness, softness, h)\n                       * exp(-2.6 * max(h, 0.0)) * (1.0 - smoothstep(0.55, 1.0, h));\n        float rays = maker_aurora2_noise(x * motion.y - drift * 2.1 + layer * 18.31);\n        float pleats = 0.55 + 0.45 * cos(x * 4.7 + drift + 1.5 * sin(x * 1.7));\n        float energy = envelope * (0.24 + 0.76 * rays * rays)\n                     * (0.48 + 0.52 * pleats) / (1.0 + 0.38 * layer);\n        vec3 color = mix(rimColor, bodyColor, smoothstep(0.0, 0.19, h));\n        color = mix(color, crownColor, smoothstep(0.18, 0.64, h));\n        emission += color * energy;\n        coverage += energy;\n    }\n    return vec4(emission, clamp(coverage, 0.0, 1.0));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_aurora2_curtains({position},{time},vec4({base},{height},{fold},{frequency}),vec4({speed},{rays},{layers},{softness}),{spacing},{rim},{body},{crown}).rgb",
+    "mask": "maker_aurora2_curtains({position},{time},vec4({base},{height},{fold},{frequency}),vec4({speed},{rays},{layers},{softness}),{spacing},{rim},{body},{crown}).a"
+  }
+}
