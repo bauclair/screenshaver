@@ -1,0 +1,374 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.dynamics.cymatic_resonance_mandala_2d",
+  "name": "Cymatic Resonance Mandala 2D",
+  "category": "Dynamics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#B34E70",
+  "terminal": false,
+  "description": "Combines two fixed-boundary circular membrane eigenmodes with optional rotating geometric outlines to create dynamic, luminous cymatic patterns.",
+  "uses": "Connect Cymatic Color to Output Color. Adjust the two angular and radial orders and try the three animation modes. Select an overlay or use Nodal Mask and Geometric Mask to compose your own colors. Drive Mode Blend Modulation with any compatible scalar.",
+  "notes": "The radial basis approximates integer Bessel J modes at their positive zeros; angular orders 0–12 and radial orders 1–6 are rounded. Each mode is normalized by its first radial peak. Breathing Blend oscillates the blend; Modal Oscillation uses the selected frequency for A and scales B by the eigenvalue ratio with a quarter-cycle offset. This is an idealized membrane model, not a fluid or elastic-plate simulation. Nodal widths use a first-order field/gradient distance estimate in unit-disk coordinates. Antinode Intensity is squared instantaneous normalized displacement, not physical energy. Exact cancellation suppresses node brightness. Geometry Scale sets rosette extent, lattice spacing (scale divided by three), star radius or ring extent; Geometry Count controls rosette, star and ring counts, not the lattice. Star step is limited to half the count. Overlay and field rotate independently in the shared frame. Radius is in input units; other widths are fractions of radius. Color is tone-mapped; masks and glow exclude color and exposure. Invalid coordinates, times or modulation outside ±100000, ±1000000 and ±100000 respectively are rejected; long time values lose precision.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "modulation",
+      "name": "Mode Blend Modulation",
+      "type": "float",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Cymatic Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "field",
+      "name": "Signed Resonance",
+      "type": "float"
+    },
+    {
+      "id": "nodal_mask",
+      "name": "Nodal Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "antinode",
+      "name": "Antinode Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "geometry_mask",
+      "name": "Geometric Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "glow",
+      "name": "Nodal Glow",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "membrane",
+      "name": "Membrane Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "radial",
+      "name": "Radial Coordinate",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Membrane Radius",
+      "type": "float",
+      "default": 0.46,
+      "min": 0.05,
+      "max": 2
+    },
+    {
+      "id": "m_a",
+      "name": "Mode A Angular Order",
+      "type": "float",
+      "default": 6,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "n_a",
+      "name": "Mode A Radial Order",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "m_b",
+      "name": "Mode B Angular Order",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "n_b",
+      "name": "Mode B Radial Order",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "blend",
+      "name": "Mode B Blend",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "morph_depth",
+      "name": "Blend Modulation Depth",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "animation",
+      "name": "Animation Mode",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Static Blend",
+        "Breathing Blend",
+        "Modal Oscillation"
+      ]
+    },
+    {
+      "id": "speed",
+      "name": "Animation Frequency (Hz)",
+      "type": "float",
+      "default": 0.075,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "b_angle",
+      "name": "Mode B Orientation (Degrees)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 5,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0005,
+      "max": 0.04
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.003,
+      "min": 0,
+      "max": 0.04
+    },
+    {
+      "id": "glow_width",
+      "name": "Nodal Glow Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.15
+    },
+    {
+      "id": "glow_strength",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "antinode_strength",
+      "name": "Antinode Strength",
+      "type": "float",
+      "default": 1.2,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "geom_mode",
+      "name": "Geometry Overlay",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "None",
+        "Circle Rosette",
+        "Flower Lattice",
+        "Star Chords",
+        "Concentric Rings"
+      ]
+    },
+    {
+      "id": "geom_count",
+      "name": "Geometry Count",
+      "type": "float",
+      "default": 6,
+      "min": 3,
+      "max": 24
+    },
+    {
+      "id": "geom_scale",
+      "name": "Geometry Scale",
+      "type": "float",
+      "default": 0.95,
+      "min": 0.25,
+      "max": 1.5
+    },
+    {
+      "id": "geom_rotation",
+      "name": "Overlay Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "geom_spin",
+      "name": "Overlay Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": -3,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "geom_strength",
+      "name": "Overlay Strength",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "star_step",
+      "name": "Star Connection Step",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "rim_strength",
+      "name": "Rim Strength",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "core_strength",
+      "name": "Center Glow Strength",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "feather",
+      "name": "Membrane Edge Feather",
+      "type": "float",
+      "default": 0.012,
+      "min": 0.001,
+      "max": 0.15
+    },
+    {
+      "id": "node_color",
+      "name": "Nodal Color",
+      "type": "color3",
+      "default": [
+        0.21,
+        0.69,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "antinode_color",
+      "name": "Antinode Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.07,
+        0.58
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "geom_color",
+      "name": "Geometry Color",
+      "type": "color3",
+      "default": [
+        0.93,
+        0.69,
+        0.32
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Color Exposure",
+      "type": "float",
+      "default": 1.6,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "helpers": "// Fixed circular membrane radial eigenvalues (positive Bessel zeros).\nfloat maker_cym_root(int m,int n) {\n    if(m==0) {\n        if(n==1) return 2.4048255577e+00;\n        if(n==2) return 5.5200781103e+00;\n        if(n==3) return 8.6537279129e+00;\n        if(n==4) return 1.1791534439e+01;\n        if(n==5) return 1.4930917708e+01;\n        return 1.8071063968e+01; }\n    if(m==1) {\n        if(n==1) return 3.8317059702e+00;\n        if(n==2) return 7.0155866698e+00;\n        if(n==3) return 1.0173468135e+01;\n        if(n==4) return 1.3323691936e+01;\n        if(n==5) return 1.6470630051e+01;\n        return 1.9615858510e+01; }\n    if(m==2) {\n        if(n==1) return 5.1356223018e+00;\n        if(n==2) return 8.4172441404e+00;\n        if(n==3) return 1.1619841172e+01;\n        if(n==4) return 1.4795951782e+01;\n        if(n==5) return 1.7959819495e+01;\n        return 2.1116997053e+01; }\n    if(m==3) {\n        if(n==1) return 6.3801618959e+00;\n        if(n==2) return 9.7610231300e+00;\n        if(n==3) return 1.3015200722e+01;\n        if(n==4) return 1.6223466160e+01;\n        if(n==5) return 1.9409415226e+01;\n        return 2.2582729593e+01; }\n    if(m==4) {\n        if(n==1) return 7.5883424345e+00;\n        if(n==2) return 1.1064709489e+01;\n        if(n==3) return 1.4372536672e+01;\n        if(n==4) return 1.7615966050e+01;\n        if(n==5) return 2.0826932957e+01;\n        return 2.4019019525e+01; }\n    if(m==5) {\n        if(n==1) return 8.7714838160e+00;\n        if(n==2) return 1.2338604197e+01;\n        if(n==3) return 1.5700174080e+01;\n        if(n==4) return 1.8980133875e+01;\n        if(n==5) return 2.2217799897e+01;\n        return 2.5430341154e+01; }\n    if(m==6) {\n        if(n==1) return 9.9361095242e+00;\n        if(n==2) return 1.3589290171e+01;\n        if(n==3) return 1.7003819668e+01;\n        if(n==4) return 2.0320789214e+01;\n        if(n==5) return 2.3586084436e+01;\n        return 2.6820151983e+01; }\n    if(m==7) {\n        if(n==1) return 1.1086370019e+01;\n        if(n==2) return 1.4821268727e+01;\n        if(n==3) return 1.8287582832e+01;\n        if(n==4) return 2.1641541020e+01;\n        if(n==5) return 2.4934927888e+01;\n        return 2.8191188459e+01; }\n    if(m==8) {\n        if(n==1) return 1.2225092264e+01;\n        if(n==2) return 1.6037774191e+01;\n        if(n==3) return 1.9554536431e+01;\n        if(n==4) return 2.2945173132e+01;\n        if(n==5) return 2.6266814641e+01;\n        return 2.9545659671e+01; }\n    if(m==9) {\n        if(n==1) return 1.3354300477e+01;\n        if(n==2) return 1.7241220382e+01;\n        if(n==3) return 2.0807047789e+01;\n        if(n==4) return 2.4233885258e+01;\n        if(n==5) return 2.7583748964e+01;\n        return 3.0885378968e+01; }\n    if(m==10) {\n        if(n==1) return 1.4475500687e+01;\n        if(n==2) return 1.8433463667e+01;\n        if(n==3) return 2.2046985365e+01;\n        if(n==4) return 2.5509450554e+01;\n        if(n==5) return 2.8887375064e+01;\n        return 3.2211856200e+01; }\n    if(m==11) {\n        if(n==1) return 1.5589847884e+01;\n        if(n==2) return 1.9615966904e+01;\n        if(n==3) return 2.3275853726e+01;\n        if(n==4) return 2.6773322546e+01;\n        if(n==5) return 3.0179061179e+01;\n        return 3.3526364076e+01; }\n    if(m==12) {\n        if(n==1) return 1.6698249934e+01;\n        if(n==2) return 2.0789906360e+01;\n        if(n==3) return 2.4494885044e+01;\n        if(n==4) return 2.8026709950e+01;\n        if(n==5) return 3.1459960035e+01;\n        return 3.4829986990e+01; }\n    return 2.4048255577;\n}\nfloat maker_cym_peak(int m) {\n    if(m==0) return 1.0000000000e+00;\n    if(m==1) return 5.8186522379e-01;\n    if(m==2) return 4.8649868133e-01;\n    if(m==3) return 4.3439442452e-01;\n    if(m==4) return 3.9965197408e-01;\n    if(m==5) return 3.7409289982e-01;\n    if(m==6) return 3.5414062915e-01;\n    if(m==7) return 3.3793174913e-01;\n    if(m==8) return 3.2438063240e-01;\n    if(m==9) return 3.1280332541e-01;\n    if(m==10) return 3.0274322178e-01;\n    if(m==11) return 2.9388150433e-01;\n    if(m==12) return 2.8598745958e-01;\n    return 1.0;\n}\n// Independently computed degree-12 Chebyshev interpolants, converted to local powers.\nvec2 maker_cym_poly(float z,vec4 a,vec4 b,vec4 c,float top) {\n    float v=top,d=0.0;\n    d=d*z+v; v=v*z+c.w;\n    d=d*z+v; v=v*z+c.z;\n    d=d*z+v; v=v*z+c.y;\n    d=d*z+v; v=v*z+c.x;\n    d=d*z+v; v=v*z+b.w;\n    d=d*z+v; v=v*z+b.z;\n    d=d*z+v; v=v*z+b.y;\n    d=d*z+v; v=v*z+b.x;\n    d=d*z+v; v=v*z+a.w;\n    d=d*z+v; v=v*z+a.z;\n    d=d*z+v; v=v*z+a.y;\n    d=d*z+v; v=v*z+a.x;\n    return vec2(v,d*0.25);\n}\nvec2 maker_cym_bessel(int m,float x) {\n    x=clamp(x,0.0,48.0);\n    int seg=int(min(floor(x/8.0),5.0));\n    float z=(x-8.0*float(seg)-4.0)*0.25;\n    if(m==0) {\n        if(seg==0) return maker_cym_poly(z,vec4(-3.9714980125e-01,2.6416951418e-01,3.0451107025e+00,-1.6753638983e+00),vec4(-3.1557428837e+00,1.4280499220e+00,1.3856307268e+00,-5.2708411217e-01),vec4(-3.3946374059e-01,1.0732406378e-01,5.1947981119e-02,-1.1270330288e-02),-4.5076957904e-03);\n        if(seg==1) return maker_cym_poly(z,vec4(4.7689311206e-02,8.9378428459e-01,-5.3047829866e-01,-2.3078260422e+00),vec4(8.8702654839e-01,1.7503335476e+00,-5.4905319214e-01,-6.1961799860e-01),vec4(1.7110487819e-01,1.2266280502e-01,-3.0889667571e-02,-1.2611816637e-02),2.9763905331e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(1.6702465713e-01,-2.6732984185e-01,-1.3094630241e+00,7.9832720757e-01),vec4(1.6974521875e+00,-7.0020115376e-01,-8.7345719337e-01,2.8531959653e-01),vec4(2.3858264089e-01,-6.4011961222e-02,-3.9263866842e-02,7.2307544760e-03),3.5601104610e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(-7.3157012463e-02,-5.2220302820e-01,6.2255573273e-01,1.3610459566e+00),vec4(-8.7642127275e-01,-1.0592303276e+00,4.8973622918e-01,3.8919648528e-01),vec4(-1.4505125582e-01,-8.0163732171e-02,2.5741836056e-02,8.5094394162e-03),-2.4799497332e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(-1.0556738079e-01,3.2931670547e-01,8.2624286413e-01,-9.0803742409e-01),vec4(-1.0747512579e+00,7.4800407887e-01,5.5755823851e-01,-2.9079991579e-01),vec4(-1.5411156416e-01,6.3158810139e-02,2.5712473318e-02,-6.9985333830e-03),-2.3604328744e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(8.6306698620e-02,3.3121156693e-01,-7.0550799370e-01,-8.6134833097e-01),vec4(9.5924192667e-01,6.7024481297e-01,-5.2047950029e-01,-2.4668145180e-01),vec4(1.5048405528e-01,5.0958815962e-02,-2.6213005185e-02,-5.4264548235e-03),2.4938907009e-03);\n    }\n    if(m==1) {\n        if(seg==0) return maker_cym_poly(z,vec4(-6.6043324769e-02,-1.5225517750e+00,1.2566018105e+00,3.1556601524e+00),vec4(-1.7861061096e+00,-2.0779182911e+00,9.2737573385e-01,6.7757314444e-01),vec4(-2.5209429860e-01,-1.2836810946e-01,4.1330270469e-02,1.2923302129e-02),-3.7460487802e-03);\n        if(seg==1) return maker_cym_poly(z,vec4(-2.2344709933e-01,2.6523655653e-01,1.7309553623e+00,-8.8696604967e-01),vec4(-2.1890528202e+00,8.2319402695e-01,1.0897505283e+00,-3.4122034907e-01),vec4(-2.8754705191e-01,7.6127149165e-02,4.5936424285e-02,-8.4911165759e-03),-4.0787393227e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(6.6833123565e-02,6.5472859144e-01,-5.9880071878e-01,-1.6973842382e+00),vec4(8.7598276138e-01,1.3097527027e+00,-5.0279611349e-01,-4.7605431080e-01),vec4(1.5145877004e-01,9.6927739680e-02,-2.7119399980e-02,-1.0188362561e-02),2.6212185621e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(1.3055148721e-01,-3.1127569079e-01,-1.0208448172e+00,8.7637025118e-01),vec4(1.3248349428e+00,-7.3427891731e-01,-6.8489617109e-01,2.8926792741e-01),vec4(1.8847538531e-01,-6.3429258764e-02,-3.1295198947e-02,7.0703616366e-03),2.8607852291e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(-8.2329809666e-02,-4.1311946511e-01,6.8108069897e-01,1.0747054815e+00),vec4(-9.3570142984e-01,-8.3604538441e-01,5.1222002506e-01,3.0747434497e-01),vec4(-1.4918421209e-01,-6.3450910151e-02,2.6135468856e-02,6.7497389391e-03),-2.4961777963e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(-8.2803361118e-02,3.5275182128e-01,6.4604991674e-01,-9.5919120312e-01),vec4(-8.3831715584e-01,7.8039598465e-01,4.3413037062e-01,-3.0013909936e-01),vec4(-1.1985489726e-01,6.4613342285e-02,1.9983798265e-02,-7.1146404371e-03),-1.8340323586e-03);\n    }\n    if(m==2) {\n        if(seg==0) return maker_cym_poly(z,vec4(3.6412814260e-01,-9.9242615700e-01,-1.6885529757e+00,1.8967046738e+00),vec4(2.0413489342e+00,-1.3531618118e+00,-9.9683099985e-01,4.7894504666e-01),vec4(2.6155561209e-01,-9.6723601222e-02,-4.1883312166e-02,1.0166193359e-02),3.7388089113e-03);\n        if(seg==1) return maker_cym_poly(z,vec4(-8.4930494428e-02,-8.3716452122e-01,8.0009764433e-01,2.0701270103e+00),vec4(-1.1726356745e+00,-1.5179460049e+00,6.5321576595e-01,5.2807688713e-01),vec4(-1.8851569295e-01,-1.0425438732e-01,3.2409600914e-02,1.0756421834e-02),-3.0377155636e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(-1.6034135222e-01,3.3146625757e-01,1.2367557287e+00,-9.5353055000e-01),vec4(-1.5788131952e+00,8.0749970675e-01,8.0171787739e-01,-3.1875225902e-01),vec4(-2.1675021946e-01,6.9630071521e-02,3.5428304225e-02,-7.7159306966e-03),-3.2009533606e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(8.2482114434e-02,4.9863696098e-01,-6.9210666418e-01,-1.2885136604e+00),vec4(9.6069061756e-01,9.9475461245e-01,-5.2944654226e-01,-3.6290022731e-01),vec4(1.5475717187e-01,7.4310928583e-02,-2.7141094208e-02,-7.8560560942e-03),2.5909510441e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(1.0099350661e-01,-3.5175964236e-01,-7.8591138124e-01,9.6326363087e-01),vec4(1.0166316032e+00,-7.8800642490e-01,-5.2465683222e-01,3.0427098274e-01),vec4(1.4432676136e-01,-6.5671421587e-02,-2.3981325328e-02,7.2409738787e-03),2.1948185749e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(-9.0070486069e-02,-3.1483525038e-01,7.3338514566e-01,8.1521487236e-01),vec4(-9.9315327406e-01,-6.3169270754e-01,5.3670793772e-01,2.3157459497e-01),vec4(-1.5455864370e-01,-4.7669995576e-02,2.6822375134e-02,5.0625200383e-03),-2.5441707112e-03);\n    }\n    if(m==3) {\n        if(seg==0) return maker_cym_poly(z,vec4(4.3017145991e-01,1.6599522531e-01,-1.5885983706e+00,-9.2689687014e-01),vec4(1.5986919403e+00,9.1167503595e-01,-7.5796353817e-01,-3.6634141207e-01),vec4(2.0241813362e-01,7.8489236534e-02,-3.3334709704e-02,-8.4875253960e-03),3.0490809586e-03);\n        if(seg==1) return maker_cym_poly(z,vec4(1.9513693452e-01,-5.3485590219e-01,-1.3743830919e+00,1.4581845999e+00),vec4(1.6077679396e+00,-1.1356836557e+00,-7.6784867048e-01,4.1086831689e-01),vec4(2.0149250329e-01,-8.3731964231e-02,-3.2598286867e-02,8.8611040264e-03),2.9428380076e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(-9.8901391029e-02,-5.8202183247e-01,8.3161050081e-01,1.4601202011e+00),vec4(-1.1442925930e+00,-1.0946234465e+00,6.2011384964e-01,3.8895213604e-01),vec4(-1.7738837004e-01,-7.8002147377e-02,3.0419943854e-02,8.1341434270e-03),-2.8505653609e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(-1.1876832694e-01,3.8082644343e-01,9.1203653812e-01,-1.0449054241e+00),vec4(-1.1635169983e+00,8.5338819027e-01,5.9224534035e-01,-3.2803574204e-01),vec4(-1.6082894802e-01,7.0363588631e-02,2.6427280158e-02,-7.7116200700e-03),-2.3990410846e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(9.3551307917e-02,3.7278828025e-01,-7.6392298937e-01,-9.5847290754e-01),vec4(1.0357457399e+00,7.3738408089e-01,-5.5955284834e-01,-2.6844486594e-01),vec4(1.6088390350e-01,5.4916799068e-02,-2.7851825580e-02,-5.8046220802e-03),2.6350335684e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(7.4615135789e-02,-3.8062888384e-01,-5.7684421539e-01,1.0270123482e+00),vec4(7.4186491966e-01,-8.2907086611e-01,-3.8091376424e-01,3.1641054153e-01),vec4(1.0432488471e-01,-6.7630305886e-02,-1.7271131277e-02,7.4043809436e-03),1.5764040872e-03);\n    }\n    if(m==4) {\n        if(seg==0) return maker_cym_poly(z,vec4(2.8112906218e-01,5.9616708755e-01,-2.9808545113e-01,-1.3005605936e+00),vec4(-2.3945520818e-01,9.1997319460e-01,2.9307425022e-01,-3.2878929377e-01),vec4(-1.0808415711e-01,6.7800790071e-02,2.0804053172e-02,-7.2700595483e-03),-2.0613209344e-03);\n        if(seg==1) return maker_cym_poly(z,vec4(1.8249896169e-01,5.3721368313e-01,-1.3873054981e+00,-1.1452962160e+00),vec4(1.6682426929e+00,7.8488141298e-01,-7.9278528690e-01,-2.7604973316e-01),vec4(2.0525288582e-01,5.6692954153e-02,-3.2854929566e-02,-6.0843131505e-03),2.9517652001e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(1.3067093492e-01,-5.0013935566e-01,-9.5353794098e-01,1.3349412680e+00),vec4(1.1592432261e+00,-1.0521185398e+00,-5.6676000357e-01,3.8894608617e-01),vec4(1.4949494600e-01,-8.0412626266e-02,-2.4145809934e-02,8.5660507903e-03),2.1757599898e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(-1.0793247074e-01,-4.1339564323e-01,8.7536573410e-01,1.0384284258e+00),vec4(-1.1742892265e+00,-7.8139501810e-01,6.2587636709e-01,2.7891150117e-01),vec4(-1.7722213268e-01,-5.6157607585e-02,3.0210750178e-02,5.8721378446e-03),-2.8216142673e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(-8.5401616991e-02,4.1215875745e-01,6.5187984705e-01,-1.1081216335e+00),vec4(-8.2791197300e-01,8.8997447491e-01,4.2006823421e-01,-3.3752658963e-01),vec4(-1.1381770670e-01,7.1660585701e-02,1.8673891202e-02,-7.7997045591e-03),-1.6935651656e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(1.0024528205e-01,2.6200637221e-01,-8.0724310875e-01,-6.6845428944e-01),vec4(1.0809748173e+00,5.1066118479e-01,-5.7764786482e-01,-1.8473124504e-01),vec4(1.6452628374e-01,3.7583768368e-02,-2.8260599822e-02,-3.9558722638e-03),2.6585306041e-03);\n    }\n    if(m==5) {\n        if(seg==0) return maker_cym_poly(z,vec4(1.3208664954e-01,4.6408435702e-01,3.6234787107e-01,-4.4807195663e-01),vec4(-7.0263350010e-01,3.2997518778e-02,3.9943951368e-01,6.4596846700e-02),vec4(-1.1684188992e-01,-2.3980587721e-02,2.0434169099e-02,3.2613002695e-03),-1.9454974681e-03);\n        if(seg==1) return maker_cym_poly(z,vec4(-7.3470965028e-02,8.5244476795e-01,3.4364971519e-01,-1.8781877756e+00),vec4(-3.5560509562e-01,1.2419509888e+00,2.0390270650e-01,-4.0829333663e-01),vec4(-6.5515570343e-02,7.8491404653e-02,1.2441853061e-02,-8.0303298309e-03),-1.2519191951e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(1.5116976202e-01,3.7151247263e-01,-1.1709238291e+00,-8.5828298330e-01),vec4(1.4876224995e+00,6.0512524843e-01,-7.4891823530e-01,-2.0766493678e-01),vec4(2.0092891157e-01,4.1215818375e-02,-3.2721001655e-02,-4.3169772252e-03),2.9574360233e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(8.7930478156e-02,-4.9453446269e-01,-6.4568805695e-01,1.3035609722e+00),vec4(7.9105502367e-01,-1.0235270262e+00,-3.8911798596e-01,3.7902188301e-01),vec4(1.0291032493e-01,-7.8660085797e-02,-1.6610423103e-02,8.4074102342e-03),1.4934667852e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(-1.1252944916e-01,-2.7908882499e-01,8.9837408066e-01,6.9728624821e-01),vec4(-1.1907054186e+00,-5.2240711451e-01,6.2901502848e-01,1.8576516211e-01),vec4(-1.7699009180e-01,-3.7276349962e-02,3.0041528866e-02,3.8870165590e-03),-2.7983139735e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(-5.6388717145e-02,4.2660960555e-01,4.2589271069e-01,-1.1348308325e+00),vec4(-5.3552240133e-01,9.0319335461e-01,2.6914846897e-01,-3.3995214105e-01),vec4(-7.2270870209e-02,7.1740686893e-02,1.1759169400e-02,-7.7753197402e-03),-1.0593131883e-03);\n    }\n    if(m==6) {\n        if(seg==0) return maker_cym_poly(z,vec4(4.9087576568e-02,2.3382262886e-01,3.7396541238e-01,1.0462743789e-01),vec4(-3.2119530439e-01,-2.7784210443e-01,6.3393428922e-02,1.3728763163e-01),vec4(7.4810939841e-03,-3.2939042896e-02,-4.5803776011e-03,3.8315074053e-03),6.3612940721e-04);\n        if(seg==1) return maker_cym_poly(z,vec4(-2.4372476339e-01,1.9356626272e-01,1.4300869703e+00,-4.3413963914e-01),vec4(-1.4381016493e+00,1.7351537943e-01,6.4323860407e-01,-1.4864635654e-02),vec4(-1.6287773848e-01,-4.5438110828e-03,2.5840092450e-02,1.0389010422e-03),-2.3132271599e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(-5.5086050183e-02,6.7077958584e-01,3.3394798636e-01,-1.6401903629e+00),vec4(-3.5438221693e-01,1.1939132214e+00,1.6394191980e-01,-4.1291549802e-01),vec4(-4.4236611575e-02,8.1136450171e-02,7.6405457221e-03,-8.3575472236e-03),-7.3874247028e-04);\n        if(seg==3) return maker_cym_poly(z,vec4(1.3933621347e-01,2.3228996992e-01,-1.0800963640e+00,-5.4362463951e-01),vec4(1.3861225843e+00,3.8559556007e-01,-7.0830428600e-01,-1.3179785013e-01),vec4(1.9295957685e-01,2.5861073285e-02,-3.1814966351e-02,-2.6759675238e-03),2.8983994853e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(5.4143439978e-02,-4.8621058464e-01,-3.9410352707e-01,1.2731785774e+00),vec4(4.7882080078e-01,-9.9636447430e-01,-2.3352073133e-01,3.6862272024e-01),vec4(6.1198666692e-02,-7.6538927853e-02,-9.7869839519e-03,8.1882830709e-03),8.7308022194e-04);\n        if(seg==5) return maker_cym_poly(z,vec4(-1.1306089908e-01,-1.6388459504e-01,8.9511674643e-01,4.0255028009e-01),vec4(-1.1785113811e+00,-2.9652771354e-01,6.1935132742e-01,1.0369430482e-01),vec4(-1.7358449101e-01,-2.0482487977e-02,2.9378477484e-02,2.1086451598e-03),-2.7313539758e-03);\n    }\n    if(m==7) {\n        if(seg==0) return maker_cym_poly(z,vec4(1.5176068991e-02,9.0117484331e-02,2.0534653962e-01,1.9435238838e-01),vec4(-7.2328606620e-03,-1.5739779174e-01,-8.4858946502e-02,3.5223674029e-02),vec4(3.9464652538e-02,-1.6896274174e-03,-8.5050864145e-03,-3.1160123763e-04),9.0418657055e-04);\n        if(seg==1) return maker_cym_poly(z,vec4(-1.7025379837e-01,-5.7763838768e-01,9.9483513832e-01,9.9792712927e-01),vec4(-7.8907638788e-01,-6.8720036745e-01,2.5441902876e-01,2.4176990986e-01),vec4(-4.1854355484e-02,-4.9103755504e-02,3.6023573484e-03,5.2079721354e-03),-1.2052203238e-04);\n        if(seg==2) return maker_cym_poly(z,vec4(-1.8422140181e-01,3.7565853447e-02,1.2894768715e+00,-1.4954970777e-01),vec4(-1.4986852407e+00,1.1349815875e-01,7.0355868340e-01,-3.1228011474e-02),vec4(-1.7969228327e-01,3.5779834725e-03,2.8346568346e-02,-1.1007136345e-04),-2.5152720045e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(-2.8214957565e-02,5.8555710316e-01,1.6978639364e-01,-1.4685723782e+00),vec4(-1.7342942953e-01,1.1006727219e+00,7.4538178742e-02,-3.9098760486e-01),vec4(-1.8503975123e-02,7.8386835754e-02,3.0144725461e-03,-8.1731602550e-03),-2.8475979343e-04);\n        if(seg==4) return maker_cym_poly(z,vec4(1.3057726622e-01,1.1501330137e-01,-1.0115113258e+00,-2.6032239199e-01),vec4(1.3017609119e+00,1.7794476449e-01,-6.6858166456e-01,-5.8489959687e-02),vec4(1.8324795365e-01,1.1060271412e-02,-3.0390959233e-02,-1.1125344317e-03),2.7810649481e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(2.5553928688e-02,-4.6850246191e-01,-1.7796151340e-01,1.2220840454e+00),vec4(2.0617806911e-01,-9.5417261124e-01,-9.5599994063e-02,3.5262146592e-01),vec4(2.3777889088e-02,-7.3195368052e-02,-3.6146135535e-03,7.8315902501e-03),3.0928297201e-04);\n    }\n    if(m==8) {\n        if(seg==0) return maker_cym_poly(z,vec4(4.0286676958e-03,2.8474336490e-02,8.2450516522e-02,1.1913368851e-01),vec4(7.2119168937e-02,-2.3523692042e-02,-5.9033937752e-02,-1.9908370450e-02),vec4(1.3265932910e-02,8.8518233970e-03,-1.1002048850e-03,-1.3003320200e-03),-2.6516386242e-06);\n        if(seg==1) return maker_cym_poly(z,vec4(4.5095328242e-02,-8.0126905441e-01,-6.6878400743e-02,1.1440172195e+00),vec4(2.8088670969e-01,-5.8976769447e-01,-2.0766563714e-01,1.5261928737e-01),vec4(6.8129435182e-02,-2.2629056126e-02,-1.2579720467e-02,1.7912780168e-03),1.2292250758e-03);\n        if(seg==2) return maker_cym_poly(z,vec4(-7.3868930340e-02,-6.1869329214e-01,5.5826860666e-01,1.3570853472e+00),vec4(-6.3807648420e-01,-9.1615742445e-01,2.7299800515e-01,3.0430090427e-01),vec4(-5.9825073928e-02,-5.8874532580e-02,7.7496692538e-03,6.0464618728e-03),-5.5973080453e-04);\n        if(seg==3) return maker_cym_poly(z,vec4(-1.5344369411e-01,6.2504097819e-02,1.1228761673e+00,-1.9677789509e-01),vec4(-1.3670655489e+00,1.6205807030e-01,6.6733711958e-01,-5.7979516685e-02),vec4(-1.7510052025e-01,1.1007733643e-02,2.8055232018e-02,-1.0548552964e-03),-2.5078048930e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(-3.3633930143e-03,5.2529609203e-01,-3.6048244219e-03,-1.3302353621e+00),vec4(3.3759176731e-02,1.0086932182e+00,-2.7853107080e-02,-3.6260601878e-01),vec4(9.3959057704e-03,7.3460876942e-02,-1.6897161258e-03,-7.7174040489e-03),1.5612514107e-04);\n        if(seg==5) return maker_cym_poly(z,vec4(1.2119169533e-01,1.4076435007e-02,-9.3812191486e-01,-9.7947716713e-03),vec4(1.2084084749e+00,-9.7985714674e-03,-6.2192165852e-01,8.7644923478e-03),vec4(1.7092664540e-01,-2.6109728497e-03,-2.8429176658e-02,3.3344258554e-04),2.6077541988e-03);\n    }\n    if(m==9) {\n        if(seg==0) return maker_cym_poly(z,vec4(9.3860185007e-04,7.6672169380e-03,2.6670821011e-02,5.0108291209e-02),vec4(5.1248852164e-02,1.9740639254e-02,-1.3619645499e-02,-1.7933763564e-02),vec4(-3.6908332258e-03,3.9150947705e-03,1.8787992885e-03,-3.3703428926e-04),-2.6615761453e-04);\n        if(seg==1) return maker_cym_poly(z,vec4(2.3038090765e-01,-5.1076221466e-01,-7.2120612860e-01,4.3620461226e-01),vec4(6.8554806709e-01,-6.4528048038e-02,-2.8073039651e-01,-2.9915418476e-02),vec4(6.2075443566e-02,1.2871912681e-02,-8.2980375737e-03,-1.7988507170e-03),6.2311493093e-04);\n        if(seg==2) return maker_cym_poly(z,vec4(1.2512625754e-01,-5.2070212364e-01,-7.4623477459e-01,1.1265882254e+00),vec4(7.9281640053e-01,-7.0540016890e-01,-3.6677989364e-01,2.0782662928e-01),vec4(9.6512503922e-02,-3.4897740930e-02,-1.5882881358e-02,3.1393726822e-03),1.4616269618e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(-5.9467151761e-02,-5.3731495142e-01,4.6496537328e-01,1.2654637098e+00),vec4(-5.7873535156e-01,-9.0073275566e-01,2.7823445201e-01,3.0786049366e-01),vec4(-6.9678157568e-02,-6.0166131705e-02,1.0414130986e-02,6.1855167150e-03),-8.6432241369e-04);\n        if(seg==4) return maker_cym_poly(z,vec4(-1.3207210600e-01,1.1861787736e-01,9.8395019770e-01,-3.2783508301e-01),vec4(-1.2214059830e+00,2.6146787405e-01,6.0737890005e-01,-9.5980674028e-02),vec4(-1.6190859675e-01,1.9405800849e-02,2.6254855096e-02,-2.0081244875e-03),-2.3649360519e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(1.8515778705e-02,4.6961510181e-01,-1.6327488422e-01,-1.1946314573e+00),vec4(2.3074747622e-01,9.1094589233e-01,-1.2662361562e-01,-3.2942724228e-01),vec4(3.6268692464e-02,6.7112147808e-02,-6.1702490784e-03,-7.0808120072e-03),5.7073868811e-04);\n    }\n    if(m==10) {\n        if(seg==0) return maker_cym_poly(z,vec4(1.9504055672e-04,1.8041555304e-03,7.2896890342e-03,1.6621120274e-02),vec4(2.2745866328e-02,1.7429932952e-02,3.8392897695e-03,-5.3877248429e-03),vec4(-4.5785866678e-03,-2.7322632377e-04,9.7620434826e-04,1.8926490156e-04),-8.3990431449e-05);\n        if(seg==1) return maker_cym_poly(z,vec4(3.0047604442e-01,-8.0063678324e-02,-7.2115325928e-01,-2.2706104815e-01),vec4(4.4178336859e-01,2.5230917335e-01,-1.0094377398e-01,-9.5389090478e-02),vec4(5.9069963172e-03,1.8535580486e-02,1.4971568016e-03,-1.8173386343e-03),-2.8586582630e-04);\n        if(seg==2) return maker_cym_poly(z,vec4(1.8648256361e-01,1.2753900886e-01,-1.1316490173e+00,-2.2848987579e-01),vec4(1.1258921623e+00,1.8381485343e-01,-4.5663139224e-01,-8.0806866288e-02),vec4(1.0198752582e-01,1.9495081156e-02,-1.4168373309e-02,-2.3060890380e-03),1.1271204567e-03);\n        if(seg==3) return maker_cym_poly(z,vec4(1.1521480978e-01,-4.0246003866e-01,-7.7540469170e-01,9.6066373587e-01),vec4(8.8589483500e-01,-6.7245990038e-01,-4.1555756330e-01,2.2025734186e-01),vec4(1.0712486506e-01,-4.0535189211e-02,-1.7142225057e-02,3.9202859625e-03),1.5428217594e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(-6.2672659755e-02,-4.5865017176e-01,4.8817479610e-01,1.1124863625e+00),vec4(-6.2026780844e-01,-8.1286835670e-01,3.0978423357e-01,2.8355312347e-01),vec4(-8.1566549838e-02,-5.6177549064e-02,1.2896774337e-02,5.8189425617e-03),-1.1276530568e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(-1.1361705512e-01,1.7735035717e-01,8.5392522812e-01,-4.7126764059e-01),vec4(-1.0702787638e+00,3.6993137002e-01,5.3738170862e-01,-1.3594879210e-01),vec4(-1.4452725649e-01,2.7839437127e-02,2.3611485958e-02,-2.9309175443e-03),-2.1381359547e-03);\n    }\n    if(m==11) {\n        if(seg==0) return maker_cym_poly(z,vec4(3.6600911699e-05,3.7760919076e-04,1.7327968962e-03,4.6146614477e-03),vec4(7.7575240284e-03,8.2349199802e-03,4.8405355774e-03,3.4933030838e-04),vec4(-1.6176678473e-03,-9.3119352823e-04,1.8321103198e-05,1.5301267558e-04),3.0227052775e-05);\n        if(seg==1) return maker_cym_poly(z,vec4(2.7041247487e-01,2.1039178967e-01,-3.8059246540e-01,-4.4737917185e-01),vec4(5.4482363164e-02,2.3841206729e-01,5.4529428482e-02,-5.3822208196e-02),vec4(-2.4317907169e-02,5.6951018050e-03,4.6042934991e-03,-2.0698067965e-04),-4.3094748980e-04);\n        if(seg==2) return maker_cym_poly(z,vec4(6.1356302351e-02,6.1094534397e-01,-4.0346294641e-01,-1.1251593828e+00),vec4(3.3278995752e-01,6.6426020861e-01,-8.1623494625e-02,-1.9952355325e-01),vec4(3.8144018035e-03,3.5278677940e-02,1.6383216716e-03,-3.3575398847e-03),-2.9087308212e-04);\n        if(seg==3) return maker_cym_poly(z,vec4(1.4176344872e-01,2.3808716238e-01,-9.7607904673e-01,-5.0626659393e-01),vec4(1.1030606031e+00,3.4556114674e-01,-4.9575105309e-01,-1.1966744065e-01),vec4(1.1931119859e-01,2.4467702955e-02,-1.7558801919e-02,-2.6412140578e-03),1.4600090217e-03);\n        if(seg==4) return maker_cym_poly(z,vec4(9.7253955901e-02,-3.6955517530e-01,-6.8486005068e-01,9.1265970469e-01),vec4(8.1183218956e-01,-6.6762423515e-01,-3.9014804363e-01,2.2961694002e-01),vec4(1.0174537450e-01,-4.4336587191e-02,-1.6319893301e-02,4.4616567902e-03),1.4658474829e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(-7.0159897208e-02,-3.8430660963e-01,5.4366737604e-01,9.4584417343e-01),vec4(-6.9462078810e-01,-7.0067644119e-01,3.5177263618e-01,2.4734078348e-01),vec4(-9.4500489533e-02,-4.9458310008e-02,1.5297847800e-02,5.1541933790e-03),-1.3674715301e-03);\n    }\n    if(m==12) {\n        if(seg==0) return maker_cym_poly(z,vec4(6.2644617174e-06,7.1217138611e-05,3.6532126251e-04,1.1093497742e-03),vec4(2.1900453139e-03,2.8874727432e-03,2.4662502110e-03,1.1363347294e-03),vec4(-6.7196226155e-05,-4.2394391494e-04,-1.7826804833e-04,3.1479608879e-05),2.9494705814e-05);\n        if(seg==1) return maker_cym_poly(z,vec4(1.9528017938e-01,3.0052947998e-01,-5.0088200718e-02,-3.3604171872e-01),vec4(-1.5419809520e-01,8.8822618127e-02,8.7203800678e-02,1.6215505311e-03),vec4(-1.9233981147e-02,-4.1964300908e-03,2.1643314976e-03,6.5273698419e-04),-1.1600402649e-04);\n        if(seg==2) return maker_cym_poly(z,vec4(-1.1899062246e-01,5.3100270033e-01,5.5613148212e-01,-8.9408683777e-01),vec4(-5.3530782461e-01,4.2879405618e-01,2.4432376027e-01,-9.6343077719e-02),vec4(-6.2361694872e-02,1.1612233706e-02,9.7490642220e-03,-6.8409228697e-04),-8.4904459072e-04);\n        if(seg==3) return maker_cym_poly(z,vec4(-3.8292456884e-03,5.7361686230e-01,-1.5965532511e-02,-1.2454073429e+00),vec4(2.1473329514e-02,8.1447279453e-01,5.7513206266e-03,-2.5616508722e-01),vec4(-8.2506742328e-03,4.6346712857e-02,2.5158063509e-03,-4.4754655100e-03),-3.1636047061e-04);\n        if(seg==4) return maker_cym_poly(z,vec4(1.2210563570e-01,2.2620743513e-01,-8.8087338209e-01,-5.1112198830e-01),vec4(1.0495692492e+00,3.5721784830e-01,-4.9758023024e-01,-1.2251029164e-01),vec4(1.2585063279e-01,2.4403898045e-02,-1.9339637831e-02,-2.5696083903e-03),1.6624116106e-03);\n        if(seg==5) return maker_cym_poly(z,vec4(7.8537106514e-02,-3.6631482840e-01,-5.6491291523e-01,9.1792285442e-01),vec4(6.8236333132e-01,-6.8506032228e-01,-3.3284732699e-01,2.4121640623e-01),vec4(8.7707221508e-02,-4.7721873969e-02,-1.4155068435e-02,4.9033304676e-03),1.2750899186e-03);\n    }\n    return vec2(0.0);\n}\n\n// Circular fixed-boundary membrane modes, with independent geometric design layers.\nstruct MakerCymaticResult {\n    vec3 color;\n    float field;\n    float nodal_mask;\n    float antinode;\n    float geometry_mask;\n    float glow;\n    float membrane;\n    float radial;\n};\n\nbool maker_cym_valid(vec2 p,float t,float modulation) {\n#if __VERSION__ >= 130\n    if(any(isnan(p))||isnan(t)||isnan(modulation)) return false;\n#endif\n    return all(lessThanEqual(abs(p),vec2(1e5)))&&abs(t)<=1e6&&abs(modulation)<=1e5;\n}\nvec2 maker_cym_rotate(vec2 p,float angle) {\n    float c=cos(angle),s=sin(angle);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);\n}\nfloat maker_cym_line(float d,float width,float soft) {\n    return 1.0-smoothstep(width,width+soft,d);\n}\n// Small arguments: evaluate a short local series to avoid losing tiny high-order values.\nvec2 maker_cym_radial(int m,float x) {\n    if(x>=0.25) return maker_cym_bessel(m,x);\n    if(x<=0.0) return vec2(m==0?1.0:0.0,m==1?0.5:0.0);\n    float term=1.0;\n    for(int k=1;k<=12;++k) { if(k>m) break;term*=0.5*x/float(k); }\n    float value=term,derivative=float(m)*term/x;\n    for(int k=1;k<=4;++k) {\n        term*=-0.25*x*x/(float(k)*float(k+m));\n        value+=term; derivative+=float(m+2*k)*term/x;\n    }\n    return vec2(value,derivative);\n}\n// Value and Cartesian gradient in unit-disk coordinates.\nvec3 maker_cym_mode(vec2 q,float r,int m,float root,float relativeAngle) {\n    float peak=maker_cym_peak(m);\n    if(r<0.000001) {\n        if(m==0) return vec3(1.0,0.0,0.0);\n        if(m==1) return vec3(dot(q,vec2(cos(relativeAngle),sin(relativeAngle)))*root/(2.0*peak),\n                             root/(2.0*peak)*vec2(cos(relativeAngle),sin(relativeAngle)));\n        return vec3(0.0);\n    }\n    float phase=float(m)*(atan(q.y,q.x)-relativeAngle);\n    float c=cos(phase),s=sin(phase);\n    vec2 j=maker_cym_radial(m,root*r)/peak;\n    vec2 dir=q/r;\n    vec2 grad=root*j.y*c*dir-float(m)*j.x*s/r*vec2(-dir.y,dir.x);\n    return vec3(j.x*c,grad);\n}\n\nfloat maker_cym_segment_distance(vec2 p,vec2 a,vec2 b) {\n    vec2 v=b-a;\n    return length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),1e-12),0.0,1.0));\n}\nfloat maker_cym_geometry(vec2 q,float r,float mode,int count,float scale,int step) {\n    const float tau=6.283185307179586;\n    float best=1e6;\n    if(mode<0.5) return best;\n    if(mode<1.5) {\n        // A ring of equal circles through the origin. Count controls rotational symmetry.\n        float circleRadius=0.5*scale;\n        for(int j=0;j<24;++j) {\n            if(j>=count) break;\n            float angle=tau*float(j)/float(count);\n            vec2 center=circleRadius*vec2(cos(angle),sin(angle));\n            best=min(best,abs(length(q-center)-circleRadius));\n        }\n    } else if(mode<2.5) {\n        // Equal-radius circles centered on a triangular lattice, not a nearest-site-only mask.\n        float spacing=scale/3.0;\n        vec2 cell=q/spacing;\n        vec2 axial=vec2(cell.x-cell.y*0.577350269189626,cell.y*1.154700538379252);\n        vec2 anchor=floor(axial+0.5);\n        for(int y=-2;y<=2;++y) {\n            for(int x=-2;x<=2;++x) {\n                vec2 id=anchor+vec2(float(x),float(y));\n                vec2 center=spacing*vec2(id.x+0.5*id.y,0.866025403784439*id.y);\n                best=min(best,abs(length(q-center)-spacing));\n            }\n        }\n    } else if(mode<3.5) {\n        int stride=step<count/2?step:count/2;\n        for(int j=0;j<24;++j) {\n            if(j>=count) break;\n            float a=tau*float(j)/float(count);\n            float b=tau*float(j+stride)/float(count);\n            vec2 p1=scale*vec2(cos(a),sin(a)),p2=scale*vec2(cos(b),sin(b));\n            best=min(best,maker_cym_segment_distance(q,p1,p2));\n        }\n    } else {\n        float spacing=scale/float(count);\n        float idx=clamp(floor(r/spacing+0.5),1.0,float(count));\n        best=abs(r-idx*spacing);\n    }\n    return best;\n}\n\nMakerCymaticResult maker_cym_eval(vec2 p,vec2 center,float time,float modulation,\n    float radiusRaw,float mARaw,float nARaw,float mBRaw,float nBRaw,\n    float blendRaw,float morphDepth,float animation,float speed,float bAngle,\n    float rotation,float spin,float widthRaw,float softRaw,float glowWidth,float glowStrength,\n    float antinodeStrength,float geomMode,float geomCount,float geomScale,\n    float geomRotation,float geomSpin,float geomStrength,float starStep,\n    float rimStrength,float coreStrength,float featherRaw,vec3 nodeColor,vec3 antinodeColor,\n    vec3 geomColor,float exposure) {\n    MakerCymaticResult result=MakerCymaticResult(vec3(0.0),0.0,0.0,0.0,0.0,0.0,0.0,0.0);\n    if(!maker_cym_valid(p,time,modulation)||!maker_cym_valid(center,time,modulation)) return result;\n    const float tau=6.283185307179586;\n    float radius=clamp(radiusRaw,0.05,2.0);\n    vec2 q=(p-center)/radius;\n    float r=length(q);result.radial=r;\n    if(r>=1.0) return result;\n    float feather=clamp(featherRaw,0.001,0.15);\n    float domain=1.0-smoothstep(1.0-feather,1.0,r);\n    result.membrane=domain;\n    float frame=radians(clamp(rotation,-180.0,180.0))+tau*fract(time*clamp(spin,-90.0,90.0)/360.0);\n    q=maker_cym_rotate(q,-frame);\n    int mA=int(clamp(floor(mARaw+0.5),0.0,12.0)),mB=int(clamp(floor(mBRaw+0.5),0.0,12.0));\n    int nA=int(clamp(floor(nARaw+0.5),1.0,6.0)),nB=int(clamp(floor(nBRaw+0.5),1.0,6.0));\n    float rootA=maker_cym_root(mA,nA),rootB=maker_cym_root(mB,nB);\n    float cycles=time*clamp(speed,0.0,3.0);\n    float phase=tau*fract(cycles);\n    float blend=clamp(blendRaw+clamp(modulation,-1.0,1.0)+(animation>=0.5&&animation<1.5?clamp(morphDepth,0.0,0.5)*sin(phase):0.0),0.0,1.0);\n    float wa=1.0-blend,wb=blend;\n    if(animation>=1.5) {\n        wa*=cos(phase);\n        wb*=cos(tau*fract(cycles*rootB/rootA+0.25));\n    }\n    float bOrient=radians(clamp(bAngle,-180.0,180.0));\n    vec3 modes=vec3(0.0);\n    if(abs(wa)>0.0) modes+=wa*maker_cym_mode(q,r,mA,rootA,0.0);\n    if(abs(wb)>0.0) modes+=wb*maker_cym_mode(q,r,mB,rootB,bOrient);\n    float amplitude=abs(wa)+abs(wb);\n    if(mA==mB&&nA==nB) amplitude=length(vec2(wa+wb*cos(float(mB)*bOrient),wb*sin(float(mB)*bOrient)));\n    float field=clamp(modes.x,-1.0,1.0);\n    result.field=field*domain;\n    result.antinode=field*field*domain;\n    float width=clamp(widthRaw,0.0005,0.04),soft=max(clamp(softRaw,0.0,0.04),0.000001);\n    float halo=clamp(glowWidth,0.0,0.15),haloStrength=clamp(glowStrength,0.0,4.0);\n    float nodal=0.0,glow=0.0;\n    if(amplitude>0.0001) {\n        // Local first-order distance estimate, not an exact Euclidean distance to a node.\n        float d=abs(modes.x)/max(length(modes.yz),0.01*amplitude);\n        nodal=maker_cym_line(d,width,soft);\n        if(halo>0.0) glow=haloStrength*(1.0-smoothstep(width,width+soft+halo,d));\n    }\n    float relative=radians(clamp(geomRotation,-180.0,180.0))+tau*fract(time*clamp(geomSpin,-90.0,90.0)/360.0);\n    vec2 gq=maker_cym_rotate(q,-relative);\n    float dist=maker_cym_geometry(gq,r,geomMode,int(clamp(floor(geomCount+0.5),3.0,24.0)),\n        clamp(geomScale,0.25,1.5),int(clamp(floor(starStep+0.5),1.0,12.0)));\n    float geom=maker_cym_line(dist,width,soft);\n    float geomHalo=halo>0.0?0.35*haloStrength*(1.0-smoothstep(width,width+soft+halo,dist)):0.0;\n    float rimDistance=abs(r-(1.0-feather));\n    float rim=maker_cym_line(rimDistance,width,soft);\n    float rimHalo=halo>0.0?0.35*haloStrength*(1.0-smoothstep(width,width+soft+halo,rimDistance)):0.0;\n    float core=clamp(coreStrength,0.0,4.0)*exp(-r*r/0.0049);\n    vec3 nc=clamp(nodeColor,vec3(0.0),vec3(1.0));\n    vec3 ac=clamp(antinodeColor,vec3(0.0),vec3(1.0));\n    vec3 gc=clamp(geomColor,vec3(0.0),vec3(1.0));\n    vec3 light=nc*(nodal+glow)+ac*(field*field*clamp(antinodeStrength,0.0,6.0))+\n        gc*((geom+geomHalo)*clamp(geomStrength,0.0,4.0))+\n        nc*((rim+rimHalo)*clamp(rimStrength,0.0,4.0))+mix(nc,gc,0.5)*core;\n    result.color=(1.0-exp(-light*clamp(exposure,0.0,8.0)))*domain;\n    result.nodal_mask=nodal*domain;\n    result.glow=glow*domain;\n    result.geometry_mask=geom*domain;\n    return result;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).color",
+    "field": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).field",
+    "nodal_mask": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).nodal_mask",
+    "antinode": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).antinode",
+    "geometry_mask": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).geometry_mask",
+    "glow": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).glow",
+    "membrane": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).membrane",
+    "radial": "maker_cym_eval({position},{center},{time},{modulation},{radius},{m_a},{n_a},{m_b},{n_b},{blend},{morph_depth},{animation},{speed},{b_angle},{rotation},{spin},{width},{softness},{glow_width},{glow_strength},{antinode_strength},{geom_mode},{geom_count},{geom_scale},{geom_rotation},{geom_spin},{geom_strength},{star_step},{rim_strength},{core_strength},{feather},{node_color},{antinode_color},{geom_color},{exposure}).radial"
+  }
+}

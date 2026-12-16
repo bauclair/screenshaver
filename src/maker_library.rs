@@ -40,6 +40,7 @@ impl Library {
         ("fractals/animated_julia_escape_field_2d.smmod", include_str!("../assets/maker/modules/fractals/animated_julia_escape_field_2d.smmod")),
         ("volumetrics/radial_emission_density_field_3d.smmod", include_str!("../assets/maker/modules/volumetrics/radial_emission_density_field_3d.smmod")),
         ("geometry/diamond_bond_network_field_3d.smmod", include_str!("../assets/maker/modules/geometry/diamond_bond_network_field_3d.smmod")),
+        ("geometry/fullerene_cage_field_3d.smmod", include_str!("../assets/maker/modules/geometry/fullerene_cage_field_3d.smmod")),
         ("procedural_textures/overlapping_scale_mask_2d.smmod", include_str!("../assets/maker/modules/procedural_textures/overlapping_scale_mask_2d.smmod")),
         ("fields/harmonic_slice_field_4d.smmod", include_str!("../assets/maker/modules/fields/harmonic_slice_field_4d.smmod")),
         ("geometry/parametric_bridge_tube_field_3d.smmod", include_str!("../assets/maker/modules/geometry/parametric_bridge_tube_field_3d.smmod")),
@@ -217,6 +218,7 @@ impl Library {
         ("coordinates/spherical_radial_coordinate_warp_3d.smmod", include_str!("../assets/maker/modules/coordinates/spherical_radial_coordinate_warp_3d.smmod")),
         ("lighting/directional_environment_plane_response_3d.smmod", include_str!("../assets/maker/modules/lighting/directional_environment_plane_response_3d.smmod")),
         ("coordinates/radially_modulated_angular_warp_2d.smmod", include_str!("../assets/maker/modules/coordinates/radially_modulated_angular_warp_2d.smmod")),
+        ("coordinates/marbling_tine_and_comb_warp_2d.smmod", include_str!("../assets/maker/modules/coordinates/marbling_tine_and_comb_warp_2d.smmod")),
         ("coordinates/joukowski_coordinate_transformation_2d.smmod", include_str!("../assets/maker/modules/coordinates/joukowski_coordinate_transformation_2d.smmod")),
         ("coordinates/generalized_curvilinear_coordinates_2d.smmod", include_str!("../assets/maker/modules/coordinates/generalized_curvilinear_coordinates_2d.smmod")),
         ("coordinates/generalized_curvilinear_coordinates_3d.smmod", include_str!("../assets/maker/modules/coordinates/generalized_curvilinear_coordinates_3d.smmod")),
@@ -260,6 +262,7 @@ impl Library {
         ("math/bessel_function_field.smmod", include_str!("../assets/maker/modules/math/bessel_function_field.smmod")),
         ("math/zernike_polynomial_field_2d.smmod", include_str!("../assets/maker/modules/math/zernike_polynomial_field_2d.smmod")),
         ("dynamics/standing_wave_nodal_field_2d.smmod", include_str!("../assets/maker/modules/dynamics/standing_wave_nodal_field_2d.smmod")),
+        ("dynamics/cymatic_resonance_mandala_2d.smmod", include_str!("../assets/maker/modules/dynamics/cymatic_resonance_mandala_2d.smmod")),
 
         ("geometry/superformula_field_2d.smmod", include_str!("../assets/maker/modules/geometry/superformula_field_2d.smmod")),
         ("geometry/superformula_surface_field_3d.smmod", include_str!("../assets/maker/modules/geometry/superformula_surface_field_3d.smmod")),
@@ -285,6 +288,7 @@ impl Library {
         ("geometry/analytical_sphere_projection_2d.smmod", include_str!("../assets/maker/modules/geometry/analytical_sphere_projection_2d.smmod")),
         ("geometry/projected_polyhedral_array_field_2d.smmod", include_str!("../assets/maker/modules/geometry/projected_polyhedral_array_field_2d.smmod")),
         ("geometry/rotational_segment_network_field_2d.smmod", include_str!("../assets/maker/modules/geometry/rotational_segment_network_field_2d.smmod")),
+        ("geometry/modular_cardioid_web_2d.smmod", include_str!("../assets/maker/modules/geometry/modular_cardioid_web_2d.smmod")),
         ("geometry/curve_stitching_field_2d.smmod", include_str!("../assets/maker/modules/geometry/curve_stitching_field_2d.smmod")),
         ("geometry/curve_stitching_field_3d.smmod", include_str!("../assets/maker/modules/geometry/curve_stitching_field_3d.smmod")),
         ("geometry/projected_curve_stitching_field_4d.smmod", include_str!("../assets/maker/modules/geometry/projected_curve_stitching_field_4d.smmod")),
@@ -308,6 +312,7 @@ impl Library {
         ("coordinates/component_wise_coordinate_transformation_2d.smmod", include_str!("../assets/maker/modules/coordinates/component_wise_coordinate_transformation_2d.smmod")),
         ("coordinates/reflection_axis_distance_coordinates_2d.smmod", include_str!("../assets/maker/modules/coordinates/reflection_axis_distance_coordinates_2d.smmod")),
         ("fields/variable_radius_disc_chain_field_2d.smmod", include_str!("../assets/maker/modules/fields/variable_radius_disc_chain_field_2d.smmod")),
+        ("fields/sequential_pigment_drop_field_2d.smmod", include_str!("../assets/maker/modules/fields/sequential_pigment_drop_field_2d.smmod")),
         ("geometry/projected_hypercube_wireframe_field_2d.smmod", include_str!("../assets/maker/modules/geometry/projected_hypercube_wireframe_field_2d.smmod")),
 
       ("fractals/iterative_orbit_correlation_field_3d.smmod",include_str!("../assets/maker/modules/fractals/iterative_orbit_correlation_field_3d.smmod")),
@@ -449,6 +454,7 @@ impl Library {
       ("color/multi_stop_rgb_gradient.smmod",include_str!("../assets/maker/modules/color/multi_stop_rgb_gradient.smmod")),
 
     ("dynamics/propagating_radial_wavefront_2d.smmod",include_str!("../assets/maker/modules/dynamics/propagating_radial_wavefront_2d.smmod")),
+    ("dynamics/moving_source_wavefront_accumulation_2d.smmod",include_str!("../assets/maker/modules/dynamics/moving_source_wavefront_accumulation_2d.smmod")),
     ("dynamics/binary_merger_wave_field_2d.smmod",include_str!("../assets/maker/modules/dynamics/binary_merger_wave_field_2d.smmod")),
     ("coordinates/polar_coordinate_mapping_2d.smmod",include_str!("../assets/maker/modules/coordinates/polar_coordinate_mapping_2d.smmod")),
     ("coordinates/inverse_bilinear_mapping_2d.smmod",include_str!("../assets/maker/modules/coordinates/inverse_bilinear_mapping_2d.smmod")),

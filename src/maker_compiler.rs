@@ -1398,6 +1398,33 @@ mod output_reuse_tests {
   assert!(shader.contains(&format!("maker_callable_{sphere}_0(p)")));
   assert!(!shader.contains(&format!("vec3 v{color}_p0")));
  }
+ #[test] fn fullerene_callable_preserves_unconnected_center() {
+  let _ = crate::maker_library::initialize();
+  let mut graph = Graph::blank();
+  let output=graph.nodes[0].id;
+  let cage=graph.add("screenshaver.geometry.fullerene_cage_field_3d",[0.0;2]).unwrap();
+  let camera=graph.add("screenshaver.camera.orthographic_camera_ray_generator",[0.0;2]).unwrap();
+  let march=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+  graph.connect(cage,0,march,0).unwrap();
+  graph.connect(camera,0,march,2).unwrap();
+  graph.connect(camera,1,march,3).unwrap();
+  graph.connect(march,0,output,0).unwrap();
+  let shader=fragment_source(&graph).unwrap();
+  assert!(shader.contains("return maker_fullerene_eval(maker_position,vec3(0.0),u_time,"));
+  assert!(!shader.contains("maker_fullerene_eval(maker_position,maker_position,"));
+  assert!(shader.contains(&format!("maker_callable_{cage}_0(sample_position)")));
+ }
+ #[test] fn fullerene_callable_preserves_connected_center() {
+  let _ = crate::maker_library::initialize();
+  let mut graph=Graph::blank();
+  let cage=graph.add("screenshaver.geometry.fullerene_cage_field_3d",[0.0;2]).unwrap();
+  let camera=graph.add("screenshaver.camera.orthographic_camera_ray_generator",[0.0;2]).unwrap();
+  graph.connect(camera,0,cage,1).unwrap();
+  let mut callable=CallableGenerator::new(&graph);
+  callable.require(cage,0,"float").unwrap();
+  let expected=format!("return maker_fullerene_eval(maker_position,maker_callable_{camera}_0(maker_position),u_time,");
+  assert!(callable.definitions.iter().any(|d|d.contains(&expected)));
+ }
  #[test] fn identical_calls_reused(){
   let mut e=vec![(0,"float","sample(vec2(0.0),x).x".to_owned()),(1,"float","1.0-sample(vec2(0.0),x).y".to_owned())];
   assert_eq!(reuse_audited_call(&mut e,"sample","shared").as_deref(),Some("sample(vec2(0.0),x)"));
@@ -1484,6 +1511,11 @@ impl<'a> CallableGenerator<'a> {
      let c=self.graph.input_connection(id,index).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"), &[("module", &m.name)]))?;
      self.require(c.from,c.from_port,&input.ty)?;
      format!("{}({domain_position})",Self::name(c.from,c.from_port))
+    }else if m.id=="screenshaver.geometry.fullerene_cage_field_3d" && input.id=="center" && self.graph.input_connection(id,index).is_none(){
+     // The inferred position3d role describes the fixed cage center, not a
+     // second ray-march sample. Rebinding it to maker_position collapses the SDF.
+     // Keep the authored default; wired centers still follow the normal callable path.
+     disconnected_input(&m.id,input,id)
     }else if input.semantic_role=="position3d" && input.ty=="vec3" && self.graph.input_connection(id,index).is_none(){position.to_owned()}
     else if (input.semantic_role=="position2d"||input.semantic_role=="uv") && input.ty=="vec2" && self.graph.input_connection(id,index).is_none(){format!("({position}).xy")}
     else if input.id=="position" && input.ty=="vec3" && self.graph.input_connection(id,index).is_none(){position.to_owned()}
