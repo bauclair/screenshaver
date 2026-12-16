@@ -1,0 +1,283 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.dynamics.moving_source_wavefront_accumulation_2d",
+  "name": "Moving Source Wavefront Accumulation 2D",
+  "category": "Dynamics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#B34E70",
+  "terminal": false,
+  "description": "Accumulates expanding circular wavefronts born at historical positions of a moving planar emitter.",
+  "uses": "Connect Accumulated Color to Output Color, or colorize Wavefront Intensity and Mean Normalized Age. Use Emitter Position to place a separate source glow.",
+  "notes": "Stateless emission history, including past times before zero. Emission Rate is events per second; Path Frequency is cycles per second. The effective lifetime is the smaller of Lifetime and Maximum Wavefronts divided by Emission Rate. Radii grow from birth positions; linear mode oscillates along a line. Front Mask excludes halo and gain. Mean Normalized Age is intensity-weighted before gain. Nearest Front Distance is unsigned and returns -1 when no front is active; it is not a signed distance. Color and intensity are additive and unclamped. Time precision decreases for very large times. Positions outside ±100000 or times outside ±1000000 seconds are rejected.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Accumulated Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "intensity",
+      "name": "Wavefront Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "core",
+      "name": "Core Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "halo",
+      "name": "Halo Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "mask",
+      "name": "Front Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "mean_age",
+      "name": "Mean Normalized Age",
+      "type": "float"
+    },
+    {
+      "id": "nearest",
+      "name": "Nearest Front Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "emitter",
+      "name": "Emitter Position",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Trajectory",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Circle",
+        "Ellipse",
+        "Harmonic",
+        "Linear Oscillation"
+      ]
+    },
+    {
+      "id": "amplitude",
+      "name": "Path Amplitude",
+      "type": "float",
+      "default": 0.32,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "aspect",
+      "name": "Path Aspect Ratio",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "path_frequency",
+      "name": "Path Frequency (Hz)",
+      "type": "float",
+      "default": 0.4,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "harmonic_ratio",
+      "name": "Harmonic Ratio",
+      "type": "float",
+      "default": 2,
+      "min": 0.25,
+      "max": 8
+    },
+    {
+      "id": "path_phase",
+      "name": "Path Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "path_rotation",
+      "name": "Path Rotation (Degrees)",
+      "type": "float",
+      "default": 25,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "emission_rate",
+      "name": "Emission Rate",
+      "type": "float",
+      "default": 8,
+      "min": 0.25,
+      "max": 32
+    },
+    {
+      "id": "max_fronts",
+      "name": "Maximum Wavefronts",
+      "type": "float",
+      "default": 24,
+      "min": 1,
+      "max": 48
+    },
+    {
+      "id": "lifetime",
+      "name": "Lifetime (Seconds)",
+      "type": "float",
+      "default": 2.2,
+      "min": 0.05,
+      "max": 12
+    },
+    {
+      "id": "expansion",
+      "name": "Expansion Speed",
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "initial_radius",
+      "name": "Initial Radius",
+      "type": "float",
+      "default": 0.025,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "core_width",
+      "name": "Core Half Width",
+      "type": "float",
+      "default": 0.012,
+      "min": 0.001,
+      "max": 0.2
+    },
+    {
+      "id": "halo_width",
+      "name": "Additional Halo Width",
+      "type": "float",
+      "default": 0.045,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "halo_strength",
+      "name": "Halo Strength",
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "attack",
+      "name": "Attack Fraction",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.01,
+      "max": 0.5
+    },
+    {
+      "id": "release",
+      "name": "Release Fraction",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.01,
+      "max": 0.95
+    },
+    {
+      "id": "gain",
+      "name": "Intensity Gain",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "young_color",
+      "name": "Young Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.85,
+        0.68
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "middle_color",
+      "name": "Middle Color",
+      "type": "color3",
+      "default": [
+        0.9,
+        0.46,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "old_color",
+      "name": "Old Color",
+      "type": "color3",
+      "default": [
+        0.24,
+        0.38,
+        0.95
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Independent analytical emission history. No buffers or texture sampling.\nstruct MakerMswf2Result {\n    vec3 color;\n    float intensity;\n    float core;\n    float halo;\n    float mask;\n    float mean_age;\n    float nearest;\n};\n\nbool maker_mswf2_valid(vec2 p, float t) {\n#if __VERSION__ >= 130\n    if (any(isnan(p)) || isnan(t)) return false;\n#endif\n    return all(lessThanEqual(abs(p),vec2(1e5))) && abs(t)<=1e6;\n}\n\nvec2 maker_mswf2_path(vec2 center, float t, float mode, float amplitude,\n                      float aspect, float frequency, float ratio,\n                      float phase, float rotation) {\n    const float tau=6.283185307179586;\n    float cycles=t*clamp(frequency,-4.0,4.0);\n    float a=tau*fract(cycles)+radians(clamp(phase,-180.0,180.0));\n    float x=cos(a), y=sin(a);\n    if (mode>=2.5) {\n        y=0.0;\n    } else if (mode>=1.5) {\n        // Reduce X and Y phases separately, so noninteger ratios remain continuous.\n        y=clamp(aspect,0.1,3.0)*sin(tau*fract(cycles*clamp(ratio,0.25,8.0))+radians(clamp(phase,-180.0,180.0)));\n    } else if (mode>=0.5) {\n        y*=clamp(aspect,0.1,3.0);\n    }\n    float angle=radians(clamp(rotation,-180.0,180.0));\n    float c=cos(angle), s=sin(angle);\n    return center+clamp(amplitude,0.0,2.0)*vec2(c*x-s*y,s*x+c*y);\n}\n\nvec2 maker_mswf2_source(vec2 center, float t, float mode, float amplitude,\n                        float aspect, float frequency, float ratio, float phase,\n                        float rotation) {\n    if (!maker_mswf2_valid(center,t)) return vec2(0.0);\n    return maker_mswf2_path(center,t,mode,amplitude,aspect,frequency,ratio,phase,rotation);\n}\n\nfloat maker_mswf2_profile(float distanceToFront, float halfWidth) {\n    // Compact polynomial with zero value and slope at the support boundary.\n    float x=clamp(distanceToFront/max(halfWidth,0.0001),0.0,1.0);\n    return (1.0-x)*(1.0-x)*(1.0+2.0*x);\n}\n\nvec3 maker_mswf2_tint(float phase,vec3 young,vec3 middle,vec3 old) {\n    if (phase<0.5) return mix(young,middle,smoothstep(0.0,0.5,phase));\n    return mix(middle,old,smoothstep(0.5,1.0,phase));\n}\n\nMakerMswf2Result maker_mswf2_sample(vec2 p,vec2 center,float t,\n    float mode,float amplitude,float aspect,float pathFrequency,float ratio,\n    float pathPhase,float pathRotation,float emissionRate,float maxFronts,\n    float life,float expansion,float initialRadius,float coreWidth,float haloWidth,\n    float haloStrength,float attack,float release,float gain,\n    vec3 youngColor,vec3 middleColor,vec3 oldColor) {\n    MakerMswf2Result result=MakerMswf2Result(vec3(0.0),0.0,0.0,0.0,0.0,0.0,-1.0);\n    if (!maker_mswf2_valid(p,t)||!maker_mswf2_valid(center,t)) return result;\n    float rate=clamp(emissionRate,0.25,32.0);\n    int count=int(clamp(floor(maxFronts+0.5),1.0,48.0));\n    // Age window is shortened when the emission-rate/count budget is exhausted.\n    // The oldest active event therefore fades before it leaves the bounded loop.\n    float duration=min(clamp(life,0.05,12.0),float(count)/rate);\n    float ticks=t*rate;\n    float eventIndex=floor(ticks);\n    float partial=fract(ticks);\n    float core=max(clamp(coreWidth,0.001,0.2),0.001);\n    float haloExtra=clamp(haloWidth,0.0,0.35);\n    float haloReach=core+haloExtra;\n    float haloGain=clamp(haloStrength,0.0,4.0);\n    float attackFraction=clamp(attack,0.01,0.5);\n    float releaseFraction=clamp(release,0.01,0.95);\n    float ageSum=0.0;\n    float weightSum=0.0;\n    float localGain=clamp(gain,0.0,8.0);\n    for (int i=0;i<48;++i) {\n        if (i>=count) break;\n        float age=(partial+float(i))/rate;\n        if (age>=duration) break;\n        float normalizedAge=age/duration;\n        // Quantized birth time, not the present emitter position.\n        float emittedAt=(eventIndex-float(i))/rate;\n        vec2 emittedCenter=maker_mswf2_path(center,emittedAt,mode,amplitude,\n            aspect,pathFrequency,ratio,pathPhase,pathRotation);\n        float radius=clamp(initialRadius,0.0,1.0)+age*clamp(expansion,0.0,3.0);\n        float distanceToFront=abs(length(p-emittedCenter)-radius);\n        if (result.nearest<0.0||distanceToFront<result.nearest) result.nearest=distanceToFront;\n        float envelope=smoothstep(0.0,attackFraction,normalizedAge)*\n            (1.0-smoothstep(1.0-releaseFraction,1.0,normalizedAge));\n        float coreProfile=maker_mswf2_profile(distanceToFront,core);\n        float haloProfile=haloExtra>0.0?maker_mswf2_profile(distanceToFront,haloReach)*haloGain:0.0;\n        float cw=envelope*coreProfile;\n        float hw=envelope*haloProfile;\n        float weight=cw+hw;\n        result.core+=cw*localGain;\n        result.halo+=hw*localGain;\n        result.mask=max(result.mask,cw);\n        result.color+=clamp(maker_mswf2_tint(normalizedAge,youngColor,middleColor,oldColor),vec3(0.0),vec3(1.0))*weight*localGain;\n        ageSum+=normalizedAge*weight;\n        weightSum+=weight;\n    }\n    result.intensity=result.core+result.halo;\n    result.mean_age=weightSum>0.0?ageSum/weightSum:0.0;\n    return result;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).color",
+    "intensity": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).intensity",
+    "core": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).core",
+    "halo": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).halo",
+    "mask": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).mask",
+    "mean_age": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).mean_age",
+    "nearest": "maker_mswf2_sample({position},{center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation},{emission_rate},{max_fronts},{lifetime},{expansion},{initial_radius},{core_width},{halo_width},{halo_strength},{attack},{release},{gain},{young_color},{middle_color},{old_color}).nearest",
+    "emitter": "maker_mswf2_source({center},{time},{mode},{amplitude},{aspect},{path_frequency},{harmonic_ratio},{path_phase},{path_rotation})"
+  }
+}
