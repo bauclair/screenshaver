@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.procedural_textures.sparse_cellular_particle_field_3d",
+  "name": "Sparse Cellular Particle Field 3D",
+  "category": "Procedural Textures",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#657C37",
+  "terminal": false,
+  "description": "Generates sparse luminous particles at deterministic positions in a three-dimensional cellular grid.",
+  "uses": "Connect 3D Position to sample particles inside materials. Map Particle Intensity and Random Attribute through a palette for stars, suspended dust, bubbles, or crystalline inclusions.",
+  "notes": "One candidate per cell; no neighbor search. Radii and distance are in cell units. Halo support is capped at 0.48 and remains inside its cell. Particle Mask covers the core only. Occupancy Mask, Random Attribute, Candidate Distance, and Cell Identifier describe the local candidate even outside its visible support; distance is not a signed distance or a nearest-neighbor distance. Seed is rounded. Intensity is unclamped; the pattern is stationary in supplied coordinates.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "3D Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.371)",
+      "semantic_role": "position3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "intensity",
+      "name": "Particle Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "core",
+      "name": "Core Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "halo",
+      "name": "Halo Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "mask",
+      "name": "Particle Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "occupancy",
+      "name": "Occupancy Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "random_attribute",
+      "name": "Random Attribute",
+      "type": "float"
+    },
+    {
+      "id": "distance",
+      "name": "Candidate Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "cell",
+      "name": "Cell Identifier",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "density",
+      "name": "Cell Density",
+      "type": "float",
+      "default": 12.0,
+      "min": 0.25,
+      "max": 128.0
+    },
+    {
+      "id": "probability",
+      "name": "Occupancy Probability",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "jitter",
+      "name": "Position Jitter",
+      "type": "float",
+      "default": 0.85,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "radius_min",
+      "name": "Minimum Radius",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.01,
+      "max": 0.3
+    },
+    {
+      "id": "radius_max",
+      "name": "Maximum Radius",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.01,
+      "max": 0.3
+    },
+    {
+      "id": "variation",
+      "name": "Brightness Variation",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "sharpness",
+      "name": "Core Sharpness",
+      "type": "float",
+      "default": 2.0,
+      "min": 0.25,
+      "max": 8.0
+    },
+    {
+      "id": "halo_width",
+      "name": "Halo Width",
+      "type": "float",
+      "default": 0.13,
+      "min": 0.0,
+      "max": 0.35
+    },
+    {
+      "id": "halo_strength",
+      "name": "Halo Strength",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.0,
+      "max": 4.0
+    },
+    {
+      "id": "gain",
+      "name": "Intensity Gain",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 16.0
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 65535.0
+    }
+  ],
+  "helpers": "// Independent local-cell particle sampler. No textures, traversal or persistent state.\nstruct MakerScpf3 {\n    float intensity;\n    float core;\n    float halo;\n    float mask;\n    float occupancy;\n    float random_attribute;\n    float distance;\n    vec3 cell;\n};\n\n#if __VERSION__ >= 130\n// Integer avalanche; use separate lanes for each attribute.\nuint maker_scpf3_mix(uint x) {\n    x ^= x >> 16u;\n    x *= 0x85ebca6bu;\n    x ^= x >> 13u;\n    x *= 0xc2b2ae35u;\n    return x ^ (x >> 16u);\n}\nuint maker_scpf3_key(vec3 c, float seed) {\n    ivec3 i = ivec3(c);\n    uint k = maker_scpf3_mix(uint(seed) + 0x47b6137bu);\n    k = maker_scpf3_mix(k ^ (uint(i.x) * 0x9e3779b9u));\n    k = maker_scpf3_mix(k ^ (uint(i.y) * 0x27d4eb2du));\n    return maker_scpf3_mix(k ^ (uint(i.z) * 0x165667b1u));\n}\nfloat maker_scpf3_random(uint k, uint lane) {\n    return float(maker_scpf3_mix(k + lane * 0x9e3779b9u) >> 8u) * (1.0 / 16777216.0);\n}\n#else\n// Float-only export fallback. The modular products fit in 24-bit float precision.\n// This is deterministic within the legacy GLSL profile, not identical to the integer lane.\nfloat maker_scpf3_step(float state, float component) {\n    float h = mod(state * 83.0 + mod(component, 4093.0) + 71.0, 4093.0);\n    float h2 = mod(h*h, 4093.0);\n    float h4 = mod(h2*h2, 4093.0);\n    return mod(h4*h, 4093.0);\n}\nfloat maker_scpf3_key(vec3 c, float seed) {\n    float k = maker_scpf3_step(293.0, seed);\n    k = maker_scpf3_step(k, floor(seed/4093.0));\n    k = maker_scpf3_step(k, c.x);\n    k = maker_scpf3_step(k, floor(c.x/4093.0));\n    k = maker_scpf3_step(k, c.y);\n    k = maker_scpf3_step(k, floor(c.y/4093.0));\n    k = maker_scpf3_step(k, c.z);\n    return maker_scpf3_step(k, floor(c.z/4093.0));\n}\nfloat maker_scpf3_random(float k, float lane) {\n    // Two independently salted residues reduce quantization in the returned sample.\n    float a = maker_scpf3_step(k, 127.0 * lane + 13.0);\n    float b = maker_scpf3_step(a, 251.0 * lane + 59.0);\n    return (a + b * (1.0 / 4093.0)) * (1.0 / 4093.0);\n}\n#endif\n\nMakerScpf3 maker_scpf3_eval(vec3 position, float density, float probability,\n    float jitter, float radiusMin, float radiusMax, float variation,\n    float sharpness, float haloWidth, float haloStrength, float gain, float seed) {\n    MakerScpf3 zero = MakerScpf3(0.0,0.0,0.0,0.0,0.0,0.0,0.0,vec3(0.0));\n    float scale = clamp(density, 0.25, 128.0);\n    vec3 p = position * scale;\n    // Reject coordinates too large to preserve useful local float resolution.\n    // The comparison also rejects NaN/Inf on the supported GLSL profiles.\n    if (!all(lessThanEqual(abs(p),vec3(32768.0)))) return zero;\n    vec3 cell = floor(p);\n    float s = floor(clamp(seed,0.0,65535.0)+0.5);\n#if __VERSION__ >= 130\n    uint key = maker_scpf3_key(cell,s);\n    float occupied = maker_scpf3_random(key,1u);\n    vec3 offset = vec3(maker_scpf3_random(key,2u),maker_scpf3_random(key,3u),maker_scpf3_random(key,4u));\n    float sizeRandom = maker_scpf3_random(key,5u);\n    float lightRandom = maker_scpf3_random(key,6u);\n    float random_attribute = maker_scpf3_random(key,7u);\n#else\n    float key = maker_scpf3_key(cell,s);\n    float occupied = maker_scpf3_random(key,1.0);\n    vec3 offset = vec3(maker_scpf3_random(key,2.0),maker_scpf3_random(key,3.0),maker_scpf3_random(key,4.0));\n    float sizeRandom = maker_scpf3_random(key,5.0);\n    float lightRandom = maker_scpf3_random(key,6.0);\n    float random_attribute = maker_scpf3_random(key,7.0);\n#endif\n    float lo = clamp(min(radiusMin,radiusMax),0.01,0.30);\n    float hi = clamp(max(radiusMin,radiusMax),lo,0.30);\n    float radius = mix(lo,hi,sizeRandom);\n    float outer = min(0.48,radius+clamp(haloWidth,0.0,0.35));\n\n    // The entire outer sphere stays inside its cell, with a 0.01-unit margin.\n    // This invariant gives zero intensity across every cell boundary.\n    vec3 center = vec3(0.5)+(2.0*offset-1.0)*clamp(jitter,0.0,1.0)*(0.49-outer);\n    float d = length(fract(p)-center);\n    float present = occupied < clamp(probability,0.0,1.0) ? 1.0 : 0.0;\n    float amplitude = present*clamp(gain,0.0,16.0)*mix(1.0,lightRandom,clamp(variation,0.0,1.0));\n    float ratio = d/radius;\n    float core = amplitude*pow(max(1.0-ratio*ratio,0.0),clamp(sharpness,0.25,8.0));\n    float haloRatio = d/outer;\n    float haloProfile = max(1.0-haloRatio*haloRatio,0.0);\n    float halo = outer > radius ? amplitude*clamp(haloStrength,0.0,4.0)*haloProfile*haloProfile : 0.0;\n    float mask = present*(1.0-smoothstep(0.8*radius,radius,d));\n    return MakerScpf3(core+halo,core,halo,mask,present,random_attribute,d,cell);\n}\n",
+  "glsl_outputs": {
+    "intensity": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).intensity",
+    "core": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).core",
+    "halo": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).halo",
+    "mask": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).mask",
+    "occupancy": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).occupancy",
+    "random_attribute": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).random_attribute",
+    "distance": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).distance",
+    "cell": "maker_scpf3_eval({position},{density},{probability},{jitter},{radius_min},{radius_max},{variation},{sharpness},{halo_width},{halo_strength},{gain},{seed}).cell"
+  }
+}

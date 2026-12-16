@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.fractal_tunnel_field_3d",
+  "name": "Fractal Tunnel Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "A repeating tunnel with folded wall relief and rounded protrusions.",
+  "uses": "Connect March Distance to Distance on SDF Ray March. For surface accents, sample Vein Mask at Hit Position with a second matching tunnel node.",
+  "notes": "The unwarped passage is centered on the Z axis. For a winding passage, warp the sample position and keep the camera on the same centerline.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "modulation",
+      "name": "Motion Modulation",
+      "type": "float",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "march_distance",
+      "name": "March Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "vein_mask",
+      "name": "Vein Mask",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Passage Radius",
+      "type": "float",
+      "default": 1.25,
+      "min": 0.4,
+      "max": 3.0
+    },
+    {
+      "id": "spacing",
+      "name": "Axial Repeat Spacing",
+      "type": "float",
+      "default": 3.0,
+      "min": 1.0,
+      "max": 8.0
+    },
+    {
+      "id": "depth",
+      "name": "Fold Depth",
+      "type": "float",
+      "default": 2.0,
+      "min": 1.0,
+      "max": 4.0
+    },
+    {
+      "id": "relief",
+      "name": "Wall Relief",
+      "type": "float",
+      "default": 0.22,
+      "min": 0.0,
+      "max": 0.45
+    },
+    {
+      "id": "size",
+      "name": "Protrusion Size",
+      "type": "float",
+      "default": 0.32,
+      "min": 0.0,
+      "max": 0.65
+    },
+    {
+      "id": "blend",
+      "name": "Protrusion Blend",
+      "type": "float",
+      "default": 0.55,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "speed",
+      "name": "Motion Speed",
+      "type": "float",
+      "default": 0.45,
+      "min": -2.0,
+      "max": 2.0
+    }
+  ],
+  "helpers": "vec2 maker_fractal_tunnel_field(vec3 p, float modulation, float radius,\n                                float spacing, float depth, float relief,\n                                float size, float blend, float speed) {\n    float phase = u_time * speed + clamp(modulation, -1.0, 1.0);\n    float axial = p.z / spacing;\n    float frequency = 1.0;\n    float amplitude = 0.5333333333;\n    float profile = 0.0;\n    float closest_fold = 1.0;\n    float slope_budget = 0.0;\n    vec2 axis = vec2(1.0, 0.0);\n    for (int octave = 0; octave < 4; ++octave) {\n        if (float(octave) >= floor(depth + 0.5)) break;\n        float across = 0.45 * dot(p.xy, axis);\n        float folded = 2.0 * abs(fract(frequency * (axial + across) + phase) - 0.5);\n        profile += amplitude * (2.0 * folded - 1.0);\n        closest_fold = min(closest_fold, folded);\n        slope_budget += 4.0 * amplitude * frequency;\n        axis = vec2(0.6 * axis.x - 0.8 * axis.y, 0.8 * axis.x + 0.6 * axis.y);\n        frequency *= 2.0;\n        amplitude *= 0.5;\n    }\n\n    float radial = length(p.xy);\n    float height = relief * radius;\n    float wall = radius + height * profile - radial;\n    if (size > 0.0) {\n        float bulb_radius = size * radius;\n        vec2 direction = vec2(cos(phase), sin(phase));\n        vec2 anchor = direction * (radius + 0.3 * bulb_radius);\n        float first_z = spacing * (fract(axial + 0.25) - 0.5);\n        float second_z = spacing * (fract(axial + 0.75) - 0.5);\n        float first = length(vec3(p.xy - anchor, first_z)) - bulb_radius;\n        float second = length(vec3(p.xy + anchor, second_z)) - bulb_radius;\n        float bulb = min(first, second);\n        float join = blend * bulb_radius;\n        if (join > 0.0) {\n            float overlap = max(join - abs(wall - bulb), 0.0) / join;\n            bulb = min(wall, bulb) - 0.25 * join * overlap * overlap;\n        }\n        wall = min(wall, bulb);\n    }\n\n    // Clip the solid away from the central passage. Normalize by the\n    // slope bound of the folded wall for constant modulation in space.\n    float clearance = max(wall, 0.45 * radius - radial);\n    float slope = 1.0 + height * slope_budget * length(vec2(0.45, 1.0 / spacing));\n    return vec2(clearance / slope, 1.0 - smoothstep(0.06, 0.24, closest_fold));\n}\n",
+  "glsl_outputs": {
+    "march_distance": "maker_fractal_tunnel_field({position}, {modulation}, {radius}, {spacing}, {depth}, {relief}, {size}, {blend}, {speed}).x",
+    "vein_mask": "maker_fractal_tunnel_field({position}, {modulation}, {radius}, {spacing}, {depth}, {relief}, {size}, {blend}, {speed}).y"
+  }
+}

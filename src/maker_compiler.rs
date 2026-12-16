@@ -729,8 +729,9 @@ float maker_temporal_layers_{id}(vec3 position,float layers,float spatialScale,f
     let field=callable.reference(c.from,scalar,"sample_position","float")?;
     let id=n.id;
     src.push_str(&format!(r#"
-void maker_adaptive_traverse_{id}(vec3 origin,vec3 direction,out float intensity,out float travelled,out vec3 endPosition,out float transmission){{
+void maker_adaptive_traverse_{id}(vec3 origin,vec3 direction,out float intensity,out float travelled,out vec3 endPosition,out float transmission,out float minimumSample,out vec3 closestPosition){{
  intensity=0.0;travelled=0.0;endPosition=origin;transmission=1.0;
+ minimumSample=-1.0;closestPosition=origin;
  float dirLen=length(direction);
  if(dirLen<1e-8)return;
  vec3 ray=direction/dirLen;
@@ -744,7 +745,12 @@ void maker_adaptive_traverse_{id}(vec3 origin,vec3 direction,out float intensity
   vec3 sample_position=origin+ray*travelled;
   float sampleValue={field};
   if(isnan(sampleValue)||isinf(sampleValue))break;
-  float response=exp(-min(abs(sampleValue)*max(u_n{id}_response_sharpness,0.0001),80.0));
+  float sampleDistance=abs(sampleValue);
+  if(minimumSample<0.0 || sampleDistance<minimumSample){{
+   minimumSample=sampleDistance;
+   closestPosition=sample_position;
+  }}
+  float response=exp(-min(sampleDistance*max(u_n{id}_response_sharpness,0.0001),80.0));
   float desired=mix(high,mix(high,low,response),adapt);
   float stride=min(clamp(desired,low,high),extent-travelled);
   if(stride<=0.0)break;
@@ -1296,8 +1302,8 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   emitted.insert(id);return Ok(());
  }
   if m.id=="screenshaver.fields.adaptive_procedural_ray_traversal" {
-   src.push_str(&format!("  float v{}_p0; float v{}_p1; vec3 v{}_p2; float v{}_p3;\n",id,id,id,id));
-   src.push_str(&format!("  maker_adaptive_traverse_{}({},{},v{}_p0,v{}_p1,v{}_p2,v{}_p3);\n",id,vars["origin"],vars["direction"],id,id,id,id));
+   src.push_str(&format!("  float v{id}_p0; float v{id}_p1; vec3 v{id}_p2; float v{id}_p3; float v{id}_p4; vec3 v{id}_p5;\n"));
+   src.push_str(&format!("  maker_adaptive_traverse_{id}({},{},v{id}_p0,v{id}_p1,v{id}_p2,v{id}_p3,v{id}_p4,v{id}_p5);\n",vars["origin"],vars["direction"]));
    emitted.insert(id);return Ok(());
   }
   if m.id=="screenshaver.fields.repeated_ring_accumulation" {
