@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.environment.shoreline_foam_wave_break_field_2d",
+  "name": "Shoreline Foam and Wave Break Field 2D",
+  "category": "Environment",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3D8F6C",
+  "terminal": false,
+  "description": "Creates shore-following wave fronts, breaking foam, moving runup and damp sand using a signed shoreline distance.",
+  "uses": "Connect Color to Output Color for a procedural beach. Supply Shore Distance (positive seaward) and optional Shore Normal for custom coast shapes; use masks for compositing.",
+  "notes": "Positive Wave Speed moves crests toward land. Runup and foam are analytical approximations, not a shallow-water solver. Wet Sand Mask excludes current water coverage.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "shore",
+      "name": "Shore Distance",
+      "type": "float",
+      "default": "maker_uv.y-.08*sin(6.0*maker_uv.x)-.018*sin(17.0*maker_uv.x)",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "normal",
+      "name": "Shore Normal",
+      "type": "vec2",
+      "default": "vec2(0.0,1.0)",
+      "semantic_role": "direction2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "foam",
+      "name": "Foam Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "wet",
+      "name": "Wet Sand Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "water",
+      "name": "Water Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "crest",
+      "name": "Crest Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "height",
+      "name": "Wave Height",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "spacing",
+      "name": "Wave Spacing",
+      "type": "float",
+      "default": 0.16,
+      "min": 0.035,
+      "max": 0.6
+    },
+    {
+      "id": "speed",
+      "name": "Wave Speed",
+      "type": "float",
+      "default": 0.44,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "breaker",
+      "name": "Breaker Distance",
+      "type": "float",
+      "default": 0.15,
+      "min": 0.02,
+      "max": 0.6
+    },
+    {
+      "id": "break_width",
+      "name": "Breaker Width",
+      "type": "float",
+      "default": 0.13,
+      "min": 0.02,
+      "max": 0.5
+    },
+    {
+      "id": "runup",
+      "name": "Runup Distance",
+      "type": "float",
+      "default": 0.08,
+      "min": 0,
+      "max": 0.32
+    },
+    {
+      "id": "wet",
+      "name": "Wet Sand Width",
+      "type": "float",
+      "default": 0.13,
+      "min": 0.01,
+      "max": 0.4
+    },
+    {
+      "id": "crest",
+      "name": "Foam Width",
+      "type": "float",
+      "default": 0.16,
+      "min": 0.04,
+      "max": 0.4
+    },
+    {
+      "id": "foam",
+      "name": "Foam Strength",
+      "type": "float",
+      "default": 0.84,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "detail",
+      "name": "Detail Frequency",
+      "type": "float",
+      "default": 25,
+      "min": 5,
+      "max": 80
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 17,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "deep",
+      "name": "Deep Water Color",
+      "type": "color3",
+      "default": [
+        0.018,
+        0.15,
+        0.29
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "shallow",
+      "name": "Shallow Water Color",
+      "type": "color3",
+      "default": [
+        0.03,
+        0.48,
+        0.51
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "sand",
+      "name": "Dry Sand Color",
+      "type": "color3",
+      "default": [
+        0.8,
+        0.66,
+        0.43
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wet_color",
+      "name": "Wet Sand Color",
+      "type": "color3",
+      "default": [
+        0.4,
+        0.28,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "foam_color",
+      "name": "Foam Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.97,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerShore{vec3 color;float foam;float wet;float water;float crest;float height;};\nfloat maker_shore_hash(vec2 p,float seed){\n p=mod(p,289.0);float n=mod(dot(p,vec2(47,131))+mod(seed,289.0)*17.0,289.0);return fract(mod(n*(19.0*n+7.0),289.0)/289.0);\n}\nfloat maker_shore_noise(vec2 p,float seed){\n vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n return mix(mix(maker_shore_hash(i,seed),maker_shore_hash(i+vec2(1,0),seed),f.x),mix(maker_shore_hash(i+vec2(0,1),seed),maker_shore_hash(i+vec2(1,1),seed),f.x),f.y);\n}\nMakerShore maker_shore_eval(vec2 p,float shore,vec2 n,float time,float spacing,float speed,float breaker,float breakWidth,float runup,float wetWidth,float crestWidth,float foamGain,float detail,float seed,vec3 deep,vec3 shallow,vec3 sand,vec3 wetColor,vec3 foamColor){\n n=length(n)>1e-6?normalize(n):vec2(0,1);vec2 tangent=vec2(n.y,-n.x);\n float along=dot(p,tangent),d=shore;\n float broad=maker_shore_noise(vec2(along*6.0,.29*time*speed),seed);\n float surge=.5+.5*cos(6.2831853*(speed*time*.53+.12*sin(5.0*along)));\n float reach=runup*(.20+.8*surge)*(.75+.25*broad);\n float water=smoothstep(-reach-.009,-reach+.009,d);\n float wet=(1.0-smoothstep(-.006,wetWidth,max(-d,0.0)))*(1.0-water);\n // Compressed waves approach the shoreline as time increases.\n float dd=max(d,0.0);float waveDistance=dd+.11*log(1.0+dd/.035);\n float phase=waveDistance/max(spacing,.005)+time*speed+.33*(broad-.5)+.07*sin(22.0*along);\n float crest=1.0-smoothstep(crestWidth*.16,crestWidth,abs(fract(phase+.5)-.5));\n float breakZone=exp(-pow((d-breaker)/max(breakWidth,.005),2.0))*water;\n float fleck=maker_shore_noise(vec2(along*detail,dd*detail*.72+time*speed*2.0),seed+47.0);\n float mesh=maker_shore_noise(vec2(along*detail*1.8,dd*detail*2.0+time*speed*3.2),seed+93.0);\n float froth=smoothstep(.19,.76,.60*fleck+.40*mesh);\n float edge=exp(-pow((d+reach)/.012,2.0))*smoothstep(.18,.62,fleck);\n float foam=clamp(foamGain*(breakZone*crest*(.34+.66*froth)+.68*edge),0.0,1.0);\n float height=.5+.5*cos(6.2831853*phase);\n vec3 waterColor=mix(shallow,deep,smoothstep(.02,max(.24,breaker+breakWidth*2.8),d));\n waterColor*=.87+.20*height+.08*fleck;\n vec3 ground=mix(sand,wetColor,wet)*(.89+.18*mesh);\n vec3 result=mix(ground,waterColor,water);result=mix(result,foamColor,foam);\n return MakerShore(result,foam,wet,water,crest*water,height*water);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_shore_eval({position},{shore},{normal},{time},{spacing},{speed},{breaker},{break_width},{runup},{wet},{crest},{foam},{detail},{seed},{deep},{shallow},{sand},{wet_color},{foam_color}).color",
+    "foam": "maker_shore_eval({position},{shore},{normal},{time},{spacing},{speed},{breaker},{break_width},{runup},{wet},{crest},{foam},{detail},{seed},{deep},{shallow},{sand},{wet_color},{foam_color}).foam",
+    "wet": "maker_shore_eval({position},{shore},{normal},{time},{spacing},{speed},{breaker},{break_width},{runup},{wet},{crest},{foam},{detail},{seed},{deep},{shallow},{sand},{wet_color},{foam_color}).wet",
+    "water": "maker_shore_eval({position},{shore},{normal},{time},{spacing},{speed},{breaker},{break_width},{runup},{wet},{crest},{foam},{detail},{seed},{deep},{shallow},{sand},{wet_color},{foam_color}).water",
+    "crest": "maker_shore_eval({position},{shore},{normal},{time},{spacing},{speed},{breaker},{break_width},{runup},{wet},{crest},{foam},{detail},{seed},{deep},{shallow},{sand},{wet_color},{foam_color}).crest",
+    "height": "maker_shore_eval({position},{shore},{normal},{time},{spacing},{speed},{breaker},{break_width},{runup},{wet},{crest},{foam},{detail},{seed},{deep},{shallow},{sand},{wet_color},{foam_color}).height"
+  }
+}

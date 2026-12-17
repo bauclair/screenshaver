@@ -29,6 +29,49 @@ pub(super) const VORTEX_ID: &str = "screenshaver.particles.interactive_vortex_pa
 const VORTEX_UPDATE: &str = include_str!("../assets/maker/runtime/vortex_particles/update.glsl");
 const VORTEX_RASTER: &str = include_str!("../assets/maker/runtime/vortex_particles/raster.glsl");
 
+const COMPETITIVE_CA_ID: &str = "screenshaver.fields.competitive_cellular_automaton_field_2d";
+const PHASE_SEPARATION_ID: &str = "screenshaver.fields.phase_separation_coarsening_field_2d";
+const COMPETITIVE_CA_UPDATE: &str = include_str!("../assets/maker/runtime/competitive_automaton/update.glsl");
+const PHASE_SEPARATION_UPDATE: &str = include_str!("../assets/maker/runtime/phase_separation/update.glsl");
+
+fn is_batch1_simulation(id: &str) -> bool {
+    matches!(id, COMPETITIVE_CA_ID | PHASE_SEPARATION_ID)
+}
+
+fn batch1_grid(node: &Node) -> u32 {
+    number(node, "grid", 128.0, 32.0, 256.0).round() as u32
+}
+
+fn batch1_source(node: &Node) -> String {
+    let p = |key, default, min, max| number(node, key, default, min, max);
+    let int = |key, default, min, max| p(key, default, min, max).round() as u32;
+    let grid = batch1_grid(node);
+    let seed = int("seed", if node.module_id == COMPETITIVE_CA_ID {71.0} else {108.0}, 0.0, 65535.0);
+    if node.module_id == COMPETITIVE_CA_ID {
+        let species = int("species", 3.0, 2.0, 4.0);
+        let birth = int("birth", 3.0, 1.0, 8.0);
+        let lo = int("survive_min", 2.0, 0.0, 8.0);
+        let hi = int("survive_max", 3.0, 0.0, 8.0);
+        let boundary = int("boundary", 0.0, 0.0, 2.0);
+        let initial = int("initial", 1.0, 0.0, 3.0);
+        let density = p("density", 0.34, 0.0, 1.0);
+        let competition = p("competition", 0.65, 0.0, 1.0);
+        let mutation = p("mutation", 0.002, 0.0, 0.08);
+        let immigration = p("immigration", 0.00035, 0.0, 0.01);
+        let speed = p("speed", 0.5, 0.0, 1.0);
+        format!("const int CA_GRID={grid}, CA_SPECIES={species}, CA_BIRTH={birth}, CA_SURVIVE_MIN={lo}, CA_SURVIVE_MAX={hi}, CA_BOUNDARY={boundary}, CA_INIT={initial};\nconst uint CA_SEED={seed}u;\nconst float CA_DENSITY={density:e}, CA_COMPETITION={competition:e}, CA_MUTATION={mutation:e}, CA_IMMIGRATION={immigration:e}, CA_SPEED={speed:e};\n{COMPETITIVE_CA_UPDATE}")
+    } else {
+        let bias = p("bias", 0.0, -0.6, 0.6);
+        let noise = p("noise", 0.65, 0.0, 1.0);
+        let mobility = p("mobility", 1.0, 0.0, 1.0);
+        let separation = p("separation", 1.15, 0.1, 1.2);
+        let interface = p("kappa", 0.34, 0.25, 1.0);
+        let speed = p("speed", 1.0, 0.0, 1.0);
+        let boundary = int("boundary", 0.0, 0.0, 1.0);
+        format!("const int PS_GRID={grid}, PS_BOUNDARY={boundary};\nconst uint PS_SEED={seed}u;\nconst float PS_BIAS={bias:e}, PS_NOISE={noise:e}, PS_MOBILITY={mobility:e}, PS_SEPARATION={separation:e}, PS_INTERFACE={interface:e}, PS_SPEED={speed:e};\n{PHASE_SEPARATION_UPDATE}")
+    }
+}
+
 const DG_2D_ID: &str = "screenshaver.geometry.differential_growth_curve_field_2d";
 const DG_3D_ID: &str = "screenshaver.geometry.differential_growth_curve_field_3d";
 const DG_UPDATE: &str = include_str!("../assets/maker/runtime/differential_growth/update.glsl");
@@ -122,7 +165,7 @@ vec4 vortexRead(vec2 cell) {{ return IMG_NORM_PIXEL(makerVortexState, (cell + 0.
 
 pub(super) fn is_feedback_module(id: &str) -> bool {
     matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID
-        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID)
+        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID | COMPETITIVE_CA_ID | PHASE_SEPARATION_ID)
 }
 
 pub(super) fn nodes(graph: &Graph) -> impl Iterator<Item = &Node> {
@@ -372,6 +415,16 @@ const float makerSlimeSeed = {seed:e};
 }
 
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {
+    if is_batch1_simulation(&node.module_id) {
+        let grid = batch1_grid(node);
+        return serde_json::json!({
+            "buffers": [{"source": native_feedback_pass(&batch1_source(node)),
+                         "size": [grid, grid],
+                         "channels": [{"buffer": 0, "previous": true}, null, null, null]}],
+            "image": [{"buffer": 0}, null, null, null]
+        });
+    }
+
     if is_differential_growth(&node.module_id) {
         return serde_json::json!({
             "buffers": [{"source": native_feedback_pass(&differential_growth_source(node)),
@@ -429,6 +482,15 @@ pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json:
 
 pub(super) fn shadertoy_archive(node: &Node, image: &str, emitter: Option<&str>) -> Result<Vec<u8>, String> {
     let precision = "precision highp float;\nprecision highp int;\n";
+    if is_batch1_simulation(&node.module_id) {
+        let grid = batch1_grid(node);
+        return super::multipass_export::archive(vec![
+            ("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{}", batch1_source(node))),
+            ("Image.glsl", format!("{precision}{image}")),
+            ("README.txt", format!("Paste Buffer_A.glsl into Buffer A and Image.glsl into Image. Set iChannel0 of both tabs to Buffer A. Leave Common empty. Use full-precision floating-point feedback and nearest filtering. Render at least {grid} by {grid} pixels for the selected simulation grid; the lower-left grid-sized rectangle of Buffer A stores the state. Restart playback to reseed. The simulation advances one bounded step per frame, with a fractional generation clock for the cellular automaton.\n")),
+        ]);
+    }
+
     if is_differential_growth(&node.module_id) {
         return super::multipass_export::archive(vec![
             ("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{}", differential_growth_source(node))),

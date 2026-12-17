@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.ice_crystal_halo_parhelia_field_3d",
+  "name": "Ice-Crystal Halo and Parhelia Field 3D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4586A9",
+  "terminal": false,
+  "description": "Produces wavelength-colored 22- and 46-degree halos, parhelia and stylized tangent and zenith arcs around a supplied sun direction.",
+  "uses": "Connect Color to Output Color for an isolated halo preview, or add to an atmospheric sky using matching Ray Direction and Sun Direction.",
+  "notes": "Angular approximation of ice-crystal optics, not physical ice-crystal ray tracing. Parhelia remain at solar elevation and fade for a high sun. Zenith and tangent arcs are stylized approximations.",
+  "inputs": [
+    {
+      "id": "ray",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(maker_uv*2.0,1.0))",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "sun",
+      "name": "Sun Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(-.16,.17,1.0))",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "up",
+      "name": "Up Direction",
+      "type": "vec3",
+      "default": "vec3(0,1,0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "sun_color",
+      "name": "Sun Color",
+      "type": "vec3",
+      "default": "vec3(1.0,.94,.84)",
+      "semantic_role": "color"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "halo22",
+      "name": "22-Degree Halo Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "halo46",
+      "name": "46-Degree Halo Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "parhelia",
+      "name": "Parhelia Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "arc",
+      "name": "Tangent Arc Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "zenith",
+      "name": "Zenith Arc Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "halo22",
+      "name": "22-Degree Halo Strength",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "halo46",
+      "name": "46-Degree Halo Strength",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "dogs",
+      "name": "Parhelia Strength",
+      "type": "float",
+      "default": 1.1,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "arcs",
+      "name": "Tangent Arc Strength",
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "zenith",
+      "name": "Zenith Arc Strength",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Angular Width (Degrees)",
+      "type": "float",
+      "default": 0.75,
+      "min": 0.15,
+      "max": 4
+    },
+    {
+      "id": "dispersion",
+      "name": "Dispersion Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "helpers": "\nstruct MakerIceHalo{vec3 color;float halo22;float halo46;float parhelia;float arc;float zenith;};\nvec3 maker_ice_unit(vec3 p,vec3 fallback){float l=length(p);return l>1e-7?p/l:fallback;}\nvec3 maker_ice_band(float angle,float radius,float width,float dispersion,float spectral){\n vec3 target=vec3(radius)+dispersion*spectral*vec3(-.42,0,.48);\n vec3 d=(vec3(angle)-target)/max(width,.015);\n return exp(-.5*d*d);\n}\nMakerIceHalo maker_ice_eval(vec3 ray,vec3 sun,vec3 up,vec3 sunColor,float halo22,float halo46,float dogs,float arcs,float zenith,float width,float dispersion,float exposure){\n ray=maker_ice_unit(ray,vec3(0,0,1));sun=maker_ice_unit(sun,vec3(0,0,1));up=maker_ice_unit(up,vec3(0,1,0));\n float sunAlt=asin(clamp(dot(sun,up),-1.0,1.0));\n float rayAlt=asin(clamp(dot(ray,up),-1.0,1.0));\n vec3 tangent=up-sun*dot(sun,up);\n if(length(tangent)<1e-5)tangent=cross(sun,abs(sun.x)<.95?vec3(1,0,0):vec3(0,0,1));\n tangent=normalize(tangent);vec3 right=cross(tangent,sun);\n float angle=degrees(acos(clamp(dot(ray,sun),-1.0,1.0)));\n vec3 h22=maker_ice_band(angle,22.0,width,dispersion,1.0)*halo22;\n vec3 h46=maker_ice_band(angle,46.0,width*1.38,dispersion,2.1)*halo46;\n float x=dot(ray,right),y=dot(ray,tangent);\n // Solar elevation constrains parhelia to the same small circle.\n float cosAlt=cos(sunAlt),den=max(cosAlt*cosAlt,1e-5);\n float ca=(cos(radians(22.0))-sin(sunAlt)*sin(sunAlt))/den;\n float phi=acos(clamp(ca,-1.0,1.0)),dogFade=1.0-smoothstep(radians(55.0),radians(80.0),abs(sunAlt));\n vec3 horizontal=maker_ice_unit(sun-up*dot(sun,up),right),azRight=cross(up,horizontal);\n float az=atan(dot(ray,azRight),dot(ray,horizontal)+1e-8);\n float azDiff=degrees(abs(abs(az)-phi)),altDiff=degrees(rayAlt-sunAlt);\n float dogV=exp(-.5*pow(altDiff/max(width*.9,.10),2.0))*dogFade;\n vec3 dog=maker_ice_band(azDiff,0.0,width*1.9,dispersion,1.6)*dogV*dogs;\n // Stylized upper tangent arcs: strongest at the top of the 22-degree circle.\n float top=clamp(y/max(sin(radians(22.0)),.01),0.0,1.0);\n float arcTarget=22.0+3.5*pow(abs(x)/max(sin(radians(22.0)),.1),2.0);\n vec3 arc=maker_ice_band(angle,arcTarget,width*.63,dispersion,1.2)*pow(top,3.0)*arcs;\n // A low-sun zenith-centered arc, fading smoothly at high solar elevations.\n float zFade=(1.0-smoothstep(radians(27.0),radians(34.0),sunAlt))*smoothstep(radians(-3.0),radians(5.0),sunAlt);\n float zAngle=degrees(acos(clamp(dot(ray,up),-1.0,1.0)));\n vec3 zArc=maker_ice_band(zAngle,clamp(48.0-degrees(sunAlt)*.35,18.0,48.0),width*.75,dispersion,2.0)*pow(max(dot(maker_ice_unit(ray-up*dot(ray,up),horizontal),horizontal),0.0),6.0)*zenith*zFade;\n vec3 result=max(sunColor,vec3(0.0))*max(exposure,0.0)*(h22+h46+dog+arc+zArc);\n return MakerIceHalo(result,clamp(dot(h22,vec3(.333333)),0.0,1.0),clamp(dot(h46,vec3(.333333)),0.0,1.0),clamp(dot(dog,vec3(.333333)),0.0,1.0),clamp(dot(arc,vec3(.333333)),0.0,1.0),clamp(dot(zArc,vec3(.333333)),0.0,1.0));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_ice_eval({ray},{sun},{up},{sun_color},{halo22},{halo46},{dogs},{arcs},{zenith},{width},{dispersion},{exposure}).color",
+    "halo22": "maker_ice_eval({ray},{sun},{up},{sun_color},{halo22},{halo46},{dogs},{arcs},{zenith},{width},{dispersion},{exposure}).halo22",
+    "halo46": "maker_ice_eval({ray},{sun},{up},{sun_color},{halo22},{halo46},{dogs},{arcs},{zenith},{width},{dispersion},{exposure}).halo46",
+    "parhelia": "maker_ice_eval({ray},{sun},{up},{sun_color},{halo22},{halo46},{dogs},{arcs},{zenith},{width},{dispersion},{exposure}).parhelia",
+    "arc": "maker_ice_eval({ray},{sun},{up},{sun_color},{halo22},{halo46},{dogs},{arcs},{zenith},{width},{dispersion},{exposure}).arc",
+    "zenith": "maker_ice_eval({ray},{sun},{up},{sun_color},{halo22},{halo46},{dogs},{arcs},{zenith},{width},{dispersion},{exposure}).zenith"
+  }
+}

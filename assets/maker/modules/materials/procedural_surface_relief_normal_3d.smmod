@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.materials.procedural_surface_relief_normal_3d",
+  "name": "Procedural Surface Relief Normal 3D",
+  "category": "Materials",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#9D668D",
+  "terminal": false,
+  "description": "Perturbs a supplied world-space normal using tangent-plane derivatives of a connected procedural height field.",
+  "uses": "Connect a scalar 3D texture to Height Field and a ray-march hit position, normal and mask. Send Surface Normal to lighting or material modules.",
+  "notes": "Five scalar evaluations per result. Relief Strength changes normal only, not the actual silhouette or geometry. Use Sample Spacing appropriate to the texture scale.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Height Field",
+      "type": "float",
+      "default": ""
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "hit",
+      "name": "Hit Mask",
+      "type": "float",
+      "default": "1.0",
+      "semantic_role": "mask"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "slope",
+      "name": "Slope Magnitude",
+      "type": "float"
+    },
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float"
+    },
+    {
+      "id": "gradient",
+      "name": "Surface Gradient",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "strength",
+      "name": "Relief Strength",
+      "type": "float",
+      "default": 0.12,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "epsilon",
+      "name": "Sample Spacing",
+      "type": "float",
+      "default": 0.004,
+      "min": 0.0005,
+      "max": 0.05
+    }
+  ],
+  "helpers": "\nstruct maker_arel_Result{vec3 normal;float slope;float height;vec3 gradient;};\nfloat maker_arel_height(vec3 p){return MAKER_AREL_FIELD;}\nmaker_arel_Result maker_arel_eval(vec3 p,vec3 n,float hit,float strength,float eps){\n float nl=length(n);n=nl>1e-6?n/nl:vec3(0.0,0.0,-1.0);\n if(hit<.5)return maker_arel_Result(n,0.0,0.0,vec3(0.0));\n vec3 t=normalize(cross(abs(n.y)<.95?vec3(0,1,0):vec3(1,0,0),n)),b=cross(n,t);\n eps=max(eps,1e-5);float dx=(maker_arel_height(p+t*eps)-maker_arel_height(p-t*eps))/(2.0*eps);\n float dy=(maker_arel_height(p+b*eps)-maker_arel_height(p-b*eps))/(2.0*eps);\n vec3 g=clamp(dx,-1000.0,1000.0)*t+clamp(dy,-1000.0,1000.0)*b;\n if(!(length(g)<1e10))g=vec3(0.0);\n float h=maker_arel_height(p);if(!(abs(h)<1e19))h=0.0;\n return maker_arel_Result(normalize(n-strength*g),length(g),h,g);\n}\n",
+  "glsl_outputs": {
+    "normal": "{aesthetic_prefix}eval({position},{normal},{hit},{strength},{epsilon}).normal",
+    "slope": "{aesthetic_prefix}eval({position},{normal},{hit},{strength},{epsilon}).slope",
+    "height": "{aesthetic_prefix}eval({position},{normal},{hit},{strength},{epsilon}).height",
+    "gradient": "{aesthetic_prefix}eval({position},{normal},{hit},{strength},{epsilon}).gradient"
+  }
+}

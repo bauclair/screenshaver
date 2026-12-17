@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d",
+  "name": "Generalized SDF Soft Shadow Integrator 3D",
+  "category": "Lighting",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#C78C36",
+  "terminal": false,
+  "description": "Traces bounded shadow rays from a surface toward a finite light source through a connected signed-distance scene.",
+  "uses": "Connect scene Distance, SDF Ray March Hit Position, Surface Normal and Hit Mask. Multiply shaded color by Visibility, or connect Base Color and use Color.",
+  "notes": "Light Radius zero gives a hard shadow. Up to five deterministic disc samples and 32 steps per ray. Penumbra is approximate; exhausted rays are treated as blocked. Use a conservative signed-distance field.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Distance Field",
+      "type": "float",
+      "default": ""
+    },
+    {
+      "id": "position",
+      "name": "Hit Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "light_position",
+      "name": "Light Position",
+      "type": "vec3",
+      "default": "vec3(-1.6,2.5,-2.0)"
+    },
+    {
+      "id": "hit",
+      "name": "Hit Mask",
+      "type": "float",
+      "default": "1.0",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "base_color",
+      "name": "Base Color",
+      "type": "vec3",
+      "default": "vec3(1.0)",
+      "semantic_role": "color"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "visibility",
+      "name": "Visibility",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Light Radius",
+      "type": "float",
+      "default": 0.26,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "samples",
+      "name": "Shadow Samples",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 5
+    },
+    {
+      "id": "steps",
+      "name": "Shadow Steps",
+      "type": "float",
+      "default": 24,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "epsilon",
+      "name": "Hit Threshold",
+      "type": "float",
+      "default": 0.0015,
+      "min": 0.0002,
+      "max": 0.02
+    },
+    {
+      "id": "bias",
+      "name": "Surface Bias",
+      "type": "float",
+      "default": 0.006,
+      "min": 0.0003,
+      "max": 0.05
+    },
+    {
+      "id": "step_scale",
+      "name": "Step Multiplier",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "softness",
+      "name": "Penumbra Strength",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "ambient",
+      "name": "Ambient Fill",
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct maker_ash_Result{float visibility;float shadow;vec3 color;};\nfloat maker_ash_sdf(vec3 p){return MAKER_ASH_FIELD;}\nfloat maker_ash_ray(vec3 p,vec3 target,float eps,float scale,float hardness,float radius,int steps){\n vec3 d=target-p;float lengthRay=length(d);if(lengthRay<=eps)return 1.0;vec3 rd=d/lengthRay;\n float travel=eps,penumbra=1.0;\n for(int k=0;k<32;++k){\n  if(k>=steps||travel>=lengthRay-eps)break;\n  float sd=maker_ash_sdf(p+rd*travel);\n  if(!(abs(sd)<1e19))return 0.0;\n  if(sd<=eps)return 0.0;\n  if(radius>0.0)penumbra=min(penumbra,hardness*sd/max(travel,eps));\n  travel+=max(sd*scale,eps);\n }\n // A truncated ray is an approximation. Avoid bright leaks if it has not reached the light.\n if(travel<lengthRay-eps)return 0.0;\n return clamp(penumbra,0.0,1.0);\n}\nmaker_ash_Result maker_ash_eval(vec3 p,vec3 n,vec3 lightPosition,float hit,vec3 base,\n float radius,float samples,float steps,float eps,float bias,float scale,float hardness,float ambient){\n if(hit<0.5)return maker_ash_Result(1.0,0.0,base);\n float nl=length(n);n=nl>1e-6?n/nl:vec3(0.0,0.0,-1.0);\n vec3 d=lightPosition-p;float len=length(d);\n if(len<1e-6)return maker_ash_Result(1.0,0.0,base);\n vec3 axis=d/len;\n if(dot(axis,n)<=0.0)return maker_ash_Result(0.0,1.0,base*clamp(ambient,0.0,1.0));\n vec3 t=normalize(cross(abs(axis.y)<.95?vec3(0,1,0):vec3(1,0,0),axis)),b=cross(axis,t);\n int count=radius<1e-6?1:int(clamp(floor(samples+.5),1.0,5.0));\n int st=int(clamp(floor(steps+.5),4.0,32.0));\n p+=n*max(bias,2.0*eps);float v=0.0;\n for(int k=0;k<5;++k){\n  if(k>=count)break;\n  float a=6.28318530718*(float(k)+.5)/float(count);\n  vec3 target=lightPosition+(count==1?vec3(0.0):radius*.78*(t*cos(a)+b*sin(a)));\n  v+=maker_ash_ray(p,target,max(eps,.00001),clamp(scale,.1,1.0),max(hardness,1.0),radius,st);\n }\n v/=float(count);return maker_ash_Result(v,1.0-v,base*mix(clamp(ambient,0.0,1.0),1.0,v));\n}\n",
+  "glsl_outputs": {
+    "visibility": "{aesthetic_prefix}eval({position},{normal},{light_position},{hit},{base_color},{radius},{samples},{steps},{epsilon},{bias},{step_scale},{softness},{ambient}).visibility",
+    "shadow": "{aesthetic_prefix}eval({position},{normal},{light_position},{hit},{base_color},{radius},{samples},{steps},{epsilon},{bias},{step_scale},{softness},{ambient}).shadow",
+    "color": "{aesthetic_prefix}eval({position},{normal},{light_position},{hit},{base_color},{radius},{samples},{steps},{epsilon},{bias},{step_scale},{softness},{ambient}).color"
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.materials.multilayer_interference_material_response",
+  "name": "Multilayer Interference Material Response",
+  "category": "Materials",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#9D668D",
+  "terminal": false,
+  "description": "Computes angle-dependent reflection and transmission through alternating transparent dielectric layers.",
+  "uses": "Connect Surface Normal and View Direction from a surface shader. Use Color to shade the coating or Reflectance and RGB Transmittance for custom compositing.",
+  "notes": "Uses lossless characteristic matrices for two polarizations and three representative wavelengths. Up to six layer pairs. Layer thickness is in nanometers; no full spectral colorimetry or absorption.",
+  "inputs": [
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "view",
+      "name": "View Direction",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "multiplier",
+      "name": "Thickness Multiplier",
+      "type": "float",
+      "default": "1.0"
+    },
+    {
+      "id": "base",
+      "name": "Base Color",
+      "type": "vec3",
+      "default": "vec3(.06,.04,.09)",
+      "semantic_role": "color"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "reflectance",
+      "name": "Reflectance",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "transmittance",
+      "name": "RGB Transmittance",
+      "type": "vec3"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "pairs",
+      "name": "Layer Pair Count",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "ior_a",
+      "name": "Layer A IOR",
+      "type": "float",
+      "default": 1.46,
+      "min": 1.01,
+      "max": 3.0
+    },
+    {
+      "id": "ior_b",
+      "name": "Layer B IOR",
+      "type": "float",
+      "default": 2.05,
+      "min": 1.01,
+      "max": 3.0
+    },
+    {
+      "id": "thickness_a",
+      "name": "Layer A Thickness (nm)",
+      "type": "float",
+      "default": 84,
+      "min": 5,
+      "max": 450
+    },
+    {
+      "id": "thickness_b",
+      "name": "Layer B Thickness (nm)",
+      "type": "float",
+      "default": 64,
+      "min": 5,
+      "max": 450
+    },
+    {
+      "id": "substrate",
+      "name": "Substrate IOR",
+      "type": "float",
+      "default": 1.52,
+      "min": 1.01,
+      "max": 3
+    },
+    {
+      "id": "strength",
+      "name": "Interference Strength",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "helpers": "\nstruct MakerMultiFilm{vec3 color;vec3 reflectance;vec3 transmittance;float intensity;};\nvec4 maker_mfilm_layer(vec4 m,float n,float thickness,float wavelength,float snell,float polarization){\n float cosine=sqrt(max(1.0-snell*snell/(n*n),1e-8));\n float y=polarization<.5?n*cosine:n/cosine;\n float phase=6.28318530718*n*thickness*cosine/wavelength,c=cos(phase),s=sin(phase);\n return vec4(m.x*c-m.y*y*s,m.x*s/y+m.y*c,m.z*c+m.w*y*s,m.w*c-m.z*s/y);\n}\nfloat maker_mfilm_reflect(float wl,float snell,float ci,float na,float nb,float ta,float tb,float substrate,int count,float pol){\n vec4 m=vec4(1,0,0,1);\n for(int i=0;i<6;++i){\n  if(i>=count)break;\n  m=maker_mfilm_layer(m,na,ta,wl,snell,pol);\n  m=maker_mfilm_layer(m,nb,tb,wl,snell,pol);\n }\n float cs=sqrt(max(1.0-snell*snell/(substrate*substrate),1e-8));\n float y0=pol<.5?ci:1.0/ci,ys=pol<.5?substrate*cs:substrate/cs;\n vec2 a=y0*vec2(m.x,m.y*ys),b=vec2(m.w*ys,m.z);\n return clamp(dot(a-b,a-b)/max(dot(a+b,a+b),1e-12),0.0,1.0);\n}\nfloat maker_mfilm_band(float wl,float snell,float ci,float na,float nb,float ta,float tb,float sub,int count){\n return .5*(maker_mfilm_reflect(wl,snell,ci,na,nb,ta,tb,sub,count,0.0)+maker_mfilm_reflect(wl,snell,ci,na,nb,ta,tb,sub,count,1.0));\n}\nMakerMultiFilm maker_mfilm_eval(vec3 n,vec3 view,float mult,vec3 base,float pairs,float na,float nb,float ta,float tb,float sub,float strength,float exposure){\n float nl=length(n),vl=length(view);n=nl>1e-7?n/nl:vec3(0,0,-1);view=vl>1e-7?view/vl:n;\n float ci=clamp(abs(dot(n,view)),.0001,1.0),snell=sqrt(max(1.0-ci*ci,0.0));\n int count=int(clamp(floor(pairs+.5),1.0,6.0));\n na=max(na,1.0001);nb=max(nb,1.0001);sub=max(sub,1.0001);mult=clamp(mult,0.0,8.0);\n ta=clamp(ta,0.0,450.0)*mult;tb=clamp(tb,0.0,450.0)*mult;\n vec3 R=vec3(maker_mfilm_band(650.0,snell,ci,na,nb,ta,tb,sub,count),maker_mfilm_band(550.0,snell,ci,na,nb,ta,tb,sub,count),maker_mfilm_band(450.0,snell,ci,na,nb,ta,tb,sub,count));\n vec3 T=1.0-R;\n vec3 result=mix(max(base,vec3(0.0)),R+T*max(base,vec3(0.0)),clamp(strength,0.0,1.0));\n return MakerMultiFilm(max(exposure,0.0)*result,R,T,dot(R,vec3(.2126,.7152,.0722)));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_mfilm_eval({normal},{view},{multiplier},{base},{pairs},{ior_a},{ior_b},{thickness_a},{thickness_b},{substrate},{strength},{exposure}).color",
+    "reflectance": "maker_mfilm_eval({normal},{view},{multiplier},{base},{pairs},{ior_a},{ior_b},{thickness_a},{thickness_b},{substrate},{strength},{exposure}).reflectance",
+    "transmittance": "maker_mfilm_eval({normal},{view},{multiplier},{base},{pairs},{ior_a},{ior_b},{thickness_a},{thickness_b},{substrate},{strength},{exposure}).transmittance",
+    "intensity": "maker_mfilm_eval({normal},{view},{multiplier},{base},{pairs},{ior_a},{ior_b},{thickness_a},{thickness_b},{substrate},{strength},{exposure}).intensity"
+  }
+}

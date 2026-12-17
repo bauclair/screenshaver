@@ -42,6 +42,12 @@ pub(crate) fn is_feedback_module(id: &str) -> bool {
  feedback_export::is_feedback_module(id) || is_live_flock(id)
 }
 
+pub(crate) const DEFOCUS_ID: &str = "screenshaver.optics.depth_aware_aperture_defocus";
+pub(crate) const MULTI_SURFACE_ID: &str = "screenshaver.optics.multi_surface_material_integrator_3d";
+pub(crate) fn is_multipass_module(id: &str) -> bool {
+    id == DEFOCUS_ID || is_feedback_module(id)
+}
+
 pub(crate) fn is_live_flock(id: &str) -> bool {
     matches!(id, LIVE_MURMURATION_ID | LIVE_FISH_SCHOOL_ID | LIVE_GRAVITY_ID)
 }
@@ -109,7 +115,7 @@ pub fn fragment_source_for_file_export(graph:&Graph, curator:&str, format:Export
 
 fn is_shadertoy_bundle(graph: &Graph, format: ExportFormat) -> bool {
  format == ExportFormat::Shadertoy && (multipass_export::flocks(graph).next().is_some()
-  || feedback_export::nodes(graph).next().is_some())
+  || feedback_export::nodes(graph).next().is_some() || defocus_nodes(graph).next().is_some())
 }
 
 pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static str {
@@ -117,6 +123,14 @@ pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static 
 }
 
 pub(crate) fn export_file(graph: &Graph, curator: &str, format: ExportFormat) -> Result<Vec<u8>, String> {
+ if format == ExportFormat::Shadertoy && defocus_nodes(graph).next().is_some() {
+  let (scene,image)=defocus_sources(graph,curator,format,true)?;
+  return multipass_export::archive(vec![
+   ("Buffer_A.glsl",format!("precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n{scene}")),
+   ("Image.glsl",format!("precision highp float;\nprecision highp int;\nprecision highp sampler2D;\n{image}")),
+   ("README.txt","Paste Buffer_A.glsl into Buffer A and Image.glsl into Image. Buffer A needs no channels and must match Image resolution. Set Image iChannel0 to Buffer A, full floating-point RGBA. Use nearest sampling; alpha stores positive ray distance, not opacity. Leave Common empty.\n".to_owned()),
+  ]);
+ }
  if is_shadertoy_bundle(graph, format) {
   let image = fragment_source_impl(graph, curator, Some(format), true, false)?;
   if let Some(node) = feedback_export::nodes(graph).next() {
@@ -164,6 +178,22 @@ fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, forma
  fragment_source_impl(&emitter, "", Some(format), false, false).map(Some)
 }
 
+const AESTHETIC_SHADOW: &str = "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d";
+const AESTHETIC_RELIEF: &str = "screenshaver.materials.procedural_surface_relief_normal_3d";
+const AESTHETIC_SPECTRAL: &str = "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d";
+const AESTHETIC_THICKNESS: &str = "screenshaver.optics.sdf_optical_thickness_sampler_3d";
+fn aesthetic_callable_spec(module:&str)->Option<(&'static str,&'static str)> {
+ match module {
+  AESTHETIC_SHADOW=>Some(("maker_ash_","MAKER_ASH_FIELD")),
+  AESTHETIC_RELIEF=>Some(("maker_arel_","MAKER_AREL_FIELD")),
+  AESTHETIC_SPECTRAL=>Some(("maker_asp_","MAKER_ASP_FIELD")),
+  AESTHETIC_THICKNESS=>Some(("maker_ath_","MAKER_ATH_FIELD")),
+  MULTI_SURFACE_ID=>Some(("maker_msi_","MAKER_MSI_FIELD")),
+  _=>None,
+ }
+}
+const LOCAL_VOLUME_ID: &str = "screenshaver.volumetrics.volumetric_local_light_integrator_3d";
+const CHROMATIC_VOLUME_ID: &str = "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d";
 const ADAPTIVE_VOXEL_ID: &str = "screenshaver.geometry.adaptive_sdf_voxelization_field_3d";
 const FIBER_OPTIC_ID: &str = "screenshaver.fields.fiber_optic_splay_2d";
 const FIBER_TIP_PORT: usize = 3;
@@ -173,6 +203,10 @@ fn deferred_input(module: &str, port: usize) -> bool {
   || (module == feedback_export::VORTEX_ID && port == 1)
   || (module == FIBER_OPTIC_ID && port == FIBER_TIP_PORT)
   || (module == ADAPTIVE_VOXEL_ID && port == 0)
+  || (module == CHROMATIC_VOLUME_ID && port < 3)
+  || (module == LOCAL_VOLUME_ID && port < 2)
+  || (aesthetic_callable_spec(module).is_some() && (port==0 || (module==AESTHETIC_SPECTRAL && port==1)))
+  || (module==MULTI_SURFACE_ID && port<5)
   || (feedback_export::uses_emitter(module) && port == 0)
   || (module == DEFORMED_GRID && port == 0)
   || (module == text_block::ID && port > 0)
@@ -192,7 +226,7 @@ pub(crate) fn sandbox_export_notice(graph: &Graph) -> Option<String> {
   .filter(|node| reachable.contains(&node.id))
   .filter(|node| {
    let id = node.module_id.as_str();
-   id == POLYTOPE_120_CELL_ID || feedback_export::is_feedback_module(id) || is_live_flock(id)
+   id == POLYTOPE_120_CELL_ID || feedback_export::is_feedback_module(id) || is_live_flock(id) || id == DEFOCUS_ID
   })
   .map(|node| node.definition().name.as_str())
   .collect();
@@ -204,7 +238,81 @@ pub(crate) fn sandbox_export_notice(graph: &Graph) -> Option<String> {
  ))
 }
 
+fn defocus_nodes(graph:&Graph)->impl Iterator<Item=&crate::maker_graph::Node> {
+ let reachable=graph.nodes.iter().any(|n|n.module_id==DEFOCUS_ID).then(||graph.output_reachable_ids());
+ graph.nodes.iter().filter(move |n|n.module_id==DEFOCUS_ID && reachable.as_ref().is_some_and(|ids|ids.contains(&n.id)))
+}
+
+/// The color/depth stage is intentionally limited to one terminal-adjacent
+/// post-process. Never silently mix its private texture with a feedback graph.
+pub(crate) fn validate_defocus_graph(graph:&Graph)->Result<(),String>{
+ let mut nodes=defocus_nodes(graph);
+ let Some(node)=nodes.next() else{return Ok(())};
+ let direct=graph.nodes.iter().find(|n|n.definition().terminal)
+  .and_then(|out|graph.input_connection(out.id,0))
+  .is_some_and(|c|c.from==node.id && c.from_port==0);
+ if !direct || nodes.next().is_some() {
+  return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.layout"));
+ }
+ if feedback_export::nodes(graph).next().is_some() || multipass_export::flocks(graph).next().is_some(){
+  return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.feedback_conflict"));
+ }
+ Ok(())
+}
+
+fn defocus_sources(graph:&Graph,curator:&str,format:ExportFormat,watermark:bool)->Result<(String,String),String>{
+ graph.validate_renderable()?;
+ validate_defocus_graph(graph)?;
+ if !matches!(format,ExportFormat::Native|ExportFormat::Shadertoy){
+  return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.export_format"));
+ }
+ let node=defocus_nodes(graph).next().ok_or_else(||runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.layout"))?;
+ let scene=fragment_source_stage(graph,curator,Some(format),false,false,Some(node.id))?;
+ // Use the original attribution and project reconstruction header on Image.
+ // Do not carry the scene compiler's helpers or parameter uniforms into Image.
+ let delimiter=if format==ExportFormat::Native{"\nout vec4 fragColor;\n"}else{"\n#define u_resolution (iResolution.xy)\n"};
+ let header=scene.split_once(delimiter).ok_or_else(||runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.header"))?.0;
+ let mut image=format!("{header}\n");
+ if format==ExportFormat::Native{
+  image.push_str("out vec4 fragColor;\nuniform vec3 iResolution;\nuniform float iTime;\nuniform sampler2D iChannel0;\n");
+ }
+ image.push_str("#define u_resolution (iResolution.xy)\n#define u_time (iTime)\nconst vec2 u_viewport_origin=vec2(0.0);\n");
+ for p in &node.definition().parameters{
+  let literal=export_float(node.parameters.get(&p.id))?;
+  image.push_str(&format!("const float u_n{}_{} = {literal};\n",node.id,p.id));
+ }
+ image.push_str(include_str!("../assets/maker/runtime/depth_aware_defocus/resolve.glsl"));
+ let coord=if format==ExportFormat::Shadertoy{
+  image.push_str("\nvoid mainImage(out vec4 fragColor, in vec2 fragCoord){\n");
+  "fragCoord"
+ }else{
+  image.push_str("\nvoid main(){\n");"gl_FragCoord.xy"
+ };
+ image.push_str(&format!("  vec2 maker_uv=({coord}-u_viewport_origin-0.5*u_resolution)/max(u_resolution.y,1.0);\n"));
+ let id=node.id;
+ image.push_str(&format!("  fragColor=vec4(clamp(maker_dof_resolve(iChannel0,{coord}/max(u_resolution,vec2(1.0)),u_n{id}_focus,u_n{id}_aperture,u_n{id}_radius,u_n{id}_blades,u_n{id}_rotation,u_n{id}_aspect,u_n{id}_samples,u_n{id}_chromatic,u_n{id}_tolerance),0.0,1.0),1.0);\n"));
+ if watermark {image.push_str(crate::maker_watermark::composite(format));}
+ image.push_str("}\n");
+ Ok((scene,image))
+}
+
 fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool)->Result<String,String>{
+ if defocus_nodes(graph).next().is_some(){
+  if stamp {return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.layout"));}
+  let target=format.unwrap_or(ExportFormat::Native);
+  let (scene,mut image)=defocus_sources(graph,curator,target,watermark)?;
+  if target==ExportFormat::Native{
+   let manifest=serde_json::json!({"buffers":[{"source":scene,"channels":[null,null,null,null]}],
+     "image":[{"buffer":0,"previous":false},null,null,null]}).to_string();
+   if manifest.len()>512*1024{return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.header"));}
+   image.push_str("// Screenshaver-Multipass-v1: ");image.push_str(&manifest);image.push('\n');
+  }
+  return Ok(image);
+ }
+ fragment_source_stage(graph,curator,format,watermark,stamp,None)
+}
+
+fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>)->Result<String,String>{
  let production=format.is_some();
  graph.validate_renderable()?;
  let reachable=graph.output_reachable_ids();
@@ -433,6 +541,9 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     continue;
    }
    if m.id == ADAPTIVE_VOXEL_ID { continue; } // emitted per node after source prototypes
+   if m.id == CHROMATIC_VOLUME_ID { continue; } // emitted per node after source prototypes
+   if m.id == LOCAL_VOLUME_ID { continue; } // emitted per node after source prototypes
+   if aesthetic_callable_spec(&m.id).is_some() { continue; } // emitted per node after source prototypes
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
     src.push_str(&m.helpers);
     src.push('\n');
@@ -476,6 +587,36 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       if let Some(connection) = graph.input_connection(n.id, port) {
        callable.require(connection.from, connection.from_port, ty)?;
       }
+     }
+    }
+    AESTHETIC_SHADOW | AESTHETIC_RELIEF | AESTHETIC_SPECTRAL | AESTHETIC_THICKNESS | MULTI_SURFACE_ID => {
+     let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
+       &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
+       &[("module",&n.definition().name)]))?;
+     callable.require(c.from,c.from_port,"float")?;
+     if n.module_id==AESTHETIC_SPECTRAL {
+      if let Some(c)=graph.input_connection(n.id,1){callable.require(c.from,c.from_port,"vec3")?;}
+     }
+     if n.module_id==MULTI_SURFACE_ID {
+      for (port,ty) in [(1,"vec3"),(2,"float"),(3,"float"),(4,"vec3")] {
+       if let Some(c)=graph.input_connection(n.id,port){callable.require(c.from,c.from_port,ty)?;}
+      }
+     }
+    }
+    LOCAL_VOLUME_ID => {
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+        &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
+        &[("module", &n.definition().name)]))?;
+     callable.require(c.from,c.from_port,"float")?;
+     if let Some(c)=graph.input_connection(n.id,1) { callable.require(c.from,c.from_port,"float")?; }
+    }
+    CHROMATIC_VOLUME_ID => {
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+        &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
+        &[("module", &n.definition().name)]))?;
+     callable.require(c.from,c.from_port,"float")?;
+     for port in 1..=2 {
+      if let Some(c)=graph.input_connection(n.id,port) { callable.require(c.from,c.from_port,"vec3")?; }
      }
     }
     ADAPTIVE_VOXEL_ID => {
@@ -582,6 +723,70 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     src.push_str(&n.definition().helpers
       .replace("MAKER_VOXEL_SOURCE", &sample)
       .replace("maker_avox_", &format!("maker_avox_{}_",n.id)));
+    src.push('\n');
+   }
+   // Each chromatic integrator has independent callable fields. The helpers
+   // follow all prototypes, so a density adapter can itself sample an SDF.
+   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == CHROMATIC_VOLUME_ID) {
+    let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+      &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
+      &[("module", &n.definition().name)]))?;
+    let density=callable.reference(c.from,c.from_port,"p","float")?;
+    let emission=if let Some(c)=graph.input_connection(n.id,1) {
+      callable.reference(c.from,c.from_port,"p","vec3")?
+    }else{"vec3(1.0)".to_owned()};
+    let absorption=if let Some(c)=graph.input_connection(n.id,2) {
+      callable.reference(c.from,c.from_port,"p","vec3")?
+    }else{"vec3(1.0)".to_owned()};
+    src.push_str(&n.definition().helpers
+      .replace("MAKER_CVI_DENSITY",&density)
+      .replace("MAKER_CVI_EMISSION",&emission)
+      .replace("MAKER_CVI_ABSORPTION",&absorption)
+      .replace("maker_cvi_",&format!("maker_cvi_{}_",n.id)));
+    src.push('\n');
+   }
+   // Local lights re-evaluate both density and optional occluder at shadow positions.
+   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == LOCAL_VOLUME_ID) {
+    let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+      &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
+      &[("module", &n.definition().name)]))?;
+    let density=callable.reference(c.from,c.from_port,"p","float")?;
+    let occluder=if let Some(c)=graph.input_connection(n.id,1) {
+      callable.reference(c.from,c.from_port,"p","float")?
+    }else{"1e6".to_owned()};
+    let has_occluder=if graph.input_connection(n.id,1).is_some(){"true"}else{"false"};
+    src.push_str(&n.definition().helpers
+      .replace("MAKER_LVI_DENSITY",&density)
+      .replace("MAKER_LVI_OCCLUDER",&occluder)
+      .replace("MAKER_LVI_HAS_OCCLUDER",has_occluder)
+      .replace("maker_lvi_",&format!("maker_lvi_{}_",n.id)));
+    src.push('\n');
+   }
+   // Sample true connected fields at each independent spatial query.
+   // Prototypes precede all specialized helpers; definitions follow them.
+   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
+    let Some((prefix,token))=aesthetic_callable_spec(&n.module_id) else {continue};
+    let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
+      &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
+      &[("module",&n.definition().name)]))?;
+    let field=callable.reference(c.from,c.from_port,"p","float")?;
+    let mut helper=n.definition().helpers.replace(token,&field);
+    if n.module_id==AESTHETIC_SPECTRAL {
+     let background=if let Some(c)=graph.input_connection(n.id,1) {
+      callable.reference(c.from,c.from_port,"p","vec3")?
+     }else{"maker_asp_default_env(p)".to_owned()};
+     helper=helper.replace("MAKER_ASP_BACKGROUND",&background);
+    }
+    if n.module_id==MULTI_SURFACE_ID{
+     for (port,ty,token,fallback) in [
+      (1,"vec3","MAKER_MSI_COLOR","base"),(2,"float","MAKER_MSI_OPACITY","1.0"),
+      (3,"float","MAKER_MSI_TRANSMISSION","1.0"),(4,"vec3","MAKER_MSI_TINT","vec3(1.0)")
+     ]{
+      let sample=if let Some(c)=graph.input_connection(n.id,port){callable.reference(c.from,c.from_port,"p",ty)?}else{fallback.to_owned()};
+      helper=helper.replace(token,&sample);
+     }
+    }
+    src.push_str(&helper.replace(prefix,&format!("{prefix}{}_",n.id)));
     src.push('\n');
    }
    for definition in &callable.definitions { src.push_str(definition); }
@@ -1141,7 +1346,13 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
   src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_feedback_update(gl_FragCoord.xy); return; }\n");
  }
  if stamp { src.push_str("  maker_uv *= 1.5 * u_resolution.y / max(min(u_resolution.x, u_resolution.y), 1.0);\n"); }
- if graph.input_connection(out.id,0).is_some(){
+ if let Some(id)=capture_depth{
+  let color=graph.input_connection(id,0).ok_or_else(||runtime_text_or_factory_english("maker.compiler.validation.missing_default"))?;
+  let depth=graph.input_connection(id,1).ok_or_else(||runtime_text_or_factory_english("maker.compiler.validation.missing_default"))?;
+  emit(graph,color.from,&reachable,&mut emitted,&mut src)?;
+  emit(graph,depth.from,&reachable,&mut emitted,&mut src)?;
+  src.push_str(&format!("  float maker_scene_depth=v{}_p{};\n  if(isnan(maker_scene_depth)||isinf(maker_scene_depth)) maker_scene_depth=1e6;\n  fragColor=vec4(clamp(v{}_p{},0.0,1.0),clamp(maker_scene_depth,0.0001,1e6));\n",depth.from,depth.from_port,color.from,color.from_port));
+ }else if graph.input_connection(out.id,0).is_some(){
   let c=graph.input_connection(out.id,0).unwrap();emit(graph,c.from,&reachable,&mut emitted,&mut src)?;
   src.push_str(&format!("  fragColor=vec4(clamp(v{}_p{},0.0,1.0),1.0);\n",c.from,c.from_port));
  }else{src.push_str("  fragColor=vec4(0.015,0.02,0.04,1.0);\n")}
@@ -1311,6 +1522,9 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
  if m.id == ADAPTIVE_VOXEL_ID { vars.insert("voxel_prefix".into(), format!("maker_avox_{id}_")); }
+ if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
+ if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
+ if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -1366,6 +1580,60 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  };
  if let Some((function,ty))=helper {
   let temporary=format!("maker_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
+   src.push_str(&format!("  {ty} {temporary}={call};\n"));
+  }
+ }
+ if m.id == CHROMATIC_VOLUME_ID {
+  let function=format!("maker_cvi_{id}_integrate");
+  let temporary=format!("maker_volume_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary) {
+   src.push_str(&format!("  maker_cvi_{id}_Result {temporary}={call};\n"));
+  }
+ }
+ if m.id == LOCAL_VOLUME_ID {
+  let function=format!("maker_lvi_{id}_integrate");
+  let temporary=format!("maker_local_volume_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary) {
+   src.push_str(&format!("  maker_lvi_{id}_Result {temporary}={call};\n"));
+  }
+ }
+ if m.id == "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" {
+  let temporary=format!("maker_atmosphere_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,"maker_atmos_eval",&temporary) {
+   src.push_str(&format!("  MakerAtmosphere {temporary}={call};\n"));
+  }
+ }
+ if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {
+  let function=format!("{prefix}{id}_eval");
+  let temporary=format!("maker_aesthetic_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary){
+   let ty=format!("{prefix}{id}_Result");
+   src.push_str(&format!("  {ty} {temporary}={call};\n"));
+  }
+ }
+ let aesthetic_pure=match m.id.as_str() {
+  "screenshaver.fields.competitive_cellular_automaton_field_2d"=>Some(("maker_ca_view","MakerCompetitive")),
+  "screenshaver.fields.phase_separation_coarsening_field_2d"=>Some(("maker_ps_view","MakerPhaseCoarsening")),
+  "screenshaver.coordinates.iterative_inversion_orbit_statistics_3d"=>Some(("maker_invstats_eval","MakerInversionStatsResult")),
+  "screenshaver.environment.lunar_impact_crater_field_3d"=>Some(("maker_lunar_eval","MakerLunarCrater")),
+  "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d"=>Some(("maker_yarn_eval","MakerYarn")),
+  "screenshaver.materials.surface_weathering_patina_field_3d"=>Some(("maker_patina_eval","MakerPatina")),
+  "screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d"=>Some(("maker_lghost_eval","MakerLensGhost")),
+  "screenshaver.optics.ice_crystal_halo_parhelia_field_3d"=>Some(("maker_ice_eval","MakerIceHalo")),
+  "screenshaver.environment.shoreline_foam_wave_break_field_2d"=>Some(("maker_shore_eval","MakerShore")),
+  "screenshaver.volumetrics.planetary_ring_system_density_field_3d"=>Some(("maker_pring_eval","MakerPlanetRings")),
+  "screenshaver.environment.solar_photosphere_granulation_field_3d"=>Some(("maker_solar_eval","MakerSolar")),
+  "screenshaver.materials.multilayer_interference_material_response"=>Some(("maker_mfilm_eval","MakerMultiFilm")),
+  "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d"=>Some(("maker_cond_eval","MakerCondensation")),
+  "screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d"=>Some(("maker_marks_eval","MakerToneMarks")),
+  "screenshaver.artistic_rendition.watercolor_wash_pigment_granulation_2d"=>Some(("maker_wc_eval","MakerWatercolor")),
+  "screenshaver.geometry.faceted_crystal_cluster_field_3d"=>Some(("maker_crystal_eval","MakerCrystal")),
+  "screenshaver.environment.procedural_planetary_surface_biome_field_3d"=>Some(("maker_planet_eval","MakerPlanetBiome")),
+  _=>None,
+ };
+ if let Some((function,ty))=aesthetic_pure {
+  let temporary=format!("maker_aesthetic_shared_{id}");
   if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
    src.push_str(&format!("  {ty} {temporary}={call};\n"));
   }
@@ -1486,6 +1754,9 @@ impl<'a> CallableGenerator<'a> {
  fn require(&mut self,id:NodeId,port:usize,expected:&str)->Result<(),String>{
   let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
   let m=n.definition();
+  if matches!(m.id.as_str(),DEFOCUS_ID|MULTI_SURFACE_ID){
+   return Err(runtime_text_or_factory_english("maker.optics.simulation_batch2.not_callable"));
+  }
   if m.id == DEFORMED_GRID {
    return Err(runtime_text_or_factory_english("maker.geometry.deformed_grid_surface_3d.not_callable"));
   }
@@ -1539,6 +1810,13 @@ impl<'a> CallableGenerator<'a> {
      // second ray-march sample. Rebinding it to maker_position collapses the SDF.
      // Keep the authored default; wired centers still follow the normal callable path.
      disconnected_input(&m.id,input,id)
+    }else if self.graph.input_connection(id,index).is_none() && matches!((m.id.as_str(),input.id.as_str()),
+       ("screenshaver.volumetrics.volumetric_flame_temperature_field_3d" | "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d","origin") |
+       ("screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" | "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" | "screenshaver.volumetrics.filamentary_nebula_density_field_3d","center") |
+       (LOCAL_VOLUME_ID | AESTHETIC_SHADOW,"light_position")) {
+     // Library inference marks origin/center as position3d, but these are fixed
+     // world-space anchors, not another copy of the callable sampling position.
+     disconnected_input(&m.id,input,id)
     }else if input.semantic_role=="position3d" && input.ty=="vec3" && self.graph.input_connection(id,index).is_none(){position.to_owned()}
     else if (input.semantic_role=="position2d"||input.semantic_role=="uv") && input.ty=="vec2" && self.graph.input_connection(id,index).is_none(){format!("({position}).xy")}
     else if input.id=="position" && input.ty=="vec3" && self.graph.input_connection(id,index).is_none(){position.to_owned()}
@@ -1557,6 +1835,9 @@ impl<'a> CallableGenerator<'a> {
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
  if m.id == ADAPTIVE_VOXEL_ID { vars.insert("voxel_prefix".into(), format!("maker_avox_{id}_")); }
+ if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
+ if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
+ if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}
    substitute(&m.glsl_outputs[port],&vars)
   })();
   self.active.remove(&(id,port));
