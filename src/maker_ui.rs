@@ -405,6 +405,79 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
     Some((local.max(96), if adaptive { samples.max(1) } else { 1 }))
 }
 
+// Each chromatic view step samples up to three independent spatial fields.
+// Charge consumed outputs separately even when GLSL can reuse an identical call.
+fn chromatic_volume_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64)> {
+    if node.module_id != "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" { return None; }
+    let n = node.parameters.get("samples").and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite()).unwrap_or(64.0).round().clamp(1.0,64.0) as u64;
+    let mut ports = std::collections::HashSet::new();
+    let outputs = graph.connections.iter().filter(|c| c.from == node.id && ports.insert(c.from_port)).count().max(1) as u64;
+    let calls = n.saturating_mul(outputs);
+    Some((128 * calls, calls))
+}
+
+// Distinct repeated field edges must be charged separately, not as one lookup.
+fn local_light_volume_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64,u64)> {
+    if node.module_id != "screenshaver.volumetrics.volumetric_local_light_integrator_3d" { return None; }
+    let count = |key: &str, fallback: f64, min: f64, max: f64| node.parameters.get(key)
+        .and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(fallback).round().clamp(min,max) as u64;
+    let mut ports=std::collections::HashSet::new();
+    let outputs=graph.connections.iter().filter(|c|c.from==node.id && ports.insert(c.from_port)).count().max(1) as u64;
+    let views=count("samples",32.0,1.0,32.0)*outputs;
+    let shadow=count("shadow_samples",6.0,0.0,6.0);
+    let geom=if graph.input_connection(node.id,1).is_some(){count("geometry_steps",12.0,0.0,12.0)}else{0};
+    Some((views*192+views*shadow*48+views*geom*48,views*(1+shadow),views*geom))
+}
+
+fn atmosphere_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64)> {
+    if node.module_id != "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" { return None; }
+    let count = |key: &str, max: f64| node.parameters.get(key)
+        .and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(max).round().clamp(1.0,max) as u64;
+    let mut ports=std::collections::HashSet::new();
+    let outputs=graph.connections.iter().filter(|c|c.from==node.id && ports.insert(c.from_port)).count().max(1) as u64;
+    let views=count("samples",24.0);let sun=count("sun_samples",8.0);
+    Some((outputs*(128*views+96*(views+1)*sun+64),1))
+}
+
+// For repeated field sampling, distinguish field calls from ordinary value inputs.
+fn multi_surface_work_profile(node: &crate::maker_graph::Node)->Option<(u64,u64,u64)>{
+    if node.module_id!=crate::maker_compiler::MULTI_SURFACE_ID{return None;}
+    let count=|key:&str,default:f64,min:f64,max:f64|node.parameters.get(key)
+        .and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default).round().clamp(min,max) as u64;
+    let steps=count("steps",96.0,16.0,160.0);
+    let surfaces=count("surfaces",6.0,1.0,8.0);
+    // One SDF per march iteration, at most six refinement and six normal samples per hit.
+    Some((128+steps*24+surfaces*160,steps+surfaces*12,surfaces))
+}
+
+fn aesthetic_sampling_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64,u64)> {
+    let count = |key: &str, fallback:f64, min:f64, max:f64| node.parameters.get(key)
+        .and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(fallback).round().clamp(min,max) as u64;
+    let mut ports=std::collections::HashSet::new();
+    let outputs=graph.connections.iter().filter(|c|c.from==node.id && ports.insert(c.from_port)).count().max(1) as u64;
+    let (work,field,background)=match node.module_id.as_str() {
+        "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => {
+            let rays=if node.parameters.get("radius").and_then(|v|v.as_f64()).is_some_and(|v|v<1e-6){1}else{count("samples",5.0,1.0,5.0)};
+            let calls=rays*count("steps",32.0,4.0,32.0);
+            (128+calls*32,calls,0)
+        },
+        "screenshaver.materials.procedural_surface_relief_normal_3d" => (256,5,0),
+        "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => {
+            let steps=count("steps",40.0,8.0,40.0);
+            let segments=1+count("bounces",2.0,0.0,2.0);
+            let calls=(1+3*segments)*(steps+6);
+            (1024+calls*56,calls,4)
+        },
+        "screenshaver.optics.sdf_optical_thickness_sampler_3d" => {
+            let calls=count("steps",48.0,4.0,48.0);
+            (128+32*calls,calls,0)
+        },
+        _=>return None,
+    };
+    Some((work*outputs,field*outputs,background*outputs))
+}
+
 // CPU-only estimate of expanded evaluation work. Saturating arithmetic prevents
 // large fan-out graphs from overflowing the score. This is a qualification
 // heuristic, not a claim about actual GPU instructions or compilation time.
@@ -426,6 +499,39 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
         // AO and curvature estimates. Optical marchers also resample background.
         // Conservative weighted factors approximate optimizer expansion pressure.
         let value=match kind {
+            crate::maker_compiler::MULTI_SURFACE_ID => {
+                let (work,field,materials)=multi_surface_work_profile(node).unwrap_or((5248,256,8));
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(field))
+                    .saturating_add(inputs.iter().skip(1).take(4).copied().fold(0u64,u64::saturating_add).saturating_mul(materials))
+                    .saturating_add(inputs.iter().skip(5).copied().fold(0u64,u64::saturating_add))
+            },
+            crate::maker_compiler::DEFOCUS_ID => node_safety_profile(node).map_or(2200,|(work,_)|work).saturating_add(total),
+
+            "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" |
+            "screenshaver.materials.procedural_surface_relief_normal_3d" |
+            "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" |
+            "screenshaver.optics.sdf_optical_thickness_sampler_3d" => {
+                let (work,field,background)=aesthetic_sampling_profile(graph,node).unwrap_or((32768,460,4));
+                let rest=if kind=="screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" {2}else{1};
+                let bg=if rest==2 {inputs.get(1).copied().unwrap_or(0).saturating_mul(background)}else{0};
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(field))
+                    .saturating_add(bg).saturating_add(inputs.iter().skip(rest).copied().fold(0u64,u64::saturating_add))
+            },
+            "screenshaver.volumetrics.volumetric_local_light_integrator_3d" => {
+                let (work,density,geometry)=local_light_volume_work_profile(graph,node).unwrap_or((33792,224,384));
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(density))
+                    .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(geometry))
+                    .saturating_add(inputs.iter().skip(2).copied().fold(0u64,u64::saturating_add))
+            },
+            "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => {
+                let (work,_)=atmosphere_work_profile(graph,node).unwrap_or((22336,1));
+                work.saturating_add(inputs.iter().copied().fold(0u64,u64::saturating_add))
+            },
+            "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" => {
+                let (work, calls) = chromatic_volume_work_profile(graph, node).unwrap_or((8192,64));
+                work.saturating_add(inputs.iter().take(3).copied().fold(0u64,u64::saturating_add).saturating_mul(calls))
+                    .saturating_add(inputs.iter().skip(3).copied().fold(0u64,u64::saturating_add))
+            },
             "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" |
             "screenshaver.geometry.adaptive_sdf_voxelization_field_3d" => {
                 let (work, calls) = voxel_work_profile(graph, node).unwrap_or((400000, 4681));
@@ -482,6 +588,9 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
             .saturating_add(definition.glsl_outputs.iter().map(|s|s.len() as u64).sum::<u64>())
             .saturating_add(definition.helpers.len() as u64);
         score=score.saturating_add(match node.module_id.as_str() {
+            crate::maker_compiler::DEFOCUS_ID=>5_000,
+            "screenshaver.fields.competitive_cellular_automaton_field_2d"=>4_500,
+            "screenshaver.fields.phase_separation_coarsening_field_2d"=>3_500,
             "screenshaver.fields.sdf_raymarch"=>8_000,
             "screenshaver.lighting.refractive_surface"=>5_000,
             "screenshaver.lighting.layered_refractive_boundary_traversal"=>8_000,
@@ -830,6 +939,38 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.particles.live_fish_school_field_2d" => (64, 1),
         "screenshaver.geometry.differential_growth_curve_field_2d" => (4096, 1),
         "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" => (350000, 1),
+        "screenshaver.volumetrics.sdf_to_volumetric_density_field_3d" => (160, 1),
+        "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" => (8192, 64),
+        "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" => (1024, 1),
+        "screenshaver.volumetrics.filamentary_nebula_density_field_3d" => (1280, 1),
+        "screenshaver.volumetrics.volumetric_flame_temperature_field_3d" => (1024, 1),
+        "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d" => (1024, 1),
+        "screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" => (1280, 1),
+        "screenshaver.volumetrics.volumetric_local_light_integrator_3d" => (23040, 384),
+        "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => (24000, 1),
+        "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => (5120, 160),
+        "screenshaver.materials.procedural_surface_relief_normal_3d" => (256, 5),
+        "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => (32768, 460),
+        "screenshaver.optics.sdf_optical_thickness_sampler_3d" => (1536, 48),
+        "screenshaver.materials.multilayer_interference_material_response" => (4096, 1),
+        "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d" => (1536, 1),
+        "screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d" => (384, 1),
+        "screenshaver.artistic_rendition.watercolor_wash_pigment_granulation_2d" => (384, 1),
+        "screenshaver.geometry.faceted_crystal_cluster_field_3d" => (2304, 1),
+        "screenshaver.environment.procedural_planetary_surface_biome_field_3d" => (3072, 1),
+        "screenshaver.environment.lunar_impact_crater_field_3d" => (8192, 1),
+        "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d" => (768, 1),
+        "screenshaver.materials.surface_weathering_patina_field_3d" => (1536, 1),
+        "screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d" => (2048, 1),
+        "screenshaver.optics.ice_crystal_halo_parhelia_field_3d" => (512, 1),
+        "screenshaver.environment.shoreline_foam_wave_break_field_2d" => (768, 1),
+        "screenshaver.volumetrics.planetary_ring_system_density_field_3d" => (512, 1),
+        "screenshaver.environment.solar_photosphere_granulation_field_3d" => (3072, 1),
+        crate::maker_compiler::DEFOCUS_ID => (2200, 1),
+        crate::maker_compiler::MULTI_SURFACE_ID => (5248, 256),
+        "screenshaver.fields.competitive_cellular_automaton_field_2d" => (1024, 1),
+        "screenshaver.fields.phase_separation_coarsening_field_2d" => (1536, 1),
+        "screenshaver.coordinates.iterative_inversion_orbit_statistics_3d" => (7168, 1),
         "screenshaver.geometry.adaptive_sdf_voxelization_field_3d" => (400000, 1),
         "screenshaver.geometry.differential_growth_curve_field_3d" => (12288, 1),
         "screenshaver.particles.interactive_vortex_particles_2d" => (512, 1),
@@ -1218,7 +1359,22 @@ fn fold_iteration_work(value:Option<f64>)->u64 {
 }
 fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
-    let local=if n.module_id=="screenshaver.coordinates.iterative_coordinate_fold_2d" {
+    let local=if n.module_id==crate::maker_compiler::DEFOCUS_ID {
+        let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(24.0).round().clamp(8.0,48.0) as u64;
+        128+samples*42
+    } else if n.module_id=="screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(8.0).round().clamp(1.0,8.0) as u64;
+        128+count*240
+    } else if n.module_id=="screenshaver.environment.solar_photosphere_granulation_field_3d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(6.0).round().clamp(0.0,6.0) as u64;
+        2048+count*160
+    } else if n.module_id=="screenshaver.geometry.faceted_crystal_cluster_field_3d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(12.0).round().clamp(1.0,12.0) as u64;
+        96+count*176
+    } else if n.module_id=="screenshaver.materials.multilayer_interference_material_response" {
+        let pairs=n.parameters.get("pairs").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(6.0).round().clamp(1.0,6.0) as u64;
+        256+pairs*640
+    } else if n.module_id=="screenshaver.coordinates.iterative_coordinate_fold_2d" {
         fold_iteration_work(n.parameters.get("iterations").and_then(|v|v.as_f64()))
     } else if n.module_id == "screenshaver.particles.bezier_curve_particle_system_3d" {
         let count = n.parameters.get("count").and_then(|value| value.as_f64()).unwrap_or(24.0);
@@ -1309,7 +1465,7 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=voxel_work_profile(graph,n).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||voxel_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -1326,7 +1482,27 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
             // per invocation. Its seed remains sampled inside the 16-step loop.
             // Other consumers retain their existing conservative multipliers.
             let edge_multiplier = match graph.node(id).map(|node| node.module_id.as_str()) {
+                Some(crate::maker_compiler::MULTI_SURFACE_ID) => {
+                    let (_,field,materials)=graph.node(id).and_then(multi_surface_work_profile).unwrap_or((5248,256,8));
+                    match c.to_port {0=>field,1..=4=>materials,_=>1}
+                },
                 Some("screenshaver.geometry.adaptive_sdf_voxelization_field_3d") if c.to_port != 0 => 1,
+                Some("screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" |
+                     "screenshaver.materials.procedural_surface_relief_normal_3d" |
+                     "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" |
+                     "screenshaver.optics.sdf_optical_thickness_sampler_3d") => {
+                    let (_,field,background)=graph.node(id).and_then(|n|aesthetic_sampling_profile(graph,n)).unwrap_or((32768,460,4));
+                    match c.to_port {
+                        0=>field,
+                        1 if graph.node(id).is_some_and(|n|n.module_id=="screenshaver.optics.spectral_dispersion_dielectric_tracer_3d")=>background,
+                        _=>1,
+                    }
+                },
+                Some("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d") if c.to_port >= 3 => 1,
+                Some("screenshaver.volumetrics.volumetric_local_light_integrator_3d") => {
+                    let (_,density,geometry)=graph.node(id).and_then(|n|local_light_volume_work_profile(graph,n)).unwrap_or((33792,224,384));
+                    match c.to_port {0=>density,1=>geometry,_=>1}
+                },
                 Some(INTERNAL_REFLECTION) if c.to_port == 1 => 7,
                 Some(FRACTURED_DIELECTRIC) if c.to_port == 1 => 16,
                 Some(LIT_VOLUMETRIC_FOG) => match c.to_port { 0 => 168, 1 => 288, _ => 1 },
@@ -1395,6 +1571,7 @@ pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
 
 fn graph_preflight(graph:&Graph)->Result<(),String> {
     graph.validate_renderable()?;
+    crate::maker_compiler::validate_defocus_graph(graph)?;
     let reachable = graph.output_reachable_ids();
     if graph.nodes.iter().any(|node| reachable.contains(&node.id) && node.module_id == LIT_VOLUMETRIC_FOG) {
         return Err(runtime_text_or_factory_english("maker.volumetrics.lit_fog.discovery_deferred"));
@@ -3802,7 +3979,7 @@ impl MakerUi {
                 let library=maker_library::get();
                 let mut grouped:BTreeMap<String,Vec<&Module>>=BTreeMap::new();
                 for module in library.modules.values(){
-                    if *library_feedback_only && !crate::maker_compiler::is_feedback_module(&module.id) {continue}
+                    if *library_feedback_only && !crate::maker_compiler::is_multipass_module(&module.id) {continue}
                     if searching && !module.name.to_lowercase().contains(&search_term) {continue}
                     if module.terminal {continue}
                     let category=library.categories.get(&module.id).map(String::as_str).unwrap_or("Other");
@@ -6559,7 +6736,7 @@ fn node_tooltip_details(module: &Module) -> String {
     };
     let display = maker_category_name(category);
     let mut details =format!("\n{}", maker_text("maker.detail.category", "Category: {0}").replace("{0}", &display));
-    if crate::maker_compiler::is_feedback_module(&module.id) {
+    if crate::maker_compiler::is_multipass_module(&module.id) {
         details.push('\n');
         details.push_str(&multi_pass_module_label());
     }
@@ -6632,6 +6809,38 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.flow_advected_ink_2d" => "maker.fields.flow_advected_ink_2d",
             "screenshaver.geometry.differential_growth_curve_field_2d" => "maker.geometry.differential_growth_curve_field_2d",
             "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" => "maker.geometry.hierarchical_voxel_subdivision_field_3d",
+            "screenshaver.volumetrics.sdf_to_volumetric_density_field_3d" => "maker.volumetrics.sdf_to_volumetric_density_field_3d",
+            "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" => "maker.volumetrics.chromatic_emission_absorption_volume_integrator_3d",
+            "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" => "maker.volumetrics.procedural_cloud_bank_density_field_3d",
+            "screenshaver.volumetrics.filamentary_nebula_density_field_3d" => "maker.volumetrics.filamentary_nebula_density_field_3d",
+            "screenshaver.volumetrics.volumetric_flame_temperature_field_3d" => "maker.volumetrics.volumetric_flame_temperature_field_3d",
+            "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d" => "maker.volumetrics.buoyant_smoke_plume_density_field_3d",
+            "screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" => "maker.volumetrics.spiral_galaxy_gas_dust_field_3d",
+            "screenshaver.volumetrics.volumetric_local_light_integrator_3d" => "maker.volumetrics.volumetric_local_light_integrator_3d",
+            "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => "maker.volumetrics.spherical_planetary_atmosphere_renderer_3d",
+            "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => "maker.lighting.generalized_sdf_soft_shadow_integrator_3d",
+            "screenshaver.materials.procedural_surface_relief_normal_3d" => "maker.materials.procedural_surface_relief_normal_3d",
+            "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => "maker.optics.spectral_dispersion_dielectric_tracer_3d",
+            "screenshaver.optics.sdf_optical_thickness_sampler_3d" => "maker.optics.sdf_optical_thickness_sampler_3d",
+            "screenshaver.materials.multilayer_interference_material_response" => "maker.materials.multilayer_interference_material_response",
+            "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d" => "maker.procedural_textures.condensation_rivulet_lens_field_2d",
+            "screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d" => "maker.artistic_rendition.tonal_crosshatching_stippling_2d",
+            "screenshaver.artistic_rendition.watercolor_wash_pigment_granulation_2d" => "maker.artistic_rendition.watercolor_wash_pigment_granulation_2d",
+            "screenshaver.geometry.faceted_crystal_cluster_field_3d" => "maker.geometry.faceted_crystal_cluster_field_3d",
+            "screenshaver.environment.procedural_planetary_surface_biome_field_3d" => "maker.environment.procedural_planetary_surface_biome_field_3d",
+            "screenshaver.environment.lunar_impact_crater_field_3d" => "maker.environment.lunar_impact_crater_field_3d",
+            "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d" => "maker.procedural_textures.woven_yarn_fiber_relief_field_2d",
+            "screenshaver.materials.surface_weathering_patina_field_3d" => "maker.materials.surface_weathering_patina_field_3d",
+            "screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d" => "maker.optics.optical_lens_ghost_anamorphic_flare_2d",
+            "screenshaver.optics.ice_crystal_halo_parhelia_field_3d" => "maker.optics.ice_crystal_halo_parhelia_field_3d",
+            "screenshaver.environment.shoreline_foam_wave_break_field_2d" => "maker.environment.shoreline_foam_wave_break_field_2d",
+            "screenshaver.volumetrics.planetary_ring_system_density_field_3d" => "maker.volumetrics.planetary_ring_system_density_field_3d",
+            "screenshaver.environment.solar_photosphere_granulation_field_3d" => "maker.environment.solar_photosphere_granulation_field_3d",
+            "screenshaver.optics.depth_aware_aperture_defocus" => "maker.optics.depth_aware_aperture_defocus",
+            "screenshaver.optics.multi_surface_material_integrator_3d" => "maker.optics.multi_surface_material_integrator_3d",
+            "screenshaver.fields.competitive_cellular_automaton_field_2d" => "maker.fields.competitive_cellular_automaton_field_2d",
+            "screenshaver.fields.phase_separation_coarsening_field_2d" => "maker.fields.phase_separation_coarsening_field_2d",
+            "screenshaver.coordinates.iterative_inversion_orbit_statistics_3d" => "maker.coordinates.iterative_inversion_orbit_statistics_3d",
             "screenshaver.geometry.adaptive_sdf_voxelization_field_3d" => "maker.geometry.adaptive_sdf_voxelization_field_3d",
             "screenshaver.geometry.differential_growth_curve_field_3d" => "maker.geometry.differential_growth_curve_field_3d",
             "screenshaver.fields.reaction_diffusion_field_2d" => "maker.fields.reaction_diffusion_field_2d",
@@ -6714,7 +6923,7 @@ fn multi_pass_module_label() -> String {
 }
 
 fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
-    if crate::maker_compiler::is_feedback_module(&module.id) {
+    if crate::maker_compiler::is_multipass_module(&module.id) {
         ui.strong(multi_pass_module_label());
     }
     ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
@@ -6951,6 +7160,208 @@ mod callable_quality_regression {
     }
 
     #[test]
+    fn aesthetic_sampling_modules_use_real_callable_sources() {
+        let _=crate::maker_library::initialize();
+        for (module,port,prefix) in [
+            ("screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d",2,"maker_ash_"),
+            ("screenshaver.materials.procedural_surface_relief_normal_3d",0,"maker_arel_"),
+            ("screenshaver.optics.spectral_dispersion_dielectric_tracer_3d",0,"maker_asp_"),
+            ("screenshaver.optics.sdf_optical_thickness_sampler_3d",3,"maker_ath_"),
+        ] {
+            let mut graph=Graph::blank();
+            let output=graph.nodes[0].id;
+            let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+            let sampler=graph.add(module,[0.0;2]).unwrap();
+            graph.connect(sphere,0,sampler,0).unwrap();
+            graph.connect(sampler,port,output,0).unwrap();
+            let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+            assert!(shader.contains(&format!("maker_callable_{sphere}_0(p)")));
+            assert!(shader.contains(&format!("{prefix}{sampler}_eval(")));
+            assert!(!shader.contains(&format!("float v{sphere}_p0=")));
+            let (_,calls,_)=aesthetic_sampling_profile(&graph,graph.node(sampler).unwrap()).unwrap();
+            let (_,detail)=safety_work(&graph).unwrap();
+            assert!(detail.iter().any(|(id,count,_)|*id==sphere && *count>=calls));
+            if module=="screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" {
+                let bg=graph.add("screenshaver.color.angular_wave_background",[0.0;2]).unwrap();
+                graph.connect(bg,0,sampler,1).unwrap();
+                let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+                assert!(shader.contains(&format!("maker_callable_{bg}_0(p)")));
+            }
+        }
+    }
+
+    #[test]
+    fn aesthetic_batch2_modules_register_and_generate_color() {
+        let _=crate::maker_library::initialize();
+        for (module,port,helper) in [
+            ("screenshaver.environment.lunar_impact_crater_field_3d",1,"maker_lunar_eval"),
+            ("screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",0,"maker_yarn_eval"),
+            ("screenshaver.materials.surface_weathering_patina_field_3d",0,"maker_patina_eval"),
+            ("screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d",0,"maker_lghost_eval"),
+            ("screenshaver.optics.ice_crystal_halo_parhelia_field_3d",0,"maker_ice_eval"),
+            ("screenshaver.environment.shoreline_foam_wave_break_field_2d",0,"maker_shore_eval"),
+            ("screenshaver.environment.solar_photosphere_granulation_field_3d",0,"maker_solar_eval"),
+        ] {
+            let mut graph=Graph::blank();
+            let output=graph.nodes[0].id;
+            let node=graph.add(module,[0.0;2]).unwrap();
+            graph.connect(node,port,output,0).unwrap();
+            assert!(crate::maker_compiler::fragment_source(&graph).unwrap().contains(helper));
+            assert!(safety_work(&graph).is_ok());
+        }
+    }
+
+    #[test]
+    fn aesthetic_batch2_lunar_distance_is_spatial_and_center_is_fixed() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let moon=graph.add("screenshaver.environment.lunar_impact_crater_field_3d",[0.0;2]).unwrap();
+        let march=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+        graph.connect(moon,0,march,0).unwrap();
+        graph.connect(march,0,output,0).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{moon}_0(sample_position)")));
+        assert!(shader.contains("maker_lunar_eval(maker_position,vec3(0.0),u_time,"));
+        assert!(!shader.contains("maker_lunar_eval(maker_position,maker_position,"));
+    }
+
+    #[test]
+    fn aesthetic_batch2_solar_surface_uses_hit_position_and_incoming_ray() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        let march=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+        let solar=graph.add("screenshaver.environment.solar_photosphere_granulation_field_3d",[0.0;2]).unwrap();
+        let mask=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(sphere,0,march,0).unwrap();
+        graph.connect(march,5,solar,0).unwrap();
+        graph.connect(march,6,solar,2).unwrap();
+        graph.connect(march,7,mask,2).unwrap();
+        graph.connect(solar,0,mask,1).unwrap();
+        graph.connect(mask,0,output,0).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains("maker_solar_eval("));
+        assert!(shader.contains(&format!("maker_solar_eval(v{march}_p5,vec3(0.0),v{march}_p6,")));
+        assert!(safety_work(&graph).is_ok());
+    }
+
+    #[test]
+    fn aesthetic_batch2_ring_integrator_uses_spatial_callbacks() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let ring=graph.add("screenshaver.volumetrics.planetary_ring_system_density_field_3d",[0.0;2]).unwrap();
+        let volume=graph.add("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d",[0.0;2]).unwrap();
+        for (from,to) in [(0,0),(3,1),(4,2)] {
+            graph.connect(ring,from,volume,to).unwrap();
+        }
+        graph.connect(volume,0,output,0).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        for port in [0,3,4] {
+            assert!(shader.contains(&format!("maker_callable_{ring}_{port}(p)")));
+        }
+        assert!(safety_work(&graph).is_ok());
+    }
+
+    #[test]
+    fn aesthetic_plain_modules_register_and_generate_color() {
+        let _=crate::maker_library::initialize();
+        for (module,port,helper) in [
+            ("screenshaver.materials.multilayer_interference_material_response",0,"maker_mfilm_eval"),
+            ("screenshaver.procedural_textures.condensation_rivulet_lens_field_2d",5,"maker_cond_eval"),
+            ("screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d",0,"maker_marks_eval"),
+            ("screenshaver.artistic_rendition.watercolor_wash_pigment_granulation_2d",0,"maker_wc_eval"),
+            ("screenshaver.geometry.faceted_crystal_cluster_field_3d",1,"maker_crystal_eval"),
+            ("screenshaver.environment.procedural_planetary_surface_biome_field_3d",1,"maker_planet_eval"),
+        ] {
+            let mut graph=Graph::blank();
+            let output=graph.nodes[0].id;
+            let node=graph.add(module,[0.0;2]).unwrap();
+            graph.connect(node,port,output,0).unwrap();
+            assert!(crate::maker_compiler::fragment_source(&graph).unwrap().contains(helper));
+            assert!(safety_work(&graph).is_ok());
+        }
+    }
+
+    #[test]
+    fn volumetric_local_light_uses_callable_density_and_occluder() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let smoke=graph.add("screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d",[0.0;2]).unwrap();
+        let light=graph.add("screenshaver.volumetrics.volumetric_local_light_integrator_3d",[0.0;2]).unwrap();
+        graph.connect(smoke,0,light,0).unwrap();
+        graph.connect(light,0,output,0).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{smoke}_0(p)")));
+        assert!(!shader.contains(&format!("float v{smoke}_p0=")));
+        assert!(shader.contains("maker_smoke_eval(maker_position,vec3(0.0,-1.0,0.0),"));
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        graph.connect(sphere,0,light,1).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{sphere}_0(p)")));
+        for (id,call) in [
+            ("screenshaver.volumetrics.volumetric_flame_temperature_field_3d","maker_flame_eval(maker_position,vec3(0.0,-0.94,0.0),"),
+            ("screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d","maker_galaxy_eval(maker_position,vec3(0.0),"),
+            ("screenshaver.volumetrics.procedural_cloud_bank_density_field_3d","maker_cloud_eval(maker_position,vec3(0.0),"),
+            ("screenshaver.volumetrics.filamentary_nebula_density_field_3d","maker_neb_eval(maker_position,vec3(0.0),"),
+        ] {
+            let field=graph.add(id,[0.0;2]).unwrap();
+            graph.connect(field,0,light,0).unwrap();
+            assert!(crate::maker_compiler::fragment_source(&graph).unwrap().contains(call));
+        }
+        graph.connect(smoke,0,light,0).unwrap();
+        let (_,density,geometry)=local_light_volume_work_profile(&graph,graph.node(light).unwrap()).unwrap();
+        let (_,details)=safety_work(&graph).unwrap();
+        assert!(details.iter().any(|(id,count,_)|*id==smoke && *count>=density));
+        assert!(details.iter().any(|(id,count,_)|*id==sphere && *count>=geometry));
+    }
+
+    #[test]
+    fn planetary_atmosphere_has_direct_color_and_bounded_work() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let atmosphere=graph.add("screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d",[0.0;2]).unwrap();
+        graph.connect(atmosphere,0,output,0).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains("maker_atmos_eval("));
+        assert!(atmosphere_work_profile(&graph,graph.node(atmosphere).unwrap()).unwrap().0>0);
+        assert!(safety_work(&graph).is_ok());
+    }
+
+    #[test]
+    fn chromatic_volume_samples_geometry_and_color_fields_at_ray_positions() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let sphere = graph.add("screenshaver.geometry.sdf_sphere", [0.0;2]).unwrap();
+        let adapter = graph.add("screenshaver.volumetrics.sdf_to_volumetric_density_field_3d", [0.0;2]).unwrap();
+        let volume = graph.add("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d", [0.0;2]).unwrap();
+        graph.connect(sphere,0,adapter,0).unwrap();
+        graph.connect(adapter,0,volume,0).unwrap();
+        graph.connect(volume,0,output,0).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{adapter}_0(p)")));
+        assert!(shader.contains(&format!("maker_callable_{sphere}_0(maker_position)")));
+        assert!(shader.contains(&format!("maker_cvi_{volume}_emissionAt(vec3 p){{return vec3(1.0);}}")));
+        assert!(!shader.contains(&format!("float v{adapter}_p0=")));
+        let nebula=graph.add("screenshaver.volumetrics.filamentary_nebula_density_field_3d",[0.0;2]).unwrap();
+        graph.connect(nebula,0,volume,0).unwrap();
+        graph.connect(nebula,3,volume,1).unwrap();
+        graph.connect(nebula,4,volume,2).unwrap();
+        let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+        for port in [0,3,4] {
+            assert!(shader.contains(&format!("maker_callable_{nebula}_{port}(p)")));
+        }
+        let (_,calls)=chromatic_volume_work_profile(&graph,graph.node(volume).unwrap()).unwrap();
+        let (_,details)=safety_work(&graph).unwrap();
+        assert!(details.iter().any(|(id,count,_)|*id==nebula && *count>=3*calls));
+    }
+
+    #[test]
     fn voxel_fields_use_real_callable_source_and_budget_repeated_samples() {
         let _ = crate::maker_library::initialize();
         let mut graph = Graph::blank();
@@ -6974,6 +7385,119 @@ mod callable_quality_regression {
         assert!(shader.contains(&format!("maker_callable_{adaptive}_0(sample_position)")));
         assert!(shader.contains(&format!("maker_avox_{adaptive}_distance")));
         assert!(candidate_admission(&graph).is_err());
+    }
+
+    #[test]
+    fn simulation_batch2_multi_surface_samples_material_fields() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let output=graph.nodes[0].id;
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        let color=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(sphere,0,color,0).unwrap();
+        let integrator=graph.add(crate::maker_compiler::MULTI_SURFACE_ID,[0.0;2]).unwrap();
+        graph.connect(sphere,0,integrator,0).unwrap();
+        graph.connect(color,0,integrator,1).unwrap();
+        graph.connect(integrator,0,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{sphere}_0(p)")));
+        assert!(source.contains(&format!("maker_callable_{color}_0(p)")));
+        assert!(source.contains(&format!("maker_msi_{integrator}_eval(")));
+        assert!(!source.contains("MAKER_MSI_"));
+        assert!(!source.contains(&format!("float v{sphere}_p0=")));
+        let (_,field,materials)=multi_surface_work_profile(graph.node(integrator).unwrap()).unwrap();
+        let (_,detail)=safety_work(&graph).unwrap();
+        assert!(detail.iter().any(|(id,count,_)|*id==sphere && *count>=field));
+        assert!(detail.iter().any(|(id,count,_)|*id==color && *count>=materials));
+        for format in crate::maker_compiler::ExportFormat::ALL {
+            assert!(crate::maker_compiler::fragment_source_for_export(&graph,"",format).is_ok());
+        }
+    }
+
+    #[test]
+    fn simulation_batch2_defocus_captures_color_and_depth_then_resolves() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let output=graph.nodes[0].id;
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        let integrator=graph.add(crate::maker_compiler::MULTI_SURFACE_ID,[0.0;2]).unwrap();
+        graph.connect(sphere,0,integrator,0).unwrap();
+        let defocus=graph.add(crate::maker_compiler::DEFOCUS_ID,[0.0;2]).unwrap();
+        graph.connect(integrator,0,defocus,0).unwrap();
+        graph.connect(integrator,1,defocus,1).unwrap();
+        graph.connect(defocus,0,output,0).unwrap();
+        assert!(crate::maker_compiler::is_multipass_module(crate::maker_compiler::DEFOCUS_ID));
+        assert!(!crate::maker_compiler::is_feedback_module(crate::maker_compiler::DEFOCUS_ID));
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        let (image,manifest)=source.split_once("// Screenshaver-Multipass-v1: ").unwrap();
+        let m:serde_json::Value=serde_json::from_str(manifest).unwrap();
+        assert_eq!(m["buffers"].as_array().unwrap().len(),1);
+        assert!(m["buffers"][0].get("size").is_none());
+        assert_eq!(m["buffers"][0]["channels"],serde_json::json!([null,null,null,null]));
+        assert_eq!(m["image"][0],serde_json::json!({"buffer":0,"previous":false}));
+        let scene=m["buffers"][0]["source"].as_str().unwrap();
+        assert!(scene.contains(&format!("float maker_scene_depth=v{integrator}_p1;")));
+        assert!(scene.contains(&format!("fragColor=vec4(clamp(v{integrator}_p0")));
+        assert!(image.contains("maker_dof_resolve(iChannel0"));
+        assert!(!image.contains("maker_msi_"));
+        let bytes=crate::maker_compiler::export_file(&graph,"",crate::maker_compiler::ExportFormat::Shadertoy).unwrap();
+        let mut zip=zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert!(zip.by_name("Buffer_A.glsl").is_ok());
+        assert!(zip.by_name("Image.glsl").is_ok());
+        assert!(crate::maker_compiler::fragment_source_for_export(&graph,"",crate::maker_compiler::ExportFormat::Isf).is_err());
+        assert!(crate::maker_compiler::fragment_source_for_export(&graph,"",crate::maker_compiler::ExportFormat::Sandbox).is_err());
+        let feedback=graph.add("screenshaver.fields.competitive_cellular_automaton_field_2d",[0.0;2]).unwrap();
+        graph.connect(feedback,0,defocus,0).unwrap();
+        assert!(crate::maker_compiler::validate_defocus_graph(&graph).is_err());
+        assert!(crate::maker_compiler::fragment_source(&graph).is_err());
+    }
+
+    #[test]
+    fn simulation_batch1_feedback_registers_and_exports() {
+        let _=crate::maker_library::initialize();
+        for (module,constant) in [
+            ("screenshaver.fields.competitive_cellular_automaton_field_2d","CA_GRID"),
+            ("screenshaver.fields.phase_separation_coarsening_field_2d","PS_GRID"),
+        ] {
+            assert!(crate::maker_compiler::is_feedback_module(module));
+            let mut graph=Graph::blank();
+            let output=graph.nodes[0].id;
+            let sim=graph.add(module,[0.0;2]).unwrap();
+            graph.connect(sim,0,output,0).unwrap();
+            candidate_admission(&graph).unwrap();
+            let shader=crate::maker_compiler::fragment_source(&graph).unwrap();
+            let (_,manifest)=shader.split_once("// Screenshaver-Multipass-v1: ").unwrap();
+            let m:serde_json::Value=serde_json::from_str(manifest).unwrap();
+            assert_eq!(m["buffers"].as_array().unwrap().len(),1);
+            assert_eq!(m["buffers"][0]["size"],serde_json::json!([128,128]));
+            assert_eq!(m["buffers"][0]["channels"][0]["previous"],true);
+            assert_eq!(m["image"][0]["buffer"],0);
+            assert!(m["buffers"][0]["source"].as_str().unwrap().contains(constant));
+            let bytes=crate::maker_compiler::export_file(&graph,"",crate::maker_compiler::ExportFormat::Shadertoy).unwrap();
+            let mut zip=zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            assert!(zip.by_name("Buffer_A.glsl").is_ok());
+            assert!(zip.by_name("Image.glsl").is_ok());
+            assert!(crate::maker_compiler::fragment_source_for_export(&graph,"",crate::maker_compiler::ExportFormat::Isf).is_err());
+            assert!(crate::maker_compiler::fragment_source_for_export(&graph,"",crate::maker_compiler::ExportFormat::Sandbox).is_err());
+        }
+    }
+
+    #[test]
+    fn simulation_batch1_preserves_original_inversion_port_and_companion() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let old=graph.add("screenshaver.coordinates.iterative_inversion_fold_3d",[0.0;2]).unwrap();
+        let new=graph.add("screenshaver.coordinates.iterative_inversion_orbit_statistics_3d",[0.0;2]).unwrap();
+        assert_eq!(graph.node(old).unwrap().output_port(3).unwrap().ty,"field3d");
+        assert_eq!(graph.node(new).unwrap().output_port(7).unwrap().ty,"field3d");
+        for p in 0..3 {
+            assert_eq!(graph.node(old).unwrap().output_port(p).unwrap().id,graph.node(new).unwrap().output_port(p).unwrap().id);
+        }
+        // Orbit radii are scalar; use a palette to produce the terminal vec3 color.
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(new,3,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        assert!(crate::maker_compiler::fragment_source(&graph).unwrap().contains("maker_invstats_eval"));
+        assert!(safety_work(&graph).is_ok());
     }
 
     #[test]

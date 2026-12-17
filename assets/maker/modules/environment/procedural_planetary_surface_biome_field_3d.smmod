@@ -1,0 +1,255 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.environment.procedural_planetary_surface_biome_field_3d",
+  "name": "Procedural Planetary Surface and Biome Field 3D",
+  "category": "Environment",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3D8F6C",
+  "terminal": false,
+  "description": "Generates seamless spherical continents, oceans, mountain relief, temperature and moisture-based biomes and polar ice.",
+  "uses": "For a textured sphere connect its ray-march Hit Position to Position, then use Color. For displaced terrain use Field 3D to ray march, with a second matching instance for surface color.",
+  "notes": "Noise is evaluated in normalized 3D sphere coordinates without a longitude seam. Distance is a reduced radial residual, not an exact or guaranteed conservative SDF; use modest Terrain Relief and Step Multiplier. Atmosphere can be composited using matched camera rays. Artistic geographic field, not a climate model.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "planet_center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "height",
+      "name": "Terrain Height",
+      "type": "float"
+    },
+    {
+      "id": "land",
+      "name": "Land Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "ocean",
+      "name": "Ocean Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "ice",
+      "name": "Ice Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "temperature",
+      "name": "Temperature",
+      "type": "float"
+    },
+    {
+      "id": "moisture",
+      "name": "Moisture",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Planet Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "scale",
+      "name": "Continent Scale",
+      "type": "float",
+      "default": 2.5,
+      "min": 0.5,
+      "max": 8
+    },
+    {
+      "id": "sea",
+      "name": "Sea Level",
+      "type": "float",
+      "default": 0.48,
+      "min": 0.2,
+      "max": 0.8
+    },
+    {
+      "id": "relief",
+      "name": "Terrain Relief",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.12
+    },
+    {
+      "id": "mountain",
+      "name": "Mountain Strength",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "temperature",
+      "name": "Temperature Offset",
+      "type": "float",
+      "default": 0,
+      "min": -0.6,
+      "max": 0.6
+    },
+    {
+      "id": "ice",
+      "name": "Ice Extent",
+      "type": "float",
+      "default": 0.24,
+      "min": 0.05,
+      "max": 0.65
+    },
+    {
+      "id": "moisture",
+      "name": "Moisture Offset",
+      "type": "float",
+      "default": 0,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 86,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "ocean",
+      "name": "Ocean Color",
+      "type": "color3",
+      "default": [
+        0.025,
+        0.13,
+        0.29
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "coast",
+      "name": "Shallow Water Color",
+      "type": "color3",
+      "default": [
+        0.06,
+        0.39,
+        0.48
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "vegetation",
+      "name": "Vegetation Color",
+      "type": "color3",
+      "default": [
+        0.11,
+        0.32,
+        0.12
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "desert",
+      "name": "Desert Color",
+      "type": "color3",
+      "default": [
+        0.64,
+        0.44,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rock",
+      "name": "Mountain Color",
+      "type": "color3",
+      "default": [
+        0.35,
+        0.31,
+        0.28
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "snow",
+      "name": "Ice Color",
+      "type": "color3",
+      "default": [
+        0.91,
+        0.96,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerPlanetBiome{float distance;vec3 color;float height;float land;float ocean;float ice;float temperature;float moisture;};\nfloat maker_planet_hash(vec3 p,float seed){\n p=mod(p,289.0);float n=mod(dot(p,vec3(11,47,131))+mod(seed,289.0)*17.0,289.0);\n return fract(mod(n*(19.0*n+7.0),289.0)/289.0);\n}\nfloat maker_planet_noise(vec3 p,float seed){\n vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n float a=mix(maker_planet_hash(i,seed),maker_planet_hash(i+vec3(1,0,0),seed),f.x);\n float b=mix(maker_planet_hash(i+vec3(0,1,0),seed),maker_planet_hash(i+vec3(1,1,0),seed),f.x);\n float c=mix(maker_planet_hash(i+vec3(0,0,1),seed),maker_planet_hash(i+vec3(1,0,1),seed),f.x);\n float d=mix(maker_planet_hash(i+vec3(0,1,1),seed),maker_planet_hash(i+vec3(1,1,1),seed),f.x);\n return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);\n}\nfloat maker_planet_fbm(vec3 p,float seed){\n return .57*maker_planet_noise(p,seed)+.27*maker_planet_noise(p*2.03+vec3(5,11,7),seed+31.0)+.12*maker_planet_noise(p*4.13+vec3(7,3,17),seed+61.0)+.04*maker_planet_noise(p*8.19+vec3(3,5,13),seed+91.0);\n}\nMakerPlanetBiome maker_planet_eval(vec3 position,vec3 center,float time,float radius,float scale,float sea,float relief,float mountain,float tempOffset,float iceExtent,float moistOffset,float seed,float rotation,float speed,vec3 ocean,vec3 coast,vec3 vegetation,vec3 desert,vec3 rock,vec3 snow){\n vec3 p=position-center;float r=length(p);vec3 q=r>1e-7?p/r:vec3(0,1,0);\n float a=radians(rotation+speed*time);q.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.xz;\n float continental=maker_planet_fbm(q*scale,seed);\n float land=smoothstep(sea-.017,sea+.022,continental);\n float inland=max(continental-sea,0.0)/max(1.0-sea,.01);\n float ridge=1.0-abs(2.0*maker_planet_fbm(q*scale*3.1+vec3(8,17,2),seed+115.0)-1.0);\n float mt=pow(clamp(ridge,0.0,1.0),3.0)*smoothstep(.02,.45,inland);\n float height=clamp(inland*.68+mountain*mt*.52,0.0,1.0)*land;\n float temperature=clamp(1.0-pow(abs(q.y),1.35)-.49*height+tempOffset,0.0,1.0);\n float moisture=clamp(maker_planet_fbm(q*scale*1.7+vec3(13,6,2),seed+201.0)+moistOffset-.22*height,0.0,1.0);\n float ice=1.0-smoothstep(iceExtent-.05,iceExtent+.07,temperature);\n float deep=smoothstep(0.0,.18,max(sea-continental,0.0));\n vec3 water=mix(coast,ocean,deep);\n vec3 dirt=mix(desert,vegetation,smoothstep(.32,.63,moisture));\n dirt=mix(dirt,rock,smoothstep(.24,.67,height));\n dirt*=.84+.28*maker_planet_noise(q*scale*18.0,seed+233.0);\n vec3 result=mix(mix(water,dirt,land),snow,ice);\n // Radial distance residual, reduced for approximate conservative marching.\n float distance=(r-radius*(1.0+relief*height))*.45;\n return MakerPlanetBiome(distance,result,height*relief*radius,land,1.0-land,ice,temperature,moisture);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).distance",
+    "color": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).color",
+    "height": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).height",
+    "land": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).land",
+    "ocean": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).ocean",
+    "ice": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).ice",
+    "temperature": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).temperature",
+    "moisture": "maker_planet_eval({position},{planet_center},{time},{radius},{scale},{sea},{relief},{mountain},{temperature},{ice},{moisture},{seed},{rotation},{speed},{ocean},{coast},{vegetation},{desert},{rock},{snow}).moisture"
+  }
+}

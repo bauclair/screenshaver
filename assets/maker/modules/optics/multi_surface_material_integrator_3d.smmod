@@ -1,0 +1,223 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "id": "screenshaver.optics.multi_surface_material_integrator_3d",
+  "name": "Multi-Surface Material Integrator 3D",
+  "category": "Optics",
+  "header_color": "#775BA7",
+  "terminal": false,
+  "description": "Integrates independently colored, partially transmitting surfaces along a ray through a connected signed-distance field.",
+  "uses": "Connect a scalar signed-distance output to Distance Field. Connect Color to Output Color. Optionally wire material color, opacity, transmission and tint fields; their values are sampled at every surface hit.",
+  "notes": "Straight-through front-to-back surface compositing with bounded signed-distance marching, sign-crossing refinement, two-sided shading and RGB transmission. Not a refraction tracer. First Hit Distance returns Maximum Distance on a miss; Hit Mask distinguishes misses. Material inputs must be position-sampleable. Up to eight hits; very thin or grazing surfaces may be missed.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Distance Field",
+      "type": "float",
+      "default": "",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "material_color",
+      "name": "Material Color",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "material_opacity",
+      "name": "Opacity Field",
+      "type": "float",
+      "default": "1.0"
+    },
+    {
+      "id": "material_transmission",
+      "name": "Transmission Field",
+      "type": "float",
+      "default": "1.0"
+    },
+    {
+      "id": "material_tint",
+      "name": "Transmission Tint Field",
+      "type": "vec3",
+      "default": "vec3(1.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-3.8)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(maker_uv,1.4))",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "background",
+      "name": "Background",
+      "type": "vec3",
+      "default": "vec3(0.018,0.023,0.045)",
+      "semantic_role": "color"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "first_distance",
+      "name": "First Hit Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "first_position",
+      "name": "First Hit Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "first_normal",
+      "name": "First Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "hit_count",
+      "name": "Surface Hit Count",
+      "type": "float"
+    },
+    {
+      "id": "transmittance",
+      "name": "RGB Transmittance",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "hit",
+      "name": "Hit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "base",
+      "name": "Default Surface Color",
+      "type": "color3",
+      "default": [
+        0.2,
+        0.66,
+        0.95
+      ]
+    },
+    {
+      "id": "tint",
+      "name": "Transmission Tint",
+      "type": "color3",
+      "default": [
+        0.84,
+        0.94,
+        1
+      ]
+    },
+    {
+      "id": "opacity_scale",
+      "name": "Surface Opacity",
+      "type": "float",
+      "default": 0.26,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "transmission_scale",
+      "name": "Surface Transmission",
+      "type": "float",
+      "default": 0.95,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "fresnel",
+      "name": "Fresnel Rim Strength",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "specular",
+      "name": "Specular Strength",
+      "type": "float",
+      "default": 0.32,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "max_distance",
+      "name": "Maximum Distance",
+      "type": "float",
+      "default": 12,
+      "min": 0.1,
+      "max": 60
+    },
+    {
+      "id": "epsilon",
+      "name": "Surface Epsilon",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.025
+    },
+    {
+      "id": "step_scale",
+      "name": "Step Scale",
+      "type": "float",
+      "default": 0.75,
+      "min": 0.15,
+      "max": 0.95
+    },
+    {
+      "id": "steps",
+      "name": "March Steps",
+      "type": "float",
+      "default": 96,
+      "min": 16,
+      "max": 160
+    },
+    {
+      "id": "surfaces",
+      "name": "Maximum Surfaces",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "helpers": "// Sample connected fields at each independently located intersection.\nstruct maker_msi_Result {\n    vec3 color;float first_distance;vec3 first_position;vec3 first_normal;\n    float hit_count;vec3 transmittance;float hit;\n};\nfloat maker_msi_sdf(vec3 p){return MAKER_MSI_FIELD;}\nvec3 maker_msi_color(vec3 p,vec3 base){return MAKER_MSI_COLOR;}\nfloat maker_msi_opacity(vec3 p){return MAKER_MSI_OPACITY;}\nfloat maker_msi_transmission(vec3 p){return MAKER_MSI_TRANSMISSION;}\nvec3 maker_msi_tint(vec3 p){return MAKER_MSI_TINT;}\nvec3 maker_msi_normal(vec3 p,float e,vec3 fallback){\n    vec3 x=vec3(e,0,0),y=vec3(0,e,0),z=vec3(0,0,e);\n    vec3 g=vec3(maker_msi_sdf(p+x)-maker_msi_sdf(p-x),\n                maker_msi_sdf(p+y)-maker_msi_sdf(p-y),\n                maker_msi_sdf(p+z)-maker_msi_sdf(p-z));\n    float len=length(g);return len>1e-8&&len<1e15?g/len:fallback;\n}\nmaker_msi_Result maker_msi_eval(vec3 origin,vec3 ray,vec3 background,vec3 base,vec3 tint,\n    float opacity,float transmission,float fresnel,float specular,float maxDistance,float epsilon,\n    float stepScale,float maxSteps,float maxSurfaces,float exposure) {\n    float len=length(ray);vec3 d=len>1e-8&&len<1e16?ray/len:vec3(0,0,1);\n    float eps=clamp(epsilon,0.0001,0.025),extent=clamp(maxDistance,0.1,60.0);\n    int steps=int(clamp(floor(maxSteps+0.5),16.0,160.0));\n    int surfaces=int(clamp(floor(maxSurfaces+0.5),1.0,8.0));\n    vec3 sum=vec3(0),throughput=vec3(1),firstP=origin+d*extent,firstN=vec3(0);\n    float firstT=extent,t=0.0,prevT=0.0,prevD=0.0;\n    bool armed=true,previous=false;int count=0;\n    vec3 light=normalize(vec3(-0.55,0.8,-0.65));\n    for(int i=0;i<160;++i){\n        if(i>=steps||count>=surfaces||t>extent||max(max(throughput.r,throughput.g),throughput.b)<0.001)break;\n        vec3 p=origin+d*t;float value=maker_msi_sdf(p);\n        if(!(abs(value)<1e18))break;\n        // Rearm only after leaving the hit band, preventing repeated\n        // accumulation of the same surface on near-tangent rays.\n        if(!armed){\n            if(abs(value)>2.5*eps){armed=true;previous=false;}\n            else{t+=3.0*eps;continue;}\n        }\n        bool crossed=previous&&((value<0.0)!=(prevD<0.0));\n        if(abs(value)<=eps||crossed){\n            if(crossed){\n                float lo=prevT,hi=t,signLo=prevD;\n                for(int j=0;j<6;++j){\n                    float mid=0.5*(lo+hi),v=maker_msi_sdf(origin+d*mid);\n                    if(!(abs(v)<1e18))break;\n                    if((v<0.0)==(signLo<0.0))lo=mid;else hi=mid;\n                }\n                t=0.5*(lo+hi);p=origin+d*t;\n            }\n            vec3 rawN=maker_msi_normal(p,eps,-d),n=dot(rawN,d)>0.0?-rawN:rawN;\n            if(count==0){firstT=t;firstP=p;firstN=rawN;}\n            vec3 albedo=clamp(maker_msi_color(p,base),vec3(0),vec3(8));\n            float a=clamp(opacity*maker_msi_opacity(p),0.0,1.0);\n            float rim=pow(1.0-clamp(dot(n,-d),0.0,1.0),5.0)*clamp(fresnel,0.0,1.0);\n            a=clamp(a+(1.0-a)*rim,0.0,1.0);\n            float lambert=max(dot(n,light),0.0);\n            float shine=pow(max(dot(reflect(-light,n),-d),0.0),28.0)*clamp(specular,0.0,1.0);\n            vec3 surface=albedo*(0.3+0.7*lambert)+vec3(shine);\n            sum+=throughput*a*surface;\n            vec3 transmissionFilter=clamp(tint*maker_msi_tint(p),vec3(0),vec3(1));\n            float tr=clamp(transmission*maker_msi_transmission(p),0.0,1.0);\n            throughput*=transmissionFilter*(1.0-a)*tr;\n            ++count;armed=false;previous=false;t+=3.0*eps;\n        }else{\n            prevT=t;prevD=value;previous=true;\n            t+=max(abs(value)*clamp(stepScale,0.15,0.95),0.5*eps);\n        }\n    }\n    vec3 color=max((sum+throughput*max(background,vec3(0)))*clamp(exposure,0.0,4.0),vec3(0));\n    return maker_msi_Result(color,firstT,firstP,firstN,float(count),throughput,count>0?1.0:0.0);\n}\n",
+  "glsl_outputs": {
+    "color": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).color",
+    "first_distance": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).first_distance",
+    "first_position": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).first_position",
+    "first_normal": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).first_normal",
+    "hit_count": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).hit_count",
+    "transmittance": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).transmittance",
+    "hit": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{background},{base},{tint},{opacity_scale},{transmission_scale},{fresnel},{specular},{max_distance},{epsilon},{step_scale},{steps},{surfaces},{exposure}).hit"
+  }
+}

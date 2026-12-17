@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.competitive_cellular_automaton_field_2d",
+  "name": "Competitive Cellular Automaton Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Evolves discrete competing populations through configurable birth, survival, replacement, mutation and immigration rules.",
+  "uses": "Connect Color to Output Color, or connect normalized UV coordinates to sample the population on another surface. Use masks and species index for composition.",
+  "notes": "One stateful feedback module per graph. Age is normalized over 64 unchanged generations; density is the occupied fraction of eight neighbors. Boundary Mask detects local rival species. Closed edges count outside cells as empty; reflective edges mirror the edge cell. Generation Speed zero freezes the seeded state. Parameter changes reseed. Native GLSL and Shadertoy ZIP; discrete state is sampled without interpolation.",
+  "inputs": [
+    {
+      "id": "uv",
+      "name": "UV",
+      "type": "vec2",
+      "semantic_role": "uv",
+      "default": "maker_uv*vec2(u_resolution.y/max(u_resolution.x,1.0),1.0)+0.5"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "species",
+      "name": "Species Index",
+      "type": "float"
+    },
+    {
+      "id": "population",
+      "name": "Population Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "density",
+      "name": "Population Density",
+      "type": "float"
+    },
+    {
+      "id": "boundary",
+      "name": "Territory Boundary Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "age",
+      "name": "Cell Age",
+      "type": "float"
+    },
+    {
+      "id": "competition",
+      "name": "Competition Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "species",
+      "name": "Species Count",
+      "type": "float",
+      "default": 3,
+      "min": 2,
+      "max": 4
+    },
+    {
+      "id": "density",
+      "name": "Initial Population Density",
+      "type": "float",
+      "default": 0.34,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "birth",
+      "name": "Birth Threshold",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "survive_min",
+      "name": "Minimum Survival Threshold",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "survive_max",
+      "name": "Maximum Survival Threshold",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "competition",
+      "name": "Competition Strength",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mutation",
+      "name": "Mutation Probability",
+      "type": "float",
+      "default": 0.002,
+      "min": 0,
+      "max": 0.08
+    },
+    {
+      "id": "immigration",
+      "name": "Immigration Probability",
+      "type": "float",
+      "default": 0.00035,
+      "min": 0,
+      "max": 0.01
+    },
+    {
+      "id": "speed",
+      "name": "Generation Speed",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "grid",
+      "name": "Simulation Resolution",
+      "type": "float",
+      "default": 128,
+      "min": 32,
+      "max": 256
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 71,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Wrapped",
+        "Closed",
+        "Reflective"
+      ]
+    },
+    {
+      "id": "initial",
+      "name": "Initialization Pattern",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Random",
+        "Divided Territories",
+        "Radial Territories",
+        "Clustered"
+      ]
+    },
+    {
+      "id": "gap",
+      "name": "Cell Gap",
+      "type": "float",
+      "default": 0.04,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "species_a",
+      "name": "Species A Color",
+      "type": "color3",
+      "default": [
+        0.055,
+        0.8,
+        0.64
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "species_b",
+      "name": "Species B Color",
+      "type": "color3",
+      "default": [
+        0.96,
+        0.38,
+        0.09
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "species_c",
+      "name": "Species C Color",
+      "type": "color3",
+      "default": [
+        0.47,
+        0.27,
+        0.99
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "species_d",
+      "name": "Species D Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.82,
+        0.18
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.012,
+        0.018,
+        0.032
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerCompetitive{vec3 color;float species;float population;float density;float boundary;float age;float competition;};\nivec2 maker_ca_view_wrap(ivec2 p,ivec2 n){return (p%n+n)%n;}\nvec4 maker_ca_view_read(sampler2D state,ivec2 p,ivec2 n,int boundary){\n    if(boundary==1&&any(notEqual(clamp(p,ivec2(0),n-1),p)))return vec4(0);\n    return texelFetch(state,boundary==0?maker_ca_view_wrap(p,n):clamp(p,ivec2(0),n-1),0);\n}\nMakerCompetitive maker_ca_view(sampler2D state,vec2 uv,float grid,float bound,float gap,vec3 a,vec3 b,vec3 c,vec3 d,vec3 bg){\n    ivec2 n=max(ivec2(1),min(ivec2(floor(grid+.5)),textureSize(state,0)));\n    int boundary=int(clamp(floor(bound+.5),0.0,2.0));\n    vec2 q=(boundary==0?fract(uv):clamp(uv,vec2(0),vec2(.999999)))*vec2(n);\n    ivec2 p=ivec2(q);\n    vec4 s=maker_ca_view_read(state,p,n,boundary);\n    int id=clamp(int(floor(s.r+.5)),0,4);\n    int count[5];for(int i=0;i<5;++i)count[i]=0;\n    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){\n        if(x==0&&y==0)continue;\n        int j=clamp(int(floor(maker_ca_view_read(state,p+ivec2(x,y),n,boundary).r+.5)),0,4);\n        count[j]++;\n    }\n    int living=8-count[0],dominant=0,distinct=0;\n    for(int k=1;k<=4;++k){dominant=max(dominant,count[k]);if(count[k]>0)distinct++;}\n    float occupied=id==0?0.0:1.0,age=occupied*clamp(s.g,0.0,1.0);\n    float rivals=id==0?float(living-dominant):float(living-count[id]);\n    float competition=rivals/max(float(living),1.0);\n    float edge=(id>0&&rivals>0.0)||(id==0&&distinct>1)?1.0:0.0;\n    vec3 col=id==1?a:id==2?b:id==3?c:id==4?d:bg;\n    // Inter-cell spacing affects only the visual color, never the state masks.\n    vec2 f=fract(q);float inset=min(min(f.x,1.0-f.x),min(f.y,1.0-f.y));\n    float fill=gap<=0.0?1.0:smoothstep(.5*gap,.5*gap+.025,inset);\n    col=mix(bg,col*(.69+.31*sqrt(age))*(1.0+.20*competition),occupied*fill);\n    return MakerCompetitive(col,float(id),occupied,float(living)/8.0,edge,age,competition);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).color",
+    "species": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).species",
+    "population": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).population",
+    "density": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).density",
+    "boundary": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).boundary",
+    "age": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).age",
+    "competition": "maker_ca_view(iChannel0,{uv},{grid},{boundary},{gap},{species_a},{species_b},{species_c},{species_d},{background}).competition"
+  }
+}

@@ -1,0 +1,298 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d",
+  "name": "Spherical Planetary Atmosphere Renderer 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Renders a spherical exponential atmosphere with wavelength-dependent Rayleigh scattering, Mie haze, sunlight attenuation, solid-planet shadows and a solar disk.",
+  "uses": "Connect Color directly to Output Color. Select Orbital View for a planet and atmospheric limb, or Surface View for daylight, sunset and twilight skies. Optional Sun Direction and camera ray inputs override the internal controls.",
+  "notes": "Uses a normalized spherical planet with separate Rayleigh and Mie scale heights and bounded single scattering (up to 24 view samples and eight sunlight samples per view step). Radius sets world scale; Atmosphere Thickness is relative to radius and Observer Altitude relative to thickness. Ground shading is illustrative, not a terrain model. Sky Light and RGB Transmittance are linear; Color uses exponential tone mapping. Solar Cycle Speed animates the elevation in degrees per second.",
+  "inputs": [
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "sun_direction",
+      "name": "Sun Direction",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "sky",
+      "name": "Sky Light",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "transmittance",
+      "name": "RGB Transmittance",
+      "type": "vec3"
+    },
+    {
+      "id": "ground_mask",
+      "name": "Ground Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "sun_mask",
+      "name": "Sun Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "View Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Orbital View",
+        "Surface View"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Planet Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 20
+    },
+    {
+      "id": "thickness",
+      "name": "Atmosphere Thickness",
+      "type": "float",
+      "default": 0.09,
+      "min": 0.003,
+      "max": 0.25
+    },
+    {
+      "id": "observer_altitude",
+      "name": "Observer Altitude",
+      "type": "float",
+      "default": 0.022,
+      "min": 0.001,
+      "max": 1.5
+    },
+    {
+      "id": "orbit_distance",
+      "name": "Orbital Distance",
+      "type": "float",
+      "default": 3.7,
+      "min": 1.2,
+      "max": 16
+    },
+    {
+      "id": "view_elevation",
+      "name": "View Elevation (Degrees)",
+      "type": "float",
+      "default": 10,
+      "min": -85,
+      "max": 85
+    },
+    {
+      "id": "fov",
+      "name": "Field of View (Degrees)",
+      "type": "float",
+      "default": 51,
+      "min": 10,
+      "max": 150
+    },
+    {
+      "id": "sun_elevation",
+      "name": "Sun Elevation (Degrees)",
+      "type": "float",
+      "default": 30,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "sun_azimuth",
+      "name": "Sun Azimuth (Degrees)",
+      "type": "float",
+      "default": -134,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "solar_speed",
+      "name": "Solar Cycle Speed (Degrees/s)",
+      "type": "float",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "rayleigh",
+      "name": "Rayleigh Strength",
+      "type": "float",
+      "default": 1.15,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "mie",
+      "name": "Mie Strength",
+      "type": "float",
+      "default": 0.82,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "rayleigh_scale",
+      "name": "Rayleigh Scale Height",
+      "type": "float",
+      "default": 0.24,
+      "min": 0.05,
+      "max": 1
+    },
+    {
+      "id": "mie_scale",
+      "name": "Mie Scale Height",
+      "type": "float",
+      "default": 0.085,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "anisotropy",
+      "name": "Anisotropy",
+      "type": "float",
+      "default": 0.76,
+      "min": -0.85,
+      "max": 0.85
+    },
+    {
+      "id": "samples",
+      "name": "View Samples",
+      "type": "float",
+      "default": 24,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "sun_samples",
+      "name": "Sunlight Samples",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "sun_intensity",
+      "name": "Sun Intensity",
+      "type": "float",
+      "default": 12,
+      "min": 0,
+      "max": 40
+    },
+    {
+      "id": "sun_disk",
+      "name": "Sun Disk Radius (Degrees)",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "sun_color",
+      "name": "Sun Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.96,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "ground_color",
+      "name": "Ground Color",
+      "type": "color3",
+      "default": [
+        0.075,
+        0.19,
+        0.24
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "space_color",
+      "name": "Space Color",
+      "type": "color3",
+      "default": [
+        0.003,
+        0.005,
+        0.013
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "ground_variation",
+      "name": "Ground Variation",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.05,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "helpers": "\nstruct MakerAtmosphere {vec3 color;vec3 sky;vec3 transmittance;float ground_mask;float sun_mask;};\nvec2 maker_atmos_interval(vec3 ro,vec3 rd,float radius){\n    float b=dot(ro,rd),c=dot(ro,ro)-radius*radius;\n    float disc=b*b-c;\n    if(disc<0.0)return vec2(1e6,-1e6);\n    float s=sqrt(max(disc,0.0));return vec2(-b-s,-b+s);\n}\nvec2 maker_atmos_density(vec3 p,float radius,float hr,float hm){\n    float altitude=max(length(p)-radius,0.0);\n    return exp(-min(vec2(altitude/max(hr,1e-6),altitude/max(hm,1e-6)),vec2(80.0)));\n}\nvec2 maker_atmos_sun_depth(vec3 p,vec3 sun,float radius,float outer,float hr,float hm,int count){\n    vec2 air=maker_atmos_interval(p,sun,outer);float end=max(air.y,0.0);\n    vec2 ground=maker_atmos_interval(p,sun,radius);\n    // The sun is invisible if the forward segment crosses solid ground.\n    if(ground.y>0.00001&&ground.x>=-0.00001&&ground.x<end)return vec2(-1.0);\n    vec2 depth=vec2(0.0);float ds=end/float(count);\n    for(int i=0;i<8;++i){\n        if(i>=count)break;\n        depth+=maker_atmos_density(p+sun*((float(i)+0.5)*ds),radius,hr,hm)*ds;\n    }\n    return depth;\n}\nMakerAtmosphere maker_atmos_eval(vec2 uv,float time,vec3 inputSun,vec3 inputOrigin,vec3 inputDirection,\n float mode,float radius,float thickness,float observerAltitude,float orbitDistance,float viewElevation,\n float fov,float sunElevation,float sunAzimuth,float solarSpeed,float rayleigh,float mie,float rayScale,\n float mieScale,float g,float viewSamples,float sunSamples,float solarIntensity,float solarDisk,\n vec3 sunColor,vec3 groundColor,vec3 spaceColor,float groundVariation,float exposure){\n    float R=max(radius,.1),H=max(thickness,.003)*R,outer=R+H;\n    float hr=H*clamp(rayScale,.05,1.0),hm=H*clamp(mieScale,.02,1.0);\n    // Optical depths through one scale height are RGB Rayleigh and neutral Mie.\n    vec3 betaR=vec3(.055,.128,.300)*max(rayleigh,0.0)/hr;\n    vec3 betaM=vec3(.055)*max(mie,0.0)/hm;\n    float az=radians(sunAzimuth),el=radians(sunElevation+solarSpeed*time);\n    vec3 sun=vec3(cos(el)*sin(az),sin(el),cos(el)*cos(az));\n    float sl=length(inputSun);if(sl>1e-6&&sl<1e19)sun=inputSun/sl;\n    float lens=2.0*tan(radians(clamp(fov,10.0,150.0))*.5);\n    vec3 ro,rd;\n    if(mode<.5){\n        ro=vec3(0.0,0.0,-R*max(orbitDistance,1.2));\n        rd=normalize(vec3(uv*lens,1.0));\n    }else{\n        ro=vec3(0.0,R+H*clamp(observerAltitude,.001,1.5),0.0);\n        float e=radians(viewElevation);vec3 forward=vec3(0.0,sin(e),cos(e)),up=vec3(0.0,cos(e),-sin(e));\n        rd=normalize(forward+vec3(uv.x*lens,0.0,0.0)+up*(uv.y*lens));\n    }\n    float ol=length(inputOrigin),dl=length(inputDirection);\n    if(ol>1e-6&&ol<1e19)ro=inputOrigin;\n    if(dl>1e-6&&dl<1e19)rd=inputDirection/dl;\n    if(length(ro)<R-0.00001*R)return MakerAtmosphere(vec3(0.0),vec3(0.0),vec3(0.0),1.0,0.0);\n    vec2 air=maker_atmos_interval(ro,rd,outer),hit=maker_atmos_interval(ro,rd,R);\n    float start=max(air.x,0.0),end=air.y,ground=0.0;\n    if(hit.x>=0.000001*R&&hit.x<end){end=hit.x;ground=1.0;}\n    else if(hit.y>0.000001*R&&hit.x>=-0.000001*R&&hit.x<end){end=max(hit.x,0.0);ground=1.0;}\n    int n=int(clamp(floor(viewSamples+.5),1.0,24.0)),ns=int(clamp(floor(sunSamples+.5),1.0,8.0));\n    float cosine=clamp(dot(rd,sun),-1.0,1.0),gg=clamp(g,-.85,.85);\n    float phaseR=0.05968310366*(1.0+cosine*cosine);\n    float phaseM=0.07957747155*(1.0-gg*gg)/pow(max(1.0+gg*gg-2.0*gg*cosine,.015),1.5);\n    vec3 accumulated=vec3(0.0),T=vec3(1.0);\n    vec3 incident=max(sunColor,vec3(0.0))*max(solarIntensity,0.0);\n    if(end>start){\n        float ds=(end-start)/float(n);\n        for(int k=0;k<24;++k){\n            if(k>=n)break;\n            vec3 p=ro+rd*(start+(float(k)+.5)*ds);\n            vec2 d=maker_atmos_density(p,R,hr,hm);\n            vec3 sigma=betaR*d.x+betaM*d.y;\n            vec3 tau=min(sigma*ds,vec3(80.0));\n            vec2 lightDepth=maker_atmos_sun_depth(p,sun,R,outer,hr,hm,ns);\n            if(lightDepth.x>=0.0){\n                vec3 sunT=exp(-min(betaR*lightDepth.x+betaM*lightDepth.y,vec3(80.0)));\n                vec3 emissivity=incident*sunT*(betaR*d.x*phaseR+betaM*d.y*phaseM);\n                accumulated+=T*exp(-tau*.5)*emissivity*ds;\n            }\n            T*=exp(-tau);\n        }\n    }\n    vec3 background=max(spaceColor,vec3(0.0));float disk=0.0;\n    if(ground>.5){\n        vec3 normal=normalize(ro+rd*max(end,0.0));\n        float lambert=max(dot(normal,sun),0.0);\n        vec2 sunDepth=maker_atmos_sun_depth(normal*(R+R*.00002),sun,R,outer,hr,hm,ns);\n        vec3 solarT=sunDepth.x<0.0?vec3(0.0):exp(-min(betaR*sunDepth.x+betaM*sunDepth.y,vec3(80.0)));\n        float pattern=.5+.5*sin(17.0*normal.x+4.0*sin(normal.z*13.0))*sin(11.0*normal.y+3.0*sin(normal.x*7.0));\n        vec3 albedo=groundColor*mix(1.0,.65+.55*pattern,clamp(groundVariation,0.0,1.0));\n        background=albedo*(.018+solarT*incident*lambert*.22);\n    }else{\n        float a=radians(clamp(solarDisk,.1,8.0));\n        disk=smoothstep(cos(a*1.10),cos(a*.90),cosine);\n        background+=incident*disk;\n    }\n    vec3 color=1.0-exp(-max(exposure,0.0)*max(accumulated+T*background,vec3(0.0)));\n    return MakerAtmosphere(color,accumulated,T,ground,disk);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_atmos_eval({view_position},{time},{sun_direction},{ray_origin},{ray_direction},{mode},{radius},{thickness},{observer_altitude},{orbit_distance},{view_elevation},{fov},{sun_elevation},{sun_azimuth},{solar_speed},{rayleigh},{mie},{rayleigh_scale},{mie_scale},{anisotropy},{samples},{sun_samples},{sun_intensity},{sun_disk},{sun_color},{ground_color},{space_color},{ground_variation},{exposure}).color",
+    "sky": "maker_atmos_eval({view_position},{time},{sun_direction},{ray_origin},{ray_direction},{mode},{radius},{thickness},{observer_altitude},{orbit_distance},{view_elevation},{fov},{sun_elevation},{sun_azimuth},{solar_speed},{rayleigh},{mie},{rayleigh_scale},{mie_scale},{anisotropy},{samples},{sun_samples},{sun_intensity},{sun_disk},{sun_color},{ground_color},{space_color},{ground_variation},{exposure}).sky",
+    "transmittance": "maker_atmos_eval({view_position},{time},{sun_direction},{ray_origin},{ray_direction},{mode},{radius},{thickness},{observer_altitude},{orbit_distance},{view_elevation},{fov},{sun_elevation},{sun_azimuth},{solar_speed},{rayleigh},{mie},{rayleigh_scale},{mie_scale},{anisotropy},{samples},{sun_samples},{sun_intensity},{sun_disk},{sun_color},{ground_color},{space_color},{ground_variation},{exposure}).transmittance",
+    "ground_mask": "maker_atmos_eval({view_position},{time},{sun_direction},{ray_origin},{ray_direction},{mode},{radius},{thickness},{observer_altitude},{orbit_distance},{view_elevation},{fov},{sun_elevation},{sun_azimuth},{solar_speed},{rayleigh},{mie},{rayleigh_scale},{mie_scale},{anisotropy},{samples},{sun_samples},{sun_intensity},{sun_disk},{sun_color},{ground_color},{space_color},{ground_variation},{exposure}).ground_mask",
+    "sun_mask": "maker_atmos_eval({view_position},{time},{sun_direction},{ray_origin},{ray_direction},{mode},{radius},{thickness},{observer_altitude},{orbit_distance},{view_elevation},{fov},{sun_elevation},{sun_azimuth},{solar_speed},{rayleigh},{mie},{rayleigh_scale},{mie_scale},{anisotropy},{samples},{sun_samples},{sun_intensity},{sun_disk},{sun_color},{ground_color},{space_color},{ground_variation},{exposure}).sun_mask"
+  }
+}

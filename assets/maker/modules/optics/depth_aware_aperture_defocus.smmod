@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "id": "screenshaver.optics.depth_aware_aperture_defocus",
+  "name": "Depth-Aware Aperture Defocus",
+  "category": "Optics",
+  "header_color": "#775BA7",
+  "terminal": false,
+  "description": "Applies depth-dependent aperture blur to a rendered color and linear-distance buffer, with shaped bokeh, foreground occlusion handling and optional chromatic defocus.",
+  "uses": "Connect scene Color and Linear Depth (positive ray distance), then connect Color directly to Output Color. Adjust Focal Distance, Aperture Strength and Maximum Blur Radius.",
+  "notes": "Current-frame multipass post-processing, not feedback. One defocus module immediately before Output Color; no feedback or live flock in the same graph. Depth is in scene distance units. Aperture Strength or Maximum Blur Radius zero bypasses blur. Native GLSL and Shadertoy ZIP only.",
+  "inputs": [
+    {
+      "id": "color",
+      "name": "Scene Color",
+      "type": "vec3",
+      "default": "",
+      "semantic_role": "color"
+    },
+    {
+      "id": "depth",
+      "name": "Linear Depth",
+      "type": "float",
+      "default": "",
+      "semantic_role": "distance"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "focus",
+      "name": "Focal Distance",
+      "type": "float",
+      "default": 3,
+      "min": 0.05,
+      "max": 60
+    },
+    {
+      "id": "aperture",
+      "name": "Aperture Strength",
+      "type": "float",
+      "default": 1.4,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "radius",
+      "name": "Maximum Blur Radius (Pixels)",
+      "type": "float",
+      "default": 18,
+      "min": 0,
+      "max": 48
+    },
+    {
+      "id": "blades",
+      "name": "Aperture Blades",
+      "type": "float",
+      "default": 6,
+      "min": 0,
+      "max": 9
+    },
+    {
+      "id": "rotation",
+      "name": "Aperture Rotation (Degrees)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "aspect",
+      "name": "Aperture Aspect Ratio",
+      "type": "float",
+      "default": 1,
+      "min": 0.5,
+      "max": 2
+    },
+    {
+      "id": "samples",
+      "name": "Aperture Samples",
+      "type": "float",
+      "default": 24,
+      "min": 8,
+      "max": 48
+    },
+    {
+      "id": "chromatic",
+      "name": "Chromatic Defocus",
+      "type": "float",
+      "default": 0.06,
+      "min": 0,
+      "max": 0.25
+    },
+    {
+      "id": "tolerance",
+      "name": "Depth Edge Tolerance",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.2
+    }
+  ],
+  "glsl": "{color}"
+}

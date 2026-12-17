@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",
+  "name": "Woven Yarn and Fiber Relief Field 2D",
+  "category": "Procedural Textures",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4E9287",
+  "terminal": false,
+  "description": "Generates woven yarn crossings with selectable weave patterns, microfibers, relief normals and directional sheen.",
+  "uses": "Connect Color to Output Color for a textile preview. Use Height, Surface Normal, Warp Mask and Weft Mask for custom surface shading.",
+  "notes": "Plain, twill and satin are stylized over-under arrangements. Relief is measured in thread-cell units. Five bounded local evaluations, no image textures or cloth dynamics.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "light",
+      "name": "Light Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(-.45,.6,1.0))",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "warp",
+      "name": "Warp Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "weft",
+      "name": "Weft Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "fiber",
+      "name": "Fiber Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Weave Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Plain Weave",
+        "Twill",
+        "Satin"
+      ]
+    },
+    {
+      "id": "density",
+      "name": "Thread Density",
+      "type": "float",
+      "default": 13,
+      "min": 2,
+      "max": 70
+    },
+    {
+      "id": "angle",
+      "name": "Angle (Degrees)",
+      "type": "float",
+      "default": 23,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "width",
+      "name": "Thread Width",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.25,
+      "max": 0.96
+    },
+    {
+      "id": "fiber",
+      "name": "Fiber Frequency",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 18
+    },
+    {
+      "id": "twist",
+      "name": "Fiber Twist",
+      "type": "float",
+      "default": 2.4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "relief",
+      "name": "Relief Strength",
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "sheen",
+      "name": "Sheen Strength",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "warp",
+      "name": "Warp Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.31,
+        0.62
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "weft",
+      "name": "Weft Color",
+      "type": "color3",
+      "default": [
+        0.69,
+        0.27,
+        0.1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.024,
+        0.02
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerYarnSample{float height;float warp;float weft;float fiber;};\nstruct MakerYarn{vec3 color;float height;vec3 normal;float warp;float weft;float fiber;float coverage;};\nMakerYarnSample maker_yarn_sample(vec2 q,float mode,float width,float fibers,float twist){\n vec2 id=floor(q+.5),d=q-id;float halfWidth=max(.5*width,.05);\n float u=d.x/halfWidth,v=d.y/halfWidth;\n float wa=pow(max(1.0-u*u,0.0),1.5);\n float wb=pow(max(1.0-v*v,0.0),1.5);\n float top;\n if(mode<.5)top=1.0-mod(id.x+id.y,2.0);\n else if(mode<1.5)top=1.0-step(2.0,mod(id.x+id.y,3.0));\n else top=step(.5,mod(id.x+2.0*id.y,5.0));\n // At a cell boundary one strand has already faded to zero.\n float overlap=wa*wb;\n float warp=wa*(1.0-(1.0-top)*wb),weft=wb*(1.0-top*wa);\n float fw=.5+.5*cos(6.2831853*(fibers*u*.5+twist*q.y+.13*sin(6.2831853*q.y)));\n float fv=.5+.5*cos(6.2831853*(fibers*v*.5-twist*q.x+.13*sin(6.2831853*q.x)));\n float fiber=(warp*fw+weft*fv)/max(warp+weft,1e-6);\n float h=max(wa,wb)*.50+.16*(warp*wa+weft*wb)+overlap*.26+(warp*fw+weft*fv)*.08;\n return MakerYarnSample(h,warp,weft,fiber);\n}\nMakerYarn maker_yarn_eval(vec2 p,vec3 light,float mode,float density,float angle,float width,float fibers,float twist,float relief,float sheen,vec3 warpColor,vec3 weftColor,vec3 bg){\n float a=radians(angle);mat2 rot=mat2(cos(a),-sin(a),sin(a),cos(a));\n vec2 q=rot*p*density;MakerYarnSample s=maker_yarn_sample(q,mode,width,fibers,twist);\n float e=.005;\n float dx=(maker_yarn_sample(q+vec2(e,0),mode,width,fibers,twist).height-maker_yarn_sample(q-vec2(e,0),mode,width,fibers,twist).height)/(2.0*e);\n float dy=(maker_yarn_sample(q+vec2(0,e),mode,width,fibers,twist).height-maker_yarn_sample(q-vec2(0,e),mode,width,fibers,twist).height)/(2.0*e);\n vec2 grad=vec2(dx*cos(a)-dy*sin(a),dx*sin(a)+dy*cos(a));\n vec3 n=normalize(vec3(-grad*relief*.35,1.0));\n vec3 l=length(light)>1e-7?normalize(light):vec3(0,0,1);\n float coverage=clamp(s.warp+s.weft,0.0,1.0);\n vec3 yarn=(warpColor*s.warp+weftColor*s.weft)/max(s.warp+s.weft,1e-6);\n float diffuse=.35+.65*max(dot(n,l),0.0),spec=pow(max(dot(n,normalize(l+vec3(0,0,1)+vec3(.00001))),0.0),12.0)*sheen;\n vec3 c=mix(bg,yarn*diffuse*(.84+.16*s.fiber)+vec3(.8,.85,1.0)*spec*.28,coverage);\n return MakerYarn(c,s.height,n,s.warp,s.weft,s.fiber,coverage);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).color",
+    "height": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).height",
+    "normal": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).normal",
+    "warp": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).warp",
+    "weft": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).weft",
+    "fiber": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).fiber",
+    "coverage": "maker_yarn_eval({position},{light},{mode},{density},{angle},{width},{fiber},{twist},{relief},{sheen},{warp},{weft},{background}).coverage"
+  }
+}

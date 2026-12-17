@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d",
+  "name": "Procedural Cloud Bank Density Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Produces a finite animated cloud bank using soft vertical profiles, multiscale noise, adjustable coverage and wind-driven density erosion.",
+  "uses": "Connect Density to Chromatic Emission–Absorption Volume Integrator 3D or Field 3D to Lit Volumetric Fog 3D. Connect Cloud Tint to an optional Emission Field for stylized shading.",
+  "notes": "Extent controls are half sizes in local units. Cloud Layer Blend interpolates between billowing and flattened layers. Wind animates the internal density while the outer bank remains bounded. Cloud Tint is artistic altitude shading, not calculated self-shadowing.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "multiplier",
+      "name": "Density Multiplier",
+      "type": "float",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "altitude",
+      "name": "Normalized Altitude",
+      "type": "float"
+    },
+    {
+      "id": "tint",
+      "name": "Cloud Tint",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius_x",
+      "name": "Horizontal Radius",
+      "type": "float",
+      "default": 1.08,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "radius_y",
+      "name": "Vertical Radius",
+      "type": "float",
+      "default": 0.9,
+      "min": 0.1,
+      "max": 5
+    },
+    {
+      "id": "radius_z",
+      "name": "Depth Radius",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "layers",
+      "name": "Cloud Layer Blend",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "coverage",
+      "name": "Cloud Coverage",
+      "type": "float",
+      "default": 0.58,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "detail",
+      "name": "Detail Frequency",
+      "type": "float",
+      "default": 4.2,
+      "min": 0.25,
+      "max": 24
+    },
+    {
+      "id": "erosion",
+      "name": "Erosion Strength",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "gain",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "wind",
+      "name": "Wind Speed",
+      "type": "float",
+      "default": 0.18,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "direction",
+      "name": "Wind Direction (Degrees)",
+      "type": "float",
+      "default": 25,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 13,
+      "min": 0,
+      "max": 288
+    },
+    {
+      "id": "bottom",
+      "name": "Lower Cloud Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.22,
+        0.39
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "top",
+      "name": "Upper Cloud Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.92,
+        0.76
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nfloat maker_cloud_hash(vec3 p,float seed){\n    // Hash lattice coordinates, not time. Periodic integer arithmetic avoids\n    // precision loss and discontinuities when smoothly advecting the domain.\n    p=mod(p,289.0);\n    float n=mod(dot(p,vec3(11.0,47.0,131.0))+mod(seed,289.0)*17.0,289.0);\n    n=mod(n*(n*19.0+7.0),289.0);\n    return fract(n/289.0);\n}\nfloat maker_cloud_noise(vec3 p,float seed){\n    vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n    float a=mix(maker_cloud_hash(i,seed),maker_cloud_hash(i+vec3(1,0,0),seed),f.x);\n    float b=mix(maker_cloud_hash(i+vec3(0,1,0),seed),maker_cloud_hash(i+vec3(1,1,0),seed),f.x);\n    float c=mix(maker_cloud_hash(i+vec3(0,0,1),seed),maker_cloud_hash(i+vec3(1,0,1),seed),f.x);\n    float d=mix(maker_cloud_hash(i+vec3(0,1,1),seed),maker_cloud_hash(i+vec3(1,1,1),seed),f.x);\n    return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);\n}\nfloat maker_cloud_fbm(vec3 p,float seed){\n    float a=maker_cloud_noise(p,seed),b=maker_cloud_noise(p*2.07+vec3(17.3,9.1,5.7),seed+31.0);\n    float c=maker_cloud_noise(p*4.21+vec3(4.7,21.4,11.2),seed+59.0);\n    return (a*0.57+b*0.28+c*0.15);\n}\n\nstruct MakerCloud {float density;float coverage;float altitude;vec3 tint;};\nMakerCloud maker_cloud_eval(vec3 p,vec3 center,float time,float mult,float rx,float ry,float rz,\n float layers,float coverage,float detail,float erosion,float gain,float wind,float direction,float seed,\n vec3 bottomColor,vec3 topColor){\n    vec3 q=(p-center)/max(vec3(rx,ry,rz),vec3(0.02));\n    float radial=length(q.xz),altitude=clamp(0.5+q.y*0.5,0.0,1.0);\n    if(radial>=1.12||abs(q.y)>=1.12)return MakerCloud(0.0,0.0,altitude,vec3(0.0));\n    float a=radians(direction);vec3 drift=vec3(cos(a),0.0,sin(a))*time*wind;\n    vec3 s=q*max(detail,0.1)+drift;\n    float broad=maker_cloud_noise(vec3(s.x*.52,0.3,s.z*.52),seed);\n    float texture=maker_cloud_fbm(s+vec3(0.0,1.7,0.0),seed+81.0);\n    float layer=clamp(layers,0.0,1.0);\n    float top=mix(0.20+0.78*broad,0.38+0.13*broad,layer);\n    float bottom=mix(-0.63,-0.30,layer);\n    float vertical=smoothstep(bottom-0.20,bottom+0.07,q.y)*\n                   (1.0-smoothstep(top-0.14,top+0.20,q.y));\n    float edge=1.0-smoothstep(0.66,1.12,radial);\n    float threshold=mix(0.82,0.24,clamp(coverage,0.0,1.0));\n    float occupied=smoothstep(threshold-0.11,threshold+0.10,texture+broad*0.24);\n    float ragged=smoothstep(0.08,0.56,texture);\n    // Overlapping macro lobes create recognizable rounded cumulus silhouettes.\n    // Layer blend gradually removes the lobe envelope for a flatter stratus bank.\n    float puff=1.0-length((q-vec3(-.44,-.12,.02))/vec3(.62,.67,.83));\n    puff=max(puff,1.0-length((q-vec3(-.09,.18,-.12))/vec3(.56,.79,.86)));\n    puff=max(puff,1.0-length((q-vec3(.39,-.04,.09))/vec3(.65,.68,.82)));\n    puff=max(puff,1.0-length((q-vec3(.10,-.23,.30))/vec3(.66,.46,.68)));\n    float lobes=smoothstep(-.05,.22,puff+.36*(texture-.5));\n    float body=edge*vertical*occupied*mix(lobes,1.0,layer)*mix(1.0,ragged,clamp(erosion,0.0,1.0));\n    vec3 tint=mix(bottomColor,topColor,clamp(0.05+0.83*altitude+0.35*(1.0-texture)-0.12*broad,0.0,1.0));\n    return MakerCloud(clamp(body*max(gain,0.0)*max(mult,0.0),0.0,64.0),occupied,altitude,tint);\n}\n",
+  "glsl_outputs": {
+    "density": "maker_cloud_eval({position},{center},{time},{multiplier},{radius_x},{radius_y},{radius_z},{layers},{coverage},{detail},{erosion},{gain},{wind},{direction},{seed},{bottom},{top}).density",
+    "coverage": "maker_cloud_eval({position},{center},{time},{multiplier},{radius_x},{radius_y},{radius_z},{layers},{coverage},{detail},{erosion},{gain},{wind},{direction},{seed},{bottom},{top}).coverage",
+    "altitude": "maker_cloud_eval({position},{center},{time},{multiplier},{radius_x},{radius_y},{radius_z},{layers},{coverage},{detail},{erosion},{gain},{wind},{direction},{seed},{bottom},{top}).altitude",
+    "tint": "maker_cloud_eval({position},{center},{time},{multiplier},{radius_x},{radius_y},{radius_z},{layers},{coverage},{detail},{erosion},{gain},{wind},{direction},{seed},{bottom},{top}).tint"
+  }
+}

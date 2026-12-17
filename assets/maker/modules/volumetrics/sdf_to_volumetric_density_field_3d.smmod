@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.sdf_to_volumetric_density_field_3d",
+  "name": "SDF-to-Volumetric Density Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Converts a connected signed distance into nonnegative fog density with interior, surface shell, exterior halo and inner shell profiles.",
+  "uses": "Connect a 3D shape Distance output to Source Distance. Connect Density to Chromatic Emission–Absorption Volume Integrator 3D, or Field 3D to Lit Volumetric Fog 3D.",
+  "notes": "A solid interior assumes a negative-inside signed distance. Shell width and feather are in source distance units. Breakup applies smooth animated modulation in the sample position; zero preserves the distance profile. The source is evaluated at each volume sample when used as a callable.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Distance",
+      "type": "float",
+      "default": "",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "multiplier",
+      "name": "Density Multiplier",
+      "type": "float",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "mask",
+      "name": "Profile Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Density Profile",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Solid Interior",
+        "Surface Shell",
+        "Exterior Halo",
+        "Inner Shell"
+      ]
+    },
+    {
+      "id": "width",
+      "name": "Shell Width",
+      "type": "float",
+      "default": 0.12,
+      "min": 0.001,
+      "max": 2
+    },
+    {
+      "id": "feather",
+      "name": "Edge Feather",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.001,
+      "max": 1
+    },
+    {
+      "id": "offset",
+      "name": "Surface Offset",
+      "type": "float",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "gain",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "breakup",
+      "name": "Breakup Strength",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "frequency",
+      "name": "Breakup Frequency",
+      "type": "float",
+      "default": 12,
+      "min": 0.1,
+      "max": 60
+    },
+    {
+      "id": "speed",
+      "name": "Drift Speed",
+      "type": "float",
+      "default": 0.25,
+      "min": -3,
+      "max": 3
+    }
+  ],
+  "helpers": "\nfloat maker_sdvol_mask(float d,float mode,float width,float feather,float offset){\n    if(!(abs(d)<1e19))return 0.0;\n    d-=offset; float w=max(width,0.001), s=max(feather,0.001);\n    if(mode<0.5) return 1.0-smoothstep(-s,s,d);\n    if(mode<1.5) return 1.0-smoothstep(w,w+s,abs(d));\n    if(mode<2.5) return smoothstep(0.0,s,d)*(1.0-smoothstep(w,w+s,d));\n    return (1.0-smoothstep(0.0,s,d))*(1.0-smoothstep(w,w+s,-d));\n}\nfloat maker_sdvol_density(float d,vec3 p,float t,float multiplier,float mode,\n                         float width,float feather,float offset,float gain,float breakup,float freq,float speed){\n    float v=maker_sdvol_mask(d,mode,width,feather,offset);\n    if(v<=0.0)return 0.0;\n    if(breakup>0.00001){\n        vec3 q=p*freq+vec3(0.37,-0.71,0.19)*t*speed;\n        float n=0.5+0.5*sin(q.x+sin(q.y))*sin(q.y+sin(q.z))*sin(q.z+sin(q.x));\n        v*=mix(1.0,smoothstep(0.18,0.82,n),clamp(breakup,0.0,1.0));\n    }\n    return clamp(v*max(multiplier,0.0)*max(gain,0.0),0.0,64.0);\n}\n",
+  "glsl_outputs": {
+    "density": "maker_sdvol_density({source},{position},{time},{multiplier},{mode},{width},{feather},{offset},{gain},{breakup},{frequency},{speed})",
+    "mask": "maker_sdvol_mask({source},{mode},{width},{feather},{offset})"
+  }
+}

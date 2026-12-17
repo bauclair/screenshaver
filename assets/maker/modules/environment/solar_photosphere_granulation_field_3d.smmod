@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.environment.solar_photosphere_granulation_field_3d",
+  "name": "Solar Photosphere Granulation Field 3D",
+  "category": "Environment",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3D8F6C",
+  "terminal": false,
+  "description": "Creates animated spherical photospheric convection cells, dark sunspots, penumbral filaments, bright faculae and limb darkening.",
+  "uses": "Ray march a sphere and connect Hit Position to Position. Use Color as the self-lit surface and Hit Mask for compositing. Connect Incoming Ray Direction from SDF Ray March for accurate limb orientation.",
+  "notes": "Seam-free spherical procedural texture with 27 cell candidates and up to six active regions. Rotation includes latitude-dependent shear, while convection changes continuously. Artistic solar surface, not a magnetohydrodynamic simulation.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "solar_center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "view",
+      "name": "Incoming Ray Direction",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,1.0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "heat",
+      "name": "Heat",
+      "type": "float"
+    },
+    {
+      "id": "granule",
+      "name": "Granule Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "sunspot",
+      "name": "Sunspot Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "facula",
+      "name": "Facula Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "limb",
+      "name": "Limb Darkening",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Granule Scale",
+      "type": "float",
+      "default": 22,
+      "min": 4,
+      "max": 65
+    },
+    {
+      "id": "contrast",
+      "name": "Granule Contrast",
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "flow",
+      "name": "Convection Speed",
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "count",
+      "name": "Sunspot Count",
+      "type": "float",
+      "default": 4,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "spot_size",
+      "name": "Sunspot Radius (Degrees)",
+      "type": "float",
+      "default": 8,
+      "min": 2,
+      "max": 20
+    },
+    {
+      "id": "spot_dark",
+      "name": "Sunspot Darkness",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "facula",
+      "name": "Facula Strength",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "limb",
+      "name": "Limb Darkening",
+      "type": "float",
+      "default": 0.66,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rot",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 6,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "shear",
+      "name": "Differential Shear",
+      "type": "float",
+      "default": 0.23,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 21,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "warm",
+      "name": "Cool Plasma Color",
+      "type": "color3",
+      "default": [
+        0.74,
+        0.21,
+        0.025
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "hot",
+      "name": "Hot Plasma Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.82,
+        0.32
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.25,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "helpers": "\nstruct MakerSolar{vec3 color;float heat;float granule;float sunspot;float facula;float limb;};\nfloat maker_solar_hash(vec3 p,float seed){\n p=mod(p,289.0);float n=mod(dot(p,vec3(11,47,131))+mod(seed,289.0)*17.0,289.0);\n return fract(mod(n*(19.0*n+7.0),289.0)/289.0);\n}\nvec2 maker_solar_cells(vec3 p,float seed){\n vec3 cell=floor(p);float a=1e6,b=1e6;\n for(int z=-1;z<=1;++z)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){\n  vec3 id=cell+vec3(float(x),float(y),float(z));\n  vec3 jitter=vec3(maker_solar_hash(id,seed),maker_solar_hash(id,seed+79.0),maker_solar_hash(id,seed+167.0));\n  vec3 d=id+.12+.76*jitter-p;float s=dot(d,d);\n  if(s<a){b=a;a=s;}else b=min(b,s);\n }\n return vec2(sqrt(a),sqrt(b));\n}\nMakerSolar maker_solar_eval(vec3 position,vec3 center,vec3 view,float time,float scale,float contrast,float flow,float count,float spotSize,float darkness,float faculaStrength,float limbStrength,float rotation,float speed,float shear,float seed,vec3 cool,vec3 hot,float exposure){\n vec3 p=position-center;float r=length(p);vec3 normal=r>1e-7?p/r:vec3(0,0,-1);\n vec3 q=normal;float a=radians(rotation+time*speed*(1.0-shear*q.y*q.y));\n q.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.xz;\n vec3 s=q*scale;\n s+=.28*vec3(sin(2.3*s.y+flow*time),sin(2.1*s.z-.86*flow*time),sin(2.7*s.x+.61*flow*time));\n vec2 cell=maker_solar_cells(s,seed);\n float granule=smoothstep(.015,.35,cell.y-cell.x);\n float micro=.5+.5*sin(5.0*s.x+sin(4.0*s.y))*sin(4.1*s.z+flow*time);\n float granular=mix(.77,clamp(.35+.65*granule+.12*micro,0.0,1.0),contrast);\n float spots=0.0,facula=0.0;\n int n=int(clamp(floor(count+.5),0.0,6.0));\n for(int i=0;i<6;++i){\n  if(i>=n)break;float fi=float(i);\n  float random=maker_solar_hash(vec3(fi,4,7),seed),random2=maker_solar_hash(vec3(fi,9,13),seed);\n  float lon=3.14159265+fi*2.39996323+.55*(random-.5);\n  float lat=(random2-.5)*1.02;\n  vec3 c=vec3(cos(lat)*sin(lon),sin(lat),cos(lat)*cos(lon));\n  vec3 diff=q-c;float radius=max(radians(spotSize)*(.58+.55*random),.01);\n  float rr=length(diff)/radius;\n  if(rr>1.9)continue;\n  vec3 t=normalize(cross(vec3(0,1,0),c)),b=cross(c,t);\n  float phase=atan(dot(diff,b),dot(diff,t)+1e-8);\n  float filament=.55+.45*cos(15.0*phase+5.0*rr+random*7.0);\n  float umbra=1.0-smoothstep(.28,.55,rr);\n  float penumbra=(1.0-smoothstep(.56,1.0,rr))*(.44+.26*filament);\n  spots=max(spots,max(umbra,penumbra));\n  facula=max(facula,smoothstep(.80,1.13,rr)*(1.0-smoothstep(1.27,1.85,rr))*(.29+.71*micro));\n }\n float vl=length(view);view=vl>1e-7?-view/vl:normal;\n float mu=clamp(dot(normal,view),0.0,1.0);\n float limb=1.0-clamp(limbStrength,0.0,1.0)*(1.0-sqrt(mu));\n float heat=clamp(granular*(1.0-darkness*spots)+faculaStrength*facula*(1.0-.7*mu)*.30,0.0,1.0);\n vec3 raw=mix(cool,hot,heat)*heat*limb*max(exposure,0.0);\n return MakerSolar(1.0-exp(-max(raw,vec3(0))),heat,granule,spots,facula,limb);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_solar_eval({position},{solar_center},{view},{time},{scale},{contrast},{flow},{count},{spot_size},{spot_dark},{facula},{limb},{rot},{speed},{shear},{seed},{warm},{hot},{exposure}).color",
+    "heat": "maker_solar_eval({position},{solar_center},{view},{time},{scale},{contrast},{flow},{count},{spot_size},{spot_dark},{facula},{limb},{rot},{speed},{shear},{seed},{warm},{hot},{exposure}).heat",
+    "granule": "maker_solar_eval({position},{solar_center},{view},{time},{scale},{contrast},{flow},{count},{spot_size},{spot_dark},{facula},{limb},{rot},{speed},{shear},{seed},{warm},{hot},{exposure}).granule",
+    "sunspot": "maker_solar_eval({position},{solar_center},{view},{time},{scale},{contrast},{flow},{count},{spot_size},{spot_dark},{facula},{limb},{rot},{speed},{shear},{seed},{warm},{hot},{exposure}).sunspot",
+    "facula": "maker_solar_eval({position},{solar_center},{view},{time},{scale},{contrast},{flow},{count},{spot_size},{spot_dark},{facula},{limb},{rot},{speed},{shear},{seed},{warm},{hot},{exposure}).facula",
+    "limb": "maker_solar_eval({position},{solar_center},{view},{time},{scale},{contrast},{flow},{count},{spot_size},{spot_dark},{facula},{limb},{rot},{speed},{shear},{seed},{warm},{hot},{exposure}).limb"
+  }
+}
