@@ -373,6 +373,38 @@ fn is_speed_parameter(id:&str)->bool {
 // Required inputs must be connected on every node that contributes to Output Color;
 // disconnected modules do not affect the rendered shader.
 
+// Bound voxel work using active maximum depth and connected output ports.
+// The ray walks at most 3*(2^d-1)+1 finest cells; the distance search
+// visits at most sum(8^level, level=0..d) octree nodes. Charge every
+// consumed output independently, and charge upstream samples similarly.
+fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64)> {
+    let adaptive = node.module_id == "screenshaver.geometry.adaptive_sdf_voxelization_field_3d";
+    if !adaptive && node.module_id != "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" {
+        return None;
+    }
+    let d = node.parameters.get("max_depth").and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite()).unwrap_or(4.0).round().clamp(0.0, 4.0) as u32;
+    let ray_cells = 3 * ((1u64 << d) - 1) + 1;
+    let tree_nodes = (0..=d).map(|level| 1u64 << (3 * level)).sum::<u64>();
+    let classify = u64::from(d) + 1;
+    let rounding = node.parameters.get("rounding").and_then(|v| v.as_f64()).unwrap_or(0.6) > 1e-6;
+    let mut local = 0u64;
+    let mut samples = 0u64;
+    let mut seen = std::collections::HashSet::new();
+    for edge in graph.connections.iter().filter(|edge| edge.from == node.id) {
+        if !seen.insert(edge.from_port) { continue; }
+        let (work, calls) = match edge.from_port {
+            0 => (96 * tree_nodes, tree_nodes),
+            1 => (ray_cells * (96 * classify + 96 + if rounding { 480 } else { 0 }), ray_cells * classify),
+            p if p == node.definition().outputs.len() => (96 * tree_nodes, tree_nodes),
+            _ => (96 * classify, classify),
+        };
+        local = local.saturating_add(work);
+        samples = samples.saturating_add(calls);
+    }
+    Some((local.max(96), if adaptive { samples.max(1) } else { 1 }))
+}
+
 // CPU-only estimate of expanded evaluation work. Saturating arithmetic prevents
 // large fan-out graphs from overflowing the score. This is a qualification
 // heuristic, not a claim about actual GPU instructions or compilation time.
@@ -394,6 +426,12 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
         // AO and curvature estimates. Optical marchers also resample background.
         // Conservative weighted factors approximate optimizer expansion pressure.
         let value=match kind {
+            "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" |
+            "screenshaver.geometry.adaptive_sdf_voxelization_field_3d" => {
+                let (work, calls) = voxel_work_profile(graph, node).unwrap_or((400000, 4681));
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(calls))
+                    .saturating_add(inputs.iter().skip(1).copied().fold(0, u64::saturating_add))
+            },
             "screenshaver.fields.sdf_raymarch"=>
                 300u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(128*8))
                     .saturating_add(inputs.get(1).copied().unwrap_or(0)),
@@ -574,6 +612,20 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.coordinates.strip_indexed_coordinate_displacement_2d" => (2048, 1),
         "screenshaver.coordinates.iterative_complex_rational_warp_2d" => (65536, 1),
         "screenshaver.geometry.multiscale_polygonal_contour_field_2d" => (131072, 1),
+        "screenshaver.geometry.dislocated_nested_polygon_field_2d" => (131072, 1),
+        "screenshaver.geometry.dislocated_nested_supershape_field_2d" => (16384, 1),
+        "screenshaver.geometry.dislocated_polygon_stack_field_3d" => (5376, 1),
+        "screenshaver.geometry.dislocated_nested_shell_field_3d" => (1536, 1),
+        "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d" => (8592, 1),
+        "screenshaver.geometry.branching_nested_contour_accumulation_2d" => (15488, 1),
+        "screenshaver.geometry.circle_arrangement_intersection_field_2d" => (16384, 1),
+        "screenshaver.geometry.tangent_normal_envelope_accumulation_2d" => (12288, 1),
+        "screenshaver.geometry.proximity_network_accumulation_2d" => (262144, 1),
+        "screenshaver.geometry.spherical_geodesic_web_accumulation_3d" => (34816, 1),
+        "screenshaver.geometry.parametric_curve_bundle_accumulation_2d" => (49152, 1),
+        "screenshaver.geometry.kinematic_shape_echo_accumulation_2d" => (8192, 1),
+        "screenshaver.geometry.swept_cross_section_accumulation_field_3d" => (384, 1),
+        "screenshaver.geometry.multi_slice_polytope_accumulation_field_4d" => (2048, 1),
         "screenshaver.noise.fractal_triangle_wave_noise_2d" => (32768, 1),
         "screenshaver.noise.fractal_simplex_noise_3d" => (65536, 1),
         "screenshaver.coordinates.product_harmonic_coordinate_warp_2d" => (8192, 1),
@@ -776,6 +828,10 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.procedural_city_block_field_3d" => (4096, 1),
         "screenshaver.particles.live_murmuration_field_2d" => (64, 1),
         "screenshaver.particles.live_fish_school_field_2d" => (64, 1),
+        "screenshaver.geometry.differential_growth_curve_field_2d" => (4096, 1),
+        "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" => (350000, 1),
+        "screenshaver.geometry.adaptive_sdf_voxelization_field_3d" => (400000, 1),
+        "screenshaver.geometry.differential_growth_curve_field_3d" => (12288, 1),
         "screenshaver.particles.interactive_vortex_particles_2d" => (512, 1),
         "screenshaver.particles.live_gravitational_attraction_field_2d" => (256, 1),
         // One bounded five-sample feedback stencil plus bilinear Image sampling.
@@ -1171,6 +1227,61 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
         && n.parameters.get("order").and_then(|v| v.as_f64()).is_some_and(|order| order >= 3.5)
     {
         65_536
+    // New nested fields: parameter-sensitive screening; existing profiles unchanged.
+    } else if n.module_id == "screenshaver.geometry.dislocated_nested_supershape_field_2d" {
+        let layers = n.parameters.get("layers").and_then(|v| v.as_f64()).unwrap_or(16.0).round().clamp(1.0, 16.0) as u64;
+        1024 * layers
+    } else if n.module_id == "screenshaver.geometry.dislocated_polygon_stack_field_3d" {
+        let layers = n.parameters.get("layers").and_then(|v| v.as_f64()).unwrap_or(16.0).round().clamp(1.0, 16.0) as u64;
+        let sides = n.parameters.get("sides").and_then(|v| v.as_f64()).unwrap_or(16.0).round().clamp(3.0, 16.0) as u64;
+        let connect = n.parameters.get("connect").and_then(|v| v.as_f64()).unwrap_or(1.0) >= 0.5;
+        64 * layers + if connect { 17 * sides * layers.saturating_sub(1) } else { 0 }
+    } else if n.module_id == "screenshaver.geometry.dislocated_nested_shell_field_3d" {
+        let layers = n.parameters.get("layers").and_then(|v| v.as_f64()).unwrap_or(12.0).round().clamp(1.0, 12.0) as u64;
+        128 * layers
+    } else if n.module_id == "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d" {
+        let layers = n.parameters.get("layers").and_then(|v| v.as_f64()).unwrap_or(8.0).round().clamp(1.0, 8.0) as u64;
+        let solid = n.parameters.get("solid").and_then(|v| v.as_f64()).unwrap_or(3.0).round().clamp(0.0, 4.0) as u64;
+        let (vertices, edges): (u64, u64) = match solid { 0 => (4, 6), 1 => (8, 12), 2 => (6, 12), 3 => (20, 30), _ => (12, 30) };
+        let connect = n.parameters.get("connect").and_then(|v| v.as_f64()).unwrap_or(1.0) >= 0.5;
+        (64 + 17 * edges + 8 * vertices) * layers + if connect {17 * vertices * layers.saturating_sub(1)} else {0}
+    } else if n.module_id == "screenshaver.geometry.branching_nested_contour_accumulation_2d" {
+        let branches = n.parameters.get("branches").and_then(|v| v.as_f64()).unwrap_or(3.0).round().clamp(2.0, 3.0) as u64;
+        let depth = n.parameters.get("depth").and_then(|v| v.as_f64()).unwrap_or(4.0).round().clamp(0.0, 4.0) as u32;
+        128 * (0..=depth).map(|i| branches.pow(i)).sum::<u64>()
+    // Geometric accumulation estimates apply only to the new module IDs.
+    } else if n.module_id == "screenshaver.geometry.circle_arrangement_intersection_field_2d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(24.0).round().clamp(1.0, 24.0) as u64;
+        64 * count + 48 * count * count.saturating_sub(1) / 2
+    } else if n.module_id == "screenshaver.geometry.tangent_normal_envelope_accumulation_2d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(96.0).round().clamp(2.0, 96.0) as u64;
+        let mode = n.parameters.get("mode").and_then(|v| v.as_f64()).unwrap_or(2.0);
+        count * if mode >= 1.5 { 128 } else { 96 }
+    } else if n.module_id == "screenshaver.geometry.proximity_network_accumulation_2d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(24.0).round().clamp(2.0, 24.0) as u64;
+        let topology = n.parameters.get("topology").and_then(|v| v.as_f64()).unwrap_or(3.0);
+        let pairs = count * count.saturating_sub(1) / 2;
+        96 * count + pairs * (40 + if topology >= 0.5 { 24 * count.saturating_sub(2) } else { 0 })
+    } else if n.module_id == "screenshaver.geometry.spherical_geodesic_web_accumulation_3d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(32.0).round().clamp(2.0, 32.0) as u64;
+        let topology = n.parameters.get("topology").and_then(|v| v.as_f64()).unwrap_or(2.0);
+        64 * count + if topology >= 1.5 { 32 * count * count } else { 0 }
+    } else if n.module_id == "screenshaver.geometry.parametric_curve_bundle_accumulation_2d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(24.0).round().clamp(2.0, 24.0) as u64;
+        let segments = n.parameters.get("segments").and_then(|v| v.as_f64()).unwrap_or(64.0).round().clamp(8.0, 64.0) as u64;
+        64 * count + 30 * count * segments
+    } else if n.module_id == "screenshaver.geometry.kinematic_shape_echo_accumulation_2d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(32.0).round().clamp(1.0, 32.0) as u64;
+        256 * count
+    // Advanced accumulation fields: new IDs only, no global budget changes.
+    } else if n.module_id == "screenshaver.geometry.swept_cross_section_accumulation_field_3d" {
+        let mode = n.parameters.get("mode").and_then(|v| v.as_f64()).unwrap_or(2.0);
+        let profile = n.parameters.get("profile").and_then(|v| v.as_f64()).unwrap_or(1.0);
+        128 + if mode >= 0.5 { 72 } else { 0 } + if profile >= 0.5 { 64 } else { 0 } + if mode >= 1.5 { 32 } else { 0 }
+    } else if n.module_id == "screenshaver.geometry.multi_slice_polytope_accumulation_field_4d" {
+        let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(8.0).round().clamp(1.0, 8.0) as u64;
+        let family = n.parameters.get("family").and_then(|v| v.as_f64()).unwrap_or(2.0);
+        if family < 0.5 { 192 + 48 * count } else if family < 1.5 { 320 + 96 * count } else { 384 + 144 * count }
     } else { local };
     Some((local,multiplier))
 }
@@ -1198,7 +1309,7 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=node_safety_profile(n).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=voxel_work_profile(graph,n).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -1215,6 +1326,7 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
             // per invocation. Its seed remains sampled inside the 16-step loop.
             // Other consumers retain their existing conservative multipliers.
             let edge_multiplier = match graph.node(id).map(|node| node.module_id.as_str()) {
+                Some("screenshaver.geometry.adaptive_sdf_voxelization_field_3d") if c.to_port != 0 => 1,
                 Some(INTERNAL_REFLECTION) if c.to_port == 1 => 7,
                 Some(FRACTURED_DIELECTRIC) if c.to_port == 1 => 16,
                 Some(LIT_VOLUMETRIC_FOG) => match c.to_port { 0 => 168, 1 => 288, _ => 1 },
@@ -6518,6 +6630,10 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.erosion_sediment_field_2d" => "maker.fields.erosion_sediment_field_2d",
             "screenshaver.fields.damped_ripple_field_2d" => "maker.fields.damped_ripple_field_2d",
             "screenshaver.fields.flow_advected_ink_2d" => "maker.fields.flow_advected_ink_2d",
+            "screenshaver.geometry.differential_growth_curve_field_2d" => "maker.geometry.differential_growth_curve_field_2d",
+            "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" => "maker.geometry.hierarchical_voxel_subdivision_field_3d",
+            "screenshaver.geometry.adaptive_sdf_voxelization_field_3d" => "maker.geometry.adaptive_sdf_voxelization_field_3d",
+            "screenshaver.geometry.differential_growth_curve_field_3d" => "maker.geometry.differential_growth_curve_field_3d",
             "screenshaver.fields.reaction_diffusion_field_2d" => "maker.fields.reaction_diffusion_field_2d",
             "screenshaver.fields.seeded_streamline_ribbon_accumulation_2d" => "maker.fields.seeded_streamline_ribbon_accumulation_2d",
             "screenshaver.fields.ferrofluid_spike_field_2d" => "maker.fields.ferrofluid_spike_field_2d",
@@ -6543,6 +6659,20 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.patterns.moire_grating_accumulation_2d" => "maker.patterns.moire_grating_accumulation_2d",
             "screenshaver.geometry.cassini_oval_accumulation_2d" => "maker.geometry.cassini_oval_accumulation_2d",
             "screenshaver.geometry.pursuit_polygon_color_accumulation_2d" => "maker.geometry.pursuit_polygon_color_accumulation_2d",
+            "screenshaver.geometry.dislocated_nested_polygon_field_2d" => "maker.geometry.dislocated_nested_polygon_field_2d",
+            "screenshaver.geometry.dislocated_nested_supershape_field_2d" => "maker.geometry.dislocated_nested_supershape_field_2d",
+            "screenshaver.geometry.dislocated_polygon_stack_field_3d" => "maker.geometry.dislocated_polygon_stack_field_3d",
+            "screenshaver.geometry.dislocated_nested_shell_field_3d" => "maker.geometry.dislocated_nested_shell_field_3d",
+            "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d" => "maker.geometry.dislocated_nested_polyhedral_cage_field_3d",
+            "screenshaver.geometry.branching_nested_contour_accumulation_2d" => "maker.geometry.branching_nested_contour_accumulation_2d",
+            "screenshaver.geometry.circle_arrangement_intersection_field_2d" => "maker.geometry.circle_arrangement_intersection_field_2d",
+            "screenshaver.geometry.tangent_normal_envelope_accumulation_2d" => "maker.geometry.tangent_normal_envelope_accumulation_2d",
+            "screenshaver.geometry.proximity_network_accumulation_2d" => "maker.geometry.proximity_network_accumulation_2d",
+            "screenshaver.geometry.spherical_geodesic_web_accumulation_3d" => "maker.geometry.spherical_geodesic_web_accumulation_3d",
+            "screenshaver.geometry.parametric_curve_bundle_accumulation_2d" => "maker.geometry.parametric_curve_bundle_accumulation_2d",
+            "screenshaver.geometry.kinematic_shape_echo_accumulation_2d" => "maker.geometry.kinematic_shape_echo_accumulation_2d",
+            "screenshaver.geometry.swept_cross_section_accumulation_field_3d" => "maker.geometry.swept_cross_section_accumulation_field_3d",
+            "screenshaver.geometry.multi_slice_polytope_accumulation_field_4d" => "maker.geometry.multi_slice_polytope_accumulation_field_4d",
             "screenshaver.geometry.trochoidal_curve_accumulation_2d" => "maker.geometry.trochoidal_curve_accumulation_2d",
             "screenshaver.geometry.curve_stitching_field_3d" => "maker.geometry.curve_stitching_field_3d",
             "screenshaver.geometry.projected_curve_stitching_field_4d" => "maker.geometry.projected_curve_stitching_field_4d",
@@ -6818,6 +6948,78 @@ mod callable_quality_regression {
             assert_eq!(crate::maker_compiler::export_extension(&graph,
                 crate::maker_compiler::ExportFormat::Shadertoy), "zip");
         }
+    }
+
+    #[test]
+    fn voxel_fields_use_real_callable_source_and_budget_repeated_samples() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let sphere = graph.add("screenshaver.geometry.sdf_sphere", [0.0;2]).unwrap();
+        let adaptive = graph.add("screenshaver.geometry.adaptive_sdf_voxelization_field_3d", [0.0;2]).unwrap();
+        graph.connect(sphere, 0, adaptive, 0).unwrap();
+        graph.connect(adaptive, 1, output, 0).unwrap();
+        let shader = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{sphere}_0(c)")));
+        assert!(shader.contains(&format!("maker_avox_{adaptive}_render")));
+        assert!(!shader.contains(&format!("float v{sphere}_p0=")));
+        let (_, calls) = voxel_work_profile(&graph, graph.node(adaptive).unwrap()).unwrap();
+        assert!(calls >= 88);
+        let (_, details) = safety_work(&graph).unwrap();
+        assert!(details.iter().any(|(id,count,_)| *id == sphere && *count >= calls));
+        let march = graph.add("screenshaver.fields.sdf_raymarch", [0.0;2]).unwrap();
+        graph.connect(adaptive, 0, march, 0).unwrap();
+        graph.connect(march, 0, output, 0).unwrap();
+        let shader = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{adaptive}_0(sample_position)")));
+        assert!(shader.contains(&format!("maker_avox_{adaptive}_distance")));
+        assert!(candidate_admission(&graph).is_err());
+    }
+
+    #[test]
+    fn differential_growth_feedback_manifests_and_exports() {
+        let _ = crate::maker_library::initialize();
+        for module in [
+            "screenshaver.geometry.differential_growth_curve_field_2d",
+            "screenshaver.geometry.differential_growth_curve_field_3d",
+        ] {
+            let mut graph = Graph::blank();
+            let output = graph.nodes[0].id;
+            let growth = graph.add(module, [0.0; 2]).unwrap();
+            graph.connect(growth, 1, output, 0).unwrap();
+            candidate_admission(&graph).unwrap();
+            let shader = crate::maker_compiler::fragment_source(&graph).unwrap();
+            let (_, manifest) = shader.split_once("// Screenshaver-Multipass-v1: ").unwrap();
+            let manifest: serde_json::Value = serde_json::from_str(manifest).unwrap();
+            assert_eq!(manifest["buffers"].as_array().unwrap().len(), 1);
+            assert_eq!(manifest["buffers"][0]["size"], serde_json::json!([16, 13]));
+            assert_eq!(manifest["buffers"][0]["channels"][0]["previous"], true);
+            assert_eq!(manifest["image"][0]["buffer"], 0);
+            let archive = crate::maker_compiler::export_file(&graph, "",
+                crate::maker_compiler::ExportFormat::Shadertoy).unwrap();
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).unwrap();
+            assert!(zip.by_name("Buffer_A.glsl").is_ok());
+            assert!(zip.by_name("Image.glsl").is_ok());
+            assert!(crate::maker_compiler::fragment_source_for_export(&graph, "",
+                crate::maker_compiler::ExportFormat::Isf).is_err());
+        }
+    }
+
+    #[test]
+    fn differential_growth_tube_compiles_as_callable_distance() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let tube = graph.add("screenshaver.geometry.differential_growth_curve_field_3d", [0.0; 2]).unwrap();
+        let march = graph.add("screenshaver.fields.sdf_raymarch", [0.0; 2]).unwrap();
+        graph.connect(tube, 0, march, 0).unwrap();
+        graph.connect(march, 0, output, 0).unwrap();
+        let shader = crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(shader.contains(&format!("maker_callable_{tube}_0")));
+        assert!(shader.contains("maker_dgc3_eval"));
+        assert!(crate::compile_shader::multipass::has_marker(&shader));
+        // Keep the existing discovery budget; the direct Color preview is cheaper.
+        assert!(candidate_admission(&graph).is_err());
     }
 
     #[test]

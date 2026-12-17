@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.parametric_curve_bundle_accumulation_2d",
+  "name": "Parametric Curve Bundle Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates indexed curved Bézier connectors between independently curved rails with progressive bend and animated control-point variation.",
+  "uses": "Connect Line Mask to Linear RGB Gradient Value, then Color to Output Color. Use the additional scalar outputs to color or mask geometric features.",
+  "notes": "Two quadratic rails are defined by their endpoints and bends. Every connector is itself a cubic Bézier curve; bend progression and oscillation vary the two connector control points. Reverse Rail B reverses the pairing order. Curve distance is the exact distance to a bounded sampled polyline, not the analytic cubic. Path Progress is the nearest sampled parameter, not arc length. At most 24 curves and 64 segments per curve.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "a_start",
+      "name": "Rail A Start",
+      "type": "vec2",
+      "default": "vec2(-0.45,-0.35)"
+    },
+    {
+      "id": "a_end",
+      "name": "Rail A End",
+      "type": "vec2",
+      "default": "vec2(-0.25,0.35)"
+    },
+    {
+      "id": "b_start",
+      "name": "Rail B Start",
+      "type": "vec2",
+      "default": "vec2(0.25,0.35)"
+    },
+    {
+      "id": "b_end",
+      "name": "Rail B End",
+      "type": "vec2",
+      "default": "vec2(0.45,-0.35)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized Response",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "curve_index",
+      "name": "Nearest Curve Index",
+      "type": "float"
+    },
+    {
+      "id": "curve_progress",
+      "name": "Curve Progress",
+      "type": "float"
+    },
+    {
+      "id": "path_progress",
+      "name": "Path Progress",
+      "type": "float"
+    },
+    {
+      "id": "closest",
+      "name": "Closest Point",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Curve Count",
+      "type": "float",
+      "default": 12,
+      "min": 2,
+      "max": 24
+    },
+    {
+      "id": "segments",
+      "name": "Segments per Curve",
+      "type": "float",
+      "default": 24,
+      "min": 8,
+      "max": 64
+    },
+    {
+      "id": "a_bend",
+      "name": "Rail A Bend",
+      "type": "float",
+      "default": 0.14,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "b_bend",
+      "name": "Rail B Bend",
+      "type": "float",
+      "default": -0.12,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "reverse_b",
+      "name": "Reverse Rail B",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
+    },
+    {
+      "id": "spacing",
+      "name": "Rail B Spacing Exponent",
+      "type": "float",
+      "default": 1,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "curve_bend",
+      "name": "Connector Bend",
+      "type": "float",
+      "default": 0.28,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "bend_progression",
+      "name": "Bend Progression",
+      "type": "float",
+      "default": 0.45,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "twist",
+      "name": "Connector Twist",
+      "type": "float",
+      "default": 0.6,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "oscillation",
+      "name": "Bend Oscillation",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 0.8,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "half_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.1
+    }
+  ],
+  "helpers": "\nvec2 maker_accum_parametric_curve_bundle_accumulation_2d_rot(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nfloat maker_accum_parametric_curve_bundle_accumulation_2d_segment(vec2 p,vec2 a,vec2 b,out float t,out vec2 q){vec2 v=b-a;t=clamp(dot(p-a,v)/max(dot(v,v),1e-14),0.,1.);q=a+v*t;return length(p-q);}\nbool maker_accum_parametric_curve_bundle_accumulation_2d_valid(vec2 p,vec2 anchor,float time){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isinf(p))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return false;\n#endif\n return all(lessThanEqual(abs(p),vec2(1e4)))&&all(lessThanEqual(abs(anchor),vec2(1e4)))&&abs(time)<=1e6;\n}\nfloat maker_accum_parametric_curve_bundle_accumulation_2d_stroke(float d,float w,float s){return 1.-smoothstep(w,w+max(s,.0001),d);}\n\nstruct maker_accum_parametric_curve_bundle_accumulation_2d_Result{float distance;float line_mask;float accumulated;float normalized;float curve_index;float curve_progress;float path_progress;vec2 closest;};\nvec2 maker_accum_parametric_curve_bundle_accumulation_2d_rail(vec2 a,vec2 b,float bend,float t){vec2 v=b-a;vec2 c=(a+b)*.5+vec2(-v.y,v.x)*bend/max(length(v),1e-7);return mix(mix(a,c,t),mix(c,b,t),t);}\nvec2 maker_accum_parametric_curve_bundle_accumulation_2d_cubic(vec2 a,vec2 b,vec2 c,vec2 d,float t){vec2 x=mix(a,b,t),y=mix(b,c,t),z=mix(c,d,t);return mix(mix(x,y,t),mix(y,z,t),t);}\n\nmaker_accum_parametric_curve_bundle_accumulation_2d_Result maker_accum_parametric_curve_bundle_accumulation_2d_eval(vec2 position, float time, vec2 a_start, vec2 a_end, vec2 b_start, vec2 b_end, float count, float segments, float a_bend, float b_bend, float reverse_b, float spacing, float curve_bend, float bend_progression, float twist, float oscillation, float speed, float half_width, float softness){\n\n if(!maker_accum_parametric_curve_bundle_accumulation_2d_valid(position,a_start,time)||!maker_accum_parametric_curve_bundle_accumulation_2d_valid(a_end,b_start,time)||!maker_accum_parametric_curve_bundle_accumulation_2d_valid(b_end,vec2(0.),time))return maker_accum_parametric_curve_bundle_accumulation_2d_Result(1e6,0.,0.,0.,-1.,0.,0.,vec2(0.));\n int n=int(clamp(floor(count+.5),2.,24.)),samples=int(clamp(floor(segments+.5),8.,64.));\n float best=1e6,idx=-1.,pbest=0.,total=0.,peak=0.;vec2 bc=vec2(0.);\n for(int i=0;i<24;i++){\n  if(i>=n)break;\n  float f=float(i)/float(n-1),u=pow(reverse_b>.5?1.-f:f,spacing);\n  vec2 a=maker_accum_parametric_curve_bundle_accumulation_2d_rail(a_start,a_end,a_bend,f),d=maker_accum_parametric_curve_bundle_accumulation_2d_rail(b_start,b_end,b_bend,u),edge=d-a;\n  vec2 normal=length(edge)>1e-7?vec2(-edge.y,edge.x)/length(edge):vec2(0.,1.);\n  float bend=curve_bend+bend_progression*(f-.5)+oscillation*sin(mod(time*speed,6.28318530718)+6.28318530718*f);\n  vec2 b=a+edge/3.+normal*(bend+twist*.5),c=d-edge/3.+normal*(bend-twist*.5);\n  vec2 previous=a,nearest=a;float cb=1e6,param=0.;\n  for(int j=1;j<=64;j++){\n   if(j>samples)break;float t=float(j)/float(samples);vec2 next=maker_accum_parametric_curve_bundle_accumulation_2d_cubic(a,b,c,d,t),q;float frac;float dd=maker_accum_parametric_curve_bundle_accumulation_2d_segment(position,previous,next,frac,q);\n   if(dd<cb){cb=dd;nearest=q;param=(float(j-1)+frac)/float(samples);}previous=next;\n  }\n  float m=maker_accum_parametric_curve_bundle_accumulation_2d_stroke(cb,half_width,softness);total+=m;peak=max(peak,m);\n  if(cb<best){best=cb;idx=float(i);bc=nearest;pbest=param;}\n }\n return maker_accum_parametric_curve_bundle_accumulation_2d_Result(best,peak,total,total/float(n),idx,max(idx,0.)/float(n-1),pbest,bc);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).distance",
+    "line_mask": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).line_mask",
+    "accumulated": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).accumulated",
+    "normalized": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).normalized",
+    "curve_index": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).curve_index",
+    "curve_progress": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).curve_progress",
+    "path_progress": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).path_progress",
+    "closest": "maker_accum_parametric_curve_bundle_accumulation_2d_eval({position},{time},{a_start},{a_end},{b_start},{b_end},{count},{segments},{a_bend},{b_bend},{reverse_b},{spacing},{curve_bend},{bend_progression},{twist},{oscillation},{speed},{half_width},{softness}).closest"
+  }
+}

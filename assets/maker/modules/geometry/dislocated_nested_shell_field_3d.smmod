@@ -1,0 +1,339 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.dislocated_nested_shell_field_3d",
+  "name": "Dislocated Nested Shell Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates hollow spherical, ellipsoidal, toroidal, rounded-box and superquadric shells with independently displaced centers and orientations.",
+  "uses": "Connect Distance (float) to SDF Ray March Distance, then Color to Output Color. Connect Orthographic Camera Ray Generator Ray Origin and Ray Direction to the matching raymarch inputs, and set Camera Source to External Camera. Field 3D is available for consumers requiring a callable field.",
+  "notes": "Shell distance is abs(solid residual) minus shell half width. Sphere, torus and rounded box use exact primitive distance expressions; ellipsoid and superquadric use conservative scaled norm residuals, so apparent thickness can vary. Union distance is conservative outside overlaps, not exact inside. A raymarch normally shows the first surface; use clipping or suitable volume/optical rendering to reveal enclosed shells. Up to 12 layers; overlap is allowed.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "offset_modulation",
+      "name": "Offset Modulation",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "layer_index",
+      "name": "Nearest Layer Index",
+      "type": "float"
+    },
+    {
+      "id": "layer_progress",
+      "name": "Nearest Layer Progress",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "proximity",
+      "name": "Proximity Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "layer_center",
+      "name": "Nearest Layer Center",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "feature",
+      "name": "Shell Boundary Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shape",
+      "name": "Shell Shape",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Sphere",
+        "Ellipsoid",
+        "Torus",
+        "Rounded Box",
+        "Superquadric"
+      ]
+    },
+    {
+      "id": "aspect_y",
+      "name": "Y Aspect Ratio",
+      "type": "float",
+      "default": 0.72,
+      "min": 0.25,
+      "max": 2
+    },
+    {
+      "id": "aspect_z",
+      "name": "Z Aspect Ratio",
+      "type": "float",
+      "default": 0.85,
+      "min": 0.25,
+      "max": 2
+    },
+    {
+      "id": "roundness",
+      "name": "Corner Roundness",
+      "type": "float",
+      "default": 0.22,
+      "min": 0,
+      "max": 0.95
+    },
+    {
+      "id": "exponent",
+      "name": "Shape Exponent",
+      "type": "float",
+      "default": 4,
+      "min": 2,
+      "max": 8
+    },
+    {
+      "id": "torus_minor",
+      "name": "Torus Minor Radius Fraction",
+      "type": "float",
+      "default": 0.26,
+      "min": 0.05,
+      "max": 0.45
+    },
+    {
+      "id": "shell_half_width",
+      "name": "Shell Half Width",
+      "type": "float",
+      "default": 0.024,
+      "min": 0.001,
+      "max": 0.15
+    },
+    {
+      "id": "layers",
+      "name": "Layer Count",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.88,
+      "min": 0.02,
+      "max": 4
+    },
+    {
+      "id": "scale_ratio",
+      "name": "Scale Progression",
+      "type": "float",
+      "default": 0.78,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "offset_x",
+      "name": "Offset X Per Layer",
+      "type": "float",
+      "default": 0.14,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "offset_y",
+      "name": "Offset Y Per Layer",
+      "type": "float",
+      "default": 0.035,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "offset_z",
+      "name": "Offset Z Per Layer",
+      "type": "float",
+      "default": 0.11,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "offset_decay",
+      "name": "Offset Decay",
+      "type": "float",
+      "default": 0.88,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mode",
+      "name": "Displacement Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Linear",
+        "Orbital",
+        "Sinusoidal",
+        "Alternating"
+      ]
+    },
+    {
+      "id": "phase_step",
+      "name": "Displacement Phase Per Layer (Degrees)",
+      "type": "float",
+      "default": 45,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset_spin",
+      "name": "Displacement Speed (Degrees/s)",
+      "type": "float",
+      "default": 5,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step_x",
+      "name": "Rotation Per Layer X (Degrees)",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step_y",
+      "name": "Rotation Per Layer Y (Degrees)",
+      "type": "float",
+      "default": 11,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step_z",
+      "name": "Rotation Per Layer Z (Degrees)",
+      "type": "float",
+      "default": 18,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_x",
+      "name": "Rotation Speed X (Degrees/s)",
+      "type": "float",
+      "default": 7,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_y",
+      "name": "Rotation Speed Y (Degrees/s)",
+      "type": "float",
+      "default": -9,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_z",
+      "name": "Rotation Speed Z (Degrees/s)",
+      "type": "float",
+      "default": 6,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "proximity_width",
+      "name": "Proximity Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.5
+    },
+    {
+      "id": "fade",
+      "name": "Layer Attenuation",
+      "type": "float",
+      "default": 0.93,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct maker_suite_dislocated_nested_shell_field_3d_Result {float distance;float layer_index;float layer_progress;float mask;float proximity;vec3 layer_center;float feature;float accumulated;};\nvec2 maker_suite_dislocated_nested_shell_field_3d_rot2(vec2 q,float a){float c=cos(a),s=sin(a);return vec2(c*q.x-s*q.y,s*q.x+c*q.y);}\nvec3 maker_suite_dislocated_nested_shell_field_3d_rotate(vec3 q,vec3 a){\n q.yz=maker_suite_dislocated_nested_shell_field_3d_rot2(q.yz,a.x);q.xz=maker_suite_dislocated_nested_shell_field_3d_rot2(q.xz,-a.y);q.xy=maker_suite_dislocated_nested_shell_field_3d_rot2(q.xy,a.z);return q;\n}\nvec3 maker_suite_dislocated_nested_shell_field_3d_inverse(vec3 q,vec3 a){\n q.xy=maker_suite_dislocated_nested_shell_field_3d_rot2(q.xy,-a.z);q.xz=maker_suite_dislocated_nested_shell_field_3d_rot2(q.xz,a.y);q.yz=maker_suite_dislocated_nested_shell_field_3d_rot2(q.yz,-a.x);return q;\n}\nvec3 maker_suite_dislocated_nested_shell_field_3d_drift(vec3 v,float mode,float phase,float phase_step,int k){\n float a=phase+float(k)*phase_step;\n if(mode<.5)return vec3(maker_suite_dislocated_nested_shell_field_3d_rot2(v.xy,phase),v.z);\n if(mode<1.5)return vec3(maker_suite_dislocated_nested_shell_field_3d_rot2(v.xy,a),v.z);\n if(mode<2.5)return vec3(v.x,v.y*sin(a),v.z*cos(a));\n return vec3(maker_suite_dislocated_nested_shell_field_3d_rot2(v.xy,phase),v.z)*(mod(float(k),2.0)<.5?1.:-1.);\n}\nfloat maker_suite_dislocated_nested_shell_field_3d_seg(vec3 p,vec3 a,vec3 b){vec3 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),1e-14),0.,1.));}\nbool maker_suite_dislocated_nested_shell_field_3d_valid(vec3 p,vec3 anchor,float t,vec3 modulation){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isnan(anchor))||isnan(t)||any(isnan(modulation))||any(isinf(p))||any(isinf(anchor))||isinf(t)||any(isinf(modulation)))return false;\n#endif\n return all(lessThanEqual(abs(p),vec3(1e4)))&&all(lessThanEqual(abs(anchor),vec3(1e4)))&&abs(t)<=1e6&&all(lessThanEqual(abs(modulation),vec3(1e4)));\n}\nmaker_suite_dislocated_nested_shell_field_3d_Result maker_suite_dislocated_nested_shell_field_3d_invalid(){return maker_suite_dislocated_nested_shell_field_3d_Result(1e6,-1.,0.,0.,0.,vec3(0.),0.,0.);}\n\nfloat maker_suite_dislocated_nested_shell_field_3d_solid(vec3 q,float r,float shape,float ay,float az,float corner,float exponent,float torus_minor){\n vec3 axes=r*vec3(1.,ay,az);\n if(shape<.5)return length(q)-r;\n if(shape<1.5)return (length(q/axes)-1.)*min(axes.x,min(axes.y,axes.z));\n if(shape<2.5){float minor=r*torus_minor,major=r-minor;return length(vec2(length(q.xy)-major,q.z))-minor;}\n if(shape<3.5){float rad=min(axes.x,min(axes.y,axes.z))*corner;vec3 p=abs(q)-max(axes-vec3(rad),vec3(1e-6));return length(max(p,vec3(0.)))+min(max(p.x,max(p.y,p.z)),0.)-rad;}\n vec3 u=abs(q/axes);float mx=max(u.x,max(u.y,u.z));\n float pn=mx>1e-10?mx*pow(dot(pow(u/max(mx,1e-10),vec3(exponent)),vec3(1.)),1./exponent):0.;\n return (pn-1.)*min(axes.x,min(axes.y,axes.z));\n}\nmaker_suite_dislocated_nested_shell_field_3d_Result maker_suite_dislocated_nested_shell_field_3d_eval(vec3 position, vec3 anchor, float time, vec3 offset_modulation, float shape, float aspect_y, float aspect_z, float roundness, float exponent, float torus_minor, float shell_half_width, float layers, float radius, float scale_ratio, float offset_x, float offset_y, float offset_z, float offset_decay, float mode, float phase_step, float offset_spin, float angle_x, float angle_y, float angle_z, float angle_step_x, float angle_step_y, float angle_step_z, float spin_x, float spin_y, float spin_z, float proximity_width, float fade){\n\n if(!maker_suite_dislocated_nested_shell_field_3d_valid(position,anchor,time,offset_modulation)) return maker_suite_dislocated_nested_shell_field_3d_invalid();\n int n=int(clamp(floor(layers+.5),1.,12.));\n vec3 c=anchor,step_value=clamp(vec3(offset_x,offset_y,offset_z)+offset_modulation,vec3(-2.),vec3(2.));\n float r=max(radius,.02),sc=clamp(scale_ratio,.25,1.),dec=clamp(offset_decay,0.,1.),w=1.;\n vec3 a=radians(mod(vec3(angle_x,angle_y,angle_z)+time*vec3(spin_x,spin_y,spin_z),360.));\n vec3 astep=radians(vec3(angle_step_x,angle_step_y,angle_step_z));\n float ph=radians(mod(time*offset_spin,360.)),ps=radians(phase_step);\n float best=1e20,idx=0.,feature=0.,sum=0.;vec3 bc=c;\n\n float ay=clamp(aspect_y,.25,2.),az=clamp(aspect_z,.25,2.),bound=1e20;\n for(int k=0;k<12;k++){\n  if(k>=n)break;\n\n vec3 nc=c+maker_suite_dislocated_nested_shell_field_3d_drift(step_value,mode,ph,ps,k),na=a+astep;\n float nr=max(r*sc,1e-5);\n\n  vec3 q=maker_suite_dislocated_nested_shell_field_3d_inverse(position-c,a);\n  float residual=maker_suite_dislocated_nested_shell_field_3d_solid(q,r,shape,ay,az,roundness,exponent,torus_minor);\n  float surface=abs(residual),d=surface-shell_half_width;\n  if(d<best){best=d;idx=float(k);bc=c;feature=surface;}\n  sum+=w*exp(-max(d,0.)/max(proximity_width,.001));\n\n c=nc;r=nr;a=na;step_value*=dec;w*=clamp(fade,0.,1.);\n\n }\n return maker_suite_dislocated_nested_shell_field_3d_Result(best,idx,idx/max(float(n-1),1.),step(best,0.),exp(-max(best,0.)/max(proximity_width,.001)),bc,feature,sum);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).distance",
+    "layer_index": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).layer_index",
+    "layer_progress": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).layer_progress",
+    "mask": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).mask",
+    "proximity": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).proximity",
+    "layer_center": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).layer_center",
+    "feature": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).feature",
+    "accumulated": "maker_suite_dislocated_nested_shell_field_3d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect_y},{aspect_z},{roundness},{exponent},{torus_minor},{shell_half_width},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{proximity_width},{fade}).accumulated"
+  }
+}

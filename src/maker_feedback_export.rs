@@ -29,6 +29,32 @@ pub(super) const VORTEX_ID: &str = "screenshaver.particles.interactive_vortex_pa
 const VORTEX_UPDATE: &str = include_str!("../assets/maker/runtime/vortex_particles/update.glsl");
 const VORTEX_RASTER: &str = include_str!("../assets/maker/runtime/vortex_particles/raster.glsl");
 
+const DG_2D_ID: &str = "screenshaver.geometry.differential_growth_curve_field_2d";
+const DG_3D_ID: &str = "screenshaver.geometry.differential_growth_curve_field_3d";
+const DG_UPDATE: &str = include_str!("../assets/maker/runtime/differential_growth/update.glsl");
+
+fn is_differential_growth(id: &str) -> bool {
+    matches!(id, DG_2D_ID | DG_3D_ID)
+}
+
+fn differential_growth_source(node: &Node) -> String {
+    let p = |name, default, min, max| number(node, name, default, min, max);
+    let spatial = node.module_id == DG_3D_ID;
+    let shape = p("shape", 0.0, 0.0, 2.0).round() as u32;
+    let seed = p("seed", 7.0, 0.0, 65535.0).round() as u32;
+    let seed_radius = p("seed_radius", 0.155, 0.06, 0.28);
+    let rate = p("rate", 0.47, 0.0, 1.0);
+    let spacing = p("spacing", 0.052, 0.025, 0.10);
+    let repel = p("repel", 0.85, 0.0, 2.0);
+    let reach = p("reach", 0.066, 0.028, 0.14);
+    let smooth = p("smooth", 0.10, 0.0, 0.6);
+    let irregularity = p("irregularity", 0.60, 0.0, 1.0);
+    let confinement = p("confinement", 0.36, 0.22, 0.42);
+    let limit = p("limit", 160.0, 24.0, 192.0).round() as u32;
+    let hold = p("hold", 180.0, 0.0, 900.0);
+    format!("const bool DG_SPATIAL={spatial};\nconst int DG_SHAPE={shape}, DG_LIMIT={limit};\nconst uint DG_SEED={seed}u;\nconst float DG_SEED_RADIUS={seed_radius:e}, DG_RATE={rate:e}, DG_SPACING={spacing:e}, DG_REPEL={repel:e}, DG_REACH={reach:e}, DG_SMOOTH={smooth:e}, DG_IRREGULARITY={irregularity:e}, DG_CONFINEMENT={confinement:e}, DG_HOLD={hold:e};\n{DG_UPDATE}")
+}
+
 fn vortex_constants(node: &Node) -> String {
     let count = number(node, "count", 256.0, 32.0, 600.0).round() as u32;
     let preset = number(node, "preset", 0.0, 0.0, 2.0).round() as u32;
@@ -96,7 +122,7 @@ vec4 vortexRead(vec2 cell) {{ return IMG_NORM_PIXEL(makerVortexState, (cell + 0.
 
 pub(super) fn is_feedback_module(id: &str) -> bool {
     matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID
-        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID)
+        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID)
 }
 
 pub(super) fn nodes(graph: &Graph) -> impl Iterator<Item = &Node> {
@@ -346,6 +372,14 @@ const float makerSlimeSeed = {seed:e};
 }
 
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {
+    if is_differential_growth(&node.module_id) {
+        return serde_json::json!({
+            "buffers": [{"source": native_feedback_pass(&differential_growth_source(node)),
+                         "size": [16, 13],
+                         "channels": [{"buffer": 0, "previous": true}, null, null, null]}],
+            "image": [{"buffer": 0}, null, null, null]
+        });
+    }
     if node.module_id == VORTEX_ID {
         let (update, raster) = vortex_sources(node, emitter.is_some());
         let mut buffers = vec![serde_json::json!({
@@ -395,6 +429,13 @@ pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json:
 
 pub(super) fn shadertoy_archive(node: &Node, image: &str, emitter: Option<&str>) -> Result<Vec<u8>, String> {
     let precision = "precision highp float;\nprecision highp int;\n";
+    if is_differential_growth(&node.module_id) {
+        return super::multipass_export::archive(vec![
+            ("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{}", differential_growth_source(node))),
+            ("Image.glsl", format!("{precision}{image}")),
+            ("README.txt", "Paste Buffer_A.glsl into Buffer A and Image.glsl into Image. Set iChannel0 of both tabs to Buffer A. Leave Common empty. Use full-precision floating-point state, nearest filtering and clamp wrapping. Render at 16 by 13 pixels or larger. Restart playback to reseed. The curve grows one vertex at a time; the frame rate determines real-time growth speed.\n".into()),
+        ]);
+    }
     if node.module_id == VORTEX_ID {
         let (update, raster) = vortex_sources(node, emitter.is_some());
         let mut files = vec![("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{update}"))];

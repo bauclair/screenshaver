@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.differential_growth_curve_field_3d",
+  "name": "Differential Growth Curve Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Simulates a connected growing curve in three dimensions and represents its evolving tube as a signed distance field.",
+  "uses": "Connect Color directly to Output Color for a shaded orthographic view, or Distance to SDF Raymarch for spatial composition.",
+  "notes": "One feedback module per graph. Inserts at most one vertex per step, up to 192. Regeneration Delay zero holds the mature curve; changing parameters reseeds. Native GLSL and Shadertoy ZIP export. Repulsion reduces crowding but does not guarantee nonintersecting segments. XYZ rotations and speeds are signed degrees and degrees per second. Distance represents a union of capsules, not a growing surface mesh.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "progress",
+      "name": "Growth Progress",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "count",
+      "name": "Vertex Count",
+      "type": "float"
+    },
+    {
+      "id": "coordinate",
+      "name": "Curve Coordinate",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shape",
+      "name": "Seed Shape",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Ring",
+        "Open Curve",
+        "Wavy Loop"
+      ]
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 7,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "seed_radius",
+      "name": "Seed Radius",
+      "type": "float",
+      "default": 0.155,
+      "min": 0.06,
+      "max": 0.28
+    },
+    {
+      "id": "rate",
+      "name": "Growth Rate",
+      "type": "float",
+      "default": 0.47,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "spacing",
+      "name": "Vertex Spacing",
+      "type": "float",
+      "default": 0.052,
+      "min": 0.025,
+      "max": 0.1
+    },
+    {
+      "id": "repel",
+      "name": "Repulsion Strength",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "reach",
+      "name": "Repulsion Radius",
+      "type": "float",
+      "default": 0.066,
+      "min": 0.028,
+      "max": 0.14
+    },
+    {
+      "id": "smooth",
+      "name": "Smoothing Strength",
+      "type": "float",
+      "default": 0.1,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "irregularity",
+      "name": "Growth Irregularity",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "confinement",
+      "name": "Confinement Radius",
+      "type": "float",
+      "default": 0.36,
+      "min": 0.22,
+      "max": 0.42
+    },
+    {
+      "id": "limit",
+      "name": "Maximum Vertices",
+      "type": "float",
+      "default": 160,
+      "min": 24,
+      "max": 192
+    },
+    {
+      "id": "hold",
+      "name": "Regeneration Delay (Steps)",
+      "type": "float",
+      "default": 180,
+      "min": 0,
+      "max": 900
+    },
+    {
+      "id": "radius",
+      "name": "Tube Radius",
+      "type": "float",
+      "default": 0.01,
+      "min": 0.003,
+      "max": 0.04
+    },
+    {
+      "id": "scale",
+      "name": "Geometry Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.5,
+      "max": 2.5
+    },
+    {
+      "id": "base",
+      "name": "Base Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.8,
+        0.95
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tip",
+      "name": "Accent Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.34,
+        0.78
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rot_x",
+      "name": "Rotation X",
+      "type": "float",
+      "default": 25,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_y",
+      "name": "Rotation Y",
+      "type": "float",
+      "default": 16,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_z",
+      "name": "Rotation Z",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "Rotation Speed X",
+      "type": "float",
+      "default": 9,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "speed_y",
+      "name": "Rotation Speed Y",
+      "type": "float",
+      "default": -14,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "speed_z",
+      "name": "Rotation Speed Z",
+      "type": "float",
+      "default": 4,
+      "min": -90,
+      "max": 90
+    }
+  ],
+  "helpers": "\nint maker_dgc3_count() {\n    vec4 m=texelFetch(iChannel0,ivec2(0),0);\n    return m.w==625.0 ? clamp(int(m.x+0.5),20,192) : 0;\n}\nvec4 maker_dgc3_vert(int i) {\n    int slot=i+1;\n    return texelFetch(iChannel0,ivec2(slot%16,slot/16),0);\n}\n// The edge distance is exact outside the union of rounded segments.\nvec2 maker_dgc3_near(vec3 p,float shape) {\n    int n=maker_dgc3_count();\n    if (n==0) return vec2(1e6,0);\n    int edges=n-(int(floor(shape+0.5))==1?1:0);\n    vec4 a=maker_dgc3_vert(0);\n    float best=1e6, coord=0.0;\n    for (int i=0;i<192;++i) {\n        if (i>=edges) break;\n        vec4 b=maker_dgc3_vert(i+1<n?i+1:0);\n        vec3 v=b.xyz-a.xyz;\n        float t=clamp(dot(p-a.xyz,v)/max(dot(v,v),1e-12),0.0,1.0);\n        vec3 d=p-a.xyz-t*v;\n        float ds=dot(d,d);\n        if (ds<best) { best=ds; coord=mix(a.w,i==n-1?1.0:b.w,t); }\n        a=b;\n    }\n    return vec2(sqrt(best),coord);\n}\nfloat maker_dgc3_progress(float limit) {\n    return clamp(float(maker_dgc3_count()-20)/max(floor(limit+0.5)-20.0,1.0),0.0,1.0);\n}\n\nvec3 maker_dgc3_inverse(vec3 p,vec3 a) {\n    vec3 c=cos(a), s=sin(a);\n    p.xy=vec2(c.z*p.x+s.z*p.y,-s.z*p.x+c.z*p.y);\n    p.xz=vec2(c.y*p.x-s.y*p.z,s.y*p.x+c.y*p.z);\n    p.yz=vec2(c.x*p.y+s.x*p.z,-s.x*p.y+c.x*p.z);\n    return p;\n}\nvec2 maker_dgc3_eval(vec3 p,float shape,float radius,float scale,vec3 angles) {\n    vec2 v=maker_dgc3_near(maker_dgc3_inverse(p,radians(angles))/max(scale,0.1),shape);\n    return vec2((v.x-radius)*scale,v.y);\n}\n\n// Stable ray/sphere intersection using the perpendicular displacement.\n// Avoid subtracting two large, nearly equal squared distances.\nfloat maker_dgc3_raySphere(vec3 ro,vec3 rd,vec3 c,float radius) {\n    vec3 o=ro-c;\n    float along=dot(o,rd);\n    vec3 perp=o-rd*along;\n    float h=radius*radius-dot(perp,perp);\n    if (h<0.0) return 1e6;\n    float t=-along-sqrt(max(h,0.0));\n    return t>=0.0?t:1e6;\n}\n\n// A capsule is a finite cylindrical side and two spheres. Compute its\n// closest ray-axis approach in an orthogonal basis rather than the\n// cancellation-prone quadratic discriminant in world coordinates.\nfloat maker_dgc3_rayCapsule(vec3 ro,vec3 rd,vec3 a,vec3 b,float radius) {\n    vec3 axis=b-a,o=ro-a;\n    float len=length(axis);\n    float t=min(maker_dgc3_raySphere(ro,rd,a,radius),\n                maker_dgc3_raySphere(ro,rd,b,radius));\n    if (len<1e-7) return t;\n    vec3 u=axis/len;\n    vec3 projectedRay=rd-u*dot(rd,u);\n    vec3 projectedOrigin=o-u*dot(o,u);\n    float a2=dot(projectedRay,projectedRay);\n    if (a2>1e-12) {\n        float closest=-dot(projectedOrigin,projectedRay)/a2;\n        vec3 delta=projectedOrigin+closest*projectedRay;\n        float h=radius*radius-dot(delta,delta);\n        if (h>=0.0) {\n            float hit=closest-sqrt(max(h,0.0)/a2);\n            float z=dot(o+rd*hit,u);\n            if (hit>=0.0 && z>=0.0 && z<=len) t=min(t,hit);\n        }\n    }\n    return t;\n}\n\nvec3 maker_dgc3_shade(vec3 normal,vec3 rd,vec3 light,float coord,vec3 base,vec3 tip) {\n    vec3 c=mix(base,tip,0.5-0.5*cos(6.2831853*coord));\n    float diffuse=max(dot(normal,light),0.0);\n    // Slightly broader, softer highlight prevents subpixel specular glints.\n    float spec=pow(max(dot(normal,normalize(light-rd)),0.0),24.0);\n    return clamp(c*(0.24+0.76*diffuse)+vec3(0.32)*spec,0.0,1.0);\n}\n\nvec3 maker_dgc3_render(vec2 p,float shape,float radius,float scale,vec3 angles,vec3 base,vec3 tip) {\n    int n=maker_dgc3_count();\n    if (n==0) return vec3(0);\n    vec3 radiansAngles=radians(angles);\n    float safeScale=max(scale,0.1);\n    // In local units every valid tube lies within 0.42+0.04 of the origin.\n    // Keeping the orthographic ray origin nearby improves intersection precision\n    // without changing the projection or the apparent scale.\n    vec3 ro=maker_dgc3_inverse(vec3(p/safeScale,0.6),radiansAngles);\n    vec3 rd=normalize(maker_dgc3_inverse(vec3(0,0,-1),radiansAngles));\n    vec3 light=normalize(maker_dgc3_inverse(normalize(vec3(-0.45,0.8,0.65)),radiansAngles));\n    // Symmetric, roughly one-pixel transition at the *true* projected radius.\n    // Do not enlarge the geometric capsule or the signed-distance output.\n    float aa=max(0.5/(max(u_resolution.y,1.0)*safeScale),1e-6);\n    float outer=radius+aa;\n    int edges=n-(int(floor(shape+0.5))==1?1:0);\n    vec4 a=maker_dgc3_vert(0);\n    float frontDepth=1e6,frontCoverage=0.0,coverageMax=0.0,dominantDepth=1e6;\n    vec3 frontColor=vec3(0),dominantColor=vec3(0);\n    for (int i=0;i<192;++i) {\n        if (i>=edges) break;\n        vec4 b=maker_dgc3_vert(i+1<n?i+1:0);\n        vec3 oa=a.xyz-ro,ob=b.xyz-ro;\n        float ta=dot(oa,rd),tb=dot(ob,rd);\n        vec3 pa=oa-ta*rd,pb=ob-tb*rd;\n        vec3 projectedAxis=pb-pa;\n        float proj2=dot(projectedAxis,projectedAxis);\n        float s=proj2>1e-12?clamp(-dot(pa,projectedAxis)/proj2,0.0,1.0):\n                              (ta<=tb?0.0:1.0);\n        vec3 projectedNear=pa+s*projectedAxis;\n        float d2=dot(projectedNear,projectedNear);\n        // Exact orthographic projected capsule footprint: no ill-conditioned\n        // cylinder hit can produce a false thick silhouette outside this test.\n        if (d2<outer*outer) {\n            float d=sqrt(max(d2,0.0));\n            float coverage=1.0-smoothstep(-aa,aa,d-radius);\n            float hit=d<=radius?maker_dgc3_rayCapsule(ro,rd,a.xyz,b.xyz,radius):1e6;\n            vec3 normal;\n            if (hit<1e6) {\n                vec3 ax=b.xyz-a.xyz,cp=ro+rd*hit-a.xyz;\n                s=clamp(dot(cp,ax)/max(dot(ax,ax),1e-12),0.0,1.0);\n                vec3 offset=cp-ax*s;\n                normal=dot(offset,offset)>1e-15?normalize(offset):-rd;\n            } else {\n                // Subpixel fringe and exact tangent: shade the closest\n                // projected centerline point rather than a fictitious\n                // inflated cylinder.\n                hit=mix(ta,tb,s);\n                normal=d>1e-7?-projectedNear/d:-rd;\n            }\n            float coord=mix(a.w,i==n-1?1.0:b.w,s);\n            if (hit<frontDepth || coverage>coverageMax ||\n                (coverage==coverageMax && hit<dominantDepth)) {\n                vec3 c=maker_dgc3_shade(normal,rd,light,coord,base,tip);\n                if (hit<frontDepth) {\n                    frontDepth=hit;frontCoverage=coverage;frontColor=c;\n                }\n                if (coverage>coverageMax ||\n                    (coverage==coverageMax && hit<dominantDepth)) {\n                    coverageMax=coverage;dominantDepth=hit;dominantColor=c;\n                }\n            }\n        }\n        a=b;\n    }\n    // The union of projected capsules uses maximum coverage, not additive\n    // coverage. Splitting an existing segment cannot double up its opacity.\n    // Blend a partially covered foreground edge over a more fully covered\n    // segment behind it, if any, instead of abruptly discarding the latter.\n    return mix(dominantColor,frontColor,\n               frontCoverage/max(coverageMax,1e-6))*coverageMax;\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_dgc3_eval({position},{shape},{radius},{scale},vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).x",
+    "color": "maker_dgc3_render({view_position},{shape},{radius},{scale},vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time}), {base}, {tip})",
+    "mask": "(1.0-step(0.0,maker_dgc3_eval({position},{shape},{radius},{scale},vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).x))",
+    "progress": "maker_dgc3_progress({limit})",
+    "count": "float(maker_dgc3_count())",
+    "coordinate": "maker_dgc3_eval({position},{shape},{radius},{scale},vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).y"
+  }
+}

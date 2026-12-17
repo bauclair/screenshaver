@@ -164,6 +164,7 @@ fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, forma
  fragment_source_impl(&emitter, "", Some(format), false, false).map(Some)
 }
 
+const ADAPTIVE_VOXEL_ID: &str = "screenshaver.geometry.adaptive_sdf_voxelization_field_3d";
 const FIBER_OPTIC_ID: &str = "screenshaver.fields.fiber_optic_splay_2d";
 const FIBER_TIP_PORT: usize = 3;
 
@@ -171,6 +172,7 @@ fn deferred_input(module: &str, port: usize) -> bool {
  (is_live_flock(module) && port == 1)
   || (module == feedback_export::VORTEX_ID && port == 1)
   || (module == FIBER_OPTIC_ID && port == FIBER_TIP_PORT)
+  || (module == ADAPTIVE_VOXEL_ID && port == 0)
   || (feedback_export::uses_emitter(module) && port == 0)
   || (module == DEFORMED_GRID && port == 0)
   || (module == text_block::ID && port > 0)
@@ -430,6 +432,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     src.push('\n');
     continue;
    }
+   if m.id == ADAPTIVE_VOXEL_ID { continue; } // emitted per node after source prototypes
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
     src.push_str(&m.helpers);
     src.push('\n');
@@ -474,6 +477,12 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
        callable.require(connection.from, connection.from_port, ty)?;
       }
      }
+    }
+    ADAPTIVE_VOXEL_ID => {
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+        &runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"),
+        &[("module", &n.definition().name)]))?;
+     callable.require(c.from,c.from_port,"float")?;
     }
     "screenshaver.fields.traversal" => {
      if let Some(c)=graph.input_connection(n.id,0){callable.require(c.from,c.from_port,"float")?;}
@@ -562,6 +571,19 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     node.module_id == text_block::ID && reachable.contains(&node.id)));
    text_block::emit_crawl_helpers(&mut src, legacy_web_export, graph.nodes.iter().filter(|node|
     node.module_id == text_block::CRAWL_ID && reachable.contains(&node.id)));
+   // Adaptive voxelization evaluates the upstream distance at each cell
+   // center, not at the caller's position. Move its node-specific helper
+   // after all callable prototypes and before callable definitions.
+   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == ADAPTIVE_VOXEL_ID) {
+    let connection=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+      &runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"),
+      &[("module", &n.definition().name)]))?;
+    let sample=format!("maker_callable_{}_{}",connection.from,connection.from_port);
+    src.push_str(&n.definition().helpers
+      .replace("MAKER_VOXEL_SOURCE", &sample)
+      .replace("maker_avox_", &format!("maker_avox_{}_",n.id)));
+    src.push('\n');
+   }
    for definition in &callable.definitions { src.push_str(definition); }
    for node in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == FIBER_OPTIC_ID) {
     let sample = match graph.input_connection(node.id, FIBER_TIP_PORT) {
@@ -1288,6 +1310,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
+ if m.id == ADAPTIVE_VOXEL_ID { vars.insert("voxel_prefix".into(), format!("maker_avox_{id}_")); }
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -1533,6 +1556,7 @@ impl<'a> CallableGenerator<'a> {
  if m.id == text_block::ID { vars.insert("text_block".into(), format!("maker_text_block_{id}")); }
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
+ if m.id == ADAPTIVE_VOXEL_ID { vars.insert("voxel_prefix".into(), format!("maker_avox_{id}_")); }
    substitute(&m.glsl_outputs[port],&vars)
   })();
   self.active.remove(&(id,port));

@@ -1,0 +1,292 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.dislocated_nested_supershape_field_2d",
+  "name": "Dislocated Nested Supershape Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates progressively scaled, rotated and independently displaced curved outlines with continuous per-layer shape blending.",
+  "uses": "Connect Line Mask to Linear RGB Gradient Value, then Color to Output Color. Use layer progress for palette indexing, and multiply the color by the line mask.",
+  "notes": "Five radial shape families: circle, ellipse, superellipse, rosette and superformula. Shape Blend interpolates radial profiles from a circle; Shape Step changes the blend per layer. Contour Distance is exact for circles, a gradient-compensated radial residual otherwise, not an exact Euclidean distance or a sphere-tracing bound. Layers may overlap. Layer indices start at zero; maximum 16 layers.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "offset_modulation",
+      "name": "Offset Modulation",
+      "type": "vec2",
+      "semantic_role": "offset2d",
+      "default": "vec2(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Contour Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized Response",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "layer_index",
+      "name": "Nearest Layer Index",
+      "type": "float"
+    },
+    {
+      "id": "layer_progress",
+      "name": "Nearest Layer Progress",
+      "type": "float"
+    },
+    {
+      "id": "interior",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "layer_center",
+      "name": "Nearest Layer Center",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shape",
+      "name": "Shape Family",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Circle",
+        "Ellipse",
+        "Superellipse",
+        "Rosette",
+        "Superformula"
+      ]
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect Ratio",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "exponent",
+      "name": "Shape Exponent",
+      "type": "float",
+      "default": 3.5,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "lobes",
+      "name": "Lobe Count",
+      "type": "float",
+      "default": 6,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "strength",
+      "name": "Lobe Strength",
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 0.8
+    },
+    {
+      "id": "shape_blend",
+      "name": "Shape Blend",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "shape_step",
+      "name": "Shape Step Per Layer",
+      "type": "float",
+      "default": -0.035,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "layers",
+      "name": "Layer Count",
+      "type": "float",
+      "default": 9,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "scale_ratio",
+      "name": "Scale Progression",
+      "type": "float",
+      "default": 0.84,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "angle",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step",
+      "name": "Rotation Per Layer (Degrees)",
+      "type": "float",
+      "default": 13,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 9,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset_x",
+      "name": "Horizontal Offset Per Layer",
+      "type": "float",
+      "default": 0.026,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "offset_y",
+      "name": "Vertical Offset Per Layer",
+      "type": "float",
+      "default": -0.015,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "offset_decay",
+      "name": "Offset Decay",
+      "type": "float",
+      "default": 0.86,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mode",
+      "name": "Displacement Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Linear",
+        "Orbital",
+        "Sinusoidal",
+        "Alternating"
+      ]
+    },
+    {
+      "id": "phase_step",
+      "name": "Displacement Phase Per Layer (Degrees)",
+      "type": "float",
+      "default": 46,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset_spin",
+      "name": "Displacement Speed (Degrees/s)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "half_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "fade",
+      "name": "Layer Attenuation",
+      "type": "float",
+      "default": 0.92,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct maker_suite_dislocated_nested_supershape_field_2d_Result {float distance;float line_mask;float accumulated;float normalized;float layer_index;float layer_progress;float interior;vec2 layer_center;};\nvec2 maker_suite_dislocated_nested_supershape_field_2d_rot(vec2 q,float a){float c=cos(a),s=sin(a);return vec2(c*q.x-s*q.y,s*q.x+c*q.y);}\nvec2 maker_suite_dislocated_nested_supershape_field_2d_drift(vec2 v,float mode,float phase,float step_angle,int k){\n if(mode<.5)return maker_suite_dislocated_nested_supershape_field_2d_rot(v,phase);\n if(mode<1.5)return maker_suite_dislocated_nested_supershape_field_2d_rot(v,phase+float(k)*step_angle);\n if(mode<2.5)return vec2(v.x,v.y*sin(phase+float(k)*step_angle));\n return maker_suite_dislocated_nested_supershape_field_2d_rot(v,phase)*(mod(float(k),2.0)<.5?1.:-1.);\n}\nbool maker_suite_dislocated_nested_supershape_field_2d_valid(vec2 p,vec2 anchor,float t,vec2 modulation){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isnan(anchor))||isnan(t)||any(isnan(modulation))||any(isinf(p))||any(isinf(anchor))||isinf(t)||any(isinf(modulation)))return false;\n#endif\n return all(lessThanEqual(abs(p),vec2(1e4)))&&all(lessThanEqual(abs(anchor),vec2(1e4)))&&abs(t)<=1e6&&all(lessThanEqual(abs(modulation),vec2(1e4)));\n}\nmaker_suite_dislocated_nested_supershape_field_2d_Result maker_suite_dislocated_nested_supershape_field_2d_invalid(){return maker_suite_dislocated_nested_supershape_field_2d_Result(1e6,0.,0.,0.,-1.,0.,0.,vec2(0.));}\n\nfloat maker_suite_dislocated_nested_supershape_field_2d_profile(float t,float shape,float aspect,float exponent,float lobes,float strength,float blend){\n float c=cos(t),s=sin(t),f=1.;\n if(shape>.5&&shape<1.5){f=inversesqrt(c*c+s*s/(aspect*aspect));}\n else if(shape>=1.5&&shape<2.5){f=pow(max(pow(abs(c),exponent)+pow(abs(s/aspect),exponent),1e-8),-1./exponent);}\n else if(shape>=2.5&&shape<3.5){f=1.+strength*cos(lobes*t);}\n else if(shape>=3.5){float a=lobes*t*.25;f=pow(max(pow(abs(cos(a)),exponent)+pow(abs(sin(a)),exponent),1e-8),-1./max(.5,exponent*.55));}\n return mix(1.,clamp(f,.12,4.),blend);\n}\nmaker_suite_dislocated_nested_supershape_field_2d_Result maker_suite_dislocated_nested_supershape_field_2d_eval(vec2 position, vec2 anchor, float time, vec2 offset_modulation, float shape, float aspect, float exponent, float lobes, float strength, float shape_blend, float shape_step, float layers, float radius, float scale_ratio, float angle, float angle_step, float spin, float offset_x, float offset_y, float offset_decay, float mode, float phase_step, float offset_spin, float half_width, float softness, float fade){\n\n if(!maker_suite_dislocated_nested_supershape_field_2d_valid(position,anchor,time,offset_modulation))return maker_suite_dislocated_nested_supershape_field_2d_invalid();\n int n=int(clamp(floor(layers+.5),1.,16.));\n vec2 c=anchor,v=clamp(vec2(offset_x,offset_y)+offset_modulation,vec2(-2.),vec2(2.)),bc=c;\n float r=radius,theta=radians(mod(angle+spin*time,360.)),delta=radians(angle_step);\n float ph=radians(mod(offset_spin*time,360.)),ps=radians(phase_step);\n float best=1e20,idx=0.,mask=0.,total=0.,weights=0.,inside=0.,w=1.;\n for(int k=0;k<16;k++){\n  if(k>=n)break;\n  vec2 q=maker_suite_dislocated_nested_supershape_field_2d_rot(position-c,-theta);float rho=length(q),t=rho>1e-8?atan(q.y,q.x):0.;\n  float b=clamp(shape_blend+float(k)*shape_step,0.,1.);\n  float a=clamp(aspect,.2,3.),e=clamp(exponent,1.,8.),m=clamp(floor(lobes+.5),2.,16.),s=clamp(strength,0.,.8);\n  float rr=r*maker_suite_dislocated_nested_supershape_field_2d_profile(t,shape,a,e,m,s,b);\n  // Gradient compensation is local; the radial circle case is exact.\n  float derivative=r*(maker_suite_dislocated_nested_supershape_field_2d_profile(t+.001,shape,a,e,m,s,b)-maker_suite_dislocated_nested_supershape_field_2d_profile(t-.001,shape,a,e,m,s,b))/.002;\n  float d=abs(rho-rr)/sqrt(1.+pow(derivative/max(rr,1e-5),2.));\n  float line=1.-smoothstep(half_width,half_width+softness,d);\n  if(d<best){best=d;idx=float(k);bc=c;}\n  mask=max(mask,line);total+=w*line;weights+=w;inside=max(inside,step(rho,rr));\n  c+=maker_suite_dislocated_nested_supershape_field_2d_drift(v,mode,ph,ps,k);v*=offset_decay;r=max(r*scale_ratio,1e-5);theta+=delta;w*=fade;\n }\n return maker_suite_dislocated_nested_supershape_field_2d_Result(best,mask,total,total/max(weights,1e-8),idx,idx/max(float(n-1),1.),inside,bc);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).distance",
+    "line_mask": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).line_mask",
+    "accumulated": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).accumulated",
+    "normalized": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).normalized",
+    "layer_index": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).layer_index",
+    "layer_progress": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).layer_progress",
+    "interior": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).interior",
+    "layer_center": "maker_suite_dislocated_nested_supershape_field_2d_eval({position},{anchor},{time},{offset_modulation},{shape},{aspect},{exponent},{lobes},{strength},{shape_blend},{shape_step},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase_step},{offset_spin},{half_width},{softness},{fade}).layer_center"
+  }
+}
