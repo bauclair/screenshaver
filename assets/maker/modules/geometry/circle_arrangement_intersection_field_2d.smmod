@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.circle_arrangement_intersection_field_2d",
+  "name": "Circle Arrangement and Intersection Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates animated circular boundaries, analytic pairwise intersection nodes, exact disk coverage multiplicity and exposed or enclosed arcs.",
+  "uses": "Connect Line Mask, Intersection Mask, Odd Coverage Mask or either arc mask to Linear RGB Gradient Value. Coverage Count is an integer-valued scalar; normalize it before palette mapping.",
+  "notes": "Circle Count includes the optional central disk. Rosette, Phyllotactic and Harmonic layouts generate at most 24 disks. Coincident circles have no discrete intersection nodes; tangent pairs contribute one node. Coverage Count includes disk boundaries. Exposed and enclosed arc masks classify the nearest circumference point against other disk interiors; ties prefer the first circle. Intersection Distance is 1000000 when no node exists. Distances are unsigned world-unit distances. Full containment or overlap is allowed.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage Count",
+      "type": "float"
+    },
+    {
+      "id": "odd",
+      "name": "Odd Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "node_distance",
+      "name": "Intersection Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "node_mask",
+      "name": "Intersection Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "exposed",
+      "name": "Exposed Arc Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "enclosed",
+      "name": "Enclosed Arc Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Circle Count",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "layout_mode",
+      "name": "Circle Layout",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Rosette",
+        "Phyllotactic",
+        "Harmonic"
+      ]
+    },
+    {
+      "id": "central",
+      "name": "Central Circle",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Circle Radius",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.01,
+      "max": 3
+    },
+    {
+      "id": "spread",
+      "name": "Distribution Radius",
+      "type": "float",
+      "default": 0.23,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "radius_progression",
+      "name": "Radius Progression",
+      "type": "float",
+      "default": 0,
+      "min": -0.9,
+      "max": 2
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect Ratio",
+      "type": "float",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "frequency_x",
+      "name": "Horizontal Frequency",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "frequency_y",
+      "name": "Vertical Frequency",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "angle",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "node_radius",
+      "name": "Intersection Node Radius",
+      "type": "float",
+      "default": 0.007,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "half_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.1
+    }
+  ],
+  "helpers": "\nvec2 maker_accum_circle_arrangement_intersection_field_2d_rot(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nfloat maker_accum_circle_arrangement_intersection_field_2d_segment(vec2 p,vec2 a,vec2 b,out float t,out vec2 q){vec2 v=b-a;t=clamp(dot(p-a,v)/max(dot(v,v),1e-14),0.,1.);q=a+v*t;return length(p-q);}\nbool maker_accum_circle_arrangement_intersection_field_2d_valid(vec2 p,vec2 anchor,float time){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isinf(p))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return false;\n#endif\n return all(lessThanEqual(abs(p),vec2(1e4)))&&all(lessThanEqual(abs(anchor),vec2(1e4)))&&abs(time)<=1e6;\n}\nfloat maker_accum_circle_arrangement_intersection_field_2d_stroke(float d,float w,float s){return 1.-smoothstep(w,w+max(s,.0001),d);}\n\nstruct maker_accum_circle_arrangement_intersection_field_2d_Result{float distance;float line_mask;float coverage;float odd;float node_distance;float node_mask;float exposed;float enclosed;};\n\nmaker_accum_circle_arrangement_intersection_field_2d_Result maker_accum_circle_arrangement_intersection_field_2d_eval(vec2 position, vec2 anchor, float time, float count, float layout_mode, float central, float radius, float spread, float radius_progression, float aspect, float frequency_x, float frequency_y, float angle, float spin, float node_radius, float half_width, float softness){\n\n if(!maker_accum_circle_arrangement_intersection_field_2d_valid(position,anchor,time))return maker_accum_circle_arrangement_intersection_field_2d_Result(1e6,0.,0.,0.,1e6,0.,0.,0.);\n int n=int(clamp(floor(count+.5),1.,24.));int root=central>.5?1:0;\n vec2 centers[24];float radii[24];\n float phase=radians(mod(angle+time*spin,360.)),best=1e6,coverage=0.,node=1e6;int nearest=0;vec2 closest=anchor;\n for(int i=0;i<24;i++){\n  if(i>=n)break;\n  float f=float(i-root),den=max(float(n-root),1.),t=6.28318530718*f/den;\n  vec2 c=vec2(0.);\n  if(i>=root){\n   if(layout_mode<.5)c=spread*vec2(cos(t),aspect*sin(t));\n   else if(layout_mode<1.5){float a=f*2.39996322973;float q=spread*sqrt((f+.5)/den);c=q*vec2(cos(a),aspect*sin(a));}\n   else c=spread*vec2(cos(floor(frequency_x+.5)*t),aspect*sin(floor(frequency_y+.5)*t));\n  }\n  c=anchor+maker_accum_circle_arrangement_intersection_field_2d_rot(c,phase);float r=max(.001,radius*(1.+radius_progression*float(i)/max(float(n-1),1.)));\n  centers[i]=c;radii[i]=r;vec2 v=position-c;float rho=length(v),d=abs(rho-r);\n  coverage+=step(rho,r);\n  if(d<best){best=d;nearest=i;closest=c+r*(rho>1e-8?v/rho:vec2(1.,0.));}\n }\n bool hidden=false;\n for(int i=0;i<24;i++){\n  if(i>=n)break;\n  if(i!=nearest&&length(closest-centers[i])<radii[i]-1e-6)hidden=true;\n  for(int j=0;j<24;j++){\n   if(j>=n)break;if(j<=i)continue;\n   vec2 v=centers[j]-centers[i];float l=length(v),r=radii[i],s=radii[j];\n   if(l<1e-7||l>r+s+1e-6||l<abs(r-s)-1e-6)continue;\n   vec2 u=v/l;float x=(l*l+r*r-s*s)/(2.*l);\n   float h=sqrt(max(r*r-x*x,0.));vec2 c=centers[i]+x*u,perp=vec2(-u.y,u.x);\n   node=min(node,length(position-(c+h*perp)));node=min(node,length(position-(c-h*perp)));\n  }\n }\n float m=maker_accum_circle_arrangement_intersection_field_2d_stroke(best,half_width,softness);\n return maker_accum_circle_arrangement_intersection_field_2d_Result(best,m,coverage,mod(coverage,2.),node,maker_accum_circle_arrangement_intersection_field_2d_stroke(node,node_radius,softness),hidden?0.:m,hidden?m:0.);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).distance",
+    "line_mask": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).line_mask",
+    "coverage": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).coverage",
+    "odd": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).odd",
+    "node_distance": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).node_distance",
+    "node_mask": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).node_mask",
+    "exposed": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).exposed",
+    "enclosed": "maker_accum_circle_arrangement_intersection_field_2d_eval({position},{anchor},{time},{count},{layout_mode},{central},{radius},{spread},{radius_progression},{aspect},{frequency_x},{frequency_y},{angle},{spin},{node_radius},{half_width},{softness}).enclosed"
+  }
+}

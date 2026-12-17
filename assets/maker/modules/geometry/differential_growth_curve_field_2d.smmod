@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.differential_growth_curve_field_2d",
+  "name": "Differential Growth Curve Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Simulates a connected growing curve with persistent vertices, local repulsion, variable edge insertion and spatial confinement.",
+  "uses": "Connect Color directly to Output Color; use Distance or Stroke Mask for composition.",
+  "notes": "One feedback module per graph. Inserts at most one vertex per step, up to 192. Regeneration Delay zero holds the mature curve; changing parameters reseeds. Native GLSL and Shadertoy ZIP export. Repulsion reduces crowding but does not guarantee nonintersecting segments.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Stroke Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "progress",
+      "name": "Growth Progress",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "count",
+      "name": "Vertex Count",
+      "type": "float"
+    },
+    {
+      "id": "coordinate",
+      "name": "Curve Coordinate",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shape",
+      "name": "Seed Shape",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Ring",
+        "Open Curve",
+        "Wavy Loop"
+      ]
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 7,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "seed_radius",
+      "name": "Seed Radius",
+      "type": "float",
+      "default": 0.155,
+      "min": 0.06,
+      "max": 0.28
+    },
+    {
+      "id": "rate",
+      "name": "Growth Rate",
+      "type": "float",
+      "default": 0.47,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "spacing",
+      "name": "Vertex Spacing",
+      "type": "float",
+      "default": 0.052,
+      "min": 0.025,
+      "max": 0.1
+    },
+    {
+      "id": "repel",
+      "name": "Repulsion Strength",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "reach",
+      "name": "Repulsion Radius",
+      "type": "float",
+      "default": 0.066,
+      "min": 0.028,
+      "max": 0.14
+    },
+    {
+      "id": "smooth",
+      "name": "Smoothing Strength",
+      "type": "float",
+      "default": 0.1,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "irregularity",
+      "name": "Growth Irregularity",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "confinement",
+      "name": "Confinement Radius",
+      "type": "float",
+      "default": 0.36,
+      "min": 0.22,
+      "max": 0.42
+    },
+    {
+      "id": "limit",
+      "name": "Maximum Vertices",
+      "type": "float",
+      "default": 160,
+      "min": 24,
+      "max": 192
+    },
+    {
+      "id": "hold",
+      "name": "Regeneration Delay (Steps)",
+      "type": "float",
+      "default": 180,
+      "min": 0,
+      "max": 900
+    },
+    {
+      "id": "radius",
+      "name": "Stroke Radius",
+      "type": "float",
+      "default": 0.006,
+      "min": 0.002,
+      "max": 0.025
+    },
+    {
+      "id": "scale",
+      "name": "Geometry Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.5,
+      "max": 2.5
+    },
+    {
+      "id": "base",
+      "name": "Base Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.8,
+        0.95
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tip",
+      "name": "Accent Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.34,
+        0.78
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_speed",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    }
+  ],
+  "helpers": "\nint maker_dgc2_count() {\n    vec4 m=texelFetch(iChannel0,ivec2(0),0);\n    return m.w==625.0 ? clamp(int(m.x+0.5),20,192) : 0;\n}\nvec4 maker_dgc2_vert(int i) {\n    int slot=i+1;\n    return texelFetch(iChannel0,ivec2(slot%16,slot/16),0);\n}\n// The edge distance is exact outside the union of rounded segments.\nvec2 maker_dgc2_near(vec3 p,float shape) {\n    int n=maker_dgc2_count();\n    if (n==0) return vec2(1e6,0);\n    int edges=n-(int(floor(shape+0.5))==1?1:0);\n    vec4 a=maker_dgc2_vert(0);\n    float best=1e6, coord=0.0;\n    for (int i=0;i<192;++i) {\n        if (i>=edges) break;\n        vec4 b=maker_dgc2_vert(i+1<n?i+1:0);\n        vec3 v=b.xyz-a.xyz;\n        float t=clamp(dot(p-a.xyz,v)/max(dot(v,v),1e-12),0.0,1.0);\n        vec3 d=p-a.xyz-t*v;\n        float ds=dot(d,d);\n        if (ds<best) { best=ds; coord=mix(a.w,i==n-1?1.0:b.w,t); }\n        a=b;\n    }\n    return vec2(sqrt(best),coord);\n}\nfloat maker_dgc2_progress(float limit) {\n    return clamp(float(maker_dgc2_count()-20)/max(floor(limit+0.5)-20.0,1.0),0.0,1.0);\n}\n\nvec2 maker_dgc2_eval(vec2 p,float shape,float radius,float scale,float angle) {\n    float a=radians(angle), c=cos(a),s=sin(a);\n    p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y)/max(scale,0.1);\n    vec2 v=maker_dgc2_near(vec3(p,0),shape);\n    return vec2((v.x-radius)*scale,v.y);\n}\nfloat maker_dgc2_mask(float d) {\n    float aa=0.75/max(u_resolution.y,1.0);\n    return 1.0-smoothstep(-aa,aa,d);\n}\nvec3 maker_dgc2_color(vec2 d,vec3 base,vec3 tip) {\n    float glow=exp(-max(d.x,0.0)*105.0);\n    float line=maker_dgc2_mask(d.x);\n    vec3 c=mix(base,tip,0.5-0.5*cos(6.2831853*d.y));\n    return c*line+0.16*c*glow*(1.0-line);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_dgc2_eval({position},{shape},{radius},{scale},({rotation}+{rotation_speed}*{time})).x",
+    "color": "maker_dgc2_color(maker_dgc2_eval({position},{shape},{radius},{scale},({rotation}+{rotation_speed}*{time})), {base}, {tip})",
+    "mask": "maker_dgc2_mask(maker_dgc2_eval({position},{shape},{radius},{scale},({rotation}+{rotation_speed}*{time})).x)",
+    "progress": "maker_dgc2_progress({limit})",
+    "count": "float(maker_dgc2_count())",
+    "coordinate": "maker_dgc2_eval({position},{shape},{radius},{scale},({rotation}+{rotation_speed}*{time})).y"
+  }
+}

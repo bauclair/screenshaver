@@ -1,0 +1,255 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.tangent_normal_envelope_accumulation_2d",
+  "name": "Tangent and Normal Envelope Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Draws a family of finite tangent and normal segments sampled from an animated ellipse, rosette or Lissajous curve.",
+  "uses": "Connect Line Mask to Linear RGB Gradient Value, then Color to Output Color. Use the additional scalar outputs to color or mask geometric features.",
+  "notes": "Analytic derivatives define each local tangent and its perpendicular normal. Orientation Offset rotates the resulting segment direction. Centered segments extend equally in both directions; forward and backward use the curve sample as an endpoint. Degenerate derivatives are skipped. Distance is exact to finite segments. Sample Count is bounded to 96; Both can emit two segments per sample. Progress is the nearest curve sample fraction.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized Response",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "sample_index",
+      "name": "Nearest Sample Index",
+      "type": "float"
+    },
+    {
+      "id": "progress",
+      "name": "Sample Progress",
+      "type": "float"
+    },
+    {
+      "id": "closest",
+      "name": "Closest Point",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "direction",
+      "name": "Nearest Segment Direction",
+      "type": "vec2",
+      "semantic_role": "direction2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Curve Family",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Ellipse",
+        "Rosette",
+        "Lissajous"
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Segment Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Tangent",
+        "Normal",
+        "Both"
+      ]
+    },
+    {
+      "id": "extent",
+      "name": "Segment Extent",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Centered",
+        "Forward",
+        "Backward"
+      ]
+    },
+    {
+      "id": "count",
+      "name": "Sample Count",
+      "type": "float",
+      "default": 48,
+      "min": 2,
+      "max": 96
+    },
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.25,
+      "min": 0.01,
+      "max": 3
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect Ratio",
+      "type": "float",
+      "default": 0.75,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "lobes",
+      "name": "Lobe Count",
+      "type": "float",
+      "default": 5,
+      "min": 2,
+      "max": 16
+    },
+    {
+      "id": "strength",
+      "name": "Lobe Strength",
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 0.8
+    },
+    {
+      "id": "frequency_x",
+      "name": "Horizontal Frequency",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "frequency_y",
+      "name": "Vertical Frequency",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "segment_length",
+      "name": "Segment Length",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.001,
+      "max": 4
+    },
+    {
+      "id": "length_variation",
+      "name": "Length Variation",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 0.95
+    },
+    {
+      "id": "angle",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 6,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "orientation_offset",
+      "name": "Orientation Offset (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "sampling_speed",
+      "name": "Sampling Speed (Degrees/s)",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "half_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.1
+    }
+  ],
+  "helpers": "\nvec2 maker_accum_tangent_normal_envelope_accumulation_2d_rot(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nfloat maker_accum_tangent_normal_envelope_accumulation_2d_segment(vec2 p,vec2 a,vec2 b,out float t,out vec2 q){vec2 v=b-a;t=clamp(dot(p-a,v)/max(dot(v,v),1e-14),0.,1.);q=a+v*t;return length(p-q);}\nbool maker_accum_tangent_normal_envelope_accumulation_2d_valid(vec2 p,vec2 anchor,float time){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isinf(p))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return false;\n#endif\n return all(lessThanEqual(abs(p),vec2(1e4)))&&all(lessThanEqual(abs(anchor),vec2(1e4)))&&abs(time)<=1e6;\n}\nfloat maker_accum_tangent_normal_envelope_accumulation_2d_stroke(float d,float w,float s){return 1.-smoothstep(w,w+max(s,.0001),d);}\n\nstruct maker_accum_tangent_normal_envelope_accumulation_2d_Result{float distance;float line_mask;float accumulated;float normalized;float sample_index;float progress;vec2 closest;vec2 direction;};\nvoid maker_accum_tangent_normal_envelope_accumulation_2d_curve(float t,float family,float r,float aspect,float m,float strength,float fx,float fy,out vec2 p,out vec2 v){\n float c=cos(t),s=sin(t);\n if(family<.5){p=r*vec2(c,aspect*s);v=r*vec2(-s,aspect*c);}\n else if(family<1.5){float rr=r*(1.+strength*cos(m*t)),dr=-r*strength*m*sin(m*t);p=rr*vec2(c,aspect*s);v=vec2(c,aspect*s)*dr+rr*vec2(-s,aspect*c);}\n else{p=r*vec2(cos(fx*t),aspect*sin(fy*t));v=r*vec2(-fx*sin(fx*t),aspect*fy*cos(fy*t));}\n}\n\nmaker_accum_tangent_normal_envelope_accumulation_2d_Result maker_accum_tangent_normal_envelope_accumulation_2d_eval(vec2 position, vec2 anchor, float time, float family, float mode, float extent, float count, float radius, float aspect, float lobes, float strength, float frequency_x, float frequency_y, float segment_length, float length_variation, float angle, float spin, float orientation_offset, float sampling_speed, float half_width, float softness){\n\n if(!maker_accum_tangent_normal_envelope_accumulation_2d_valid(position,anchor,time))return maker_accum_tangent_normal_envelope_accumulation_2d_Result(1e6,0.,0.,0.,-1.,0.,anchor,vec2(0.));\n int n=int(clamp(floor(count+.5),2.,96.));float a=radians(mod(angle+spin*time,360.)),phase=radians(mod(sampling_speed*time,360.));\n float best=1e6,total=0.,peak=0.,idx=-1.,tested=0.;vec2 bc=anchor,bd=vec2(0.);\n for(int i=0;i<96;i++){\n  if(i>=n)break;\n  float t=6.28318530718*float(i)/float(n)+phase;vec2 p,v;\n  maker_accum_tangent_normal_envelope_accumulation_2d_curve(t,family,radius,aspect,floor(lobes+.5),strength,floor(frequency_x+.5),floor(frequency_y+.5),p,v);\n  if(length(v)<1e-7)continue;\n  p=anchor+maker_accum_tangent_normal_envelope_accumulation_2d_rot(p,a);v=maker_accum_tangent_normal_envelope_accumulation_2d_rot(normalize(v),a+radians(orientation_offset));\n  float len=segment_length*(1.+length_variation*cos(3.*t+phase));\n  for(int j=0;j<2;j++){\n   if(mode<1.5&&j>0)break;\n   vec2 dir=(mode>.5&&mode<1.5)||j==1?vec2(-v.y,v.x):v;\n   vec2 x=p,y=p;\n   if(extent<.5){x-=dir*.5*len;y+=dir*.5*len;}else if(extent<1.5)y+=dir*len;else x-=dir*len;\n   float frac;vec2 q;float d=maker_accum_tangent_normal_envelope_accumulation_2d_segment(position,x,y,frac,q),m=maker_accum_tangent_normal_envelope_accumulation_2d_stroke(d,half_width,softness);\n   total+=m;peak=max(peak,m);tested+=1.;\n   if(d<best){best=d;idx=float(i);bc=q;bd=dir;}\n  }\n }\n return maker_accum_tangent_normal_envelope_accumulation_2d_Result(best,peak,total,total/max(tested,1.),idx,max(idx,0.)/float(n-1),bc,bd);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).distance",
+    "line_mask": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).line_mask",
+    "accumulated": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).accumulated",
+    "normalized": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).normalized",
+    "sample_index": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).sample_index",
+    "progress": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).progress",
+    "closest": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).closest",
+    "direction": "maker_accum_tangent_normal_envelope_accumulation_2d_eval({position},{anchor},{time},{family},{mode},{extent},{count},{radius},{aspect},{lobes},{strength},{frequency_x},{frequency_y},{segment_length},{length_variation},{angle},{spin},{orientation_offset},{sampling_speed},{half_width},{softness}).direction"
+  }
+}
