@@ -6,6 +6,9 @@ use crate::maker_graph::{Connection, Graph, NodeId};
 use crate::maker_compiler::{ExportFormat, FRACTURED_DIELECTRIC, GRAVITATIONAL_BENDING, INTERNAL_REFLECTION, LIT_VOLUMETRIC_FOG};
 #[path = "maker_routing.rs"]
 mod maker_routing;
+#[path = "maker_color_harmony.rs"]
+mod maker_color_harmony;
+use maker_color_harmony::Harmony;
 use maker_routing::{Box2, PortPair, Routes};
 use std::collections::{BTreeMap,HashMap,hash_map::RandomState};
 use std::hash::BuildHasher;
@@ -698,6 +701,8 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.superquadric_surface_field_3d" => (2048, 1),
         "screenshaver.geometry.trochoidal_curve_field_2d" => (524288, 1),
         "screenshaver.geometry.trochoidal_curve_accumulation_2d" => (22528, 1),
+        "screenshaver.geometry.spirographic_gear_curve_field_2d" => (73856, 1),
+        "screenshaver.geometry.spirographic_gear_curve_field_3d" => (2300000, 1),
         "screenshaver.geometry.pursuit_polygon_color_accumulation_2d" => (1536, 1),
         "screenshaver.patterns.moire_grating_accumulation_2d" => (192, 1),
         "screenshaver.geometry.cassini_oval_accumulation_2d" => (1536, 1),
@@ -1357,6 +1362,44 @@ fn fold_iteration_work(value:Option<f64>)->u64 {
         .map(|v|(v+0.5).floor().clamp(1.0,24.0) as u64).unwrap_or(24);
     768+608*count
 }
+// Count the bounded rotational group and active motif sampling. The direct
+// orthographic renderer and the spatial distance helper are separate workloads.
+// The angular culls often reduce actual GPU work; charge the full potential
+// candidate count rather than promising a hardware-independent frame time.
+fn spirographic_3d_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.geometry.spirographic_gear_curve_field_3d" { return None; }
+    let value=|key:&str,fallback:f64| n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).unwrap_or(fallback);
+    let fixed=value("fixed_teeth",60.0).round().clamp(12.0,128.0) as u64;
+    let mut rolling=value("rolling_teeth",24.0).round().clamp(6.0,128.0) as u64;
+    let outside=value("family",0.0)>=0.5;
+    if !outside { rolling=rolling.min(fixed-1); }
+    let (mut a,mut b)=(fixed,rolling);
+    while b!=0 { let r=a%b; a=b; b=r; }
+    let count=fixed/a;
+    let ratio=rolling as f64/fixed as f64;
+    let mut harmonic=1.0_f64.max((ratio+if outside {1.0} else {-1.0}).abs());
+    if value("tilt_mod",18.0).abs()>0.001 {
+        harmonic=harmonic.max(ratio+1.0+value("tilt_lobes",1.0).round().clamp(1.0,8.0));
+    }
+    if value("lift",0.14)>0.0001 {
+        harmonic=harmonic.max(value("lift_lobes",2.0).round().clamp(1.0,8.0));
+    }
+    let minimum=(12.0*harmonic).min(128.0).ceil();
+    let steps=value("segments",32.0).round().clamp(24.0,128.0).max(minimum) as u64;
+    let pens=value("pen_count",2.0).round().clamp(1.0,4.0) as u64;
+    let clips=if value("trace_mode",0.0)>=1.5 {2} else {1};
+    let mut direct=false;
+    let mut field=false;
+    let reachable=graph.output_reachable_ids();
+    for edge in graph.connections.iter().filter(|edge|edge.from==n.id && reachable.contains(&edge.to)) {
+        if edge.from_port==1 {direct=true;} else {field=true;}
+    }
+    let mut work=0u64;
+    if direct {work+=256+steps*pens*clips*(24+8*(count+2));}
+    if field || !direct {work+=128+steps*pens*clips*(20+8*(count+1));}
+    Some((work,1))
+}
 fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
     let local=if n.module_id==crate::maker_compiler::DEFOCUS_ID {
@@ -1406,6 +1449,20 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
         let depth = n.parameters.get("depth").and_then(|v| v.as_f64()).unwrap_or(4.0).round().clamp(0.0, 4.0) as u32;
         128 * (0..=depth).map(|i| branches.pow(i)).sum::<u64>()
     // Geometric accumulation estimates apply only to the new module IDs.
+    } else if n.module_id == "screenshaver.geometry.spirographic_gear_curve_field_2d" {
+        // Bounded motif search; large tooth counts do not multiply the loop count.
+        let value = |key: &str, fallback: f64| n.parameters.get(key).and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite()).unwrap_or(fallback);
+        let fixed = value("fixed_teeth",72.0).round().clamp(12.0,128.0);
+        let mut rolling = value("rolling_teeth",30.0).round().clamp(6.0,128.0);
+        let outside = value("family",0.0) >= 0.5;
+        if !outside { rolling = rolling.min(fixed-1.0); }
+        let ratio = rolling/fixed;
+        let minimum = (16.0 * (ratio + if outside {1.0} else {-1.0}).abs()).ceil();
+        let segments = value("samples",40.0).round().clamp(24.0,192.0).max(minimum) as u64;
+        let pens = value("pen_count",2.0).round().clamp(1.0,4.0) as u64;
+        let work = if value("trace_mode",0.0)>=1.5 {96} else {48};
+        128 + work * segments * pens
     } else if n.module_id == "screenshaver.geometry.circle_arrangement_intersection_field_2d" {
         let count = n.parameters.get("count").and_then(|v| v.as_f64()).unwrap_or(24.0).round().clamp(1.0, 24.0) as u64;
         64 * count + 48 * count * count.saturating_sub(1) / 2
@@ -1465,7 +1522,7 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||voxel_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||voxel_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -2369,13 +2426,15 @@ impl WireSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EditAction { Parameter, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
+enum EditAction { Parameter, ColorReset, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
 
 impl EditAction {
     fn key(self, redo: bool) -> &'static str {
         match (self, redo) {
             (Self::Parameter, false) => "maker.history.undo_parameter",
             (Self::Parameter, true) => "maker.history.redo_parameter",
+            (Self::ColorReset, false) => "maker.history.undo_color_reset",
+            (Self::ColorReset, true) => "maker.history.redo_color_reset",
             (Self::Alias, false) => "maker.history.undo_alias",
             (Self::Alias, true) => "maker.history.redo_alias",
             (Self::Wire, false) => "maker.wire.undo",
@@ -2404,6 +2463,7 @@ impl EditAction {
 
 enum EditState {
     Parameter { node: NodeId, parameter: String, previous: Value },
+    ColorPalette { node: NodeId, previous: Vec<(String, Option<Value>)> },
     Alias { node: NodeId, previous: Option<Value> },
     Wires(WireSnapshot),
     Graph { previous: Graph, orphan_pending: bool },
@@ -2483,6 +2543,10 @@ impl EditState {
                     ("previous", &parameter_history_value(module, def, previous)),
                 ])
             }
+            Self::ColorPalette { node, previous } => history_text(
+                "maker.history.detail_color_reset",
+                &[("module", &history_node_label(graph, *node)), ("count", &previous.len().to_string())],
+            ),
             Self::Alias { node, previous } => history_text(
                 "maker.history.detail_alias",
                 &[
@@ -4647,6 +4711,13 @@ impl MakerUi {
                                     graph.revision = revision.wrapping_add(1);
                                     return;
                                 }
+                                EditState::ColorPalette { node, previous } => {
+                                    if let Some(item) = graph.node_mut(*node) {
+                                        exchange_color_palette(item, previous);
+                                    }
+                                    graph.revision = revision.wrapping_add(1);
+                                    return;
+                                }
                                 EditState::Alias { node, previous } => {
                                     if let Some(node) = graph.node_mut(*node) {
                                         *previous = replace_node_alias(node, previous.take());
@@ -5320,9 +5391,8 @@ impl MakerUi {
                                     if let Some(n)=graph.node_mut(id){n.pos[0]+=delta.x/ *canvas_zoom;n.pos[1]+=delta.y/ *canvas_zoom;}
                                 }
                                 if supports_parameters {
-                                    let response = ui.small_button(maker_text("maker.interface4.11", "⚙ Parameters ↗"))
-                                        .on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"));
-                                    if response.clicked() {
+                                    let (_, clicked) = node_parameters_button(ui, module_has_selectable_colors(module), header_rect.right());
+                                    if clicked {
                                         *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
                                         *selected = Some(id);
                                     }
@@ -6012,7 +6082,7 @@ impl MakerUi {
                                                     }
                                                     edit_module_alias(ui, node, id, saved, draft, edit_history);
                                                     ui.separator();
-                                                    edit_parameters(ui, node, exploration, edit_history);
+                                                    edit_parameters(ui, node, exploration, edit_history, active_tab_index);
                                                 }
 
                                             }
@@ -6258,8 +6328,163 @@ fn edit_module_alias(
     }
 }
 
-fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool, history: &mut EditHistory){
+// A color input or output port is not necessarily a user-selectable color.
+fn module_has_selectable_colors(module: &Module) -> bool {
+    module.parameters.iter().any(|parameter| parameter.ty == "color3")
+}
+
+fn node_color_indicator_mesh(rect: egui::Rect) -> egui::Mesh {
+    // Each horizontal color band spans the swatch's entire width; the
+    // spectrum transitions top-to-bottom even when the swatch is narrow.
+    const STOPS: [(u8, u8, u8); 7] = [
+        (255, 42, 42), (255, 139, 0), (255, 234, 0), (36, 218, 60),
+        (0, 215, 255), (45, 98, 255), (177, 55, 255),
+    ];
+    let mut mesh = egui::Mesh::default();
+    for (i, &(r, g, b)) in STOPS.iter().enumerate() {
+        let y = rect.top() + rect.height() * i as f32 / (STOPS.len() - 1) as f32;
+        let color = egui::Color32::from_rgb(r, g, b);
+        mesh.colored_vertex(egui::pos2(rect.left(), y), color);
+        mesh.colored_vertex(egui::pos2(rect.right(), y), color);
+        if i > 0 {
+            let a = (i as u32 - 1) * 2;
+            mesh.add_triangle(a, a + 1, a + 2);
+            mesh.add_triangle(a + 1, a + 3, a + 2);
+        }
+    }
+    mesh
+}
+
+fn node_parameters_button(ui: &mut egui::Ui, has_colors: bool, node_right: f32) -> (egui::Response, bool) {
+    let label = maker_text("maker.interface4.11", "⚙ Parameters ↗");
+    let response = if has_colors {
+        // Reserve a little room for the swatch even with a long translated
+        // label; ordinary labels retain their normal small-button geometry.
+        let reserve = ui.text_style_height(&egui::TextStyle::Button) * 1.15;
+        let available = (node_right - ui.next_widget_position().x - reserve).max(1.0);
+        ui.scope(|ui| {
+            ui.set_max_width(available);
+            ui.small_button(label)
+        }).inner
+    } else {
+        ui.small_button(label)
+    };
+    let mut clicked = response.clicked();
+    let mut indicator_hovered = false;
+    if has_colors {
+        let height = response.rect.height();
+        let left = response.rect.right() + 0.15 * height;
+        let width = (0.85 * height).min(node_right - left);
+        if height > 0.0 && width > 0.0 {
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(left, response.rect.top()), egui::vec2(width, height),
+            );
+            // Paint on the existing node layer. No new row, button, click or
+            // drag action: the independent hover target only supplies a tooltip.
+            if ui.is_rect_visible(rect) {
+                ui.painter().add(egui::Shape::mesh(node_color_indicator_mesh(rect)));
+            }
+            indicator_hovered = ui.input(|input| input.pointer.hover_pos().is_some_and(|pos| rect.contains(pos)));
+            // egui expands hit targets at small zoom levels. A pointer click
+            // inside the painted swatch must never activate the nearby button.
+            if response.clicked_by(egui::PointerButton::Primary)
+                && response.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
+                clicked = false;
+            }
+            let _ = ui.interact(rect, response.id.with("maker_node_color_indicator"), egui::Sense::hover())
+                .on_hover_text(maker_text("maker.ui.color_controls_indicator", "This module has user-selectable colors."));
+        }
+    }
+    let response = if indicator_hovered { response } else {
+        response.on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"))
+    };
+    (response, clicked)
+}
+
+// Use the definition's order rather than the HashMap insertion/iteration order.
+fn color_parameter_ids(node: &crate::maker_graph::Node) -> Vec<String> {
+    node.resolved_definition().map(|module| {
+        module.parameters.iter().filter(|parameter| parameter.ty == "color3")
+            .map(|parameter| parameter.id.clone()).collect()
+    }).unwrap_or_default()
+}
+
+// One reversible exchange includes every color and no unrelated node state.
+fn exchange_color_palette(node: &mut crate::maker_graph::Node, previous: &mut [(String, Option<Value>)]) {
+    for (parameter, value) in previous {
+        *value = match value.take() {
+            Some(saved) => node.parameters.insert(parameter.clone(), saved),
+            None => node.parameters.remove(parameter.as_str()),
+        };
+    }
+}
+
+fn reset_color_palette(node: &mut crate::maker_graph::Node, harmony: Harmony, seed: u64, history: &mut EditHistory) -> bool {
+    let ids = color_parameter_ids(node);
+    let Some(colors) = maker_color_harmony::generate(harmony, ids.len(), seed) else { return false };
+    let replacements: Vec<_> = ids.into_iter().zip(colors)
+        .map(|(id, rgb)| (id, Some(serde_json::json!(rgb)))).collect();
+    if replacements.iter().all(|(id, value)| node.parameters.get(id) == value.as_ref()) {
+        return false;
+    }
+    let mut previous = replacements;
+    exchange_color_palette(node, &mut previous);
+    history.push(EditAction::ColorReset, EditState::ColorPalette { node: node.id, previous });
+    true
+}
+
+fn harmony_label(harmony: Harmony) -> String {
+    match harmony {
+        Harmony::Achromatic => maker_text("maker.color_harmony.achromatic", "Achromatic"),
+        Harmony::Analogous => maker_text("maker.color_harmony.analogous", "Analogous"),
+        Harmony::Complementary => maker_text("maker.color_harmony.complementary", "Complementary"),
+        Harmony::Glasbey => maker_text("maker.color_harmony.glasbey", "Glasbey"),
+        Harmony::Monochromatic => maker_text("maker.color_harmony.monochromatic", "Monochromatic"),
+        Harmony::Random => maker_text("maker.color_harmony.random", "Random"),
+        Harmony::SplitComplementary => maker_text("maker.color_harmony.split_complementary", "Split Complementary"),
+        Harmony::Square => maker_text("maker.color_harmony.square", "Square"),
+        Harmony::Tetradic => maker_text("maker.color_harmony.tetradic", "Tetradic"),
+        Harmony::Triadic => maker_text("maker.color_harmony.triadic", "Triadic"),
+    }
+}
+
+fn edit_color_harmony(ui: &mut egui::Ui, node: &mut crate::maker_graph::Node, history: &mut EditHistory, tab: usize) {
+    let count = color_parameter_ids(node).len();
+    if count < 2 {
+        return;
+    }
+    let state_id = ui.make_persistent_id(("maker_color_harmony", tab, node.id, &node.module_id));
+    let previous = ui.ctx().data_mut(|data| data.get_temp::<Harmony>(state_id))
+        .filter(|harmony| harmony.compatible(count)).unwrap_or(Harmony::Random);
+    let mut selected = previous;
+    ui.label(maker_text("maker.color_harmony.label", "Color Harmony"));
+    let mut reset = false;
+    ui.horizontal_wrapped(|ui| {
+        egui::ComboBox::from_id_salt(state_id.with("choice"))
+            .selected_text(harmony_label(selected))
+            .width(160.0)
+            .show_ui(ui, |ui| {
+                for harmony in Harmony::choices(count) {
+                    ui.selectable_value(&mut selected, harmony, harmony_label(harmony));
+                }
+            });
+        reset = ui.button(maker_text("maker.color_harmony.reset", "Reset"))
+            .on_hover_text(maker_text("maker.color_harmony.tooltip", "Generate a new palette using the selected color harmony."))
+            .clicked();
+    });
+    // A changed selection and an explicit Reset each generate one fresh palette.
+    // Opening the editor or redrawing an unchanged selection does not edit colors.
+    ui.ctx().data_mut(|data| data.insert_temp(state_id, selected));
+    if reset || selected != previous {
+        let seed = RandomState::new().hash_one(("maker_color_harmony", node.id));
+        reset_color_palette(node, selected, seed, history);
+    }
+    ui.separator();
+}
+
+fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,exploration:bool, history: &mut EditHistory, tab: usize){
     let module=node.definition();
+    let mut color_harmony_shown = false;
     if module.parameters.is_empty(){ui.small(maker_module_text(&module, "description", &module.description));}
     if exploration {ui.small(maker_text("maker.interface4.12", "Test exploration: expanded numeric range (3×), Shift for fine adjustment."));}
     let spur = module.id == "screenshaver.patterns.spur_gear_train_2d";
@@ -6275,6 +6500,13 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
             if let Some(index) = p.id.strip_prefix("size_").or_else(|| p.id.strip_prefix("body_")).and_then(|id| id.parse::<usize>().ok()) {
                 if sizing != 0 || index > gear_count { continue; }
             }
+        }
+        // Keep the palette-wide controls beside the first color parameter, even
+        // when numeric/choice controls occupy most of the scrollable editor.
+        // Run before borrowing the parameter: Reset must update the whole palette.
+        if p.ty == "color3" && !color_harmony_shown {
+            edit_color_harmony(ui, node, history, tab);
+            color_harmony_shown = true;
         }
         let Some(value)=node.parameters.get_mut(&p.id) else {continue};
         let before = value.clone();
@@ -6407,7 +6639,17 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 ui.painter().rect_filled(track,2.0,visuals.bg_fill);
                 let knob=egui::pos2(rect.left()+fraction*rect.width(),rect.center().y);
                 ui.painter().circle_filled(knob,7.0,visuals.fg_stroke.color);
-                ui.label(format!("{next:.2}"));
+                if module.id=="screenshaver.geometry.spirographic_gear_curve_field_3d"
+                    && matches!(p.id.as_str(),"rpm_x"|"rpm_y"|"rpm_z"|"pen_rpm") {
+                    let mut rpm=next;
+                    let precise=ui.add(egui::DragValue::new(&mut rpm).range(low..=high).speed(0.05).fixed_decimals(2));
+                    if precise.changed() {
+                        *value=serde_json::json!(rpm);
+                        merge=precise.dragged();
+                    }
+                } else {
+                    ui.label(format!("{next:.2}"));
+                }
             }
             "color3"=>{
                 if let Some(a)=value.as_array(){
@@ -6883,6 +7125,8 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.swept_cross_section_accumulation_field_3d" => "maker.geometry.swept_cross_section_accumulation_field_3d",
             "screenshaver.geometry.multi_slice_polytope_accumulation_field_4d" => "maker.geometry.multi_slice_polytope_accumulation_field_4d",
             "screenshaver.geometry.trochoidal_curve_accumulation_2d" => "maker.geometry.trochoidal_curve_accumulation_2d",
+            "screenshaver.geometry.spirographic_gear_curve_field_2d" => "maker.geometry.spirographic_gear_curve_field_2d",
+            "screenshaver.geometry.spirographic_gear_curve_field_3d" => "maker.geometry.spirographic_gear_curve_field_3d",
             "screenshaver.geometry.curve_stitching_field_3d" => "maker.geometry.curve_stitching_field_3d",
             "screenshaver.geometry.projected_curve_stitching_field_4d" => "maker.geometry.projected_curve_stitching_field_4d",
             "screenshaver.geometry.projected_pursuit_polygon_field_4d" => "maker.geometry.projected_pursuit_polygon_field_4d",
@@ -7071,7 +7315,7 @@ mod callable_quality_regression {
             EditState::Wires(wires) => wires.exchange(&mut graph),
             EditState::Graph { previous, .. } => exchange_graph_edit(&mut graph, previous, action),
             EditState::Pan(previous) => std::mem::swap(previous, &mut pan),
-            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::Alias { .. } | EditState::Zoom(_) => unreachable!(),
+            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::ColorPalette { .. } | EditState::Alias { .. } | EditState::Zoom(_) => unreachable!(),
         });
         assert_eq!(step(false), Some(EditAction::Center));
         assert_eq!(step(false), Some(EditAction::RemoveOrphans));
@@ -7107,6 +7351,425 @@ mod callable_quality_regression {
         assert_eq!(ZoomView { scale, pan, min, max }, final_view);
         history.record_zoom(EditAction::ZoomFit, final_view, None);
         assert_eq!(history.undo.last().unwrap().0, EditAction::ZoomFit);
+    }
+
+    #[test]
+    fn spatial_spirographic_gear_curve_registered_rpm_and_exports() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let spiro=graph.add("screenshaver.geometry.spirographic_gear_curve_field_3d",[0.0;2]).unwrap();
+        let node=graph.node(spiro).unwrap();
+        let module=node.definition();
+        assert_eq!(module.outputs.len(),8);
+        assert_eq!(module.outputs[0].id,"distance");
+        assert_eq!(module.outputs[1].id,"color");
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(module.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+        assert!(module_has_selectable_colors(module));
+        for axis in ["x","y","z"] {
+            let key=format!("rpm_{axis}");
+            let p=module.parameters.iter().find(|p|p.id==key).unwrap();
+            assert_eq!(p.min,-120.0);
+            assert_eq!(p.max,120.0);
+            assert!(p.name.contains("RPM"));
+        }
+        graph.connect(spiro,1,output,0).unwrap();
+        let default_work=spirographic_3d_work_profile(&graph,graph.node(spiro).unwrap()).unwrap().0;
+        assert_eq!(default_work,5376);
+        candidate_admission(&graph).unwrap();
+        let (work,limit)=adaptive_preview_work(&graph).unwrap();
+        assert!(work*1280*720<=limit);
+        for format in [crate::maker_compiler::ExportFormat::Native,crate::maker_compiler::ExportFormat::Shadertoy,
+            crate::maker_compiler::ExportFormat::Sandbox,crate::maker_compiler::ExportFormat::Isf] {
+            let source=crate::maker_compiler::fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains(&format!("v{spiro}_p1=maker_sg3_render(")));
+        }
+        // Shared field results, when consumed in the same evaluation context.
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(spiro,2,blend,0).unwrap();
+        graph.connect(spiro,0,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("MakerSG3Field maker_shared_{spiro}=maker_sg3_field(")));
+        let march=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+        graph.connect(spiro,0,march,0).unwrap();
+        graph.connect(march,0,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{spiro}_0(sample_position)")));
+        assert!(source.contains("maker_sg3_field(maker_position,vec3(0.0),"));
+        // The built-in raymarch repeatedly samples the field, not the direct
+        // preview. Retain the existing admission limit for expensive graphs.
+        assert!(safety_work(&graph).is_ok());
+        graph.connect(spiro,1,output,0).unwrap();
+        let node=graph.node_mut(spiro).unwrap();
+        node.parameters.insert("fixed_teeth".into(),serde_json::json!(127));
+        node.parameters.insert("rolling_teeth".into(),serde_json::json!(35));
+        node.parameters.insert("pen_count".into(),serde_json::json!(4));
+        node.parameters.insert("segments".into(),serde_json::json!(128));
+        node.parameters.insert("trace_mode".into(),serde_json::json!(2));
+        assert!(spirographic_3d_work_profile(&graph,graph.node(spiro).unwrap()).unwrap().0>default_work);
+    }
+
+    #[test]
+    fn spirographic_gear_curve_registered_exports_and_respects_budget() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let spiro = graph.add("screenshaver.geometry.spirographic_gear_curve_field_2d", [0.0;2]).unwrap();
+        let node = graph.node(spiro).unwrap();
+        let module = node.definition();
+        assert_eq!(module.outputs.iter().map(|p| (p.id.as_str(),p.ty.as_str())).collect::<Vec<_>>(),
+            vec![("color","vec3"),("mask","float"),("distance","float"),("progress","float")]);
+        assert_eq!(module.parameters.iter().filter(|p| p.ty=="color3").count(),4);
+        assert!(module_has_selectable_colors(module));
+        let default_work = node_safety_profile(node).unwrap().0;
+        graph.connect(spiro,0,output,0).unwrap();
+        candidate_admission(&graph).unwrap();
+        let (work,limit)=adaptive_preview_work(&graph).unwrap();
+        assert!(work*1280*720<=limit);
+        for format in [crate::maker_compiler::ExportFormat::Native,crate::maker_compiler::ExportFormat::Shadertoy,
+            crate::maker_compiler::ExportFormat::Sandbox,crate::maker_compiler::ExportFormat::Isf] {
+            let source=crate::maker_compiler::fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_spiro_eval"));
+        }
+        graph.node_mut(spiro).unwrap().parameters.insert("pen_count".into(),serde_json::json!(4));
+        graph.node_mut(spiro).unwrap().parameters.insert("samples".into(),serde_json::json!(192));
+        graph.node_mut(spiro).unwrap().parameters.insert("trace_mode".into(),serde_json::json!(2));
+        assert!(node_safety_profile(graph.node(spiro).unwrap()).unwrap().0>default_work);
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        for port in 1..4 {
+            graph.connect(spiro,port,palette,0).unwrap();
+            graph.connect(palette,0,output,0).unwrap();
+            assert!(crate::maker_compiler::fragment_source(&graph).unwrap().contains("maker_spiro_eval"));
+        }
+    }
+
+    #[test]
+    fn node_color_indicator_detects_single_and_multiple_selectable_colors() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        for (id, expected_count) in [
+            ("screenshaver.fields.neon_filament_extractor", 0),
+            ("screenshaver.optics.sdf_optical_thickness_sampler_3d", 1),
+            ("screenshaver.color.cosine_palette", 5),
+        ] {
+            let node = graph.add(id, [0.0; 2]).unwrap();
+            let module = graph.node(node).unwrap().definition();
+            assert_eq!(module.parameters.iter().filter(|p| p.ty == "color3").count(), expected_count, "{id}");
+            assert_eq!(module_has_selectable_colors(module), expected_count > 0, "{id}");
+        }
+    }
+
+    #[test]
+    fn node_color_indicator_horizontal_bands_survive_narrow_width() {
+        let expected = [
+            (255, 42, 42), (255, 139, 0), (255, 234, 0), (36, 218, 60),
+            (0, 215, 255), (45, 98, 255), (177, 55, 255),
+        ];
+        for width in [0.5, 1.0, 3.0, 10.0] {
+            let rect = egui::Rect::from_min_size(egui::pos2(20.0, 30.0), egui::vec2(width, 15.0));
+            let mesh = node_color_indicator_mesh(rect);
+            assert_eq!(mesh.vertices.len(), 14);
+            assert_eq!(mesh.indices.len(), 36);
+            assert_eq!(mesh.calc_bounds(), rect);
+            for (i, &(r, g, b)) in expected.iter().enumerate() {
+                let y = rect.top() + rect.height() * i as f32 / 6.0;
+                let left = &mesh.vertices[2 * i];
+                let right = &mesh.vertices[2 * i + 1];
+                assert_eq!(left.pos, egui::pos2(rect.left(), y));
+                assert_eq!(right.pos, egui::pos2(rect.right(), y));
+                let color = egui::Color32::from_rgb(r, g, b);
+                assert_eq!(left.color, color);
+                assert_eq!(right.color, color);
+            }
+        }
+    }
+
+    #[test]
+    fn node_color_indicator_geometry_and_hover_only_interaction() {
+        fn find_mesh(shape: &egui::Shape) -> Option<&egui::Mesh> {
+            match shape {
+                egui::Shape::Mesh(mesh) if mesh.vertices.len() == 14 && mesh.indices.len() == 36 => Some(mesh),
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(find_mesh),
+                _ => None,
+            }
+        }
+        fn has_text(shape: &egui::Shape, label: &str) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.job.text == label,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| has_text(shape, label)),
+                _ => false,
+            }
+        }
+        fn render(ctx: &egui::Context, colored: bool, zoom: f32, events: Vec<egui::Event>) -> (egui::FullOutput, egui::Rect, f32, bool, f32) {
+            let mut button = egui::Rect::NOTHING;
+            let mut next_y = 0.0;
+            let mut clicked = false;
+            let mut right = 0.0;
+            let out = ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 480.0))),
+                events, ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut style = (**ui.style()).clone();
+                    for font in style.text_styles.values_mut() { font.size *= zoom; }
+                    style.spacing.item_spacing *= zoom;
+                    style.spacing.button_padding *= zoom;
+                    ui.set_style(style);
+                    egui::Frame::window(ui.style()).show(ui, |ui| {
+                        let width = 170.0 * zoom;
+                        ui.set_min_width(width);
+                        ui.set_max_width(width);
+                        let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0 * zoom), egui::Sense::click_and_drag());
+                        right = header.right();
+                        let (response, button_clicked) = node_parameters_button(ui, colored, right);
+                        button = response.rect;
+                        clicked = button_clicked;
+                        let (row, _) = ui.allocate_exact_size(egui::vec2(width, 25.0 * zoom), egui::Sense::hover());
+                        next_y = row.top();
+                    });
+                });
+            });
+            (out, button, next_y, clicked, right)
+        }
+        let tooltip_label = maker_text("maker.ui.color_controls_indicator", "This module has user-selectable colors.");
+        for zoom in [0.4, 0.7, 1.0, 1.3, 2.0] {
+            let ctx = egui::Context::default();
+            let (output, button, next_y, _, right) = render(&ctx, true, zoom, vec![]);
+            let mesh = output.shapes.iter().find_map(|s| find_mesh(&s.shape)).expect("Missing rainbow indicator");
+            let rect = mesh.calc_bounds();
+            assert!((rect.height() - button.height()).abs() < 0.01);
+            assert!((rect.top() - button.top()).abs() < 0.01);
+            assert!(rect.width() > 0.0 && rect.width() <= rect.height() + 0.01);
+            assert!(rect.left() > button.right() && rect.right() <= right + 0.01);
+            let (plain, _, plain_next_y, _, _) = render(&egui::Context::default(), false, zoom, vec![]);
+            assert!((plain_next_y - next_y).abs() < 0.01);
+            assert!(plain.shapes.iter().all(|s| find_mesh(&s.shape).is_none()));
+            let pos = rect.center();
+            let _ = render(&ctx, true, zoom, vec![egui::Event::PointerMoved(pos)]);
+            let mut tooltip = false;
+            for _ in 0..60 {
+                let (out, _, _, _, _) = render(&ctx, true, zoom, vec![]);
+                if out.shapes.iter().any(|s| has_text(&s.shape, &tooltip_label)) {
+                    tooltip = true; break;
+                }
+            }
+            assert!(tooltip, "Missing indicator tooltip at zoom {zoom}");
+            let event = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+            assert!(!render(&ctx, true, zoom, vec![event(true)]).3);
+            assert!(!render(&ctx, true, zoom, vec![event(false)]).3);
+            let pos = button.center();
+            let _ = render(&ctx, true, zoom, vec![egui::Event::PointerMoved(pos)]);
+            let event = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+            let _ = render(&ctx, true, zoom, vec![event(true)]);
+            assert!(render(&ctx, true, zoom, vec![event(false)]).3);
+        }
+    }
+
+    #[test]
+    fn color_harmony_selection_applies_immediately_once() {
+        let _ = crate::maker_library::initialize();
+        fn draw(ctx: &egui::Context, node: &mut crate::maker_graph::Node, history: &mut EditHistory, events: Vec<egui::Event>) -> egui::FullOutput {
+            ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 900.0))),
+                events, ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| edit_color_harmony(ui, node, history, 0));
+            })
+        }
+        fn position(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+            match shape {
+                egui::Shape::Text(text) if text.galley.job.text == label => Some(text.pos + text.galley.rect.center().to_vec2()),
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| position(shape, label)),
+                _ => None,
+            }
+        }
+        fn label_pos(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+            output.shapes.iter().find_map(|s| position(&s.shape, label)).unwrap_or_else(|| panic!("Missing label: {label}"))
+        }
+        fn click(ctx: &egui::Context, node: &mut crate::maker_graph::Node, history: &mut EditHistory, pos: egui::Pos2) -> egui::FullOutput {
+            let event = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+            let _ = draw(ctx, node, history, vec![egui::Event::PointerMoved(pos)]);
+            let _ = draw(ctx, node, history, vec![event(true)]);
+            draw(ctx, node, history, vec![event(false)])
+        }
+        let mut graph = Graph::blank();
+        let id = graph.add("screenshaver.color.cosine_palette", [0.0; 2]).unwrap();
+        let node = graph.node_mut(id).unwrap();
+        let mut history = EditHistory::default();
+        let ctx = egui::Context::default();
+        let original = node.parameters.clone();
+        let random_label = harmony_label(Harmony::Random);
+        let glasbey_label = harmony_label(Harmony::Glasbey);
+        let reset_label = maker_text("maker.color_harmony.reset", "Reset");
+
+        let frame = draw(&ctx, node, &mut history, vec![]);
+        assert!(history.undo.is_empty());
+        assert_eq!(node.parameters, original);
+        let combo = label_pos(&frame, &random_label);
+        let _ = click(&ctx, node, &mut history, combo);
+        // The popup paints on the following frame.
+        let open = draw(&ctx, node, &mut history, vec![]);
+        assert!(history.undo.is_empty());
+        assert_eq!(node.parameters, original);
+        let target = label_pos(&open, &glasbey_label);
+        let _ = click(&ctx, node, &mut history, target);
+        assert_eq!(history.undo.len(), 1);
+        assert_eq!(history.undo[0].0, EditAction::ColorReset);
+        assert_ne!(node.parameters, original);
+        let palette = node.parameters.clone();
+        let frame = draw(&ctx, node, &mut history, vec![]);
+        assert_eq!(node.parameters, palette);
+        assert_eq!(history.undo.len(), 1);
+
+        let reset = label_pos(&frame, &reset_label);
+        let _ = click(&ctx, node, &mut history, reset);
+        assert_eq!(history.undo.len(), 2);
+        assert_eq!(history.undo[1].0, EditAction::ColorReset);
+        assert_ne!(node.parameters, palette);
+        let regenerated = node.parameters.clone();
+        let _ = draw(&ctx, node, &mut history, vec![]);
+        assert_eq!(node.parameters, regenerated);
+        assert_eq!(history.undo.len(), 2);
+        // Both dropdown application and Reset use the same reversible palette
+        // exchange. The selected harmony is still a UI-only preference.
+        let mut step = |redo, node: &mut crate::maker_graph::Node| history.step(redo, |_, state| {
+            if let EditState::ColorPalette { previous, .. } = state {
+                exchange_color_palette(node, previous);
+            } else { panic!("Expected a color palette history entry"); }
+        });
+        assert_eq!(step(false, node), Some(EditAction::ColorReset));
+        assert_eq!(node.parameters, palette);
+        assert_eq!(step(false, node), Some(EditAction::ColorReset));
+        assert_eq!(node.parameters, original);
+        assert_eq!(step(true, node), Some(EditAction::ColorReset));
+        assert_eq!(node.parameters, palette);
+        assert_eq!(step(true, node), Some(EditAction::ColorReset));
+        assert_eq!(node.parameters, regenerated);
+    }
+
+    #[test]
+    fn color_harmony_controls_are_next_to_palette() {
+        let _ = crate::maker_library::initialize();
+        fn collect_text(shape: &egui::Shape, labels: &mut Vec<(String, f32)>) {
+            match shape {
+                egui::Shape::Text(text) => labels.push((text.galley.job.text.clone(), text.pos.y)),
+                egui::Shape::Vec(shapes) => for shape in shapes { collect_text(shape, labels); },
+                _ => {}
+            }
+        }
+        for (id, preceding_parameter, first_color) in [
+            ("screenshaver.patterns.moire_grating_accumulation_2d", "beat", "first_color"),
+            ("screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d", "sheen", "warp"),
+            ("screenshaver.color.cosine_palette", "frequency", "color"),
+        ] {
+            let mut graph = Graph::blank();
+            let node_id = graph.add(id, [0.0; 2]).unwrap();
+            let node = graph.node_mut(node_id).unwrap();
+            let module = node.definition();
+            let parameter_label = |id: &str| {
+                let p = module.parameters.iter().find(|p| p.id == id).unwrap();
+                module_control_label(module, "parameter", &p.id, &p.name).into_owned()
+            };
+            let preceding_label = parameter_label(preceding_parameter);
+            let color_label = parameter_label(first_color);
+            let harmony_label = maker_text("maker.color_harmony.label", "Color Harmony");
+            let reset_label = maker_text("maker.color_harmony.reset", "Reset");
+            let mut history = EditHistory::default();
+            let ctx = egui::Context::default();
+            let output = ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360.0, 1200.0))),
+                ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    edit_parameters(ui, node, false, &mut history, 0);
+                });
+            });
+            let mut labels = Vec::new();
+            for shape in output.shapes { collect_text(&shape.shape, &mut labels); }
+            let positions = |label: &str| labels.iter().filter(|(s, _)| s == label)
+                .map(|(_, y)| *y).collect::<Vec<_>>();
+            let harmony = positions(&harmony_label);
+            let reset = positions(&reset_label);
+            assert_eq!(harmony.len(), 1, "{id}");
+            assert_eq!(reset.len(), 1, "{id}");
+            assert!(positions(&preceding_label)[0] < harmony[0], "{id}");
+            assert!(harmony[0] < reset[0] && reset[0] < positions(&color_label)[0], "{id}");
+            assert!(history.undo.is_empty(), "{id}");
+        }
+    }
+
+    #[test]
+    fn color_harmony_reset_has_atomic_undo_and_redo() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let output = graph.nodes[0].id;
+        let id = graph.add("screenshaver.color.cosine_palette", [0.0; 2]).unwrap();
+        graph.connect(id, 0, output, 0).unwrap();
+        let mut history = EditHistory::default();
+        let colors = color_parameter_ids(graph.node(id).unwrap());
+        assert!(colors.len() >= 2);
+        let before = graph.node(id).unwrap().parameters.clone();
+        let wires = graph.connections.iter().map(|c| (c.from, c.from_port, c.to, c.to_port)).collect::<Vec<_>>();
+
+        // Five colors must not accept a fixed-size harmony; rejection must
+        // leave the original palette and history untouched.
+        assert_eq!(colors.len(), 5);
+        for incompatible in [Harmony::Complementary, Harmony::SplitComplementary,
+            Harmony::Triadic, Harmony::Square, Harmony::Tetradic] {
+            assert!(!reset_color_palette(graph.node_mut(id).unwrap(), incompatible, 42, &mut history));
+            assert_eq!(graph.node(id).unwrap().parameters, before);
+            assert!(history.undo.is_empty());
+        }
+        assert!(reset_color_palette(graph.node_mut(id).unwrap(), Harmony::Glasbey, 42, &mut history));
+        assert_eq!(history.undo.len(), 1);
+        assert_eq!(history.undo[0].0, EditAction::ColorReset);
+        let after = graph.node(id).unwrap().parameters.clone();
+        assert_ne!(before, after);
+        for (key, value) in &before {
+            if !colors.contains(key) { assert_eq!(after.get(key), Some(value)); }
+        }
+        for key in &colors {
+            assert_eq!(after[key].as_array().unwrap().len(), 3);
+        }
+        let mut step = |redo, graph: &mut Graph| history.step(redo, |_, state| {
+            if let EditState::ColorPalette { node, previous } = state {
+                exchange_color_palette(graph.node_mut(*node).unwrap(), previous);
+            } else {
+                panic!("Expected a single color-palette history entry");
+            }
+        });
+        assert_eq!(step(false, &mut graph), Some(EditAction::ColorReset));
+        assert_eq!(graph.node(id).unwrap().parameters, before);
+        assert_eq!(step(false, &mut graph), None);
+        assert_eq!(step(true, &mut graph), Some(EditAction::ColorReset));
+        assert_eq!(graph.node(id).unwrap().parameters, after);
+        assert_eq!(step(true, &mut graph), None);
+        assert_eq!(graph.connections.iter().map(|c| (c.from, c.from_port, c.to, c.to_port)).collect::<Vec<_>>(), wires);
+        assert!(!reset_color_palette(graph.node_mut(output).unwrap(), Harmony::Random, 7, &mut history));
+        assert_eq!(history.undo.len(), 1);
+    }
+
+    #[test]
+    fn color_harmony_reset_restores_missing_color_parameters() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = Graph::blank();
+        let id = graph.add("screenshaver.color.cosine_palette", [0.0; 2]).unwrap();
+        let node = graph.node_mut(id).unwrap();
+        let colors = color_parameter_ids(node);
+        assert!(colors.len() >= 2);
+        node.parameters.remove(&colors[0]);
+        let before = node.parameters.clone();
+        let mut history = EditHistory::default();
+        assert!(reset_color_palette(node, Harmony::Achromatic, 5, &mut history));
+        assert!(node.parameters.contains_key(&colors[0]));
+        assert_eq!(history.step(false, |_, state| {
+            if let EditState::ColorPalette { previous, .. } = state {
+                exchange_color_palette(node, previous);
+            }
+        }), Some(EditAction::ColorReset));
+        assert_eq!(node.parameters, before);
     }
 
     #[test]

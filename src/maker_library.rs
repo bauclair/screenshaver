@@ -306,6 +306,8 @@ impl Library {
         ("geometry/trochoidal_curve_field_2d.smmod", include_str!("../assets/maker/modules/geometry/trochoidal_curve_field_2d.smmod")),
         ("geometry/polygonal_roulette_curve_field_2d.smmod", include_str!("../assets/maker/modules/geometry/polygonal_roulette_curve_field_2d.smmod")),
         ("geometry/trochoidal_curve_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/trochoidal_curve_accumulation_2d.smmod")),
+        ("geometry/spirographic_gear_curve_field_2d.smmod", include_str!("../assets/maker/modules/geometry/spirographic_gear_curve_field_2d.smmod")),
+        ("geometry/spirographic_gear_curve_field_3d.smmod", include_str!("../assets/maker/modules/geometry/spirographic_gear_curve_field_3d.smmod")),
         ("geometry/cassini_oval_field_2d.smmod", include_str!("../assets/maker/modules/geometry/cassini_oval_field_2d.smmod")),
         ("geometry/cassini_oval_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/cassini_oval_accumulation_2d.smmod")),
 
