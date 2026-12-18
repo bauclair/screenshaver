@@ -1,0 +1,332 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.spirographic_gear_curve_field_2d",
+  "name": "Spirographic Gear Curve Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Creates exactly closed circular gear roulettes with independent tooth counts, multiple pens and animated strokes.",
+  "uses": "Connect Color to Output Color. Line Mask isolates the strokes; Distance and Curve Progress support custom effects and recoloring.",
+  "notes": "Tooth counts and pen count are rounded to integers. Inside rolling requires fewer rolling teeth than fixed teeth; larger values are limited accordingly. Draw and Erase and Traveling Trail repeat simultaneously in each rotational motif. Distance follows the sampled visible strokes, with a finite fallback when fully erased. Curve Progress wraps at closure and can jump at intersections. More pens and segments increase GPU cost.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "progress",
+      "name": "Curve Progress",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Gear Arrangement",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Roll Inside",
+        "Roll Outside"
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "fixed_teeth",
+      "name": "Fixed Gear Teeth",
+      "type": "float",
+      "default": 72,
+      "min": 12,
+      "max": 128
+    },
+    {
+      "id": "rolling_teeth",
+      "name": "Rolling Gear Teeth",
+      "type": "float",
+      "default": 30,
+      "min": 6,
+      "max": 128
+    },
+    {
+      "id": "radius",
+      "name": "Pattern Radius",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.025,
+      "max": 2
+    },
+    {
+      "id": "pen_count",
+      "name": "Pen Count",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "offset",
+      "name": "Pen Offset (Rolling Radius Units)",
+      "type": "float",
+      "default": 0.96,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "offset_step",
+      "name": "Pen Offset Step",
+      "type": "float",
+      "default": -0.2,
+      "min": -0.6,
+      "max": 0.6
+    },
+    {
+      "id": "orientation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "phase_step",
+      "name": "Pen Rotation Step (Degrees)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "counter_rotate",
+      "name": "Pen Rotation Direction",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Together",
+        "Alternating"
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "offset_mod",
+      "name": "Pen Offset Modulation",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "pulse",
+      "name": "Radius Pulse Amount",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "pulse_rate",
+      "name": "Pulse Rate (Cycles/s)",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "trace_mode",
+      "name": "Trace Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Complete",
+        "Draw and Erase",
+        "Traveling Trail"
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "trace_speed",
+      "name": "Trace Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.15,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "trail_length",
+      "name": "Trail Length",
+      "type": "float",
+      "default": 0.35,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "samples",
+      "name": "Segments per Motif",
+      "type": "float",
+      "default": 40,
+      "min": 24,
+      "max": 192
+    },
+    {
+      "id": "width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0018,
+      "min": 0.00025,
+      "max": 0.025
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.0015,
+      "min": 0.0001,
+      "max": 0.02
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.16,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glow_width",
+      "name": "Glow Width",
+      "type": "float",
+      "default": 0.008,
+      "min": 0.0002,
+      "max": 0.05
+    },
+    {
+      "id": "intensity",
+      "name": "Overlap Intensity",
+      "type": "float",
+      "default": 2.3,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "opacity",
+      "name": "Layer Opacity",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "palette_cycles",
+      "name": "Radial Palette Cycles",
+      "type": "float",
+      "default": 1.5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "palette_speed",
+      "name": "Palette Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.035,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "c0",
+      "name": "Color 1",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.72,
+        1
+      ]
+    },
+    {
+      "id": "c1",
+      "name": "Color 2",
+      "type": "color3",
+      "default": [
+        0.62,
+        0.18,
+        0.95
+      ]
+    },
+    {
+      "id": "c2",
+      "name": "Color 3",
+      "type": "color3",
+      "default": [
+        1,
+        0.48,
+        0.08
+      ]
+    },
+    {
+      "id": "c3",
+      "name": "Color 4",
+      "type": "color3",
+      "default": [
+        0.08,
+        0.9,
+        0.55
+      ]
+    }
+  ],
+  "helpers": "// Closed circular gear roulette, using a sampled fundamental motif and its\n// exact rotation group. Segment distances include the nearest replica, not\n// merely the nearest sampled vertex.\nstruct MakerSpiroResult { vec3 color; float mask; float distance; float progress; };\nconst float MAKER_SPIRO_TAU = 6.283185307179586;\nvec2 maker_spiro_unit(float a) { return vec2(cos(a), sin(a)); }\nvec2 maker_spiro_rot(vec2 p, float a) {\n    vec2 u = maker_spiro_unit(a);\n    return vec2(u.x*p.x-u.y*p.y,u.y*p.x+u.x*p.y);\n}\nfloat maker_spiro_angle(vec2 p) {\n    return dot(p,p)>1e-16 ? atan(p.y,p.x) : 0.0;\n}\n// Extended Euclid: rolling/g * inverse = 1 mod fixed/g.\nvoid maker_spiro_group(int fixedGear, int rollingGear, out int count, out int inverse) {\n    int a=fixedGear, b=rollingGear, x=0, y=1;\n    for(int k=0;k<16;k++) {\n        if(b==0) break;\n        int q=a/b, r=a-q*b, z=x-q*y;\n        a=b; b=r; x=y; y=z;\n    }\n    count=fixedGear/a;\n    inverse=int(mod(float(x),float(count)));\n}\nvoid maker_spiro_candidate(vec2 p, vec2 a, vec2 e, float invLen,\n    float sector, float k, int count, int inverse, float u0, float u1,\n    inout float best, inout float progress) {\n    vec2 q=maker_spiro_rot(p,-sector*k);\n    float h=clamp(dot(q-a,e)*invLen,0.0,1.0);\n    vec2 delta=q-a-e*h;\n    float d=dot(delta,delta);\n    if(d<best) {\n        best=d;\n        float j=mod(mod(k,float(count))*float(inverse),float(count));\n        progress=fract((j+mix(u0,u1,h))/float(count));\n    }\n}\nvoid maker_spiro_pair(vec2 p, vec2 a, vec2 e,float invLen,float sector,\n    float k,int count,int inverse,float u0,float u1,inout float best,inout float progress) {\n    float lo=floor(k);\n    maker_spiro_candidate(p,a,e,invLen,sector,lo,count,inverse,u0,u1,best,progress);\n    maker_spiro_candidate(p,a,e,invLen,sector,lo+1.0,count,inverse,u0,u1,best,progress);\n}\nvoid maker_spiro_segment(vec2 p,float rho,float theta,vec2 a,vec2 b,\n    float sector,int count,int inverse,float u0,float u1,inout float best,inout float progress) {\n    vec2 e=b-a;\n    float ee=dot(e,e), invLen=1.0/max(ee,1e-16);\n    float inner=length(a+e*clamp(-dot(a,e)*invLen,0.0,1.0));\n    float outer=max(length(a),length(b));\n    float gap=max(max(inner-rho,rho-outer),0.0);\n    if(gap*gap>best) return;\n    if(count<=4) {\n        for(int k=0;k<4;k++) {\n            if(k>=count) break;\n            maker_spiro_candidate(p,a,e,invLen,sector,float(k),count,inverse,u0,u1,best,progress);\n        }\n        return;\n    }\n    if(rho<1e-8) {\n        maker_spiro_candidate(p,a,e,invLen,sector,0.0,count,inverse,u0,u1,best,progress);\n        return;\n    }\n    // Minima on the query circle occur at endpoint alignments or where\n    // the supporting line intersects (or is tangent-nearest to) the circle.\n    // Check the two discrete rotations enclosing each such orientation.\n    maker_spiro_pair(p,a,e,invLen,sector,(theta-maker_spiro_angle(a))/sector,count,inverse,u0,u1,best,progress);\n    if(ee<1e-16) return;\n    maker_spiro_pair(p,a,e,invLen,sector,(theta-maker_spiro_angle(b))/sector,count,inverse,u0,u1,best,progress);\n    vec2 normal=vec2(-e.y,e.x)*inversesqrt(ee);\n    float offset=dot(a,normal)/rho;\n    float angle=maker_spiro_angle(normal);\n    float alpha=acos(clamp(offset,-1.0,1.0));\n    maker_spiro_pair(p,a,e,invLen,sector,(theta-angle-alpha)/sector,count,inverse,u0,u1,best,progress);\n    if(abs(offset)<1.0)\n        maker_spiro_pair(p,a,e,invLen,sector,(theta-angle+alpha)/sector,count,inverse,u0,u1,best,progress);\n}\nvec2 maker_spiro_point(float u,float ratio,float outside,float a,float b) {\n    return a*maker_spiro_unit(MAKER_SPIRO_TAU*ratio*u)\n        + b*maker_spiro_unit(MAKER_SPIRO_TAU*(ratio+outside)*u);\n}\nvoid maker_spiro_clip(vec2 p,float rho,float theta,vec2 a,vec2 b,\n    float sector,int count,int inverse,float u0,float u1,float lo,float hi,\n    inout float best,inout float progress) {\n    float l=max(u0,lo), h=min(u1,hi);\n    if(h<=l) return;\n    float w=1.0/(u1-u0);\n    maker_spiro_segment(p,rho,theta,mix(a,b,(l-u0)*w),mix(a,b,(h-u0)*w),\n        sector,count,inverse,l,h,best,progress);\n}\nvec3 maker_spiro_palette(float t,vec3 c0,vec3 c1,vec3 c2,vec3 c3) {\n    float x=fract(t)*4.0, f=fract(x);\n    if(x<1.0) return mix(c0,c1,f);\n    if(x<2.0) return mix(c1,c2,f);\n    if(x<3.0) return mix(c2,c3,f);\n    return mix(c3,c0,f);\n}\nMakerSpiroResult maker_spiro_eval(vec2 position,vec2 center,float time,\n    float family,float fixedTeeth,float rollingTeeth,float radius,\n    float penCount,float offset,float offsetStep,float orientation,float phaseStep,\n    float speed,float counterRotate,float offsetMod,float pulse,float pulseRate,\n    float traceMode,float traceSpeed,float trailLength,float samples,\n    float width,float softness,float glow,float glowWidth,float intensity,float opacity,\n    float paletteCycles,float paletteSpeed,vec3 c0,vec3 c1,vec3 c2,vec3 c3) {\n    int fixedGear=int(floor(clamp(fixedTeeth,12.0,128.0)+0.5));\n    int rollingGear=int(floor(clamp(rollingTeeth,6.0,128.0)+0.5));\n    float outside=family>=0.5?1.0:-1.0;\n    if(outside<0.0 && rollingGear>=fixedGear) rollingGear=fixedGear-1;\n    int count,inverse;\n    maker_spiro_group(fixedGear,rollingGear,count,inverse);\n    float ratio=float(rollingGear)/float(fixedGear);\n    float sector=MAKER_SPIRO_TAU/float(count);\n    int pens=int(floor(clamp(penCount,1.0,4.0)+0.5));\n    int steps=int(floor(clamp(samples,24.0,192.0)+0.5));\n    int minimumSteps=int(ceil(16.0*abs(ratio+outside)));\n    if(steps<minimumSteps) steps=minimumSteps;\n    // The outer envelope, including all pens, fits the selected radius.\n    float maxOffset=clamp(offset+max(0.0,offsetStep*float(pens-1))+offsetMod,0.0,2.5);\n    float carrier=1.0+outside*ratio;\n    float clock=MAKER_SPIRO_TAU*fract(time*pulseRate);\n    float scale=radius*(1.0+pulse*sin(clock))/max(carrier+ratio*maxOffset,1e-5);\n    float a=carrier*scale;\n    vec2 q=position-center;\n    float rho=length(q);\n    float theta=maker_spiro_angle(q);\n    float cycle=fract(time*traceSpeed+0.5);\n    float drawEnd=1.0-abs(2.0*cycle-1.0);\n    float trailEnd=fract(time*traceSpeed);\n    float trailStart=trailEnd-clamp(trailLength,0.02,1.0);\n    // A negative trace speed reverses the traveling trail, including its tail.\n    if(traceSpeed<0.0) {\n        trailStart=trailEnd;\n        trailEnd+=clamp(trailLength,0.02,1.0);\n        if(trailEnd>1.0) { trailStart-=1.0; trailEnd-=1.0; }\n    }\n    vec3 pigment=vec3(0.0);\n    float energy=0.0, mask=0.0, bestAll=1e20, progressAll=0.0;\n    float invSteps=1.0/float(steps);\n    for(int pen=0;pen<4;pen++) {\n        if(pen>=pens || (pen>0 && opacity<=0.0)) break;\n        float fi=float(pen);\n        float spin=counterRotate>=0.5&&mod(fi,2.0)>0.5?-1.0:1.0;\n        float angle=MAKER_SPIRO_TAU*fract((orientation+fi*phaseStep+spin*speed*time)/360.0);\n        vec2 p=maker_spiro_rot(q,-angle);\n        float localTheta=theta-angle;\n        float dOffset=clamp(offset+offsetStep*fi+offsetMod*sin(clock+fi*1.618),0.0,2.5);\n        float b=-outside*ratio*dOffset*scale;\n        float best=1e20, progress=0.0;\n        vec2 prev=maker_spiro_point(0.0,ratio,outside,a,b);\n        for(int s=0;s<192;s++) {\n            if(s>=steps) break;\n            float u0=float(s)*invSteps, u1=float(s+1)*invSteps;\n            vec2 next=maker_spiro_point(u1,ratio,outside,a,b);\n            if(traceMode<0.5) {\n                maker_spiro_segment(p,rho,localTheta,prev,next,sector,count,inverse,u0,u1,best,progress);\n            } else if(traceMode<1.5) {\n                maker_spiro_clip(p,rho,localTheta,prev,next,sector,count,inverse,u0,u1,0.0,drawEnd,best,progress);\n            } else {\n                maker_spiro_clip(p,rho,localTheta,prev,next,sector,count,inverse,u0,u1,trailStart,trailEnd,best,progress);\n                if(trailStart<0.0)\n                    maker_spiro_clip(p,rho,localTheta,prev,next,sector,count,inverse,u0,u1,trailStart+1.0,1.0,best,progress);\n            }\n            prev=next;\n        }\n        if(best<bestAll) { bestAll=best; progressAll=progress; }\n        float d=sqrt(best);\n        float core=1.0-smoothstep(width,width+max(softness,1e-5),d);\n        float halo=glow*exp(-max(d-width,0.0)/max(glowWidth,1e-5));\n        float layerFade=pen==0?1.0:pow(clamp(opacity,0.0,1.0),fi);\n        float weight=(core+halo)*layerFade;\n        // Cyclic colors sourced from the spatial phase, avoiding unstable\n        // phase jumps when two branches cross or exchange nearest distance.\n        float hue=paletteCycles*(rho/max(radius,1e-5))+localTheta/MAKER_SPIRO_TAU\n            + fi/max(float(pens),1.0)+time*paletteSpeed;\n        pigment+=weight*maker_spiro_palette(hue,c0,c1,c2,c3);\n        energy+=weight;\n        mask=1.0-(1.0-mask)*(1.0-core*layerFade);\n    }\n    // Bounded, hue-preserving overlap response, not additive clipping.\n    vec3 color=clamp(pigment/max(energy,1e-6)*(1.0-exp(-intensity*energy)),0.0,1.0);\n    // When fully erased, return a finite distance beyond the envelope.\n    float distance=bestAll<1e19?sqrt(bestAll):rho+radius+1.0;\n    return MakerSpiroResult(color,clamp(mask,0.0,1.0),distance,progressAll);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_spiro_eval({position},{center},{time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{orientation},{phase_step},{speed},{counter_rotate},{offset_mod},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{samples},{width},{softness},{glow},{glow_width},{intensity},{opacity},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3}).color",
+    "mask": "maker_spiro_eval({position},{center},{time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{orientation},{phase_step},{speed},{counter_rotate},{offset_mod},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{samples},{width},{softness},{glow},{glow_width},{intensity},{opacity},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3}).mask",
+    "distance": "maker_spiro_eval({position},{center},{time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{orientation},{phase_step},{speed},{counter_rotate},{offset_mod},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{samples},{width},{softness},{glow},{glow_width},{intensity},{opacity},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3}).distance",
+    "progress": "maker_spiro_eval({position},{center},{time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{orientation},{phase_step},{speed},{counter_rotate},{offset_mod},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{samples},{width},{softness},{glow},{glow_width},{intensity},{opacity},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3}).progress"
+  }
+}
