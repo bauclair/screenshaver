@@ -1615,6 +1615,8 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   }
  }
  let aesthetic_pure=match m.id.as_str() {
+  "screenshaver.volumetrics.vortex_smoke_ring_density_field_3d"=>Some(("maker_vsr_preview","MakerVsrPreview")),
+  "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"=>Some(("maker_sn_preview","MakerSnView")),
   "screenshaver.fields.competitive_cellular_automaton_field_2d"=>Some(("maker_ca_view","MakerCompetitive")),
   "screenshaver.fields.phase_separation_coarsening_field_2d"=>Some(("maker_ps_view","MakerPhaseCoarsening")),
   "screenshaver.coordinates.iterative_inversion_orbit_statistics_3d"=>Some(("maker_invstats_eval","MakerInversionStatsResult")),
@@ -1638,6 +1640,12 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   let temporary=format!("maker_aesthetic_shared_{id}");
   if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+  }
+ }
+ if m.id=="screenshaver.volumetrics.supernova_remnant_pulsar_field_3d" {
+  let temporary=format!("maker_supernova_sample_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,"maker_sn_sample",&temporary) {
+   src.push_str(&format!("  MakerSnSample {temporary}={call};\n"));
   }
  }
  for (port,ty,expression) in expressions{
@@ -1837,7 +1845,7 @@ impl<'a> CallableGenerator<'a> {
      disconnected_input(&m.id,input,id)
     }else if self.graph.input_connection(id,index).is_none() && matches!((m.id.as_str(),input.id.as_str()),
        ("screenshaver.volumetrics.volumetric_flame_temperature_field_3d" | "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d","origin") |
-       ("screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" | "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" | "screenshaver.volumetrics.filamentary_nebula_density_field_3d","center") |
+       ("screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" | "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" | "screenshaver.volumetrics.filamentary_nebula_density_field_3d" | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d","center") |
        (LOCAL_VOLUME_ID | AESTHETIC_SHADOW,"light_position")) {
      // Library inference marks origin/center as position3d, but these are fixed
      // world-space anchors, not another copy of the callable sampling position.

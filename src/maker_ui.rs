@@ -950,6 +950,8 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.volumetrics.filamentary_nebula_density_field_3d" => (1280, 1),
         "screenshaver.volumetrics.volumetric_flame_temperature_field_3d" => (1024, 1),
         "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d" => (1024, 1),
+        "screenshaver.volumetrics.vortex_smoke_ring_density_field_3d" => (40_000, 1),
+        "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d" => (43_000, 1),
         "screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" => (1280, 1),
         "screenshaver.volumetrics.volumetric_local_light_integrator_3d" => (23040, 384),
         "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => (24000, 1),
@@ -1400,6 +1402,51 @@ fn spirographic_3d_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Optio
     if field || !direct {work+=128+steps*pens*clips*(20+8*(count+1));}
     Some((work,1))
 }
+// Bound per-pixel procedural work by the active output paths and quality controls.
+// Density-only consumers are charged per callable sample; preview ray steps use
+// their own bounded loop. These are relative work units, not GPU timing estimates.
+fn vortex_smoke_ring_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.volumetrics.vortex_smoke_ring_density_field_3d" { return None; }
+    let val=|key:&str,default:f64| n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).unwrap_or(default);
+    let count=val("count",3.0).round().clamp(1.0,4.0) as u64;
+    let samples=val("samples",48.0).round().clamp(16.0,64.0) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut direct=false;
+    let mut field=false;
+    for edge in graph.connections.iter().filter(|edge|edge.from==n.id && reachable.contains(&edge.to)) {
+        if edge.from_port==1 || edge.from_port==2 { direct=true; } else { field=true; }
+    }
+    let mut work=0;
+    if direct { work+=256+count*(128+samples*144); }
+    if field || !direct { work+=96+count*224; }
+    Some((work,1))
+}
+// Supernova: bounded midpoint ray integration, or a single comoving volume
+// sample per callable invocation. Charge both paths if they are reachable.
+fn supernova_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.volumetrics.supernova_remnant_pulsar_field_3d" { return None; }
+    let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
+        .unwrap_or(48.0).round().clamp(20.0,64.0) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut direct=false; let mut field=false;let mut age=false;
+    for edge in graph.connections.iter().filter(|edge|edge.from==n.id && reachable.contains(&edge.to)) {
+        match edge.from_port {1|3=>direct=true,4=>age=true,_=>field=true}
+    }
+    // Lensing adds a bounded displacement to the direct ray integration.
+    let remnant=n.parameters.get("pulsar").and_then(|v|v.as_f64()).unwrap_or(1.0);
+    let morph=n.parameters.get("nebula_shape").and_then(|v|v.as_f64()).unwrap_or(4.0);
+    let coverage=n.parameters.get("dark_coverage").and_then(|v|v.as_f64()).unwrap_or(0.55);
+    let opacity=n.parameters.get("dark_opacity").and_then(|v|v.as_f64()).unwrap_or(6.0);
+    // Two additional comoving noise evaluations and absorption. Random
+    // mode must be budgeted for active dust even on a dust-free cycle.
+    let dark=if morph>=4.5 || (coverage>0.0 && opacity>0.0) {160} else {0};
+    let unit=dark+if morph>=4.5 || (remnant>=1.5 && remnant<2.5) {490} else {480};
+    let mut work=if direct {512+samples*unit}else{0};
+    if field {work+=unit;}
+    if age || work==0 {work+=32;}
+    Some((work,1))
+}
 fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
     let local=if n.module_id==crate::maker_compiler::DEFOCUS_ID {
@@ -1522,7 +1569,7 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||voxel_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||voxel_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -5391,7 +5438,7 @@ impl MakerUi {
                                     if let Some(n)=graph.node_mut(id){n.pos[0]+=delta.x/ *canvas_zoom;n.pos[1]+=delta.y/ *canvas_zoom;}
                                 }
                                 if supports_parameters {
-                                    let (_, clicked) = node_parameters_button(ui, module_has_selectable_colors(module), header_rect.right());
+                                    let (_, clicked) = node_parameters_button(ui, NodeControlIndicators::for_module(module), header_rect.right());
                                     if clicked {
                                         *parameter_popup = if *parameter_popup == Some(id) { None } else { Some(id) };
                                         *selected = Some(id);
@@ -6355,45 +6402,216 @@ fn node_color_indicator_mesh(rect: egui::Rect) -> egui::Mesh {
     mesh
 }
 
-fn node_parameters_button(ui: &mut egui::Ui, has_colors: bool, node_right: f32) -> (egui::Response, bool) {
-    let label = maker_text("maker.interface4.11", "⚙ Parameters ↗");
-    let response = if has_colors {
-        // Reserve a little room for the swatch even with a long translated
-        // label; ordinary labels retain their normal small-button geometry.
-        let reserve = ui.text_style_height(&egui::TextStyle::Button) * 1.15;
-        let available = (node_right - ui.next_widget_position().x - reserve).max(1.0);
-        ui.scope(|ui| {
-            ui.set_max_width(available);
-            ui.small_button(label)
-        }).inner
-    } else {
-        ui.small_button(label)
-    };
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct NodeControlIndicators {
+    colors: bool,
+    speed: bool,
+    rotation: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NodeControlIndicator {
+    Color,
+    Speed,
+    Rotation,
+}
+
+impl NodeControlIndicators {
+    fn for_module(module: &Module) -> Self {
+        let mut result = Self { colors: module_has_selectable_colors(module), ..Self::default() };
+        for parameter in &module.parameters {
+            // Parameter controls, not ports, module titles, descriptions or
+            // translated strings. Only editable numeric or choice parameters.
+            if !matches!(parameter.ty.as_str(), "float" | "choice") {
+                continue;
+            }
+            let label = parameter.name.to_ascii_lowercase();
+            let has = |word: &str| label.split(|c: char| !c.is_ascii_alphanumeric()).any(|part| part == word);
+            result.speed |= has("speed") || has("rpm")
+                || label == "degrees per time" || label.contains("rotation rate")
+                || label.contains("temporal frequency") || label.contains("animation frequency")
+                || matches!(label.as_str(),
+                    "motion frequency" | "pulse frequency" | "time frequency" |
+                    "cycle frequency" | "cycles per second" | "lines per second" |
+                    "tempo bpm" | "time scale" | "cycle duration" | "state duration" |
+                    "transition duration" | "loop duration" | "expansion rate" |
+                    "grain rate" | "shuffle interval (seconds)" | "4d spin")
+                || (module.id.starts_with("screenshaver.animation.") && matches!(parameter.id.as_str(),
+                    "frequency" | "duration" | "attack" | "decay" | "sustain_time" | "release"))
+                // An ordinary frequency, period, rate, or step can be spatial.
+                // These audited exceptions identify actual time/velocity controls.
+                || matches!((module.id.as_str(), parameter.id.as_str()),
+                    ("screenshaver.camera.cinematic_camera_sway", "frequency") |
+                    ("screenshaver.camera.sinusoidal_path", "frequency_a" | "frequency_b") |
+                    ("screenshaver.fields.capillary_ink_on_paper_2d", "wick" | "dry" | "drop_rate") |
+                    ("screenshaver.fields.erosion_sediment_field_2d", "evaporation" | "deposition") |
+                    ("screenshaver.fields.magnetic_domain_mosaic_2d", "sweep") |
+                    ("screenshaver.fields.reaction_diffusion_field_2d", "feed" | "kill" | "step") |
+                    ("screenshaver.fields.truchet_tile_distance_field_2d", "change_frequency") |
+                    ("screenshaver.fields.animated_layered_particle_field", "drift") |
+                    ("screenshaver.geometry.harmonic_motion_path_2d", "x1_frequency" | "x2_frequency" | "y1_frequency" | "y2_frequency") |
+                    ("screenshaver.math.animated_vertical_oscillator", "period") |
+                    ("screenshaver.math.periodic_pulse_gate", "frequency"));
+            result.rotation |= has("rotation") || has("rotations") || has("rotate") || has("spin")
+                || has("rpm") || label == "degrees per time"
+                || (parameter.ty == "float" && (has("orientation") || has("yaw")
+                    || label == "camera roll" || label == "view tilt"
+                    || label == "angular offset" || label == "angular speed"
+                    || label == "angular animation speed"))
+                || (parameter.ty == "choice" && has("orientation")
+                    && parameter.options.iter().any(|option| option.eq_ignore_ascii_case("Rotated")))
+                || rotation_parameter_exception(module.id.as_str(), parameter.id.as_str());
+            if result.speed && result.rotation {
+                break;
+            }
+        }
+        result
+    }
+
+    // Compact, independent indicators in a fixed semantic order.
+    fn ordered(self) -> impl Iterator<Item = NodeControlIndicator> {
+        [
+            (self.colors, NodeControlIndicator::Color),
+            (self.speed, NodeControlIndicator::Speed),
+            (self.rotation, NodeControlIndicator::Rotation),
+        ].into_iter().filter_map(|(enabled, indicator)| enabled.then_some(indicator))
+    }
+}
+
+// Ambiguous labels such as Angle, Pitch, and Twist are not generally rotations.
+// Retain the reviewed angle-based rotation controls in the current library.
+fn rotation_parameter_exception(module_id: &str, parameter_id: &str) -> bool {
+    matches!((module_id, parameter_id),
+        ("screenshaver.camera.camera_roll_orientation_transformation", "pitch" | "roll") |
+        ("screenshaver.geometry.rotation_3d", "xy" | "yz" | "xz" | "speed") |
+        ("screenshaver.geometry.four_dimensional_rotation_transformation", "angle_xy" | "angle_xz" | "angle_xw" | "angle_yz" | "angle_yw" | "angle_zw") |
+        ("screenshaver.geometry.domain_fold_3d", "angle_xz" | "angle_yz") |
+        ("screenshaver.color.rgb_vector_rotation", "angle_x" | "angle_y" | "angle_z" | "speed_x" | "speed_y" | "speed_z") |
+        ("screenshaver.color.yiq_hue_rotation", "angle" | "speed") |
+        ("screenshaver.geometry.projected_hypercube_wireframe_field_2d", "angle_xy" | "angle_xz" | "angle_xw" | "angle_yz" | "angle_yw" | "angle_zw") |
+        ("screenshaver.geometry.regular_polytope_spatial_projection_field_3d", "angle" | "speed") |
+        ("screenshaver.artistic_rendition.luminance_halftone", "angle") |
+        ("screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d", "angle") |
+        ("screenshaver.fields.cross_shape_field_2d", "arm_angle") |
+        ("screenshaver.geometry.generalized_polyhedral_projection_field_3d", "oblique_plane_angle") |
+        ("screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d", "angle") |
+        ("screenshaver.fields.conoscopic_interference_field_2d", "axis_angle") |
+        ("screenshaver.lighting.birefringent_retardation_color", "axis_angle" | "analyzer_angle") |
+        ("screenshaver.fields.polarization_stokes_transformation", "axis_angle") |
+        ("screenshaver.optics.fractured_dielectric_tracer_3d", "fracture_angle") |
+        ("screenshaver.geometry.generalized_girih_geometric_field_2d", "angle") |
+        ("screenshaver.geometry.interlaced_geometric_weave_field_2d", "angle") |
+        ("screenshaver.procedural_textures.directional_brush_relief_2d", "angle") |
+        ("screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d", "angle") |
+        ("screenshaver.compositing.twisted_slit_scan_2d", "scan_angle") |
+        ("screenshaver.fields.capillary_ink_on_paper_2d", "angle") |
+        ("screenshaver.compositing.optical_feedback_chamber_2d", "twist")
+    )
+}
+
+fn node_control_indicator_rects(
+    button: egui::Rect, node_right: f32, indicators: NodeControlIndicators,
+) -> impl Iterator<Item = (NodeControlIndicator, egui::Rect)> {
+    let count = indicators.ordered().count() as f32;
+    let height = button.height();
+    let gap = 0.15 * height;
+    // All displayed indicators share the same dimensions, including when
+    // translation or extreme zoom forces a narrower strip.
+    let width = (0.85 * height).min((node_right - button.right() - count * gap) / count.max(1.0));
+    indicators.ordered().enumerate().filter_map(move |(index, indicator)| {
+        if height <= 0.0 || width <= 0.0 {
+            return None;
+        }
+        let left = button.right() + gap + index as f32 * (width + gap);
+        Some((indicator, egui::Rect::from_min_size(
+            egui::pos2(left, button.top()), egui::vec2(width, height),
+        )))
+    })
+}
+
+fn paint_node_motion_indicator(painter: &egui::Painter, kind: NodeControlIndicator, rect: egui::Rect) {
+    let size = rect.width().min(rect.height());
+    let c = rect.center();
+    let stroke = egui::Stroke::new(0.105 * size, egui::Color32::WHITE);
+    // Geometry is drawn directly, so no font glyphs or platform assets
+    // are needed, and the canvas background remains transparent.
+    match kind {
+        NodeControlIndicator::Speed => {
+            let top = c + egui::vec2(0.0, -0.41 * size);
+            let bottom = c + egui::vec2(0.0, 0.41 * size);
+            painter.line_segment([top, bottom], stroke);
+            for (tip, direction) in [(top, 1.0), (bottom, -1.0)] {
+                painter.add(egui::Shape::line(vec![
+                    tip + egui::vec2(-0.23 * size, direction * 0.23 * size),
+                    tip,
+                    tip + egui::vec2(0.23 * size, direction * 0.23 * size),
+                ], stroke));
+            }
+        }
+        NodeControlIndicator::Rotation => {
+            // U+1F5D8 (🗘): clockwise right and left semicircle arrows.
+            // Draw the glyph's geometry in white instead of relying on
+            // the presence of this rare Unicode character in the UI font.
+            // The upper arrow points right; the lower one points left.
+            let radius = 0.31 * size;
+            for side in [1.0_f32, -1.0] {
+                let mut points = Vec::with_capacity(25);
+                for step in 0..=24 {
+                    let angle = (135.0_f32 + 122.0 * step as f32 / 24.0).to_radians();
+                    points.push(c + egui::vec2(
+                        side * radius * angle.cos(),
+                        side * radius * angle.sin(),
+                    ));
+                }
+                painter.add(egui::Shape::line(points, stroke));
+                painter.add(egui::Shape::convex_polygon(vec![
+                    c + side * egui::vec2(-0.105 * size, -0.485 * size),
+                    c + side * egui::vec2(0.15 * size, -0.31 * size),
+                    c + side * egui::vec2(-0.105 * size, -0.135 * size),
+                ], egui::Color32::WHITE, egui::Stroke::NONE));
+            }
+        }
+        NodeControlIndicator::Color => {
+            painter.add(egui::Shape::mesh(node_color_indicator_mesh(rect)));
+        }
+    }
+}
+
+fn node_parameters_button(ui: &mut egui::Ui, indicators: NodeControlIndicators, node_right: f32) -> (egui::Response, bool) {
+    // Icon-only label is intentionally identical in every locale; keep
+    // the localized parameter-editor tooltip for discoverability.
+    const PARAMETER_BUTTON_ICONS: &str = "⚙ ↗";
+    let count = indicators.ordered().count() as f32;
+    let height = ui.text_style_height(&egui::TextStyle::Button);
+    let room = (node_right - ui.next_widget_position().x).max(0.0);
+    // If the strip ever has to shrink, w <= 4 * (room - w - gaps) / count
+    // ensures the button is no wider than four of the actual indicator slots.
+    let remaining = (room - count * 0.15 * height).max(0.0);
+    let max_width = (3.4 * height).min(4.0 * remaining / (count + 4.0)).max(1.0);
+    let response = ui.scope(|ui| {
+        ui.set_max_width(max_width);
+        ui.add(egui::Button::new(PARAMETER_BUTTON_ICONS).small().wrap_mode(egui::TextWrapMode::Truncate))
+    }).inner;
     let mut clicked = response.clicked();
     let mut indicator_hovered = false;
-    if has_colors {
-        let height = response.rect.height();
-        let left = response.rect.right() + 0.15 * height;
-        let width = (0.85 * height).min(node_right - left);
-        if height > 0.0 && width > 0.0 {
-            let rect = egui::Rect::from_min_size(
-                egui::pos2(left, response.rect.top()), egui::vec2(width, height),
-            );
-            // Paint on the existing node layer. No new row, button, click or
-            // drag action: the independent hover target only supplies a tooltip.
-            if ui.is_rect_visible(rect) {
-                ui.painter().add(egui::Shape::mesh(node_color_indicator_mesh(rect)));
-            }
-            indicator_hovered = ui.input(|input| input.pointer.hover_pos().is_some_and(|pos| rect.contains(pos)));
-            // egui expands hit targets at small zoom levels. A pointer click
-            // inside the painted swatch must never activate the nearby button.
-            if response.clicked_by(egui::PointerButton::Primary)
-                && response.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
-                clicked = false;
-            }
-            let _ = ui.interact(rect, response.id.with("maker_node_color_indicator"), egui::Sense::hover())
-                .on_hover_text(maker_text("maker.ui.color_controls_indicator", "This module has user-selectable colors."));
+    for (indicator, rect) in node_control_indicator_rects(response.rect, node_right, indicators) {
+        if ui.is_rect_visible(rect) {
+            paint_node_motion_indicator(&ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())), indicator, rect);
         }
+        indicator_hovered |= ui.input(|input| input.pointer.hover_pos().is_some_and(|pos| rect.contains(pos)));
+        if response.clicked_by(egui::PointerButton::Primary)
+            && response.interact_pointer_pos().is_some_and(|pos| rect.contains(pos)) {
+            clicked = false;
+        }
+        let (id, tooltip) = match indicator {
+            NodeControlIndicator::Color => ("maker_node_color_indicator",
+                maker_text("maker.ui.color_controls_indicator", "This module has user-selectable colors.")),
+            NodeControlIndicator::Speed => ("maker_node_speed_indicator",
+                maker_text("maker.ui.speed_controls_indicator", "This module has user-selectable speed controls")),
+            NodeControlIndicator::Rotation => ("maker_node_rotation_indicator",
+                maker_text("maker.ui.rotation_controls_indicator", "This module has user-selectable rotation controls")),
+        };
+        let _ = ui.interact(rect, response.id.with(id), egui::Sense::hover()).on_hover_text(tooltip);
     }
     let response = if indicator_hovered { response } else {
         response.on_hover_text(maker_text("maker.ui.75c71fef516f", "Open parameter editor"))
@@ -6639,8 +6857,10 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 ui.painter().rect_filled(track,2.0,visuals.bg_fill);
                 let knob=egui::pos2(rect.left()+fraction*rect.width(),rect.center().y);
                 ui.painter().circle_filled(knob,7.0,visuals.fg_stroke.color);
-                if module.id=="screenshaver.geometry.spirographic_gear_curve_field_3d"
-                    && matches!(p.id.as_str(),"rpm_x"|"rpm_y"|"rpm_z"|"pen_rpm") {
+                if (module.id=="screenshaver.geometry.spirographic_gear_curve_field_3d"
+                    && matches!(p.id.as_str(),"rpm_x"|"rpm_y"|"rpm_z"|"pen_rpm"))
+                    || (module.id=="screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
+                    && matches!(p.id.as_str(),"rx"|"ry"|"rz"|"pulsar_rpm"|"wobble_rpm")) {
                     let mut rpm=next;
                     let precise=ui.add(egui::DragValue::new(&mut rpm).range(low..=high).speed(0.05).fixed_decimals(2));
                     if precise.changed() {
@@ -7057,6 +7277,8 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.volumetrics.filamentary_nebula_density_field_3d" => "maker.volumetrics.filamentary_nebula_density_field_3d",
             "screenshaver.volumetrics.volumetric_flame_temperature_field_3d" => "maker.volumetrics.volumetric_flame_temperature_field_3d",
             "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d" => "maker.volumetrics.buoyant_smoke_plume_density_field_3d",
+            "screenshaver.volumetrics.vortex_smoke_ring_density_field_3d" => "maker.volumetrics.vortex_smoke_ring_density_field_3d",
+            "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d" => "maker.volumetrics.supernova_remnant_pulsar_field_3d",
             "screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" => "maker.volumetrics.spiral_galaxy_gas_dust_field_3d",
             "screenshaver.volumetrics.volumetric_local_light_integrator_3d" => "maker.volumetrics.volumetric_local_light_integrator_3d",
             "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => "maker.volumetrics.spherical_planetary_atmosphere_renderer_3d",
@@ -7523,7 +7745,7 @@ mod callable_quality_regression {
                         ui.set_max_width(width);
                         let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0 * zoom), egui::Sense::click_and_drag());
                         right = header.right();
-                        let (response, button_clicked) = node_parameters_button(ui, colored, right);
+                        let (response, button_clicked) = node_parameters_button(ui, NodeControlIndicators { colors: colored, ..Default::default() }, right);
                         button = response.rect;
                         clicked = button_clicked;
                         let (row, _) = ui.allocate_exact_size(egui::vec2(width, 25.0 * zoom), egui::Sense::hover());
@@ -7564,6 +7786,201 @@ mod callable_quality_regression {
             let event = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
             let _ = render(&ctx, true, zoom, vec![event(true)]);
             assert!(render(&ctx, true, zoom, vec![event(false)]).3);
+        }
+    }
+
+    #[test]
+    fn node_motion_indicator_catalog_classification() {
+        let _ = crate::maker_library::initialize();
+        let library = crate::maker_library::get();
+        let check = |name: &str, color: bool, speed: bool, rotation: bool| {
+            let module = library.modules.values().find(|m| m.name == name).expect(name);
+            let found = NodeControlIndicators::for_module(module);
+            assert_eq!(found, NodeControlIndicators { colors: color, speed, rotation }, "{name}");
+        };
+        check("Cosine Palette", true, true, false);
+        check("Modular Cardioid Web", true, true, true);
+        check("Vortex Smoke Ring Density Field 3D", true, true, true);
+        check("Supernova Remnant & Pulsar Field 3D", false, true, true);
+        check("3-Axis Rotation", false, true, true);
+        check("Camera Roll and Orientation Transformation", false, false, true);
+        check("Ping-Pong Oscillator", false, true, false);
+        check("Three-Point Surface Normal 3D", false, false, false);
+        check("Dini Surface Mapping 3D", false, false, false);
+        check("Moiré Grating Accumulation 2D", true, false, false);
+        check("Animated Layered Particle Field", false, true, false);
+        // An explicit, global rotation input port does not qualify as a parameter.
+        check("4D Polytope Cross-Section", false, false, false);
+        for module in library.modules.values() {
+            let indicators = NodeControlIndicators::for_module(module);
+            assert_eq!(indicators.colors, module_has_selectable_colors(module));
+            if module.parameters.is_empty() {
+                assert_eq!(indicators, NodeControlIndicators::default(), "{}", module.id);
+            }
+        }
+    }
+
+    #[test]
+    fn node_motion_indicator_white_transparent_arrows() {
+        let ctx = egui::Context::default();
+        let rect = egui::Rect::from_min_size(egui::pos2(40.0, 40.0), egui::vec2(12.0, 15.0));
+        for kind in [NodeControlIndicator::Speed, NodeControlIndicator::Rotation] {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint_node_motion_indicator(&ui.painter().with_clip_rect(rect), kind, rect);
+                });
+            });
+            let shapes = output.shapes.iter().filter(|shape| shape.clip_rect == rect).map(|shape| &shape.shape).collect::<Vec<_>>();
+            let mut paths = Vec::new();
+            let mut filled = Vec::new();
+            let mut lines = 0;
+            for shape in shapes {
+                match shape {
+                    egui::Shape::LineSegment { points, stroke } => {
+                        assert_eq!(stroke.color, egui::Color32::WHITE);
+                        assert!(points.iter().all(|pos| rect.contains(*pos)));
+                        assert!((points[0].x - points[1].x).abs() < 0.001);
+                        assert!(points[0].y < rect.center().y && points[1].y > rect.center().y);
+                        lines += 1;
+                    }
+                    egui::Shape::Path(path) => {
+                        assert!(path.points.iter().all(|pos| rect.contains(*pos)));
+                        if path.fill == egui::Color32::TRANSPARENT {
+                            assert_eq!(path.stroke.color, egui::epaint::ColorMode::Solid(egui::Color32::WHITE));
+                            assert!(!path.closed);
+                            paths.push(path);
+                        } else {
+                            assert_eq!(path.fill, egui::Color32::WHITE);
+                            assert!(path.closed && path.points.len() == 3 && path.stroke.is_empty());
+                            filled.push(path);
+                        }
+                    }
+                    _ => panic!("Unexpected background or glyph for {kind:?}"),
+                }
+            }
+            if kind == NodeControlIndicator::Speed {
+                assert_eq!(lines, 1);
+                assert!(filled.is_empty());
+                assert_eq!(paths.len(), 2);
+                assert!(paths.iter().all(|p| p.points.len() == 3));
+                assert!(paths[0].points[1].y < rect.center().y && paths[1].points[1].y > rect.center().y);
+                assert!(paths[0].points[1].y < paths[0].points[0].y && paths[0].points[1].y < paths[0].points[2].y);
+                assert!(paths[1].points[1].y > paths[1].points[0].y && paths[1].points[1].y > paths[1].points[2].y);
+            } else {
+                assert_eq!(lines, 0);
+                assert_eq!(paths.iter().map(|p| p.points.len()).collect::<Vec<_>>(), vec![25, 25]);
+                assert_eq!(filled.len(), 2);
+                // Upper triangle points right, lower points left: clockwise.
+                let upper = &filled[0].points;
+                let lower = &filled[1].points;
+                assert!(upper.iter().all(|pos| pos.y < rect.center().y));
+                assert!(lower.iter().all(|pos| pos.y > rect.center().y));
+                assert!(upper[1].x > upper[0].x && upper[1].x > upper[2].x);
+                assert!(lower[1].x < lower[0].x && lower[1].x < lower[2].x);
+            }
+        }
+    }
+
+    #[test]
+    fn node_motion_indicator_order_geometry_and_hover_only() {
+        fn render(ctx: &egui::Context, indicators: NodeControlIndicators, zoom: f32, events: Vec<egui::Event>)
+            -> (egui::FullOutput, egui::Rect, f32, bool, f32) {
+            let mut button = egui::Rect::NOTHING;
+            let mut next_y = 0.0;
+            let mut clicked = false;
+            let mut right = 0.0;
+            let out = ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700.0, 500.0))),
+                events, ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut style = (**ui.style()).clone();
+                    for font in style.text_styles.values_mut() { font.size *= zoom; }
+                    style.spacing.item_spacing *= zoom;
+                    style.spacing.button_padding *= zoom;
+                    ui.set_style(style);
+                    egui::Frame::window(ui.style()).show(ui, |ui| {
+                        let width = 170.0 * zoom;
+                        ui.set_min_width(width);
+                        ui.set_max_width(width);
+                        let (header, _) = ui.allocate_exact_size(egui::vec2(width, 27.0 * zoom), egui::Sense::click_and_drag());
+                        right = header.right();
+                        let (response, button_clicked) = node_parameters_button(ui, indicators, right);
+                        button = response.rect;
+                        clicked = button_clicked;
+                        let (row, _) = ui.allocate_exact_size(egui::vec2(width, 25.0 * zoom), egui::Sense::hover());
+                        next_y = row.top();
+                    });
+                });
+            });
+            (out, button, next_y, clicked, right)
+        }
+        fn has_text(shape: &egui::Shape, label: &str) -> bool {
+            match shape {
+                egui::Shape::Text(text) => text.galley.job.text == label && !text.galley.elided,
+                egui::Shape::Vec(shapes) => shapes.iter().any(|shape| has_text(shape, label)),
+                _ => false,
+            }
+        }
+        for zoom in [0.4, 0.7, 1.0, 1.3, 2.0] {
+            let (_, _, plain_y, _, _) = render(&egui::Context::default(), NodeControlIndicators::default(), zoom, vec![]);
+            for bits in 0..8 {
+                let flags = NodeControlIndicators { colors: bits & 1 != 0, speed: bits & 2 != 0, rotation: bits & 4 != 0 };
+                let expected = [
+                    (flags.colors, NodeControlIndicator::Color),
+                    (flags.speed, NodeControlIndicator::Speed),
+                    (flags.rotation, NodeControlIndicator::Rotation),
+                ].into_iter().filter_map(|(on, kind)| on.then_some(kind)).collect::<Vec<_>>();
+                let ctx = egui::Context::default();
+                let (output, button, next_y, _, right) = render(&ctx, flags, zoom, vec![]);
+                let rects = node_control_indicator_rects(button, right, flags).collect::<Vec<_>>();
+                let indicator_width = rects.first().map(|(_, rect)| rect.width()).unwrap_or(0.85 * button.height());
+                assert!(button.width() <= 4.0 * indicator_width + 0.01,
+                    "Button exceeds four indicator widths: {}, limit {}, zoom {zoom}, mask {bits}", button.width(), 4.0 * indicator_width);
+                assert!(output.shapes.iter().any(|shape| has_text(&shape.shape, "⚙ ↗")), "Missing icon-only button label");
+                assert_eq!(rects.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(), expected);
+                assert!((plain_y - next_y).abs() < 0.01, "row height: zoom {zoom}, flags {bits}, {plain_y} -> {next_y}");
+                let mut previous_right = button.right();
+                for (kind, rect) in &rects {
+                    assert!((rect.top() - button.top()).abs() < 0.01 && (rect.height() - button.height()).abs() < 0.01);
+                    assert!(rect.width() > 0.0 && rect.width() <= rect.height());
+                    assert!((rect.width() - rects[0].1.width()).abs() < 0.01);
+                    assert!(rect.left() > previous_right && rect.right() <= right + 0.01);
+                    previous_right = rect.right();
+                    // The actual painter must emit geometry on the corresponding
+                    // clipped icon rectangle, not just calculate the rectangle.
+                    assert!(output.shapes.iter().any(|shape| shape.clip_rect == *rect), "{kind:?} not painted");
+                }
+                for (kind, rect) in rects {
+                    let label = match kind {
+                        NodeControlIndicator::Color => maker_text("maker.ui.color_controls_indicator", "This module has user-selectable colors."),
+                        NodeControlIndicator::Speed => maker_text("maker.ui.speed_controls_indicator", "This module has user-selectable speed controls"),
+                        NodeControlIndicator::Rotation => maker_text("maker.ui.rotation_controls_indicator", "This module has user-selectable rotation controls"),
+                    };
+                    let pos = rect.center();
+                    let _ = render(&ctx, flags, zoom, vec![egui::Event::PointerMoved(pos)]);
+                    let mut tooltip = false;
+                    for _ in 0..90 {
+                        let (out, _, _, _, _) = render(&ctx, flags, zoom, vec![]);
+                        if out.shapes.iter().any(|shape| has_text(&shape.shape, &label)) {
+                            tooltip = true;
+                            break;
+                        }
+                    }
+                    assert!(tooltip, "Missing {kind:?} tooltip at zoom {zoom}, flags {bits}");
+                    let event = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+                    assert!(!render(&ctx, flags, zoom, vec![event(true)]).3);
+                    assert!(!render(&ctx, flags, zoom, vec![event(false)]).3);
+                    // egui suppresses tooltips after a click until a later pointer
+                    // movement (with a 100 ms grace period). Advance idle frames.
+                    for _ in 0..10 { let _ = render(&ctx, flags, zoom, vec![]); }
+                }
+                let pos = button.center();
+                let _ = render(&ctx, flags, zoom, vec![egui::Event::PointerMoved(pos)]);
+                let event = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+                let _ = render(&ctx, flags, zoom, vec![event(true)]);
+                assert!(render(&ctx, flags, zoom, vec![event(false)]).3);
+            }
         }
     }
 
@@ -7980,6 +8397,101 @@ mod callable_quality_regression {
         let (_,details)=safety_work(&graph).unwrap();
         assert!(details.iter().any(|(id,count,_)|*id==smoke && *count>=density));
         assert!(details.iter().any(|(id,count,_)|*id==sphere && *count>=geometry));
+    }
+
+    #[test]
+    fn supernova_remnant_morphologies_and_callable_volume() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let sn=graph.add("screenshaver.volumetrics.supernova_remnant_pulsar_field_3d",[0.0;2]).unwrap();
+        let n=graph.node(sn).unwrap();
+        assert_eq!(n.callable_spec(),Some((0,"field3d")));
+        assert_eq!(n.output_count(),6);
+        let def=n.definition();
+        let shape=def.parameters.iter().find(|p|p.id=="nebula_shape").unwrap();
+        assert_eq!(shape.options.len(),6);
+        assert_eq!(shape.options.last().map(String::as_str),Some("Randomized Loop"));
+        assert!(shape.options.iter().all(|s|!s.contains("Globules")));
+        assert_eq!(shape.default.as_f64(),Some(4.0));
+        assert!(def.parameters.iter().all(|p|p.ty!="color3"));
+        let remnant=def.parameters.iter().find(|p|p.id=="pulsar").unwrap();
+        assert_eq!(remnant.options.iter().map(String::as_str).collect::<Vec<_>>(),vec!["None","Pulsar","Black Hole","White Dwarf"]);
+        assert_eq!(remnant.default.as_f64(),Some(1.0));
+        for (id,value) in [("hole_size",0.1),("lens_strength",1.0)] {
+            assert_eq!(def.parameters.iter().find(|p|p.id==id).unwrap().default.as_f64(),Some(value));
+        }
+        let mapping=def.parameters.iter().find(|p|p.id=="mapping").unwrap();
+        assert_eq!(mapping.options.iter().map(String::as_str).collect::<Vec<_>>(),vec!["Hubble Palette (SHO)","CFHT-style Palette (HOS)"]);
+        assert_eq!(mapping.default.as_f64(),Some(0.0));
+        for (id,default,min,max) in [("dark_coverage",0.55,0.0,1.0),("dark_width",0.10,0.025,0.22),("dark_opacity",6.0,0.0,12.0)] {
+            let p=def.parameters.iter().find(|p|p.id==id).unwrap();
+            assert_eq!(p.default.as_f64(),Some(default));
+            assert!((p.min-min).abs()<0.000001 && (p.max-max).abs()<0.000001);
+        }
+        let wobble=def.parameters.iter().find(|p|p.id=="wobble_degrees").unwrap();
+        assert_eq!((wobble.min,wobble.max),(0.0,60.0));
+        for id in ["rx","ry","rz","pulsar_rpm","wobble_rpm"] {
+            let p=def.parameters.iter().find(|p|p.id==id).unwrap();
+            assert!(p.min<0.0 && p.max>0.0);
+        }
+        graph.connect(sn,1,output,0).unwrap();
+        assert!(crate::maker_compiler::fragment_source(&graph).unwrap().contains("maker_sn_preview("));
+        assert!(safety_work(&graph).is_ok());
+        let work=supernova_work_profile(&graph,graph.node(sn).unwrap()).unwrap().0;
+        graph.node_mut(sn).unwrap().parameters.insert("dark_coverage".into(),serde_json::json!(0));
+        assert!(supernova_work_profile(&graph,graph.node(sn).unwrap()).unwrap().0<work);
+        graph.node_mut(sn).unwrap().parameters.insert("dark_coverage".into(),serde_json::json!(0.55));
+        graph.node_mut(sn).unwrap().parameters.insert("pulsar".into(),serde_json::json!(2));
+        assert!(supernova_work_profile(&graph,graph.node(sn).unwrap()).unwrap().0>work);
+        graph.node_mut(sn).unwrap().parameters.insert("pulsar".into(),serde_json::json!(1));
+        graph.node_mut(sn).unwrap().parameters.insert("nebula_shape".into(),serde_json::json!(5));
+        assert!(supernova_work_profile(&graph,graph.node(sn).unwrap()).unwrap().0>work);
+        graph.node_mut(sn).unwrap().parameters.insert("nebula_shape".into(),serde_json::json!(4));
+        graph.node_mut(sn).unwrap().parameters.insert("samples".into(),serde_json::json!(64));
+        assert!(supernova_work_profile(&graph,graph.node(sn).unwrap()).unwrap().0>work);
+        for format in [crate::maker_compiler::ExportFormat::Native,crate::maker_compiler::ExportFormat::Shadertoy,
+                       crate::maker_compiler::ExportFormat::Sandbox,crate::maker_compiler::ExportFormat::Isf] {
+            assert!(crate::maker_compiler::fragment_source_for_export(&graph,"Maker",format).unwrap().contains("maker_sn_preview("));
+        }
+        let fog=graph.add("screenshaver.volumetrics.lit_volumetric_fog_3d",[0.0;2]).unwrap();
+        graph.connect(sn,5,fog,0).unwrap();
+        graph.connect(fog,0,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{sn}_0(position)")));
+        assert!(source.contains("maker_sn_sample(maker_position,vec3(0.0),"));
+        let volume=graph.add("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d",[0.0;2]).unwrap();
+        graph.connect(sn,0,volume,0).unwrap();
+        graph.connect(sn,2,volume,1).unwrap();
+        graph.connect(volume,0,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        for port in [0,2] {
+            assert!(source.contains(&format!("maker_callable_{sn}_{port}(p)")));
+        }
+    }
+
+    #[test]
+    fn vortex_smoke_ring_registers_direct_and_callable_volume() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let smoke=graph.add("screenshaver.volumetrics.vortex_smoke_ring_density_field_3d",[0.0;2]).unwrap();
+        assert_eq!(graph.node(smoke).unwrap().callable_spec(),Some((0,"field3d")));
+        assert_eq!(graph.node(smoke).unwrap().output_count(),4);
+        graph.connect(smoke,1,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains("maker_vsr_preview("));
+        assert!(safety_work(&graph).is_ok());
+        let default_work=vortex_smoke_ring_work_profile(&graph,graph.node(smoke).unwrap()).unwrap().0;
+        graph.node_mut(smoke).unwrap().parameters.insert("samples".into(),serde_json::json!(64));
+        assert!(vortex_smoke_ring_work_profile(&graph,graph.node(smoke).unwrap()).unwrap().0>default_work);
+        let light=graph.add("screenshaver.volumetrics.volumetric_local_light_integrator_3d",[0.0;2]).unwrap();
+        graph.connect(smoke,0,light,0).unwrap();
+        graph.connect(light,0,output,0).unwrap();
+        let source=crate::maker_compiler::fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{smoke}_0(p)")));
+        assert!(source.contains("maker_vsr_density(maker_position,"));
+        assert!(source.contains("vec3(0.0,-0.2,-1.35)"));
     }
 
     #[test]

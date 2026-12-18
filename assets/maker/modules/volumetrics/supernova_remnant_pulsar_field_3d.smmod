@@ -1,0 +1,454 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d",
+  "name": "Supernova Remnant & Pulsar Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#8C5658",
+  "description": "Animates a localized supernova flash, expanding filamentary ejecta with a selectable central pulsar, black hole or white dwarf. Synthesizes narrowband sulfur, hydrogen and oxygen emission.",
+  "uses": "Connect Color directly to Output Color for the complete event. Use Density and Emission Color with a chromatic volume integrator, or Field 3D with Lit Volumetric Fog 3D. Evolution Age is a normalized timeline.",
+  "notes": "Nebula Shape selects one of five evolving spatial morphologies; the early shock transitions into the selected mature form. Randomized Loop visits all five shapes in seeded shuffled blocks without consecutive shape repeats, overrides Hold Remnant and Central Remnant, and visits all fifteen shape/remnant pairs per fifteen cycles. Randomized Loop also chooses jet length, nominal X/Z axis tilt and pulsar wobble amplitude and signed speed once per event; Axial Jets remains the global enable switch. Dark Gas Coverage, Filament Thickness and Opacity add absorbing cool-gas tendrils to all five shapes; zero coverage or opacity disables them in manual mode. Randomized Loop independently selects these three settings per explosion, including occasional dust-free events. Loop gently fades the remnant before restarting; Hold Remnant stops expansion at maturity. Set Animation Speed to zero and use Phase Offset to scrub the timeline. Signed X/Y/Z Rotation Speed controls spin the whole scene; Choose None, Pulsar, Black Hole or White Dwarf. Pulsar and Disk Spin controls rotating textures; only the pulsar precesses. Pulsars have a compact glowing star and optional precessing jets, with no disk or equatorial rings. Black holes have a dark shadow, accretion disk, direct-render lensing and optional fixed-axis jets. White dwarfs have no disk or jets. Whole-scene rotation remains independent. Narrowband Mapping assigns synthetic S II, H-alpha and O III emissions to SHO or HOS channels; compact-source and background colors are fixed. The localized flash and stars are direct-render effects. This is an artistic time-compressed model, not an astrophysical simulation.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "multiplier",
+      "name": "Density Multiplier",
+      "type": "float",
+      "semantic_role": "",
+      "default": "1.0"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "cycle",
+      "name": "Cycle Duration",
+      "type": "float",
+      "default": 38.0,
+      "min": 8.0,
+      "max": 180.0
+    },
+    {
+      "id": "speed",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 1.0,
+      "min": -4.0,
+      "max": 4.0
+    },
+    {
+      "id": "phase",
+      "name": "Phase Offset",
+      "type": "float",
+      "default": 0.0,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "mode",
+      "name": "Evolution Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Loop",
+        "Hold Remnant"
+      ]
+    },
+    {
+      "id": "expansion",
+      "name": "Expansion Rate",
+      "type": "float",
+      "default": 2.25,
+      "min": 0.4,
+      "max": 3.6
+    },
+    {
+      "id": "size",
+      "name": "Remnant Radius",
+      "type": "float",
+      "default": 1.1,
+      "min": 0.35,
+      "max": 1.35
+    },
+    {
+      "id": "nebula_shape",
+      "name": "Nebula Shape",
+      "type": "choice",
+      "default": 4,
+      "min": 0,
+      "max": 5,
+      "options": [
+        "Diffuse and Irregular Clouds",
+        "Round, Ring and Shell",
+        "Bipolar Hourglass / Butterfly",
+        "Lobed / Multi-Part",
+        "Filamentary Webs, Sheets and Arcs",
+        "Randomized Loop"
+      ]
+    },
+    {
+      "id": "flash_power",
+      "name": "Flash Intensity",
+      "type": "float",
+      "default": 2.0,
+      "min": 0.0,
+      "max": 5.0
+    },
+    {
+      "id": "detail",
+      "name": "Filament Frequency",
+      "type": "float",
+      "default": 8.8,
+      "min": 3.0,
+      "max": 14.0
+    },
+    {
+      "id": "irregularity",
+      "name": "Remnant Irregularity",
+      "type": "float",
+      "default": 0.86,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "filament",
+      "name": "Filament Strength",
+      "type": "float",
+      "default": 2.5,
+      "min": 0.0,
+      "max": 6.0
+    },
+    {
+      "id": "gas",
+      "name": "Diffuse Gas Strength",
+      "type": "float",
+      "default": 1.12,
+      "min": 0.0,
+      "max": 3.0
+    },
+    {
+      "id": "dark_coverage",
+      "name": "Dark Gas Coverage",
+      "type": "float",
+      "default": 0.55,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "dark_width",
+      "name": "Dark Gas Filament Thickness",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.025,
+      "max": 0.22
+    },
+    {
+      "id": "dark_opacity",
+      "name": "Dark Gas Opacity",
+      "type": "float",
+      "default": 6.0,
+      "min": 0.0,
+      "max": 12.0
+    },
+    {
+      "id": "density",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 1.25,
+      "min": 0.0,
+      "max": 4.0
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 1054,
+      "min": 0,
+      "max": 4096
+    },
+    {
+      "id": "pulsar",
+      "name": "Central Remnant",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "None",
+        "Pulsar",
+        "Black Hole",
+        "White Dwarf"
+      ]
+    },
+    {
+      "id": "jets",
+      "name": "Axial Jets",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Disabled",
+        "Enabled"
+      ]
+    },
+    {
+      "id": "pulsar_rpm",
+      "name": "Pulsar / Disk Spin (RPM)",
+      "type": "float",
+      "default": 24.0,
+      "min": -180.0,
+      "max": 180.0
+    },
+    {
+      "id": "pulsar_size",
+      "name": "Pulsar Core Size",
+      "type": "float",
+      "default": 0.18,
+      "min": 0.04,
+      "max": 0.28
+    },
+    {
+      "id": "pulsar_power",
+      "name": "Compact Remnant Intensity",
+      "type": "float",
+      "default": 1.4,
+      "min": 0.0,
+      "max": 4.0
+    },
+    {
+      "id": "jet_length",
+      "name": "Jet Length",
+      "type": "float",
+      "default": 1.27,
+      "min": 0.15,
+      "max": 1.45
+    },
+    {
+      "id": "jet_width",
+      "name": "Jet Width",
+      "type": "float",
+      "default": 0.065,
+      "min": 0.015,
+      "max": 0.14
+    },
+    {
+      "id": "jet_power",
+      "name": "Jet Intensity",
+      "type": "float",
+      "default": 1.65,
+      "min": 0.0,
+      "max": 5.0
+    },
+    {
+      "id": "tilt_x",
+      "name": "Pulsar X Tilt (Degrees)",
+      "type": "float",
+      "default": 12.0,
+      "min": -180.0,
+      "max": 180.0
+    },
+    {
+      "id": "tilt_z",
+      "name": "Pulsar Z Tilt (Degrees)",
+      "type": "float",
+      "default": -16.0,
+      "min": -180.0,
+      "max": 180.0
+    },
+    {
+      "id": "wobble_degrees",
+      "name": "Pulsar Axial Wobble (Degrees)",
+      "type": "float",
+      "default": 8.0,
+      "min": 0.0,
+      "max": 60.0
+    },
+    {
+      "id": "wobble_rpm",
+      "name": "Pulsar Wobble Speed (RPM)",
+      "type": "float",
+      "default": 3.0,
+      "min": -60.0,
+      "max": 60.0
+    },
+    {
+      "id": "hole_size",
+      "name": "Black Hole Shadow Radius",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.055,
+      "max": 0.2
+    },
+    {
+      "id": "lens_strength",
+      "name": "Gravitational Lensing Strength",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.0,
+      "max": 2.0
+    },
+    {
+      "id": "ax",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 19.0,
+      "min": -180.0,
+      "max": 180.0
+    },
+    {
+      "id": "ay",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": -16.0,
+      "min": -180.0,
+      "max": 180.0
+    },
+    {
+      "id": "az",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": -23.0,
+      "min": -180.0,
+      "max": 180.0
+    },
+    {
+      "id": "rx",
+      "name": "X Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0.0,
+      "min": -60.0,
+      "max": 60.0
+    },
+    {
+      "id": "ry",
+      "name": "Y Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0.35,
+      "min": -60.0,
+      "max": 60.0
+    },
+    {
+      "id": "rz",
+      "name": "Z Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0.0,
+      "min": -60.0,
+      "max": 60.0
+    },
+    {
+      "id": "samples",
+      "name": "View Samples",
+      "type": "float",
+      "default": 48,
+      "min": 20,
+      "max": 64
+    },
+    {
+      "id": "zoom",
+      "name": "View Zoom",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.4,
+      "max": 2.8
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.15,
+      "min": 0.2,
+      "max": 3.0
+    },
+    {
+      "id": "stars",
+      "name": "Starfield Strength",
+      "type": "float",
+      "default": 0.35,
+      "min": 0.0,
+      "max": 1.0
+    },
+    {
+      "id": "mapping",
+      "name": "Narrowband Mapping",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Hubble Palette (SHO)",
+        "CFHT-style Palette (HOS)"
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "emission",
+      "name": "Emission Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "opacity",
+      "name": "Opacity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "age",
+      "name": "Evolution Age",
+      "type": "float",
+      "semantic_role": "time"
+    }
+  ],
+  "helpers": "// Procedural supernova remnant and pulsar wind nebula for Screenshaver Maker.\n// Evolution is analytic and time-compressed; no stellar or fluid simulation.\nconst float MAKER_SN_PI=3.14159265359;\n// Preserve saved radius-slider values while reducing the actual shadow\n// diameter to 18% of the original; disk and lens scales remain independent.\nconst float MAKER_SN_SHADOW_SCALE=.18;\n// Fixed world-space disk geometry, independent of the expanding nebula,\n// seeded randomization, shadow slider and jet/lensing scales.\nconst float MAKER_SN_DISK_RADIUS=.120;\nconst float MAKER_SN_DISK_THICKNESS=.012;\nconst float MAKER_SN_DISK_DENSITY=5.4;\nconst float MAKER_SN_LENS_SCALE=.10;\nconst float MAKER_SN_JET_BASE_SCALE=.10;\nconst float MAKER_SN_DWARF_FIELD_RADIUS=.006;\nstruct MakerSnConfig {\n    float age, radius, flash, envelope, remnant, core, spin;\n    float detail, irregularity, filament, gas, density, seed, morphology, mapping;\n    float remnantType, jets, pulsarSize, pulsarPower, jetLength, jetWidth, jetPower;\n    float holeSize, lensStrength;\n    float darkCoverage, darkWidth, darkOpacity;\n    mat3 rotation, pulsarTilt;\n};\nstruct MakerSnSample { float density; vec3 emission; };\nstruct MakerSnView { vec3 color; float opacity; };\nmat3 maker_sn_rx(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}\nmat3 maker_sn_ry(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}\nmat3 maker_sn_rz(float a){float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);}\nmat3 maker_sn_rotation(vec3 a){return maker_sn_rz(a.z)*maker_sn_ry(a.y)*maker_sn_rx(a.x);}\nfloat maker_sn_sq(float x){return x*x;}\nfloat maker_sn_hash(vec3 p) {\n    p=fract(p*vec3(.1031,.11369,.13787));\n    p+=dot(p,p.yzx+19.19);\n    return fract((p.x+p.y)*p.z);\n}\nfloat maker_sn_noise(vec3 p) {\n    vec3 i=floor(p),f=fract(p);\n    f=f*f*(3.-2.*f);\n    return mix(mix(mix(maker_sn_hash(i),maker_sn_hash(i+vec3(1,0,0)),f.x),\n                   mix(maker_sn_hash(i+vec3(0,1,0)),maker_sn_hash(i+vec3(1,1,0)),f.x),f.y),\n               mix(mix(maker_sn_hash(i+vec3(0,0,1)),maker_sn_hash(i+vec3(1,0,1)),f.x),\n                   mix(maker_sn_hash(i+vec3(0,1,1)),maker_sn_hash(i+vec3(1,1,1)),f.x),f.y),f.z);\n}\nfloat maker_sn_clock(float time,float cycle,float speed,float phase) {\n    return time*clamp(speed,-4.,4.)/max(cycle,1.)+phase;\n}\nfloat maker_sn_age(float time,float cycle,float speed,float phase,float mode,float morphology){\n    float x=maker_sn_clock(time,cycle,speed,phase);\n    return mode<.5 || morphology>4.5 ? fract(x):clamp(x,0.,1.);\n}\n// Five-mode seeded shuffle. First and last slots come from disjoint\n// sets, and the remaining three are permuted. A seeded bijection of the\n// five indices makes the permutation project-specific. No immediate\n// repeat, even across five-cycle blocks or when time runs backwards.\nfloat maker_sn_shape(float time,float cycle,float speed,float phase,float morphology,float seed) {\n    if(morphology<4.5)return clamp(floor(morphology+.5),0.,4.);\n    float index=floor(maker_sn_clock(time,cycle,speed,phase));\n    float block=mod(floor(index/5.),4096.);\n    float slot=mod(index,5.);\n    float first=floor(maker_sn_hash(vec3(block,seed*.29,41.))*2.);\n    float last=3.+floor(maker_sn_hash(vec3(block,seed*.17,97.))*2.);\n    float mid=mod(floor(maker_sn_hash(vec3(block,seed*.31,113.))*3.)+\n                  (slot-1.)*(maker_sn_hash(vec3(block,seed*.23,71.))<.5?-1.:1.),3.);\n    float pick=slot<.5?first:slot>3.5?last:mid<.5?1.-first:mid<1.5?2.:7.-last;\n    float shift=floor(maker_sn_hash(vec3(seed,37.,19.))*5.);\n    float stride=1.+floor(maker_sn_hash(vec3(seed,59.,29.))*4.);\n    return mod(shift+stride*pick,5.);\n}\n// Each aligned group of fifteen cycles covers all five shapes crossed\n// with all three remnant types once, in a seeded order.\nfloat maker_sn_remnant_type(float time,float cycle,float speed,float phase,float morphology,float seed,float selection) {\n    if(morphology<4.5)return clamp(floor(selection+.5),0.,3.);\n    float index=floor(maker_sn_clock(time,cycle,speed,phase));\n    float group=mod(floor(index/15.),4096.);\n    float block=mod(floor(index/5.),3.);\n    float shape=maker_sn_shape(time,cycle,speed,phase,morphology,seed);\n    float shift=floor(maker_sn_hash(vec3(group,seed*.31,137.))*3.);\n    float direction=maker_sn_hash(vec3(group,seed*.23,109.))<.5?-1.:1.;\n    return 1.+mod(direction*mod(shape,3.)+shift+block,3.);\n}\n// A per-event key, independent of the fractional age. The randomized\n// geometry cannot flicker or drift to another setting within an explosion.\nfloat maker_sn_event_key(float time,float cycle,float speed,float phase) {\n    return mod(floor(maker_sn_clock(time,cycle,speed,phase)),8192.);\n}\nvec4 maker_sn_random_axis(float time,float cycle,float speed,float phase,float seed) {\n    float k=maker_sn_event_key(time,cycle,speed,phase);\n    return vec4(\n        mix(.55,1.45,maker_sn_hash(vec3(k,seed*.19,151.))),\n        mix(-55.,55.,maker_sn_hash(vec3(k,seed*.23,163.))),\n        mix(-180.,180.,maker_sn_hash(vec3(k,seed*.29,179.))),\n        mix(4.,46.,maker_sn_hash(vec3(k,seed*.31,193.))));\n}\nfloat maker_sn_random_precession(float time,float cycle,float speed,float phase,float seed) {\n    float k=maker_sn_event_key(time,cycle,speed,phase);\n    float spinDirection=maker_sn_hash(vec3(k,seed*.37,211.))<.5?-1.:1.;\n    return spinDirection*mix(.75,8.,maker_sn_hash(vec3(k,seed*.41,227.)));\n}\n// Separate per-event hashes, so the existing shape/remnant and jet\n// sequences are not changed. Parameters remain stable until the next cycle.\nvec3 maker_sn_random_dark_gas(float time,float cycle,float speed,float phase,float seed) {\n    float k=maker_sn_event_key(time,cycle,speed,phase);\n    float coverage=maker_sn_hash(vec3(k,seed*.43,239.));\n    return vec3(coverage<.10?0.:mix(.18,.94,coverage),\n                mix(.040,.19,maker_sn_hash(vec3(k,seed*.47,251.))),\n                mix(2.0,11.0,maker_sn_hash(vec3(k,seed*.53,263.))));\n}\nMakerSnConfig maker_sn_config(float time,float cycle,float speed,float phase,float mode,\n    float expansion,float size,float morphology,float detail,float irregularity,float filament,float gas,\n    float density,float multiplier,float seed,float pulsar,float jets,float pulsarRPM,\n    float pulsarSize,float pulsarPower,float jetLength,float jetWidth,float jetPower,\n    float tiltX,float tiltZ,float wobbleDegrees,float wobbleRPM,float mapping,\n    float holeSize,float lensStrength,\n    float ax,float ay,float az,float rx,float ry,float rz,\n    float darkCoverage,float darkWidth,float darkOpacity) {\n    MakerSnConfig c;\n    c.age=maker_sn_age(time,cycle,speed,phase,mode,morphology);\n    if(morphology>4.5)mode=0.;\n    float stage=clamp((c.age-.035)/.89,0.,1.);\n    float grow=1.-pow(max(0.,1.-stage),clamp(expansion,.4,3.6));\n    c.radius=max(.035,clamp(size,.35,1.35)*mix(.055,1.,grow));\n    c.envelope=mode<.5?1.-smoothstep(.90,1.,c.age):1.;\n    // Slow-onset, localized flash and long, gradual cooling; no full-screen strobe.\n    c.flash=smoothstep(.005,.027,c.age)*(1.-smoothstep(.035,.16,c.age))*c.envelope;\n    c.remnant=smoothstep(.033,.16,c.age)*c.envelope;\n    c.core=smoothstep(.066,.22,c.age)*c.envelope;\n    c.spin=mod(time*speed*clamp(pulsarRPM,-180.,180.)*(2.*MAKER_SN_PI/60.),2.*MAKER_SN_PI);\n    c.rotation=maker_sn_rotation((vec3(ax,ay,az)*MAKER_SN_PI/180.)\n                 +mod(time*speed*vec3(rx,ry,rz)*(2.*MAKER_SN_PI/60.),2.*MAKER_SN_PI));\n    // A true conical precession around the nominal tilted local Y axis.\n    // Wobble affects only the pulsar wind and both antipodal jets; spin stays\n    // independent. At zero amplitude the former fixed-axis orientation is exact.\n    if(morphology>4.5) {\n        vec4 eventAxis=maker_sn_random_axis(time,cycle,speed,phase,seed);\n        jetLength=eventAxis.x;\n        tiltX=eventAxis.y;\n        tiltZ=eventAxis.z;\n        wobbleDegrees=eventAxis.w;\n        wobbleRPM=maker_sn_random_precession(time,cycle,speed,phase,seed);\n        vec3 dark=maker_sn_random_dark_gas(time,cycle,speed,phase,seed);\n        darkCoverage=dark.x;darkWidth=dark.y;darkOpacity=dark.z;\n    }\n    mat3 baseTilt=maker_sn_rz(tiltZ*MAKER_SN_PI/180.)*maker_sn_rx(tiltX*MAKER_SN_PI/180.);\n    float cone=clamp(wobbleDegrees,0.,60.)*MAKER_SN_PI/180.;\n    float precession=mod(time*speed*clamp(wobbleRPM,-60.,60.)*(2.*MAKER_SN_PI/60.),2.*MAKER_SN_PI);\n    c.remnantType=maker_sn_remnant_type(time,cycle,speed,phase,morphology,seed,pulsar);\n    c.pulsarTilt=baseTilt;\n    // Only the pulsar can precess. The black-hole disk and jets use the\n    // static tilted axis, independently of whole-object view rotation.\n    if(c.remnantType==1. && cone>0.) {\n        c.pulsarTilt=baseTilt*maker_sn_ry(precession)*maker_sn_rx(cone)*maker_sn_ry(-precession);\n    }\n    c.mapping=step(.5,mapping);\n    c.morphology=maker_sn_shape(time,cycle,speed,phase,morphology,seed);\n    c.detail=clamp(detail,3.,14.);c.irregularity=clamp(irregularity,0.,1.);\n    c.filament=clamp(filament,0.,6.);c.gas=clamp(gas,0.,3.);\n    c.density=clamp(density,0.,4.)*clamp(multiplier,0.,8.);\n    c.seed=clamp(seed,0.,4096.);\n    c.jets=(c.remnantType==1. || c.remnantType==2.)?step(.5,jets):0.;\n    c.holeSize=clamp(holeSize,.055,.20);\n    c.lensStrength=clamp(lensStrength,0.,2.);\n    c.darkCoverage=clamp(darkCoverage,0.,1.);\n    c.darkWidth=clamp(darkWidth,.025,.22);\n    c.darkOpacity=clamp(darkOpacity,0.,12.);\n    c.pulsarSize=clamp(pulsarSize,.04,.28);c.pulsarPower=clamp(pulsarPower,0.,4.);\n    c.jetLength=clamp(jetLength,.15,1.45);c.jetWidth=clamp(jetWidth,.015,.14);c.jetPower=clamp(jetPower,0.,5.);\n    return c;\n}\n// Synthetic narrowband signals in the order S II, H-alpha, O III. These\n// are artistic emissivity proxies, not measured abundances or spectra.\n// Balance the deliberately stronger H-alpha proxy before channel assignment.\nvec3 maker_sn_map_bands(vec3 sho,float mapping) {\n    vec3 balanced=pow(max(sho*vec3(1.42,.66,1.08),vec3(0.)),vec3(.84));\n    // SHO is RGB; HOS is H-alpha red, O III green, S II blue.\n    return mapping<.5?balanced:balanced.gbr;\n}\n// Fixed broadband-like colors for the hot compact source and starfield;\n// they are not part of the narrowband gas line mapping.\nconst vec3 MAKER_SN_FLASH_COLOR=vec3(1.,.91,.73);\nconst vec3 MAKER_SN_PULSAR_COLOR=vec3(.51,.80,1.);\nconst vec3 MAKER_SN_JET_COLOR=vec3(.30,.58,1.);\nconst vec3 MAKER_SN_BACKGROUND=vec3(.002,.003,.007);\n// Low-frequency rotating asymmetry: avoid the old dense sinusoidal rings.\nfloat maker_sn_disk_texture(vec3 j,float spin) {\n    return .92+.08*dot(j.xz,vec2(cos(spin),sin(spin)))/max(.045,length(j.xz));\n}\nvec3 maker_sn_disk_heat(float radial) {\n    return mix(vec3(1.,.32,.075),vec3(1.,.86,.58),1.-smoothstep(.367*MAKER_SN_DISK_RADIUS,.810*MAKER_SN_DISK_RADIUS,radial));\n}\n// Keep the spatial density/emission interface for external integrators.\n// The direct renderer separately composites a continuous projected disk.\nMakerSnSample maker_sn_sample_impl(vec3 position,vec3 center,MakerSnConfig c,bool spatialDisk) {\n    MakerSnSample s;s.density=0.;s.emission=vec3(0.);\n    if(c.density<=0. || c.remnant+c.core<=0.)return s;\n    vec3 p=((position-center)*c.rotation)/c.radius;\n    // Elongated lumpy ejecta: all material coordinates expand together.\n    vec3 q=p/vec3(.88,1.17,.81);\n    float rad=length(q);\n    float den=0.;vec3 light=vec3(0.);\n    if(rad<1.48 && c.remnant>0.) {\n        vec3 seed=vec3(c.seed*.173,c.seed*.297,c.seed*.461);\n        float coarse=maker_sn_noise(q*3.1+seed);\n        float disturbed=(coarse-.5)*.52*c.irregularity+\n            .085*c.irregularity*sin(5.1*q.x-3.3*q.y)*cos(5.7*q.z+2.1*q.y);\n        float shape=rad+disturbed;\n        float outer=1.-smoothstep(.93,1.23,shape);\n        float shell=exp(-maker_sn_sq((shape-.79)/(.16+.16*smoothstep(.12,.7,c.age))))*outer;\n        float gasProfile=outer*(.33*shell+.67*exp(-2.9*rad*rad));\n        float filamentScale=1.,gasScale=1.;\n        // Preserve the diverse asymmetries in comoving material coordinates.\n        // Each mode changes the actual three-dimensional density, not just color.\n        if(c.morphology<.5) {\n            float d=length((q-vec3(.12,-.13,.06))/vec3(1.02,.80,.87))+disturbed*1.5;\n            float cavity=length((q-vec3(-.31,.21,.14))/vec3(.50,.56,.52));\n            float cloud=(1.-smoothstep(.70,1.20,d))*smoothstep(.25,.72,cavity);\n            float ridge=exp(-maker_sn_sq((d-.82)/.22));\n            shell=cloud*(.20+.80*ridge);\n            gasProfile=cloud*(.35+.65*coarse);\n            filamentScale=.31;gasScale=2.1;\n        } else if(c.morphology<1.5) {\n            float d=length(p)+disturbed*.32;\n            shell=exp(-maker_sn_sq((d-.91)/.075))+.18*exp(-maker_sn_sq((d-.64)/.055));\n            gasProfile=.58*shell+.06*exp(-3.*d*d);\n        } else if(c.morphology<2.5) {\n            float upper=length((q-vec3(0.,.58,0.))/vec3(.53,.67,.48));\n            float lower=length((q+vec3(0.,.58,0.))/vec3(.53,.67,.48));\n            float d=min(upper,lower)+disturbed*.55;\n            float waist=length(vec2(length(q.xz)-.31,q.y*1.4));\n            shell=exp(-maker_sn_sq((d-.82)/.15))+.45*exp(-maker_sn_sq(waist/.085));\n            gasProfile=(1.-smoothstep(.80,1.10,d))*(.40+.60*coarse);\n        } else if(c.morphology<3.5) {\n            float a=length((q-vec3(-.55,.34,.02))/vec3(.48,.51,.57));\n            float b=length((q-vec3(.55,.32,-.10))/vec3(.46,.55,.52));\n            float cc=length((q-vec3(.03,-.65,.13))/vec3(.48,.43,.52));\n            float d=min(a,min(b,cc))+disturbed*.7;\n            float lane=smoothstep(.045,.19,abs(q.x+.15*sin(q.y*4.))+.6*abs(q.y+.06));\n            shell=exp(-maker_sn_sq((d-.81)/.18))*lane;\n            gasProfile=(1.-smoothstep(.8,1.12,d))*(.35+.65*lane)+.20*exp(-5.*rad*rad);\n        }\n        // The earliest ejecta are a nearly round shock; shape emerges gradually.\n        float mature=smoothstep(.09,.36,c.age);\n        float shock=exp(-maker_sn_sq((length(p)-.85)/.18));\n        shell=mix(shock,shell,mature);\n        gasProfile=mix(.5*shock,gasProfile,mature);\n        // Two intertwined families of warped level surfaces give bright narrow\n        // filaments, branching knots, gaps and embedded wisps rather than points.\n        vec3 warp=q*c.detail+vec3(2.4,1.7,2.1)*(coarse-.5)*c.irregularity\n             +.58*c.irregularity*sin(q.zxy*6.3+vec3(1.3,2.7,.6));\n        float fine=maker_sn_noise(warp+seed);\n        float detail=maker_sn_noise(warp*2.17+seed.yzx+vec3(3.2,9.1,1.7));\n        float ridge=1.-smoothstep(.025,.143,abs(fine-.50));\n        float strands=ridge*ridge*(.30+.70*smoothstep(.22,.71,detail));\n        // Different comoving fields separate the three ionization tracers.\n        // Sulfur responds to narrow shocks, hydrogen follows a broader gas\n        // distribution, and oxygen has a separate smooth seeded field.\n        float sulfurNoise=smoothstep(.21,.76,detail);\n        float hydrogenNoise=smoothstep(.18,.83,coarse);\n        float oxygenNoise=maker_sn_noise(q*4.7+seed.zxy+vec3(17.2,3.6,11.8));\n        float oxygenRich=smoothstep(.17,.79,oxygenNoise);\n        float hotInterior=1.-smoothstep(.28,1.12,rad);\n        float support=1.-smoothstep(1.32,1.48,rad);\n        float fden=support*c.remnant*c.filament*mix(1.,filamentScale,mature)*shell*strands*(.35+1.35*coarse);\n        float gden=support*c.remnant*c.gas*mix(1.,gasScale,mature)*gasProfile*(.21+.79*coarse)*(.40+.60*detail);\n        // Independent synthetic line strengths. H-alpha is strongest before\n        // balancing, S II clusters along shocks, and O III occupies hot gas.\n        // Keep geometry and opacity independent of the selected mapping.\n        den+=fden+gden;\n        float sulphur=fden*(.38+.90*sulfurNoise)+gden*(.035+.13*sulfurNoise);\n        float hydrogen=(fden*1.78+gden*1.72)*(.55+.45*hydrogenNoise);\n        float oxygen=fden*(.045+.28*oxygenRich*hotInterior)\n                   +gden*(.60+1.95*hotInterior)*(.26+.74*oxygenRich);\n        float gasDensity=fden+gden;\n        vec3 bands=vec3(sulphur,hydrogen,oxygen)/max(gasDensity,.00001);\n        light+=gasDensity*maker_sn_map_bands(bands,c.mapping)*1.12;\n        // Cool, nonemitting gas follows a separate warped sheet/ribbon\n        // field in comoving coordinates. The absorbing material is confined\n        // to the nebula's morphology, expands and rotates with it, and never\n        // modifies the compact objects, disk geometry, or jet settings.\n        if(c.darkCoverage>0. && c.darkOpacity>0. && (c.filament+c.gas)>0.) {\n            vec3 dustQ=q*vec3(3.45,1.75,3.05)+vec3(1.65,-1.2,1.45)*(coarse-.5);\n            float field=maker_sn_noise(dustQ+seed.zxy+vec3(31.7,12.4,8.6));\n            float branches=maker_sn_noise(dustQ*vec3(1.43,1.18,1.30)+seed.yxz+vec3(9.3,41.2,17.8));\n            float width=c.darkWidth;\n            float lane=1.-smoothstep(.20*width,width,abs(field-.50));\n            float fork=1.-smoothstep(.15*width,.80*width,abs(branches-.50));\n            // Coverage primarily gates the number/length of connected lanes,\n            // while thickness sets the local level-surface bandwidth.\n            float threshold=mix(.91,.14,c.darkCoverage);\n            float gate=smoothstep(threshold-.12,threshold+.12,coarse)*smoothstep(0.,.15,c.darkCoverage);\n            float tendril=lane*(.34+.66*fork)*gate;\n            float cloud=clamp(.95*shell+.90*gasProfile,0.,1.);\n            float carrier=clamp(.40*c.filament+.80*c.gas,0.,1.);\n            float dust=support*c.remnant*mature*carrier*cloud*tendril*c.darkOpacity*1.85;\n            // Additional extinction plus reduced emission where dense cold\n            // dust replaces hot gas. Geometry/opacity are palette-independent.\n            den+=dust;\n            light*=1.-.82*(1.-exp(-dust));\n        }\n    }\n    if(c.remnantType>.5 && c.core>0.) {\n        vec3 j=p*c.pulsarTilt;\n        float cyl=length(j.xz),h=abs(j.y);\n        float angle=atan(j.z,abs(j.x)+abs(j.z)<.00001?.00001:j.x);\n        if(c.remnantType==1.) {\n            // A compact, spherical neutron-star source only. Accretion\n            // disks, equatorial rings and the broad wind glow are excluded.\n            // Preserve the old size parameter as the compact core size.\n            float coreRadius=.065*c.pulsarSize;\n            float pden=c.core*c.pulsarPower*3.8*exp(-dot(p,p)/maker_sn_sq(coreRadius));\n            den+=pden;light+=pden*MAKER_SN_PULSAR_COLOR*3.2;\n        } else if(c.remnantType==2.) {\n            if(spatialDisk) {\n                // The callable field retains a warm physical volume, with\n                // a wider smooth profile and no repeated radial texture.\n                vec3 diskP=j*c.radius;\n                float diskCyl=length(diskP.xz),diskH=abs(diskP.y);\n                float inner=smoothstep(.028*MAKER_SN_DISK_RADIUS,.056*MAKER_SN_DISK_RADIUS,diskCyl);\n                float outer=1.-smoothstep(.823*MAKER_SN_DISK_RADIUS,MAKER_SN_DISK_RADIUS,diskCyl);\n                float thin=exp(-maker_sn_sq(diskH/MAKER_SN_DISK_THICKNESS));\n                float disk=c.core*c.pulsarPower*inner*outer*thin*MAKER_SN_DISK_DENSITY*maker_sn_disk_texture(diskP/MAKER_SN_DISK_RADIUS*.395,c.spin);\n                den+=disk;light+=disk*maker_sn_disk_heat(diskCyl)*3.5;\n                // The callable absorber alone follows the shadow slider.\n                float shadowR=c.holeSize*MAKER_SN_SHADOW_SCALE;\n                float absorb=c.core*38.*(1.-smoothstep(.83*shadowR,shadowR,length(p)));\n                den+=absorb;\n            }\n        } else {\n            // White dwarf: only a small hot star, never a wind torus or jets.\n            float dwarf=c.core*c.pulsarPower*4.5*exp(-dot(p,p)/(MAKER_SN_DWARF_FIELD_RADIUS*MAKER_SN_DWARF_FIELD_RADIUS));\n            den+=dwarf;light+=dwarf*vec3(.88,.95,1.)*4.;\n        }\n        if(c.jets>.5 && h<c.jetLength) {\n            float width=c.jetWidth*(.55+.65*h/c.jetLength);\n            float axial=smoothstep(.025,.10,h)*(1.-smoothstep(c.jetLength*.66,c.jetLength,h));\n            if(c.remnantType==2.)axial*=smoothstep(MAKER_SN_JET_BASE_SCALE,1.55*MAKER_SN_JET_BASE_SCALE,h);\n            // A rotating jet texture is distinct from precession of its axis.\n            float helix=.42+.58*pow(.5+.5*cos(2.*angle-c.spin+sign(j.y)*h*22.),3.);\n            float spine=exp(-pow(cyl/max(.008,width*.45),2.));\n            float sheath=exp(-maker_sn_sq((cyl-width*.60)/max(.008,width*.48)))*helix;\n            float jden=c.core*c.jetPower*axial*(spine+.70*sheath);\n            den+=jden;light+=jden*MAKER_SN_JET_COLOR*4.3;\n        }\n    }\n    s.density=den*c.density;\n    s.emission=light/max(den,.00001);\n    return s;\n}\nMakerSnSample maker_sn_sample(vec3 position,vec3 center,MakerSnConfig c) {\n    return maker_sn_sample_impl(position,center,c,true);\n}\n// Continuous orthographic projection of a flattened, finite-thickness\n// emission layer. Closest approach in ellipsoidal coordinates avoids\n// division by the disk normal (and stays smooth even exactly edge-on).\n// Return premultiplied emission and alpha, plus the effective layer depth.\nvec4 maker_sn_disk_projection(vec2 offset,float pixel,MakerSnConfig c,out float depth) {\n    depth=0.;\n    if(c.remnantType!=2. || c.core<=0. || c.density<=0. || c.pulsarPower<=0.)return vec4(0.);\n    mat3 local=c.rotation*c.pulsarTilt;\n    vec3 orig=vec3(offset,0.)*local;\n    vec3 ray=vec3(0.,0.,1.)*local;\n    // A small pixel footprint is used only at low resolutions.\n    float thick=clamp(max(MAKER_SN_DISK_THICKNESS,.70*pixel),MAKER_SN_DISK_THICKNESS,MAKER_SN_DISK_RADIUS);\n    vec3 metric=vec3(1.,MAKER_SN_DISK_RADIUS/thick,1.);\n    vec3 q=orig*metric,v=ray*metric;\n    float vv=max(dot(v,v),.000001);\n    float along=-dot(q,v)/vv;\n    depth=along;\n    float radial=length(q+along*v);\n    float aa=max(.001,.50*pixel);\n    float profile=1.-smoothstep(max(0.,.823*MAKER_SN_DISK_RADIUS-aa),MAKER_SN_DISK_RADIUS+aa,radial);\n    if(profile<=0.)return vec4(0.);\n    vec3 j=orig+along*ray;\n    float column=2.*sqrt(max(0.,MAKER_SN_DISK_RADIUS*MAKER_SN_DISK_RADIUS-radial*radial))/sqrt(vv);\n    // Smooth light profile, slightly softened at the limb; no thin\n    // oscillating bands. Surface projection is independent of ray steps.\n    float tau=c.density*c.core*c.pulsarPower*MAKER_SN_DISK_DENSITY*maker_sn_disk_texture(j/MAKER_SN_DISK_RADIUS*.395,c.spin)*profile*(column+.018/sqrt(vv));\n    float alpha=1.-exp(-max(0.,tau));\n    return vec4(maker_sn_disk_heat(radial)*3.5*alpha,alpha);\n}\nfloat maker_sn_starfield(vec2 uv,float seed){\n    vec2 cell=floor(uv*80.),f=fract(uv*80.)-.5;\n    float h=maker_sn_hash(vec3(cell,seed+64.));\n    vec2 off=vec2(maker_sn_hash(vec3(cell,seed+11.)),maker_sn_hash(vec3(cell,seed+29.)))-.5;\n    vec2 delta=f-off*.78;\n    return step(.972,h)*exp(-dot(delta,delta)*52.)*(.18+.82*h);\n}\nMakerSnView maker_sn_preview(vec2 uv,vec3 center,MakerSnConfig c,float samples,float zoom,\n        float exposure,float flashPower,float stars) {\n    MakerSnView result;\n    vec2 xy=uv*3.45/max(.25,zoom);\n    vec2 offset=xy-center.xy;\n    float dist=length(offset);\n    float holeActive=(c.remnantType==2. && c.density>0.)?c.core:0.;\n    float lensScale=c.radius*MAKER_SN_LENS_SCALE;\n    float shadowRadius=c.radius*c.holeSize*MAKER_SN_SHADOW_SCALE;\n    // Screen-space pixel footprint keeps the tiny dot and pinpoint legible\n    // without creating a large halo at a small preview resolution.\n    float pixel=max(length(dFdx(xy)),length(dFdy(xy)));\n    float shadowEdge=max(.04*shadowRadius,.42*pixel);\n    // Softened point-lens mapping, applied to material behind the lens\n    // and the background only. Bounded deflection avoids sampling blowups.\n    float lensRadius=2.20*lensScale;\n    float deflection=holeActive*c.lensStrength*lensRadius*lensRadius/\n        max(dot(offset,offset)+maker_sn_sq(lensScale*.48),.000001);\n    vec2 bend=offset*min(deflection,3.4);\n    vec2 backgroundXY=xy-bend;\n    vec3 sum=vec3(0.);\n    float trans=1.;\n    float diskZ;\n    vec4 diskLayer=maker_sn_disk_projection(offset,pixel,c,diskZ);\n    bool diskPending=diskLayer.a>0.;\n    float bound=max(.11,c.radius*1.75);\n    // During the earliest expansion, allow the fixed compact disk to fit\n    // even when the growing remnant is still smaller than the disk.\n    if(holeActive>0.)bound=max(bound,MAKER_SN_DISK_RADIUS+pixel);\n    float discriminant=bound*bound-dot(offset,offset);\n    if(discriminant>0. && c.density>0. && c.remnant+c.core>0.) {\n        float extent=sqrt(discriminant);\n        int steps=int(clamp(floor(samples+.5),20.,64.));\n        float ds=2.*extent/float(steps);\n        for(int i=0;i<64;++i) {\n            if(i>=steps || trans<.007)break;\n            float z=extent-(float(i)+.5)*ds;\n            float behind=holeActive>0.?smoothstep(0.,max(.035,c.radius*.85),-z):0.;\n            vec3 pos=vec3(xy-bend*behind,center.z+z);\n            // No thin disk or shadow absorber in the coarse ray samples.\n            // Insert the independent disk layer once at its projected depth.\n            MakerSnSample s=maker_sn_sample_impl(pos,center,c,false);\n            if(diskPending && z-.5*ds<=diskZ) {\n                float front=clamp((z+.5*ds-diskZ)/ds,0.,1.);\n                float frontT=exp(-s.density*ds*front);\n                sum+=trans*(1.-frontT)*s.emission;\n                trans*=frontT;\n                sum+=trans*diskLayer.rgb;\n                trans*=1.-diskLayer.a;\n                float backT=exp(-s.density*ds*(1.-front));\n                sum+=trans*(1.-backT)*s.emission;\n                trans*=backT;\n                diskPending=false;\n            } else {\n                float loss=1.-exp(-s.density*ds);\n                sum+=trans*loss*s.emission;\n                trans*=1.-loss;\n            }\n        }\n    }\n    // Localized analytic optical glow means a tiny newborn star and neutron\n    // star remain visible even if a ray step misses their small physical core.\n    float base=exp(-pow(dist/.013,2.))*.8+exp(-dist/.027)*.26;\n    float flR=.035+.34*smoothstep(.015,.12,c.age);\n    float flash=c.flash*clamp(flashPower,0.,5.)*\n        (2.7*exp(-pow(dist/max(.007,flR*.23),2.))+\n         .9*exp(-dist/max(.01,flR))+\n         .48*exp(-maker_sn_sq((dist-flR*.75)/max(.009,flR*.15))));\n    float pre=(1.-smoothstep(.015,.08,c.age))*c.envelope*smoothstep(0.,.007,c.age);\n    float pulse=.83+.17*cos(c.spin);\n    float compact=c.remnantType==1.?c.core*c.pulsarPower*pulse:0.;\n    // Bright compact pulsar with a subpixel footprint, no equatorial\n    // disk and no extended halo. Signed spin still modulates its light.\n    float pulsarWidth=max(.10*c.pulsarSize,.54*pixel);\n    float core=compact*5.0*exp(-maker_sn_sq(dist/pulsarWidth));\n    // White-dwarf optical point source is independent of spin and jets.\n    float dwarf=c.remnantType==3.?c.core*c.pulsarPower:0.;\n    float dwarfWidth=max(.0055,.54*pixel);\n    // High peak radiance, with no broad surrounding halo. A minimum\n    // subpixel footprint keeps the source visible on even-sized viewports.\n    float dwarfGlow=dwarf*8.5*exp(-maker_sn_sq(dist/dwarfWidth));\n    if(c.density>0.) {\n        sum+=(MAKER_SN_FLASH_COLOR*(flash+pre*base)+MAKER_SN_PULSAR_COLOR*core+\n              vec3(.91,.97,1.)*dwarfGlow)*sqrt(max(0.,trans));\n    }\n    vec3 bg=MAKER_SN_BACKGROUND+vec3(.65,.78,1.)*clamp(stars,0.,1.)*maker_sn_starfield(backgroundXY,c.seed);\n    vec3 radiance=max(vec3(0.),sum+trans*bg);\n    // Deliberately keep the central black dot recognizable, even through\n    // bright foreground filaments. Fade with the remnant at the loop seam.\n    float shadow=holeActive*(1.-smoothstep(max(0.,shadowRadius-shadowEdge),shadowRadius+shadowEdge,dist));\n    radiance*=1.-shadow;\n    trans*=1.-shadow;\n    // Bounded exposure compression, then an astronomical-style mild stretch.\n    result.color=pow(clamp(1.-exp(-radiance*clamp(exposure,.2,3.)),0.,1.),vec3(.80));\n    result.opacity=1.-trans;\n    return result;\n}\n",
+  "glsl_outputs": {
+    "density": "maker_sn_sample({position},{center},maker_sn_config({time},{cycle},{speed},{phase},{mode},{expansion},{size},{nebula_shape},{detail},{irregularity},{filament},{gas},{density},{multiplier},{seed},{pulsar},{jets},{pulsar_rpm},{pulsar_size},{pulsar_power},{jet_length},{jet_width},{jet_power},{tilt_x},{tilt_z},{wobble_degrees},{wobble_rpm},{mapping},{hole_size},{lens_strength},{ax},{ay},{az},{rx},{ry},{rz},{dark_coverage},{dark_width},{dark_opacity})).density",
+    "color": "maker_sn_preview({view_position},{center},maker_sn_config({time},{cycle},{speed},{phase},{mode},{expansion},{size},{nebula_shape},{detail},{irregularity},{filament},{gas},{density},{multiplier},{seed},{pulsar},{jets},{pulsar_rpm},{pulsar_size},{pulsar_power},{jet_length},{jet_width},{jet_power},{tilt_x},{tilt_z},{wobble_degrees},{wobble_rpm},{mapping},{hole_size},{lens_strength},{ax},{ay},{az},{rx},{ry},{rz},{dark_coverage},{dark_width},{dark_opacity}),{samples},{zoom},{exposure},{flash_power},{stars}).color",
+    "emission": "maker_sn_sample({position},{center},maker_sn_config({time},{cycle},{speed},{phase},{mode},{expansion},{size},{nebula_shape},{detail},{irregularity},{filament},{gas},{density},{multiplier},{seed},{pulsar},{jets},{pulsar_rpm},{pulsar_size},{pulsar_power},{jet_length},{jet_width},{jet_power},{tilt_x},{tilt_z},{wobble_degrees},{wobble_rpm},{mapping},{hole_size},{lens_strength},{ax},{ay},{az},{rx},{ry},{rz},{dark_coverage},{dark_width},{dark_opacity})).emission",
+    "opacity": "maker_sn_preview({view_position},{center},maker_sn_config({time},{cycle},{speed},{phase},{mode},{expansion},{size},{nebula_shape},{detail},{irregularity},{filament},{gas},{density},{multiplier},{seed},{pulsar},{jets},{pulsar_rpm},{pulsar_size},{pulsar_power},{jet_length},{jet_width},{jet_power},{tilt_x},{tilt_z},{wobble_degrees},{wobble_rpm},{mapping},{hole_size},{lens_strength},{ax},{ay},{az},{rx},{ry},{rz},{dark_coverage},{dark_width},{dark_opacity}),{samples},{zoom},{exposure},{flash_power},{stars}).opacity",
+    "age": "maker_sn_age({time},{cycle},{speed},{phase},{mode},{nebula_shape})"
+  }
+}

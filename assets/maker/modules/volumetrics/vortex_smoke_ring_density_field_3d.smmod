@@ -1,0 +1,322 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.vortex_smoke_ring_density_field_3d",
+  "name": "Vortex Smoke Ring Density Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#587E9B",
+  "description": "Creates finite smoke rings that travel, expand, roll around their cores and gradually dissipate in three dimensions.",
+  "uses": "Connect Color directly to Output Color for a self-contained perspective preview. Connect Density to a volume integrator, or Field 3D to Lit Volumetric Fog 3D for customizable lighting.",
+  "notes": "Ring Count staggers emissions across the lifetime. The emitter starts along positive local Z; rotation controls orient the emission axis. Vortex Roll Speed is signed RPM. The direct preview uses bounded deterministic midpoint integration and approximate lighting; this is procedural smoke, not a fluid simulation.",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "emitter",
+      "name": "Emitter Position",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,-0.2,-1.35)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "multiplier",
+      "name": "Density Multiplier",
+      "type": "float",
+      "semantic_role": "",
+      "default": "1.0"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Ring Count",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "lifetime",
+      "name": "Lifetime (Seconds)",
+      "type": "float",
+      "default": 4.8,
+      "min": 0.4,
+      "max": 20
+    },
+    {
+      "id": "playback",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "phase_offset",
+      "name": "Emission Phase Offset",
+      "type": "float",
+      "default": 0.16,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "travel",
+      "name": "Travel Distance",
+      "type": "float",
+      "default": 2.7,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "drag",
+      "name": "Travel Drag",
+      "type": "float",
+      "default": 2.3,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "buoyancy",
+      "name": "Buoyancy",
+      "type": "float",
+      "default": 0.5,
+      "min": -1.5,
+      "max": 1.5
+    },
+    {
+      "id": "wander",
+      "name": "Lateral Wander",
+      "type": "float",
+      "default": 0.13,
+      "min": 0,
+      "max": 0.8
+    },
+    {
+      "id": "radius",
+      "name": "Initial Ring Radius",
+      "type": "float",
+      "default": 0.36,
+      "min": 0.12,
+      "max": 1.4
+    },
+    {
+      "id": "expansion",
+      "name": "Ring Expansion",
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1.2
+    },
+    {
+      "id": "thickness",
+      "name": "Initial Tube Radius",
+      "type": "float",
+      "default": 0.115,
+      "min": 0.035,
+      "max": 0.4
+    },
+    {
+      "id": "diffusion",
+      "name": "Tube Diffusion",
+      "type": "float",
+      "default": 0.19,
+      "min": 0,
+      "max": 0.42
+    },
+    {
+      "id": "roll",
+      "name": "Vortex Roll Speed (RPM)",
+      "type": "float",
+      "default": 38,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "instability",
+      "name": "Ring Instability",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "detail",
+      "name": "Turbulence Frequency",
+      "type": "float",
+      "default": 3.4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "turbulence",
+      "name": "Turbulence Strength",
+      "type": "float",
+      "default": 0.83,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dissipation",
+      "name": "Dissipation",
+      "type": "float",
+      "default": 1.1,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "id": "gain",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 12,
+      "min": 0,
+      "max": 20
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 17,
+      "min": 0,
+      "max": 4096
+    },
+    {
+      "id": "ax",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "ay",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "az",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "samples",
+      "name": "View Samples",
+      "type": "float",
+      "default": 48,
+      "min": 16,
+      "max": 64
+    },
+    {
+      "id": "yaw",
+      "name": "View Yaw",
+      "type": "float",
+      "default": 35,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "pitch",
+      "name": "View Tilt",
+      "type": "float",
+      "default": 12,
+      "min": -85,
+      "max": 85
+    },
+    {
+      "id": "zoom",
+      "name": "View Zoom",
+      "type": "float",
+      "default": 1.2,
+      "min": 0.4,
+      "max": 3
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke Color",
+      "type": "color3",
+      "default": [
+        0.9,
+        0.94,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "shadow",
+      "name": "Shadow Color",
+      "type": "color3",
+      "default": [
+        0.26,
+        0.3,
+        0.37
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.026,
+        0.034,
+        0.048
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "opacity",
+      "name": "Opacity",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "helpers": "// Original procedural vortex-ring model. Finite smoke packets with toroidal\n// material coordinates, integrated roll phase and deterministic age envelopes.\nstruct MakerVsrConfig {\n    float phase;\n    float lifetime;\n    int count;\n    float travel;\n    float drag;\n    float buoyancy;\n    float wander;\n    float radius;\n    float expansion;\n    float thickness;\n    float diffusion;\n    float roll;\n    float instability;\n    float detail;\n    float turbulence;\n    float dissipation;\n    float gain;\n    float seed;\n    vec3 angles;\n};\nstruct MakerVsrRing {\n    vec3 center;\n    float radius;\n    float thickness;\n    float wobble;\n    float age;\n    float seed;\n    float roll;\n    float weight;\n    vec3 bound;\n};\nstruct MakerVsrPreview {\n    vec3 color;\n    float opacity;\n};\nmat3 maker_vsr_rotation(vec3 angle) {\n    vec3 a=radians(angle), c=cos(a), s=sin(a);\n    mat3 rx=mat3(1.0,0.0,0.0,0.0,c.x,s.x,0.0,-s.x,c.x);\n    mat3 ry=mat3(c.y,0.0,-s.y,0.0,1.0,0.0,s.y,0.0,c.y);\n    mat3 rz=mat3(c.z,s.z,0.0,-s.z,c.z,0.0,0.0,0.0,1.0);\n    return rz*ry*rx;\n}\nMakerVsrConfig maker_vsr_config(float time,float count,float lifetime,float playback,float phase_offset,\n    float travel,float drag,float buoyancy,float wander,float radius,float expansion,\n    float thickness,float diffusion,float roll,float instability,float detail,float turbulence,\n    float dissipation,float gain,float multiplier,float seed,float ax,float ay,float az) {\n    MakerVsrConfig c;\n    c.lifetime=clamp(lifetime,0.4,20.0);\n    c.phase=mod(time*clamp(playback,-3.0,3.0)/c.lifetime+phase_offset,4096.0);\n    c.count=int(clamp(floor(count+0.5),1.0,4.0));\n    c.travel=clamp(travel,0.0,5.0); c.drag=clamp(drag,0.0,6.0);\n    c.buoyancy=clamp(buoyancy,-1.5,1.5); c.wander=clamp(wander,0.0,0.8);\n    c.radius=clamp(radius,0.12,1.4); c.expansion=clamp(expansion,0.0,1.2);\n    c.thickness=clamp(thickness,0.035,0.4); c.diffusion=clamp(diffusion,0.0,0.42);\n    c.roll=clamp(roll,-120.0,120.0); c.instability=clamp(instability,0.0,1.0);\n    c.detail=clamp(detail,1.0,8.0); c.turbulence=clamp(turbulence,0.0,1.0);\n    c.dissipation=clamp(dissipation,0.25,3.0);\n    c.gain=clamp(gain,0.0,20.0)*clamp(multiplier,0.0,4.0);\n    c.seed=mod(seed,4096.0); c.angles=vec3(ax,ay,az);\n    return c;\n}\nMakerVsrRing maker_vsr_ring(MakerVsrConfig c,int index) {\n    MakerVsrRing q;\n    float cycle=c.phase+float(index)/float(c.count);\n    float age=fract(cycle);\n    float key=mod(floor(cycle)+19.0*float(index)+c.seed,4096.0);\n    float travel=c.drag<0.001?age:(1.0-exp(-c.drag*age))/max(0.0001,1.0-exp(-c.drag));\n    q.center=vec3(c.wander*age*sin(4.0*age+key*1.618),c.buoyancy*age*age,c.travel*travel);\n    q.radius=c.radius+c.expansion*sqrt(age);\n    // Keep the central aperture open even if radius/thickness sliders cross.\n    q.thickness=min(c.thickness+c.diffusion*age,max(0.035,0.52*q.radius));\n    q.wobble=min(0.22*q.radius,0.3*q.thickness)*c.instability*age;\n    q.age=age; q.seed=key;\n    // Integral of a gradually slowing material rotation, not time times\n    // an age-dependent speed. No abrupt phase jumps inside a ring lifetime.\n    q.roll=6.28318530718*c.roll*c.lifetime*(age-0.30*age*age)/60.0;\n    q.weight=smoothstep(0.0,0.10,age)*smoothstep(0.0,0.14,1.0-age)*\n        pow(max(0.0,1.0-age),c.dissipation)*c.gain;\n    // Conservative bound covers radial instability, softened tube and erosion.\n    float edge=1.55*q.thickness;\n    q.bound=vec3(q.radius+q.wobble+edge,q.radius+q.wobble+edge,edge);\n    return q;\n}\nfloat maker_vsr_hash(vec3 p) {\n    vec3 q=fract(p*vec3(0.1013,0.1139,0.1377));\n    q+=dot(q,q.yzx+19.19);\n    return fract((q.x+q.z)*q.y);\n}\nfloat maker_vsr_noise(vec3 p) {\n    vec3 a=floor(p), f=fract(p);\n    f=f*f*(3.0-2.0*f);\n    float x0=mix(maker_vsr_hash(a),maker_vsr_hash(a+vec3(1,0,0)),f.x);\n    float x1=mix(maker_vsr_hash(a+vec3(0,1,0)),maker_vsr_hash(a+vec3(1,1,0)),f.x);\n    float x2=mix(maker_vsr_hash(a+vec3(0,0,1)),maker_vsr_hash(a+vec3(1,0,1)),f.x);\n    float x3=mix(maker_vsr_hash(a+vec3(0,1,1)),maker_vsr_hash(a+vec3(1,1,1)),f.x);\n    return mix(mix(x0,x1,f.y),mix(x2,x3,f.y),f.z);\n}\n// Returns density plus an inexpensive directional lighting estimate. The\n// density is independent of the light, so external volume integrators can\n// compute their own scattering by sampling the same field.\nvec2 maker_vsr_sample(vec3 p,MakerVsrRing q,MakerVsrConfig c,vec3 light) {\n    if(q.weight<=0.00001) return vec2(0.0);\n    vec3 v=p-q.center;\n    if(any(greaterThan(abs(v),q.bound))) return vec2(0.0);\n    float len=length(v.xy);\n    vec2 radial=len>0.00001?v.xy/len:vec2(1.0,0.0);\n    float theta=atan(radial.y,radial.x);\n    float bend=q.wobble*(0.65*sin(3.0*theta+q.seed+3.0*q.age)+\n        0.35*sin(7.0*theta-q.seed*0.37-2.0*q.age));\n    vec2 section=vec2(len-q.radius-bend,v.z);\n    float d=length(section)/max(q.thickness,0.001);\n    if(d>=1.55) return vec2(0.0);\n    vec2 unit=section/max(length(section),0.00001);\n    float cr=cos(q.roll), sr=sin(q.roll);\n    vec2 rolled=mat2(cr,-sr,sr,cr)*unit;\n    // Cartesian toroidal coordinates: both angular seams are continuous.\n    // The centerline has a stable zero radial direction, with no angle seam.\n    vec2 material=rolled*min(d,1.2);\n    vec3 tex=vec3(radial*(1.8+material.x*0.72),material.y*0.90);\n    vec3 shift=vec3(q.seed*0.173,q.seed*0.117,q.seed*0.091)+vec3(0.0,0.0,q.age*0.66);\n    float coarse=maker_vsr_noise(tex*c.detail+shift);\n    float fine=maker_vsr_noise(tex*(c.detail*2.07)+shift+vec3(coarse*0.61,0.19,0.43));\n    float rough=mix(coarse,fine,0.42);\n    float edge=d+(0.5-rough)*0.73*c.turbulence;\n    float core=1.0-smoothstep(0.28,1.18,edge);\n    // Break up the silhouette without introducing discontinuous holes.\n    float filament=mix(1.0,0.17+0.83*smoothstep(0.23,0.76,rough),c.turbulence);\n    float density=q.weight*core*core*filament;\n    vec3 normal=vec3(radial*unit.x,unit.y);\n    float facing=0.5+0.5*dot(normal,light);\n    float shade=(0.30+0.70*facing)*exp(-density*q.thickness*(0.18+0.26*(1.0-facing)));\n    return vec2(max(0.0,density),clamp(shade,0.0,1.0));\n}\nfloat maker_vsr_density(vec3 p,vec3 emitter,MakerVsrConfig c) {\n    vec3 local=(p-emitter)*maker_vsr_rotation(c.angles);\n    float density=0.0;\n    for(int j=0;j<4;j++){\n        if(j>=c.count)break;\n        density+=maker_vsr_sample(local,maker_vsr_ring(c,j),c,vec3(0,1,0)).x;\n    }\n    return max(0.0,density);\n}\nvec2 maker_vsr_interval(vec3 ro,vec3 rd,MakerVsrRing q) {\n    vec3 p=ro-q.center;\n    vec3 d=vec3(rd.x<0.0?-1.0:1.0,rd.y<0.0?-1.0:1.0,rd.z<0.0?-1.0:1.0)*max(abs(rd),vec3(0.00001));\n    vec3 a=(-q.bound-p)/d,b=(q.bound-p)/d;\n    vec3 lo=min(a,b),hi=max(a,b);\n    return vec2(max(0.0,max(lo.x,max(lo.y,lo.z))),min(hi.x,min(hi.y,hi.z)));\n}\nMakerVsrPreview maker_vsr_preview(vec2 uv,vec3 emitter,MakerVsrConfig c,float sample_count,\n    float yaw,float pitch,float zoom,vec3 smoke,vec3 shadow,vec3 background) {\n    MakerVsrPreview outv;\n    outv.opacity=0.0;\n    vec3 bg=max(vec3(0.0),background)*(0.78+0.34*clamp(uv.y+0.5,0.0,1.0));\n    outv.color=bg;\n    if(c.gain<=0.00001)return outv;\n    mat3 orient=maker_vsr_rotation(c.angles);\n    vec3 target=emitter+orient*vec3(0.0,c.buoyancy*0.35,c.travel*0.48);\n    float size=max(c.radius+c.expansion+1.6*(c.thickness+c.diffusion),\n       0.56*c.travel+1.5*(c.thickness+c.diffusion))+0.30*abs(c.buoyancy)+c.wander;\n    float y=radians(yaw),p=radians(clamp(pitch,-85.0,85.0));\n    vec3 toward=vec3(sin(y)*cos(p),sin(p),cos(y)*cos(p));\n    vec3 right=normalize(cross(vec3(0.0,1.0,0.0),toward));\n    vec3 up=cross(toward,right);\n    // Perspective camera aimed toward the midpoint of the travel path.\n    vec3 ro=target+toward*max(0.5,size*2.35);\n    vec3 rd=normalize(-toward+(uv.x*right+uv.y*up)*(1.03/clamp(zoom,0.4,3.0)));\n    ro=(ro-emitter)*orient; rd=rd*orient;\n    vec3 light=normalize(vec3(-0.45,0.8,0.39)*orient);\n    MakerVsrRing rings[4]; vec2 bounds[4];\n    float start=1e10,finish=-1.0;\n    for(int j=0;j<4;j++){\n        if(j>=c.count)break;\n        rings[j]=maker_vsr_ring(c,j);\n        bounds[j]=maker_vsr_interval(ro,rd,rings[j]);\n        if(rings[j].weight<=0.00001||bounds[j].y<=bounds[j].x)bounds[j]=vec2(1e10,-1.0);\n        else {start=min(start,bounds[j].x);finish=max(finish,bounds[j].y);}\n    }\n    if(finish<=start)return outv;\n    int samples=int(clamp(floor(sample_count+0.5),16.0,64.0));\n    float dt=(finish-start)/float(samples);\n    float transmission=1.0;\n    vec3 accumulated=vec3(0.0);\n    // Stable midpoint positions: no time-varying dither or feedback state.\n    // Early out at opacity and skip boxes that do not contain this sample.\n    for(int i=0;i<64;i++){\n        if(i>=samples||transmission<0.006)break;\n        float t=start+(float(i)+0.5)*dt;\n        vec3 point=ro+rd*t;\n        float density=0.0,weightedShade=0.0;\n        for(int j=0;j<4;j++){\n            if(j>=c.count)break;\n            if(t<bounds[j].x||t>bounds[j].y)continue;\n            vec2 samplev=maker_vsr_sample(point,rings[j],c,light);\n            density+=samplev.x;weightedShade+=samplev.x*samplev.y;\n        }\n        if(density<=0.00001)continue;\n        float alpha=1.0-exp(-min(64.0,density*dt));\n        float brightness=clamp(weightedShade/max(density,0.00001),0.0,1.0);\n        vec3 tone=mix(max(vec3(0.0),shadow),max(vec3(0.0),smoke),brightness);\n        accumulated+=transmission*alpha*tone;\n        transmission*=1.0-alpha;\n    }\n    outv.opacity=1.0-transmission;\n    outv.color=accumulated+bg*transmission;\n    return outv;\n}\n",
+  "glsl_outputs": {
+    "density": "maker_vsr_density({position},{emitter},maker_vsr_config({time},{count},{lifetime},{playback},{phase_offset},{travel},{drag},{buoyancy},{wander},{radius},{expansion},{thickness},{diffusion},{roll},{instability},{detail},{turbulence},{dissipation},{gain},{multiplier},{seed},{ax},{ay},{az}))",
+    "color": "maker_vsr_preview({view_position},{emitter},maker_vsr_config({time},{count},{lifetime},{playback},{phase_offset},{travel},{drag},{buoyancy},{wander},{radius},{expansion},{thickness},{diffusion},{roll},{instability},{detail},{turbulence},{dissipation},{gain},{multiplier},{seed},{ax},{ay},{az}),{samples},{yaw},{pitch},{zoom},{smoke},{shadow},{background}).color",
+    "opacity": "maker_vsr_preview({view_position},{emitter},maker_vsr_config({time},{count},{lifetime},{playback},{phase_offset},{travel},{drag},{buoyancy},{wander},{radius},{expansion},{thickness},{diffusion},{roll},{instability},{detail},{turbulence},{dissipation},{gain},{multiplier},{seed},{ax},{ay},{az}),{samples},{yaw},{pitch},{zoom},{smoke},{shadow},{background}).opacity"
+  }
+}

@@ -36,6 +36,8 @@ impl Library {
         ("volumetrics/volumetric_local_light_integrator_3d.smmod",include_str!("../assets/maker/modules/volumetrics/volumetric_local_light_integrator_3d.smmod")),
         ("volumetrics/spiral_galaxy_gas_dust_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/spiral_galaxy_gas_dust_field_3d.smmod")),
         ("volumetrics/buoyant_smoke_plume_density_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/buoyant_smoke_plume_density_field_3d.smmod")),
+        ("volumetrics/vortex_smoke_ring_density_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/vortex_smoke_ring_density_field_3d.smmod")),
+        ("volumetrics/supernova_remnant_pulsar_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/supernova_remnant_pulsar_field_3d.smmod")),
         ("volumetrics/volumetric_flame_temperature_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/volumetric_flame_temperature_field_3d.smmod")),
         ("volumetrics/filamentary_nebula_density_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/filamentary_nebula_density_field_3d.smmod")),
         ("volumetrics/procedural_cloud_bank_density_field_3d.smmod",include_str!("../assets/maker/modules/volumetrics/procedural_cloud_bank_density_field_3d.smmod")),
