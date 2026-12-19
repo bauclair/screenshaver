@@ -35,10 +35,14 @@ less scripts/install-linux.sh
 
 After installation, launch Screenshaver from your application menu or use the commands above. See the [installation guide](INSTALL.md) for supported distributions, NixOS, manual builds, updates, and removal.
 
-## Documentation
+Besides English, Screenshaver UI localizations are currently available for French, Spanish, Hindi and Japanese.  More translations are coming soon.
+
+## Documentation and Galleries
 
 - **Screenshaver and Maker User Manual (PDF)** · [View on GitHub](https://github.com/bauclair/screenshaver/blob/main/docs/Screenshaver_and_Maker_User_Manual.pdf) · [Download PDF](https://raw.githubusercontent.com/bauclair/screenshaver/main/docs/Screenshaver_and_Maker_User_Manual.pdf)
 - [Collecting Third-Party Shaders for Screenshaver](Collecting_GL_Shaders_for_Screenshaver.md)
+
+- For examples of GL shaders created by Screenshaver Maker, browse our growing collections at [Shadertoy](https://www.shadertoy.com/results?query=screenshaver) and [ISF](https://editor.isf.video/shaders?q=screenshaver).
 
 For bug reports and feature requests, email [screenshaver@proton.me](mailto:screenshaver@proton.me). For a bug report, include the Screenshaver version, Linux distribution, desktop environment, and steps to reproduce it.
 
