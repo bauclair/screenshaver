@@ -11,6 +11,7 @@
  * Ray–Box Intersection 3D — Created by: Screenshaver — Creator Email: screenshaver@proton.me
  * Spherical Inversion 3D — Created by: Screenshaver — Creator Email: screenshaver@proton.me
  */
+// Screenshaver-Maker-Graph-v1: {"nodes":[{"id":1,"module_id":"screenshaver.output.color","name":"Output Color"},{"id":23,"module_id":"screenshaver.coordinates.axial_twist_and_pulse_warp","name":"Axial Twist and Pulse Warp"},{"id":61,"module_id":"screenshaver.fields.traversal","name":"Field Traversal"},{"id":75,"module_id":"screenshaver.geometry.ray_box_intersection_3d","name":"Ray–Box Intersection 3D"},{"id":91,"module_id":"screenshaver.geometry.spherical_inversion_3d","name":"Spherical Inversion 3D"}],"connections":[{"from":{"node":23,"id":"position","name":"Warped Position","ty":"vec3"},"to":{"node":75,"id":"origin","name":"Ray Origin","ty":"vec3"}},{"from":{"node":61,"id":"light","name":"Light","ty":"vec3"},"to":{"node":1,"id":"color","name":"Color","ty":"vec3"}},{"from":{"node":75,"id":"exit","name":"Exit Parameter","ty":"float"},"to":{"node":61,"id":"seed","name":"Seed Field","ty":"float"}},{"from":{"node":91,"id":"position","name":"Inverted Position","ty":"vec3"},"to":{"node":23,"id":"position","name":"Position","ty":"vec3"}}]}
 out vec4 fragColor;
 uniform vec3 iResolution;
 uniform float iTime;
@@ -29,7 +30,7 @@ const float u_n23_y_mapping_frequency = 0e0;
 const float u_n23_mapping_amplitude = 0e0;
 const float u_n23_mapping_influence = 0e0;
 const float u_n61_depth = 2.5e0;
-const float u_n61_density = 1e0;
+const float u_n61_density = 3e0;
 const float u_n61_speed = 5e-1;
 const float u_n61_mode = 0e0;
 const float u_n91_radius = 1e0;
