@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.coordinates.marbling_tine_and_comb_warp_2d",
+  "name": "Marbling Tine and Comb Warp 2D",
+  "category": "Coordinates",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#407D86",
+  "terminal": false,
+  "description": "Deforms a planar pigment field with reversible straight or curved tine and comb strokes.",
+  "uses": "Connect Warped Position to the Position input of Sequential Pigment Drop Field 2D or another planar field. Chain several combs at different orientations for complex marbling patterns.",
+  "notes": "An analytical shear, optionally conjugated by a sinusoidal bend; area is preserved for uniform controls. Sample Previous reverses the displacement to sample the undisturbed pigment; Move Points applies the forward mapping. Stroke Length sets the travel distance, not a finite endpoint. Tines extend along the stroke axis. Comb support is limited to twice the spacing; overlapping tine responses add. Offset Double Comb adds a shifted second row with signed strength. Alternating Comb reverses adjacent tines. Influence Mask measures geometric support, independent of stroke progress. Animation Speed zero uses the supplied Progress; nonzero oscillates the travel smoothly. Position and center outside ±100000 or time outside ±1000000 are rejected.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "progress",
+      "name": "Progress",
+      "type": "float",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "warped",
+      "name": "Warped Position",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "displacement",
+      "name": "Displacement Vector",
+      "type": "vec2",
+      "semantic_role": "offset2d"
+    },
+    {
+      "id": "influence",
+      "name": "Influence Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Stroke Mode",
+      "default": 1,
+      "min": 0,
+      "max": 5,
+      "type": "choice",
+      "options": [
+        "Single Tine",
+        "Parallel Comb",
+        "Alternating Comb",
+        "Offset Double Comb",
+        "Sinusoidal Stroke",
+        "Sinusoidal Comb"
+      ]
+    },
+    {
+      "id": "direction",
+      "name": "Mapping Direction",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "type": "choice",
+      "options": [
+        "Sample Previous",
+        "Move Points"
+      ]
+    },
+    {
+      "id": "orientation",
+      "name": "Stroke Orientation (Degrees)",
+      "default": 90,
+      "min": -180,
+      "max": 180,
+      "type": "float"
+    },
+    {
+      "id": "length",
+      "name": "Stroke Length",
+      "default": 0.28,
+      "min": 0,
+      "max": 2,
+      "type": "float"
+    },
+    {
+      "id": "strength",
+      "name": "Stroke Strength",
+      "default": 1,
+      "min": -2,
+      "max": 2,
+      "type": "float"
+    },
+    {
+      "id": "spacing",
+      "name": "Tine Spacing",
+      "default": 0.12,
+      "min": 0.005,
+      "max": 1,
+      "type": "float"
+    },
+    {
+      "id": "width",
+      "name": "Influence Half Width",
+      "default": 0.09,
+      "min": 0.001,
+      "max": 1,
+      "type": "float"
+    },
+    {
+      "id": "profile",
+      "name": "Falloff Profile",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "type": "choice",
+      "options": [
+        "Cubic Compact",
+        "Gaussian Compact",
+        "Quartic Compact"
+      ]
+    },
+    {
+      "id": "offset",
+      "name": "Secondary Row Offset Fraction",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "type": "float"
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary Stroke Strength",
+      "default": -0.65,
+      "min": -2,
+      "max": 2,
+      "type": "float"
+    },
+    {
+      "id": "bend_amplitude",
+      "name": "Curvature Amplitude",
+      "default": 0.09,
+      "min": 0,
+      "max": 1,
+      "type": "float"
+    },
+    {
+      "id": "bend_frequency",
+      "name": "Curvature Frequency",
+      "default": 2,
+      "min": 0,
+      "max": 12,
+      "type": "float"
+    },
+    {
+      "id": "bend_phase",
+      "name": "Curvature Phase (Degrees)",
+      "default": 0,
+      "min": -180,
+      "max": 180,
+      "type": "float"
+    },
+    {
+      "id": "speed",
+      "name": "Animation Speed (Cycles/s)",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "type": "float"
+    }
+  ],
+  "helpers": "// Area-preserving shear composed with an optional invertible sinusoidal bend.\n// The stroke field depends only on the transverse coordinate in bent space.\nstruct MakerMarbleCombResult {\n    vec2 warped;\n    vec2 displacement;\n    float influence;\n};\n\nbool maker_mcomb_valid(vec2 p,float t) {\n#if __VERSION__ >= 130\n    if(any(isnan(p))||isnan(t)) return false;\n#endif\n    return all(lessThanEqual(abs(p),vec2(1e5))) && abs(t)<=1e6;\n}\n\nfloat maker_mcomb_profile(float distanceToTine,float width,float profile) {\n    float x=clamp(abs(distanceToTine)/max(width,0.0001),0.0,1.0);\n    float y=1.0-x;\n    float q=1.0-x*x;\n    if(profile>=1.5) return q*q;\n    if(profile>=0.5) return exp(-4.0*x*x)*q*q;\n    return y*y*(1.0+2.0*x);\n}\n\nvec2 maker_mcomb_row(float v,float spacing,float width,float profile,float alternating) {\n    // With support radius <= 2 spacings, the five nearest indices suffice.\n    float s=max(spacing,0.005);\n    float w=min(width,2.0*s);\n    float nearest=floor(v/s+0.5);\n    float total=0.0,weight=0.0;\n    for(int i=-2;i<=2;++i) {\n        float index=nearest+float(i);\n        float response=maker_mcomb_profile(v-index*s,w,profile);\n        total+=response*(alternating>0.5?(mod(index,2.0)<0.5?1.0:-1.0):1.0);\n        weight+=response;\n    }\n    return vec2(total,weight);\n}\n\nfloat maker_mcomb_bend(float u,float amplitude,float frequency,float phase) {\n    return amplitude*sin(6.283185307179586*fract(u*frequency)+radians(phase));\n}\n\nMakerMarbleCombResult maker_mcomb_eval(vec2 p,vec2 center,float t,float progress,\n    float mode,float direction,float orientation,float lengthRaw,float strength,\n    float spacingRaw,float widthRaw,float profile,float offset,float secondary,\n    float bendAmplitude,float bendFrequency,float bendPhase,float speed) {\n    MakerMarbleCombResult result=MakerMarbleCombResult(vec2(0.0),vec2(0.0),0.0);\n    if(!maker_mcomb_valid(p,t)||!maker_mcomb_valid(center,t)) return result;\n#if __VERSION__ >= 130\n    if(isnan(progress)) return result;\n#endif\n    float angle=radians(clamp(orientation,-180.0,180.0));\n    vec2 axis=vec2(cos(angle),sin(angle)),normal=vec2(-axis.y,axis.x);\n    vec2 q=p-center;\n    float u=dot(q,axis),v=dot(q,normal);\n    float spacing=clamp(spacingRaw,0.005,1.0);\n    float width=clamp(widthRaw,0.001,1.0);\n    float amp=clamp(bendAmplitude,0.0,1.0);\n    float freq=clamp(bendFrequency,0.0,12.0);\n    float ph=clamp(bendPhase,-180.0,180.0);\n    bool curved=mode>=3.5;\n    float flatV=v-(curved?maker_mcomb_bend(u,amp,freq,ph):0.0);\n    vec2 response=vec2(0.0);\n    if(mode<0.5||(mode>=3.5&&mode<4.5)) {\n        response=vec2(maker_mcomb_profile(flatV,width,profile));\n    } else if(mode>=2.5&&mode<3.5) {\n        vec2 first=maker_mcomb_row(flatV,spacing,width,profile,0.0);\n        vec2 second=maker_mcomb_row(flatV-clamp(offset,0.0,1.0)*spacing,spacing,width,profile,0.0);\n        float s=clamp(secondary,-2.0,2.0);\n        response=vec2(first.x+s*second.x,first.y+abs(s)*second.y);\n    } else {\n        response=maker_mcomb_row(flatV,spacing,width,profile,(mode>=1.5&&mode<2.5)?1.0:0.0);\n    }\n    float animation=1.0;\n    if(abs(speed)>0.0) animation=0.5-0.5*cos(6.283185307179586*fract(t*clamp(abs(speed),0.0,2.0)));\n    float travel=clamp(lengthRaw,0.0,2.0)*clamp(strength,-2.0,2.0)*clamp(progress,0.0,1.0)*animation;\n    float targetU=u+(direction<0.5?-1.0:1.0)*travel*response.x;\n    float targetV=flatV+(curved?maker_mcomb_bend(targetU,amp,freq,ph):0.0);\n    result.warped=center+axis*targetU+normal*targetV;\n    result.displacement=result.warped-p;\n    result.influence=clamp(response.y,0.0,1.0);\n    return result;\n}\n",
+  "glsl_outputs": {
+    "warped": "maker_mcomb_eval({position},{center},{time},{progress},{mode},{direction},{orientation},{length},{strength},{spacing},{width},{profile},{offset},{secondary},{bend_amplitude},{bend_frequency},{bend_phase},{speed}).warped",
+    "displacement": "maker_mcomb_eval({position},{center},{time},{progress},{mode},{direction},{orientation},{length},{strength},{spacing},{width},{profile},{offset},{secondary},{bend_amplitude},{bend_frequency},{bend_phase},{speed}).displacement",
+    "influence": "maker_mcomb_eval({position},{center},{time},{progress},{mode},{direction},{orientation},{length},{strength},{spacing},{width},{profile},{offset},{secondary},{bend_amplitude},{bend_frequency},{bend_phase},{speed}).influence"
+  }
+}

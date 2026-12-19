@@ -351,12 +351,27 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
                 }
             }
         }
+        // Supernova changed the Nebula Shape choice from seven entries to
+        // six. A new parameter ID distinguishes old dark-globule index 5
+        // from new Randomized Loop index 5 (old index 6).
+        if module == "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
+            && definition.is_some_and(|d| d.parameters.iter().any(|p|p.id=="nebula_shape")) {
+            if let Some(old) = node.parameters.remove("morphology") {
+                let selected = match old.as_f64().unwrap_or(4.0).round() as i32 {
+                    0..=4 => old.as_f64().unwrap_or(4.0).round() as i32,
+                    6 => 5, // Randomized Loop stays randomized.
+                    _ => 4, // Removed Dark Silhouettes and Globules -> filaments.
+                };
+                node.parameters.entry("nebula_shape".into()).or_insert_with(|| serde_json::json!(selected));
+            }
+        }
         // Fill in newly added controls on older saved nodes, preserving stored overrides.
         if let Some(def) = definition.filter(|def| matches!(def.id.as_str(),
             "screenshaver.fields.volume_density_ray_integrator"
             | "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d"
             | "screenshaver.patterns.spur_gear_train_2d"
-            | "screenshaver.coordinates.iterative_inversion_fold_3d")) {
+            | "screenshaver.coordinates.iterative_inversion_fold_3d"
+            | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());
             }
@@ -392,6 +407,56 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
 mod project_port_tests {
     use super::{graph_from_wire, project_graph_from_wire, project_graph_to_wire, project_port_index};
     use serde_json::json;
+
+    #[test]
+    fn supernova_previous_project_narrowband_migration() {
+        let _=crate::maker_library::initialize();
+        let mut graph=crate::maker_graph::Graph::blank();
+        let output=graph.nodes[0].id;
+        let sn=graph.add("screenshaver.volumetrics.supernova_remnant_pulsar_field_3d",[0.0;2]).unwrap();
+        graph.connect(sn,1,output,0).unwrap();
+        let mut saved=project_graph_to_wire(&graph);
+        let record=saved["nodes"].as_array_mut().unwrap().iter_mut()
+            .find(|n|n["id"].as_u64()==Some(sn)).unwrap();
+        let params=record["parameters"].as_object_mut().unwrap();
+        for key in ["mapping","wobble_degrees","wobble_rpm","hole_size","lens_strength","dark_coverage","dark_width","dark_opacity"] {params.remove(key);}
+        params.insert("pulsar".into(),json!(0));
+        params.insert("cycle".into(),json!(61.0));
+        params.insert("pulsar_rpm".into(),json!(-12.0));
+        params.remove("nebula_shape");
+        params.insert("morphology".into(),json!(6));
+        params.insert("filament_color".into(),json!([0.1,0.2,0.3]));
+        let migrated=project_graph_from_wire(&saved).unwrap();
+        assert_eq!(migrated.connections,graph.connections);
+        let n=migrated.node(sn).unwrap();
+        for (key,value) in [("mapping",0.0),("wobble_degrees",8.0),("wobble_rpm",3.0),
+                            ("cycle",61.0),("pulsar_rpm",-12.0),("nebula_shape",5.0),
+                            ("hole_size",0.1),("lens_strength",1.0),("pulsar",0.0),
+                            ("dark_coverage",0.55),("dark_width",0.10),("dark_opacity",6.0)] {
+            assert_eq!(n.parameters[key].as_f64(),Some(value));
+        }
+        assert_eq!(n.parameters["filament_color"],json!([0.1,0.2,0.3]));
+        let source=crate::maker_compiler::fragment_source_for_export(
+            &migrated,"",crate::maker_compiler::ExportFormat::Native).unwrap();
+        assert!(source.contains(&format!("u_n{sn}_wobble_degrees")));
+        assert!(source.contains(&format!("u_n{sn}_dark_coverage")));
+        assert!(!source.contains(&format!("u_n{sn}_filament_color")));
+        let round_trip=project_graph_from_wire(&project_graph_to_wire(&migrated)).unwrap();
+        assert_eq!(round_trip.node(sn).unwrap().parameters,n.parameters);
+        assert!(!n.parameters.contains_key("morphology"));
+        for (old,expected) in [(0,0),(1,1),(2,2),(3,3),(4,4),(5,4),(6,5)] {
+            let mut legacy=saved.clone();
+            let params=legacy["nodes"].as_array_mut().unwrap().iter_mut()
+                .find(|node|node["id"].as_u64()==Some(sn)).unwrap()["parameters"].as_object_mut().unwrap();
+            params.insert("morphology".into(),json!(old));
+            let updated=project_graph_from_wire(&legacy).unwrap();
+            assert_eq!(updated.node(sn).unwrap().parameters["nebula_shape"],json!(expected));
+            assert!(!updated.node(sn).unwrap().parameters.contains_key("morphology"));
+            assert_eq!(updated.connections,graph.connections);
+            let again=project_graph_from_wire(&project_graph_to_wire(&updated)).unwrap();
+            assert_eq!(again.node(sn).unwrap().parameters["nebula_shape"],json!(expected));
+        }
+    }
 
     #[test]
     fn project_ports_round_trip_after_callable_index_moves() {

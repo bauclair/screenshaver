@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d",
+  "name": "Optical Lens Ghost and Anamorphic Flare 2D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4586A9",
+  "terminal": false,
+  "description": "Generates aperture-shaped optical ghosts, chromatic offsets, anamorphic streaks and a halo from a supplied light position.",
+  "uses": "Connect Color directly for a flare preview or add it to a scene color. Drive Light Position and Intensity Multiplier to follow a moving light.",
+  "notes": "Up to eight deterministic ghosts. Light Position uses the same centered coordinates as Position. This is an artistic analytical flare, not automatic bright-pixel detection or camera lens tracing.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "source",
+      "name": "Light Position",
+      "type": "vec2",
+      "default": "vec2(-.24,.17)"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(.77,.88,1.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "source_intensity",
+      "name": "Intensity Multiplier",
+      "type": "float",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float"
+    },
+    {
+      "id": "ghost",
+      "name": "Ghost Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "streak",
+      "name": "Streak Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "halo",
+      "name": "Halo Intensity",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Ghost Count",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "spread",
+      "name": "Ghost Spread",
+      "type": "float",
+      "default": 1.45,
+      "min": 0.2,
+      "max": 2.5
+    },
+    {
+      "id": "size",
+      "name": "Ghost Radius",
+      "type": "float",
+      "default": 0.12,
+      "min": 0.025,
+      "max": 0.3
+    },
+    {
+      "id": "sides",
+      "name": "Aperture Blades",
+      "type": "float",
+      "default": 6,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "chromatic",
+      "name": "Chromatic Separation",
+      "type": "float",
+      "default": 0.023,
+      "min": 0,
+      "max": 0.1
+    },
+    {
+      "id": "ghosts",
+      "name": "Ghost Strength",
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "streak",
+      "name": "Streak Strength",
+      "type": "float",
+      "default": 0.9,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "length",
+      "name": "Streak Length",
+      "type": "float",
+      "default": 0.68,
+      "min": 0.08,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Streak Width",
+      "type": "float",
+      "default": 0.008,
+      "min": 0.001,
+      "max": 0.05
+    },
+    {
+      "id": "angle",
+      "name": "Angle (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "halo",
+      "name": "Halo Strength",
+      "type": "float",
+      "default": 0.82,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    }
+  ],
+  "helpers": "\nstruct MakerLensGhost{vec3 color;float intensity;float ghost;float streak;float halo;};\nfloat maker_lghost_poly(vec2 p,float blades,float a){\n float n=clamp(floor(blades+.5),3.0,12.0),sector=6.28318530718/n;\n float angle=atan(p.y,p.x+1e-9)+a;\n return length(p)*cos(mod(angle+.5*sector,sector)-.5*sector)/cos(.5*sector);\n}\nfloat maker_lghost_shape(vec2 p,float radius,float blades,float a){\n float d=maker_lghost_poly(p,blades,a)/max(radius,.001);\n float interior=1.0-smoothstep(.10,1.0,d);\n float ring=exp(-pow((d-.90)*12.0,2.0));\n return .29*interior+.71*ring;\n}\nMakerLensGhost maker_lghost_eval(vec2 p,vec2 source,vec3 lightColor,float lightMul,float count,float spread,float size,float blades,float chromatic,float ghostGain,float streakGain,float streakLength,float width,float angle,float haloGain,float exposure){\n float off=1.0-smoothstep(.50,1.08,length(source)),a=radians(angle);\n vec2 axis=length(source)>1e-6?normalize(source):vec2(cos(a),sin(a));\n vec3 ghosts=vec3(0.0);int n=int(clamp(floor(count+.5),1.0,8.0));\n for(int i=0;i<8;++i){\n  if(i>=n)break;\n  float fi=float(i),k=(fi+.5)/float(n),factor=-spread*(.15+1.65*k)+.26;\n  vec2 center=source*factor;\n  float radius=size*(.36+.95*sin(1.7+fi*2.13)*sin(1.7+fi*2.13));\n  vec2 delta=p-center;\n  vec2 shift=axis*chromatic*(.35+.75*k);\n  vec3 value=vec3(maker_lghost_shape(delta-shift,radius,blades,a),maker_lghost_shape(delta,radius,blades,a),maker_lghost_shape(delta+shift,radius,blades,a));\n  vec3 tint=.65+.35*cos(vec3(0,2.094,4.188)+fi*1.83);\n  ghosts+=value*tint*(1.0-.52*k);\n }\n vec2 delta=p-source,d=vec2(dot(delta,vec2(cos(a),sin(a))),dot(delta,vec2(-sin(a),cos(a))));\n float narrow=exp(-abs(d.y)/max(width,.0005)),wide=exp(-abs(d.y)/max(width*4.0,.001));\n float streak=(.83*narrow+.17*wide)*exp(-abs(d.x)/max(streakLength,.005));\n float r=length(delta),halo=.56*exp(-r*r/max(size*size*.38,1e-6))+.44*exp(-pow((r-size*1.23)/max(size*.13,.002),2.0));\n vec3 g=ghostGain*ghosts*off;\n vec3 s=streakGain*streak*vec3(.38,.68,1.0);\n vec3 h=haloGain*halo*vec3(1.0,.86,.70);\n vec3 result=max(lightColor,vec3(0.0))*max(lightMul,0.0)*max(exposure,0.0)*(g+s+h);\n return MakerLensGhost(result,dot(result,vec3(.2126,.7152,.0722)),clamp(dot(g,vec3(.333333)),0.0,1.0),clamp(streak,0.0,1.0),clamp(halo,0.0,1.0));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_lghost_eval({position},{source},{light_color},{source_intensity},{count},{spread},{size},{sides},{chromatic},{ghosts},{streak},{length},{width},{angle},{halo},{exposure}).color",
+    "intensity": "maker_lghost_eval({position},{source},{light_color},{source_intensity},{count},{spread},{size},{sides},{chromatic},{ghosts},{streak},{length},{width},{angle},{halo},{exposure}).intensity",
+    "ghost": "maker_lghost_eval({position},{source},{light_color},{source_intensity},{count},{spread},{size},{sides},{chromatic},{ghosts},{streak},{length},{width},{angle},{halo},{exposure}).ghost",
+    "streak": "maker_lghost_eval({position},{source},{light_color},{source_intensity},{count},{spread},{size},{sides},{chromatic},{ghosts},{streak},{length},{width},{angle},{halo},{exposure}).streak",
+    "halo": "maker_lghost_eval({position},{source},{light_color},{source_intensity},{count},{spread},{size},{sides},{chromatic},{ghosts},{streak},{length},{width},{angle},{halo},{exposure}).halo"
+  }
+}

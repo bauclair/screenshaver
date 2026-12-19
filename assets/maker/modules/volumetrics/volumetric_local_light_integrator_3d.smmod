@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.volumetric_local_light_integrator_3d",
+  "name": "Volumetric Local Light Integrator 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Integrates directional single scattering from a finite point or spot light inside a connected participating density field, with optional geometric occlusion.",
+  "uses": "Connect a spatial scalar Density output and optionally an opaque geometry Distance output to Occluder Distance. Connect Fog Light to Output Color or composite it with a scene using Transmittance.",
+  "notes": "Point lights use regularized inverse-square attenuation. Spot Direction points from the light into the scene; cone angle is a half-angle. Shadow Samples integrate density toward the light; Geometry Shadow Steps trace a signed distance occluder. Both are bounded approximations, not full multiple scattering. Fog Light is linear premultiplied illumination; Stop Distance below zero uses Integration Distance.",
+  "inputs": [
+    {
+      "id": "density",
+      "name": "Density Field",
+      "type": "float",
+      "default": "",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "occluder",
+      "name": "Occluder Distance",
+      "type": "float",
+      "default": "1e6",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-3.8)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(maker_uv,1.4))",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "light_position",
+      "name": "Light Position",
+      "type": "vec3",
+      "default": "vec3(0.8,1.6,-0.7)"
+    },
+    {
+      "id": "spot_direction",
+      "name": "Spot Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(-0.4,-1.0,0.4))",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "light_color",
+      "name": "Light Color",
+      "type": "vec3",
+      "default": "vec3(1.0,0.78,0.46)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "stop_distance",
+      "name": "Stop Distance",
+      "type": "float",
+      "default": "-1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Fog Light",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "transmittance",
+      "name": "Transmittance",
+      "type": "float"
+    },
+    {
+      "id": "opacity",
+      "name": "Opacity",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Light Type",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Point Light",
+        "Spot Light"
+      ]
+    },
+    {
+      "id": "extent",
+      "name": "Integration Distance",
+      "type": "float",
+      "default": 7.6,
+      "min": 0.05,
+      "max": 64
+    },
+    {
+      "id": "samples",
+      "name": "View Samples",
+      "type": "float",
+      "default": 24,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "shadow_samples",
+      "name": "Shadow Samples",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "geometry_steps",
+      "name": "Geometry Shadow Steps",
+      "type": "float",
+      "default": 12,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "shadow_distance",
+      "name": "Shadow Distance",
+      "type": "float",
+      "default": 8,
+      "min": 0,
+      "max": 64
+    },
+    {
+      "id": "extinction",
+      "name": "Extinction Coefficient",
+      "type": "float",
+      "default": 0.9,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "albedo",
+      "name": "Scattering Albedo",
+      "type": "float",
+      "default": 0.85,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "anisotropy",
+      "name": "Anisotropy",
+      "type": "float",
+      "default": 0.2,
+      "min": -0.85,
+      "max": 0.85
+    },
+    {
+      "id": "ambient",
+      "name": "Ambient Fill",
+      "type": "float",
+      "default": 0.055,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "intensity",
+      "name": "Light Intensity",
+      "type": "float",
+      "default": 4,
+      "min": 0,
+      "max": 32
+    },
+    {
+      "id": "soft_radius",
+      "name": "Light Softening Radius",
+      "type": "float",
+      "default": 0.4,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "cone",
+      "name": "Cone Half Angle (Degrees)",
+      "type": "float",
+      "default": 27,
+      "min": 1,
+      "max": 89
+    },
+    {
+      "id": "feather",
+      "name": "Cone Feather (Degrees)",
+      "type": "float",
+      "default": 8,
+      "min": 0,
+      "max": 45
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "helpers": "\nstruct maker_lvi_Result {vec3 color;float transmittance;float opacity;};\nfloat maker_lvi_densityAt(vec3 p){\n    float v=MAKER_LVI_DENSITY;\n    return (abs(v)<1e19)?clamp(v,0.0,64.0):0.0;\n}\nfloat maker_lvi_occluderAt(vec3 p){return MAKER_LVI_OCCLUDER;}\nfloat maker_lvi_visibility(vec3 p,vec3 toLight,float distance,float extinction,\n                         int shadowSamples,int geometrySteps,float maxShadow){\n    float limit=min(distance,max(maxShadow,0.0));\n    if(limit<=1e-6)return 1.0;\n    if(MAKER_LVI_HAS_OCCLUDER&&geometrySteps>0){\n        float s=min(0.002,limit*.2);\n        for(int k=0;k<12;++k){\n            if(k>=geometrySteps||s>=limit)break;\n            float d=maker_lvi_occluderAt(p+toLight*s);\n            if(!(abs(d)<1e19))break;\n            if(d<=0.0015)return 0.0;\n            s+=max(d*.80,0.0015);\n        }\n    }\n    float depth=0.0;\n    if(shadowSamples>0){\n        float stepSize=limit/float(shadowSamples);\n        for(int k=0;k<6;++k){\n            if(k>=shadowSamples)break;\n            depth+=maker_lvi_densityAt(p+toLight*((float(k)+0.5)*stepSize))*stepSize;\n        }\n    }\n    return exp(-min(depth*extinction,80.0));\n}\nmaker_lvi_Result maker_lvi_integrate(vec3 origin,vec3 direction,vec3 lightPosition,vec3 spotDirection,\n vec3 lightColor,float stopDistance,float mode,float extent,float samples,float shadowSamples,\n float geometrySteps,float maxShadow,float extinction,float albedo,float anisotropy,float ambient,\n float intensity,float softRadius,float cone,float feather,float exposure){\n    vec3 accum=vec3(0.0);float T=1.0,len=length(direction);\n    float endDistance=clamp(extent,0.0,64.0);\n    if(stopDistance>=0.0)endDistance=min(endDistance,stopDistance);\n    if(!(len>1e-8&&len<1e19)||endDistance<=0.0)return maker_lvi_Result(accum,T,0.0);\n    vec3 ray=direction/len;\n    float slen=length(spotDirection);\n    vec3 axis=(slen>1e-8&&slen<1e19)?spotDirection/slen:vec3(0.0,-1.0,0.0);\n    int n=int(clamp(floor(samples+.5),1.0,32.0)),\n        sh=int(clamp(floor(shadowSamples+.5),0.0,6.0)),gs=int(clamp(floor(geometrySteps+.5),0.0,12.0));\n    float ds=endDistance/float(n),g=clamp(anisotropy,-.85,.85),ext=max(extinction,0.0);\n    float outer=cos(radians(clamp(cone,1.0,89.0))),inner=cos(radians(max(0.0,cone-feather)));\n    for(int k=0;k<32;++k){\n        if(k>=n||T<0.0001)break;\n        vec3 p=origin+ray*((float(k)+.5)*ds);\n        float rho=maker_lvi_densityAt(p),alpha=1.0-exp(-min(rho*ext*ds,80.0));\n        if(alpha<=0.0)continue;\n        vec3 delta=lightPosition-p;float distance=length(delta);\n        vec3 toLight=distance>1e-6?delta/distance:-axis;\n        float illumination=1.0;\n        if(mode>=.5)illumination=smoothstep(outer,max(outer+1e-6,inner),dot(-toLight,axis));\n        float light=0.0;\n        if(illumination>0.0&&intensity>0.0){\n            float phase=(1.0-g*g)/pow(max(1.0+g*g-2.0*g*dot(ray,toLight),.02),1.5);\n            float visibility=maker_lvi_visibility(p,toLight,distance,ext,sh,gs,maxShadow);\n            light=illumination*max(intensity,0.0)*phase*visibility/(distance*distance+max(softRadius*softRadius,.0025));\n        }\n        accum+=T*alpha*clamp(albedo,0.0,1.0)*max(lightColor,vec3(0.0))*(max(ambient,0.0)+light);\n        T*=1.0-alpha;\n    }\n    return maker_lvi_Result(accum*max(exposure,0.0),T,1.0-T);\n}\n",
+  "glsl_outputs": {
+    "color": "{local_volume_prefix}integrate({ray_origin},{ray_direction},{light_position},{spot_direction},{light_color},{stop_distance},{mode},{extent},{samples},{shadow_samples},{geometry_steps},{shadow_distance},{extinction},{albedo},{anisotropy},{ambient},{intensity},{soft_radius},{cone},{feather},{exposure}).color",
+    "transmittance": "{local_volume_prefix}integrate({ray_origin},{ray_direction},{light_position},{spot_direction},{light_color},{stop_distance},{mode},{extent},{samples},{shadow_samples},{geometry_steps},{shadow_distance},{extinction},{albedo},{anisotropy},{ambient},{intensity},{soft_radius},{cone},{feather},{exposure}).transmittance",
+    "opacity": "{local_volume_prefix}integrate({ray_origin},{ray_direction},{light_position},{spot_direction},{light_color},{stop_distance},{mode},{extent},{samples},{shadow_samples},{geometry_steps},{shadow_distance},{extinction},{albedo},{anisotropy},{ambient},{intensity},{soft_radius},{cone},{feather},{exposure}).opacity"
+  }
+}

@@ -8,7 +8,7 @@
   "header_color": "#267A49",
   "description": "Traverses a connected position-dependent 3D scalar field with bounded adaptive steps and opacity-weighted response accumulation.",
   "uses": "Procedural volumetric structures, glow paths, tunnels and non-SDF scalar fields.",
-  "notes": "Requires a connected callable Field 3D. The field is sampled anew at each ray position. Response is exp(-abs(field)*Response Sharpness); positive step lengths vary between Minimum Step and Maximum Step. Accumulation uses exponential opacity and transmittance, not SDF surface intersection. At most 96 iterations. Invalid or zero-length ray directions yield zero response and no traversal.",
+  "notes": "Requires a connected callable Field 3D. The traversal tracks the smallest absolute field value among visited samples. If no finite sample is visited, Minimum Sampled Distance is -1 and Closest Sample Position is the ray origin. The result depends on the step size and traversal limits.",
   "inputs": [
     {
       "id": "field",
@@ -52,6 +52,18 @@
       "id": "transmittance",
       "name": "Transmittance",
       "type": "float"
+    },
+    {
+      "id": "minimum_sampled_distance",
+      "name": "Minimum Sampled Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "closest_sample_position",
+      "name": "Closest Sample Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
     }
   ],
   "parameters": [
@@ -117,6 +129,8 @@
     "intensity": "0.0",
     "distance": "0.0",
     "end_position": "vec3(0.0)",
-    "transmittance": "1.0"
+    "transmittance": "1.0",
+    "minimum_sampled_distance": "-1.0",
+    "closest_sample_position": "vec3(0.0)"
   }
 }

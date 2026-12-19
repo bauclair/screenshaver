@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.environment.lunar_impact_crater_field_3d",
+  "name": "Lunar Impact Crater Field 3D",
+  "category": "Environment",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3D8F6C",
+  "terminal": false,
+  "description": "Creates spherical impact basins, raised crater rims and ejecta rays at two spatial scales.",
+  "uses": "Connect a sphere ray-march Hit Position to Position for surface color. For displaced terrain, connect Distance to SDF Ray March and use a second matching instance for color.",
+  "notes": "Bounded deterministic spherical lattice search, up to 54 candidate sites. Distance is an approximate reduced radial residual, not a guaranteed SDF. Keep Crater Depth and ray-march step multiplier modest.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "moon_center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "height",
+      "name": "Terrain Height",
+      "type": "float"
+    },
+    {
+      "id": "bowl",
+      "name": "Basin Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "rim",
+      "name": "Rim Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "ejecta",
+      "name": "Ejecta Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "crater",
+      "name": "Crater Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Planet Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "frequency",
+      "name": "Crater Frequency",
+      "type": "float",
+      "default": 7,
+      "min": 3,
+      "max": 18
+    },
+    {
+      "id": "coverage",
+      "name": "Crater Coverage",
+      "type": "float",
+      "default": 0.84,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "depth",
+      "name": "Crater Depth",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.12
+    },
+    {
+      "id": "rim",
+      "name": "Rim Strength",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "ejecta",
+      "name": "Ejecta Strength",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "age",
+      "name": "Crater Aging",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 41,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -50,
+      "max": 50
+    },
+    {
+      "id": "regolith",
+      "name": "Regolith Color",
+      "type": "color3",
+      "default": [
+        0.49,
+        0.47,
+        0.44
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rim_color",
+      "name": "Ejecta Color",
+      "type": "color3",
+      "default": [
+        0.86,
+        0.82,
+        0.72
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "basin_color",
+      "name": "Basin Color",
+      "type": "color3",
+      "default": [
+        0.21,
+        0.2,
+        0.19
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerLunarCrater{float distance;vec3 color;float height;float bowl;float rim;float ejecta;float crater;};\nfloat maker_lunar_hash(vec3 p,float seed){\n p=mod(p,289.0);\n float n=mod(dot(p,vec3(11,47,131))+mod(seed,289.0)*17.0,289.0);\n return fract(mod(n*(19.0*n+7.0),289.0)/289.0);\n}\nvec4 maker_lunar_layer(vec3 q,float scale,float coverage,float seed,float age){\n vec3 pos=q*scale,cell=floor(pos);\n float bowl=0.0,rim=0.0,ejecta=0.0,impact=0.0;\n for(int z=-1;z<=1;++z)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){\n  vec3 id=cell+vec3(float(x),float(y),float(z));\n  float siteActive=maker_lunar_hash(id,seed+41.0);if(siteActive>=coverage)continue;\n  vec3 offset=vec3(maker_lunar_hash(id,seed),maker_lunar_hash(id,seed+73.0),maker_lunar_hash(id,seed+157.0));\n  vec3 site=id+.12+.76*offset;vec3 delta=site-pos;\n  // All contributing sites are within one lattice-cell radius of pos.\n  if(dot(delta,delta)>1.0)continue;\n  float sl=length(site);if(sl<1e-5||abs(sl-scale)>.48)continue;\n  vec3 center=site/sl;\n  float rad=.16+.29*maker_lunar_hash(id,seed+101.0);\n  vec3 diff=q-center;float u=length(diff)*scale/rad;\n  if(u>=1.65)continue;\n  float old=clamp(age+(maker_lunar_hash(id,seed+193.0)-.5)*.35,0.0,1.0);\n  float fresh=1.0-.75*old;\n  float b=(1.0-smoothstep(.09,.97,u))*fresh;\n  float ridge=smoothstep(.58,.95,u)*(1.0-smoothstep(.99,1.30,u))*fresh;\n  vec3 tangent=normalize(cross(abs(center.y)<.95?vec3(0,1,0):vec3(1,0,0),center));\n  vec3 bitangent=cross(center,tangent);\n  float a=atan(dot(diff,bitangent),dot(diff,tangent)+1e-8);\n  float rays=.32+.68*pow(.5+.5*cos(11.0*a+6.0*offset.x+3.0*sin(5.0*a)),3.0);\n  float halo=smoothstep(.79,1.06,u)*(1.0-smoothstep(1.10,1.65,u))*fresh*rays;\n  bowl=max(bowl,b);rim=max(rim,ridge);ejecta=max(ejecta,halo);impact=max(impact,max(b,ridge));\n }\n return vec4(bowl,rim,ejecta,impact);\n}\nMakerLunarCrater maker_lunar_eval(vec3 p,vec3 center,float time,float radius,float frequency,float coverage,float depth,float rimStrength,float ejectaStrength,float age,float seed,float angle,float speed,vec3 regolith,vec3 rimColor,vec3 basinColor){\n vec3 local=p-center;float r=length(local);vec3 q=r>1e-7?local/r:vec3(0,0,-1);\n float a=radians(angle+speed*time);q.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*q.xz;\n vec4 big=maker_lunar_layer(q,max(frequency,.1),coverage,seed,age);\n vec4 small=maker_lunar_layer(q,max(frequency,.1)*2.63,coverage,seed+131.0,clamp(age+.21,0.0,1.0));\n float b=clamp(big.x+.28*small.x,0.0,1.0);\n float rim=clamp(big.y+.40*small.y,0.0,1.0);\n float ej=clamp(big.z+.35*small.z,0.0,1.0);\n float h=radius*depth*(-b+rimStrength*rim*.52);\n vec3 col=mix(regolith,basinColor,b*.76);\n col=mix(col,rimColor,clamp(rim*.55+ejectaStrength*ej*.72,0.0,1.0));\n col*=.9+.1*sin(53.0*q.x+30.0*q.y+1.9*sin(45.0*q.z));\n return MakerLunarCrater((r-radius-h)*.40,col,h,b,rim,ej,max(big.w,small.w));\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).distance",
+    "color": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).color",
+    "height": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).height",
+    "bowl": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).bowl",
+    "rim": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).rim",
+    "ejecta": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).ejecta",
+    "crater": "maker_lunar_eval({position},{moon_center},{time},{radius},{frequency},{coverage},{depth},{rim},{ejecta},{age},{seed},{rotation},{speed},{regolith},{rim_color},{basin_color}).crater"
+  }
+}

@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.volumetric_flame_temperature_field_3d",
+  "name": "Volumetric Flame and Temperature Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Creates a bounded rising three-dimensional flame with continuously advected turbulence, tapered tongues, estimated temperature and artistic emission color.",
+  "uses": "Connect Density and Flame Emission Color to Chromatic Emission–Absorption Volume Integrator 3D. Temperature can drive a thermal palette; Smoke Density provides an auxiliary plume component.",
+  "notes": "Origin is the base of the flame. Height and radius use local world units. Temperature is an artistic estimate in kelvin, not a combustion simulation. The flow is continuous; no frames or particles are reset. Use Emission Coupling one for density-weighted flame color.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "origin",
+      "name": "Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,-0.94,0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "multiplier",
+      "name": "Density Multiplier",
+      "type": "float",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "temperature",
+      "name": "Temperature (K)",
+      "type": "float"
+    },
+    {
+      "id": "normalized_temperature",
+      "name": "Normalized Temperature",
+      "type": "float"
+    },
+    {
+      "id": "emission",
+      "name": "Flame Emission Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "smoke",
+      "name": "Smoke Density",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.58,
+      "min": 0.025,
+      "max": 3
+    },
+    {
+      "id": "height",
+      "name": "Flame Height",
+      "type": "float",
+      "default": 1.95,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "taper",
+      "name": "Taper",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "frequency",
+      "name": "Detail Frequency",
+      "type": "float",
+      "default": 4.2,
+      "min": 0.3,
+      "max": 20
+    },
+    {
+      "id": "turbulence",
+      "name": "Turbulence Strength",
+      "type": "float",
+      "default": 1.25,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "rise",
+      "name": "Rise Speed",
+      "type": "float",
+      "default": 0.8,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "twist",
+      "name": "Twist Strength",
+      "type": "float",
+      "default": 2.0,
+      "min": -10,
+      "max": 10
+    },
+    {
+      "id": "lean",
+      "name": "Centerline Sway",
+      "type": "float",
+      "default": 0.33,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "gain",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 3.4,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 33,
+      "min": 0,
+      "max": 288
+    },
+    {
+      "id": "min_temperature",
+      "name": "Minimum Temperature (K)",
+      "type": "float",
+      "default": 900,
+      "min": 500,
+      "max": 2500
+    },
+    {
+      "id": "max_temperature",
+      "name": "Maximum Temperature (K)",
+      "type": "float",
+      "default": 2400,
+      "min": 1000,
+      "max": 8000
+    },
+    {
+      "id": "cool",
+      "name": "Cool Flame Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.035,
+        0.004
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "hot",
+      "name": "Hot Flame Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.83,
+        0.25
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "blue",
+      "name": "Blue Flame Color",
+      "type": "color3",
+      "default": [
+        0.2,
+        0.42,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nfloat maker_flame_hash(vec3 p,float seed){\n    // Hash lattice coordinates, not time. Periodic integer arithmetic avoids\n    // precision loss and discontinuities when smoothly advecting the domain.\n    p=mod(p,289.0);\n    float n=mod(dot(p,vec3(11.0,47.0,131.0))+mod(seed,289.0)*17.0,289.0);\n    n=mod(n*(n*19.0+7.0),289.0);\n    return fract(n/289.0);\n}\nfloat maker_flame_noise(vec3 p,float seed){\n    vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n    float a=mix(maker_flame_hash(i,seed),maker_flame_hash(i+vec3(1,0,0),seed),f.x);\n    float b=mix(maker_flame_hash(i+vec3(0,1,0),seed),maker_flame_hash(i+vec3(1,1,0),seed),f.x);\n    float c=mix(maker_flame_hash(i+vec3(0,0,1),seed),maker_flame_hash(i+vec3(1,0,1),seed),f.x);\n    float d=mix(maker_flame_hash(i+vec3(0,1,1),seed),maker_flame_hash(i+vec3(1,1,1),seed),f.x);\n    return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);\n}\nfloat maker_flame_fbm(vec3 p,float seed){\n    float a=maker_flame_noise(p,seed),b=maker_flame_noise(p*2.07+vec3(17.3,9.1,5.7),seed+31.0);\n    float c=maker_flame_noise(p*4.21+vec3(4.7,21.4,11.2),seed+59.0);\n    return (a*0.57+b*0.28+c*0.15);\n}\n\nstruct MakerFlame {float density;float temperature;float normalized_temperature;vec3 emission;float smoke;};\nMakerFlame maker_flame_eval(vec3 p,vec3 origin,float time,float multiplier,float radius,float height,\n float taper,float frequency,float turbulence,float rise,float twist,float lean,float gain,float seed,\n float minTemp,float maxTemp,vec3 cool,vec3 hot,vec3 blue){\n    vec3 q=p-origin;\n    float y=q.y/max(height,0.02);\n    if(y<=0.0||y>=1.12)return MakerFlame(0.0,0.0,0.0,vec3(0.0),0.0);\n    float t=time*rise;\n    vec2 drift=lean*radius*y*vec2(sin(4.0*y+0.7*t),cos(3.2*y+0.6*t));\n    vec2 xz=q.xz-drift;\n    float phi=twist*y+0.23*t,ca=cos(phi),sa=sin(phi);\n    xz=mat2(ca,sa,-sa,ca)*xz;\n    float w=max(radius,0.02)*pow(max(1.0-y,0.025),max(taper,0.1));\n    if(length(xz)>2.15*w+0.07*radius)return MakerFlame(0.0,0.0,0.0,vec3(0.0),0.0);\n    vec3 s=vec3(xz.x/max(radius,0.02),y*2.2,xz.y/max(radius,0.02))*frequency;\n    s.y-=t*frequency;\n    float n=maker_flame_fbm(s,seed);\n    float big=maker_flame_noise(s*.48+vec3(7.2,11.0,4.0),seed+61.0);\n    float r=length(xz)/max(w,0.001);\n    float edge=r+clamp(turbulence,0.0,2.0)*(n-0.48);\n    float radial=1.0-smoothstep(0.28,1.17,edge);\n    float base=smoothstep(0.0,0.065,y),tip=1.0-smoothstep(0.72+0.18*big,1.12,y);\n    float tongues=mix(0.36,1.0,smoothstep(0.25,0.73,n+0.13*big));\n    float flame=base*tip*radial*tongues;\n    float heat=clamp((1.0-smoothstep(0.3,1.05,r))*(1.0-0.72*y)+0.18*n,0.0,1.0);\n    float temperature=mix(minTemp,max(maxTemp,minTemp),heat);\n    // Temperature-correlated artistic color, with optional hot blue base.\n    vec3 fire=mix(cool,hot,smoothstep(0.12,0.88,heat));\n    fire=mix(fire,blue,(1.0-smoothstep(0.04,0.22,y))*smoothstep(0.5,0.85,heat));\n    float d=clamp(flame*max(multiplier,0.0)*max(gain,0.0),0.0,64.0);\n    float smoke=clamp(base*tip*smoothstep(0.28,0.8,y)*(1.0-smoothstep(0.75,1.7,r))*big*max(multiplier,0.0),0.0,64.0);\n    if(d<=1e-6)return MakerFlame(0.0,0.0,0.0,vec3(0.0),smoke);\n    return MakerFlame(d,temperature,heat,fire*(0.45+1.4*heat),smoke);\n}\n",
+  "glsl_outputs": {
+    "density": "maker_flame_eval({position},{origin},{time},{multiplier},{radius},{height},{taper},{frequency},{turbulence},{rise},{twist},{lean},{gain},{seed},{min_temperature},{max_temperature},{cool},{hot},{blue}).density",
+    "temperature": "maker_flame_eval({position},{origin},{time},{multiplier},{radius},{height},{taper},{frequency},{turbulence},{rise},{twist},{lean},{gain},{seed},{min_temperature},{max_temperature},{cool},{hot},{blue}).temperature",
+    "normalized_temperature": "maker_flame_eval({position},{origin},{time},{multiplier},{radius},{height},{taper},{frequency},{turbulence},{rise},{twist},{lean},{gain},{seed},{min_temperature},{max_temperature},{cool},{hot},{blue}).normalized_temperature",
+    "emission": "maker_flame_eval({position},{origin},{time},{multiplier},{radius},{height},{taper},{frequency},{turbulence},{rise},{twist},{lean},{gain},{seed},{min_temperature},{max_temperature},{cool},{hot},{blue}).emission",
+    "smoke": "maker_flame_eval({position},{origin},{time},{multiplier},{radius},{height},{taper},{frequency},{turbulence},{rise},{twist},{lean},{gain},{seed},{min_temperature},{max_temperature},{cool},{hot},{blue}).smoke"
+  }
+}

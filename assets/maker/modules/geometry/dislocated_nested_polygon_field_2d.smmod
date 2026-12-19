@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.dislocated_nested_polygon_field_2d",
+  "name": "Dislocated Nested Polygon Field 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Generates scaled, rotated regular polygon outlines whose centers are independently displaced relative to each preceding layer using four animated drift modes.",
+  "uses": "Connect Line Mask to Linear RGB Gradient Value, then its Color to Output Color. Set the gradient start color to black. Use Nearest Layer Progress for layer-dependent coloring, and Accumulated Response for faded overlapping outlines. Select a displacement mode and adjust horizontal and vertical offsets, rotation and scale progression.",
+  "notes": "The outer polygon stays at Center. Each following center adds a displacement step; Offset Decay scales subsequent steps, independently of polygon Scale Progression. Linear rotates a constant-direction step; Orbital advances its direction by Displacement Phase Per Layer; Sinusoidal keeps horizontal drift and varies vertical drift by sine; Alternating reverses successive step directions. Displacement Speed advances phase in degrees per second. Rotation defines the first vertex, and signed Rotation Speed rotates each outline. Sides and layers round to integers 3–32 and 1–32. Radius and offsets use position units; offsets may overlap or protrude, so full containment is not guaranteed. Radius has a minimum of 0.000001 during nesting. Contour Distance is the minimum unsigned Euclidean distance to finite polygon edges. Line Mask is maximum unweighted outline response; Accumulated Response is a weighted sum that may exceed one; Normalized Response divides by total layer weight. Layer indices start at zero, ties prefer earlier layers; progress is zero for a single layer. Interior Mask is the union of polygon interiors. Rotation Modulation adds degrees and Offset Modulation adds to the initial step, clamped per component to ±2. Invalid or out-of-range inputs return distance 1000000, index -1 and zero elsewhere. Long times lose floating-point precision.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "offset_modulation",
+      "name": "Offset Modulation",
+      "type": "vec2",
+      "semantic_role": "offset2d",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "rotation_modulation",
+      "name": "Rotation Modulation (Degrees)",
+      "type": "float",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Contour Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "normalized",
+      "name": "Normalized Response",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "layer_index",
+      "name": "Nearest Layer Index",
+      "type": "float"
+    },
+    {
+      "id": "layer_progress",
+      "name": "Nearest Layer Progress",
+      "type": "float"
+    },
+    {
+      "id": "interior",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "layer_center",
+      "name": "Nearest Layer Center",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "sides",
+      "name": "Polygon Sides",
+      "type": "float",
+      "default": 5,
+      "min": 3,
+      "max": 32
+    },
+    {
+      "id": "layers",
+      "name": "Layer Count",
+      "type": "float",
+      "default": 9,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "radius",
+      "name": "Base Circumradius",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.01,
+      "max": 4
+    },
+    {
+      "id": "scale_ratio",
+      "name": "Scale Progression",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "angle",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step",
+      "name": "Rotation Per Layer (Degrees)",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset_x",
+      "name": "Horizontal Offset Per Layer",
+      "type": "float",
+      "default": 0.024,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "offset_y",
+      "name": "Vertical Offset Per Layer",
+      "type": "float",
+      "default": -0.013,
+      "min": -0.5,
+      "max": 0.5
+    },
+    {
+      "id": "offset_decay",
+      "name": "Offset Decay",
+      "type": "float",
+      "default": 0.82,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mode",
+      "name": "Displacement Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Linear",
+        "Orbital",
+        "Sinusoidal",
+        "Alternating"
+      ]
+    },
+    {
+      "id": "phase",
+      "name": "Displacement Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "phase_step",
+      "name": "Displacement Phase Per Layer (Degrees)",
+      "type": "float",
+      "default": 48,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset_spin",
+      "name": "Displacement Speed (Degrees/s)",
+      "type": "float",
+      "default": 14,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "half_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "fade",
+      "name": "Layer Attenuation",
+      "type": "float",
+      "default": 0.92,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Regular polygons with independent progressive layer transforms.\nstruct MakerNestedResult {\n    float distance; float line_mask; float accumulated; float normalized;\n    float layer_index; float layer_progress; float interior; vec2 layer_center;\n};\nvec2 maker_nested_rotate(vec2 p,float angle){\n    float c=cos(angle),s=sin(angle);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);\n}\nvec2 maker_nested_step(vec2 step_value,float mode,float phase,float phase_step,int layer){\n    if(mode<0.5) return maker_nested_rotate(step_value,phase);\n    if(mode<1.5) return maker_nested_rotate(step_value,phase+float(layer)*phase_step);\n    if(mode<2.5) return vec2(step_value.x,step_value.y*sin(phase+float(layer)*phase_step));\n    return maker_nested_rotate(step_value,phase)*(mod(float(layer),2.0)<0.5?1.0:-1.0);\n}\nMakerNestedResult maker_nested_polygon_eval(vec2 position,vec2 center,float time,\n    vec2 offset_modulation,float rotation_modulation,float sides,float layers,\n    float radius,float scale_ratio,float angle,float angle_step,float spin,\n    float offset_x,float offset_y,float offset_decay,float mode,float phase,\n    float phase_step,float offset_spin,float half_width,float softness,float fade){\n    MakerNestedResult invalid=MakerNestedResult(1.0e6,0.0,0.0,0.0,-1.0,0.0,0.0,vec2(0.0));\n#if __VERSION__ >= 130\n    if(any(isnan(position)) || any(isnan(center)) || isnan(time) ||\n        any(isnan(offset_modulation)) || isnan(rotation_modulation) ||\n        any(isinf(position)) || any(isinf(center)) || isinf(time) ||\n        any(isinf(offset_modulation)) || isinf(rotation_modulation)) return invalid;\n#endif\n    if(!(all(lessThanEqual(abs(position),vec2(1.0e5))) &&\n         all(lessThanEqual(abs(center),vec2(1.0e5))) && abs(time)<=1.0e6 &&\n         all(lessThanEqual(abs(offset_modulation),vec2(1.0e5))) &&\n         abs(rotation_modulation)<=1.0e6)) return invalid;\n    int count=int(clamp(floor(layers+0.5),1.0,32.0));\n    float sector=6.28318530718/clamp(floor(sides+0.5),3.0,32.0);\n    float ca=cos(0.5*sector),sa=sin(0.5*sector);\n    radius=clamp(radius,0.01,4.0);\n    scale_ratio=clamp(scale_ratio,0.25,1.0);\n    offset_decay=clamp(offset_decay,0.0,1.0);\n    fade=clamp(fade,0.0,1.0);\n    half_width=clamp(half_width,0.0001,0.1);\n    softness=clamp(softness,0.0001,0.1);\n    float theta=radians(mod(angle+spin*time+rotation_modulation,360.0));\n    float theta_step=radians(angle_step);\n    float offset_phase=radians(mod(phase+offset_spin*time,360.0));\n    float offset_phase_step=radians(phase_step);\n    vec2 step_value=clamp(vec2(offset_x,offset_y)+offset_modulation,vec2(-2.0),vec2(2.0));\n    vec2 c=center,closest_center=center;\n    float r=radius,w=1.0,nearest=1e20,idx=0.0,mask=0.0,sum=0.0,weights=0.0,inside=0.0;\n    for(int i=0;i<32;i++){\n        if(i>=count) break;\n        vec2 p=position-c;\n        float rho=length(p);\n        float a=rho>1e-12?atan(p.y,p.x):0.0;\n        // Orientation denotes the first vertex. Reflect into the sector of the\n        // nearest edge; clamp against its finite segment rather than an infinite plane.\n        float local=mod(a-theta,sector)-0.5*sector;\n        float normal=rho*cos(local)-r*ca;\n        float along=max(abs(rho*sin(local))-r*sa,0.0);\n        float d=length(vec2(normal,along));\n        float response=1.0-smoothstep(half_width,half_width+softness,d);\n        mask=max(mask,response);sum+=w*response;weights+=w;\n        inside=max(inside,step(normal,0.0));\n        if(d<nearest){nearest=d;idx=float(i);closest_center=c;}\n        // Incremental center drift means every polygon has its own center.\n        c+=maker_nested_step(step_value,mode,offset_phase,offset_phase_step,i);\n        step_value*=offset_decay;\n        r=max(r*scale_ratio,1.0e-6);\n        theta+=theta_step;w*=fade;\n    }\n    return MakerNestedResult(nearest,mask,sum,sum/max(weights,1e-8),idx,\n        idx/max(float(count-1),1.0),inside,closest_center);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).distance",
+    "line_mask": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).line_mask",
+    "accumulated": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).accumulated",
+    "normalized": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).normalized",
+    "layer_index": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).layer_index",
+    "layer_progress": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).layer_progress",
+    "interior": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).interior",
+    "layer_center": "maker_nested_polygon_eval({position},{center},{time},{offset_modulation},{rotation_modulation},{sides},{layers},{radius},{scale_ratio},{angle},{angle_step},{spin},{offset_x},{offset_y},{offset_decay},{mode},{phase},{phase_step},{offset_spin},{half_width},{softness},{fade}).layer_center"
+  }
+}

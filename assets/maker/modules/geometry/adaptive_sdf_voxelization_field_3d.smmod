@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.adaptive_sdf_voxelization_field_3d",
+  "name": "Adaptive SDF Voxelization Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Voxelizes a connected 3D signed distance field with finer octree cells near its surface and coarser interior cells.",
+  "uses": "Connect a shape Distance output to Source Distance, then Color to Output Color; Distance is available for spatial composition.",
+  "notes": "Maximum depth 4. Size refers to the full root cube; gap and rounding are fractions of each leaf. Color uses bounded orthographic DDA; Distance searches the occupied leaf union. Subdivision animation deliberately changes active depth in steps; zero fixes the hierarchy. Signed XYZ angles and speeds use degrees and degrees per second. For reliable pruning, connect a true signed distance field. Solid mode samples leaf centers; Surface Shell keeps cells near the isosurface. Geometry is clipped to the root bounds. The source is sampled in unrotated local space.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Distance",
+      "type": "float",
+      "default": "",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Occupancy Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "size",
+      "name": "Voxel Size",
+      "type": "float"
+    },
+    {
+      "id": "level",
+      "name": "Subdivision Level",
+      "type": "float"
+    },
+    {
+      "id": "center",
+      "name": "Cell Center",
+      "type": "vec3"
+    },
+    {
+      "id": "random",
+      "name": "Cell Random Value",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "size",
+      "name": "Root Size",
+      "type": "float",
+      "default": 2.6,
+      "min": 0.1,
+      "max": 12
+    },
+    {
+      "id": "min_depth",
+      "name": "Minimum Depth",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "max_depth",
+      "name": "Maximum Depth",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "gap",
+      "name": "Voxel Gap",
+      "type": "float",
+      "default": 0.09,
+      "min": 0.0,
+      "max": 0.65
+    },
+    {
+      "id": "rounding",
+      "name": "Corner Rounding",
+      "type": "float",
+      "default": 0.08,
+      "min": 0,
+      "max": 0.6
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 7,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "mode",
+      "name": "Occupancy Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Solid",
+        "Surface Shell"
+      ]
+    },
+    {
+      "id": "offset",
+      "name": "Surface Offset",
+      "type": "float",
+      "default": 0,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "band",
+      "name": "Surface Refinement Band",
+      "type": "float",
+      "default": 1,
+      "min": 1,
+      "max": 2
+    },
+    {
+      "id": "rate",
+      "name": "Subdivision Animation Rate",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "rot_x",
+      "name": "Rotation X",
+      "type": "float",
+      "default": 25,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_y",
+      "name": "Rotation Y",
+      "type": "float",
+      "default": 30,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_z",
+      "name": "Rotation Z",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "Rotation Speed X",
+      "type": "float",
+      "default": 8,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "speed_y",
+      "name": "Rotation Speed Y",
+      "type": "float",
+      "default": -12,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "speed_z",
+      "name": "Rotation Speed Z",
+      "type": "float",
+      "default": 4,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "base",
+      "name": "Base Color",
+      "type": "color3",
+      "default": [
+        0.18,
+        0.43,
+        0.78
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "accent",
+      "name": "Accent Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.76,
+        0.3
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Finite, deterministic octree; no expanded voxel array or unbounded recursion.\nstruct maker_avox_Config {\n    float halfSize;\n    int minDepth;\n    int maxDepth;\n    float gap;\n    float rounding;\n    float seed;\n    float probability;\n    float multiplier;\n    float occupancy;\n    float offset;\n    float band;\n    int shell;\n};\nstruct maker_avox_Leaf {\n    vec3 center;\n    float halfSize;\n    int level;\n    bool filled;\n    float randomValue;\n};\n\nmaker_avox_Config maker_avox_config(float size,float minDepth,float maxDepth,float gap,float rounding,\n                    float seed,float probability,float multiplier,float occupancy,\n                    float offset,float band,float shell,float rate,float time) {\n    int mx=int(clamp(floor(maxDepth+0.5),0.0,4.0));\n    int mn=int(clamp(floor(minDepth+0.5),0.0,float(mx)));\n    // Optional, deliberately stepped level-of-detail animation. Spatial hash\n    // values never change with time, so stationary leaves do not randomly flash.\n    if (abs(rate)>1e-6) {\n        float phase=fract(time*rate);\n        float cycle=0.5-0.5*cos(6.28318530718*phase);\n        mx=mn+int(floor(cycle*(float(mx-mn)+0.99999)));\n    }\n    return maker_avox_Config(0.5*max(size,0.05),mn,mx,clamp(gap,0.0,0.65),\n          clamp(rounding,0.0,0.6),clamp(floor(seed+0.5),0.0,65535.0),\n          clamp(probability,0.0,1.0),clamp(multiplier,0.0,2.0),\n          clamp(occupancy,0.0,1.0),offset,max(band,1.0),int(shell>=0.5));\n}\n\n// Hash integer cell coordinates using exact-range float modular arithmetic:\n// operands remain below 2^24 and do not use time or trigonometric hashing.\nfloat maker_avox_hash(vec3 c,float h,int level,maker_avox_Config cfg,float salt) {\n    vec3 index=floor((c+cfg.halfSize)/(2.0*h));\n    float x=mod(dot(index,vec3(37.0,211.0,1237.0))+cfg.seed*67.0+float(level)*4913.0+salt,65521.0);\n    x=mod(x*251.0+13.0,65521.0);\n    float y=mod(x,251.0);\n    x=mod(x*173.0+y*y*11.0+97.0,65521.0);\n    x=mod(x*241.0+73.0,65521.0);\n    return x/65521.0;\n}\n\nvec3 maker_avox_inverse(vec3 p,vec3 angle) {\n    vec3 a=radians(angle),c=cos(a),s=sin(a);\n    p.xy=vec2(c.z*p.x+s.z*p.y,-s.z*p.x+c.z*p.y);\n    p.xz=vec2(c.y*p.x-s.y*p.z,s.y*p.x+c.y*p.z);\n    p.yz=vec2(c.x*p.y+s.x*p.z,-s.x*p.y+c.x*p.z);\n    return p;\n}\nvec3 maker_avox_forward(vec3 p,vec3 angle) {\n    vec3 a=radians(angle),c=cos(a),s=sin(a);\n    p.yz=vec2(c.x*p.y-s.x*p.z,s.x*p.y+c.x*p.z);\n    p.xz=vec2(c.y*p.x+s.y*p.z,-s.y*p.x+c.y*p.z);\n    p.xy=vec2(c.z*p.x-s.z*p.y,s.z*p.x+c.z*p.y);\n    return p;\n}\nfloat maker_avox_box(vec3 local,float halfSize) {\n    vec3 q=abs(local)-halfSize;\n    return length(max(q,0.0))+min(max(q.x,max(q.y,q.z)),0.0);\n}\nfloat maker_avox_roundBox(vec3 local,float h,maker_avox_Config cfg) {\n    float outer=h*(1.0-cfg.gap);\n    float r=outer*cfg.rounding;\n    return maker_avox_box(local,outer-r)-r;\n}\nvec3 maker_avox_normal(vec3 p,float h,maker_avox_Config cfg) {\n    float core=h*(1.0-cfg.gap)*(1.0-cfg.rounding);\n    vec3 q=abs(p)-core;\n    vec3 n=max(q,0.0)*sign(p);\n    if (dot(n,n)>1e-18) return normalize(n);\n    if (q.x>=q.y && q.x>=q.z) return vec3(p.x<0.0?-1.0:1.0,0,0);\n    if (q.y>=q.z) return vec3(0,p.y<0.0?-1.0:1.0,0);\n    return vec3(0,0,p.z<0.0?-1.0:1.0);\n}\n\n// -1 = empty, 0 = occupied leaf, 1 = split into eight equal children.\nint maker_avox_classify(vec3 c,float h,int level,maker_avox_Config cfg) {\n\n    // Conservative cell classification for a true signed-distance source\n    // using the enclosing sphere radius (Lipschitz bound).\n    float d=MAKER_VOXEL_SOURCE(c)-cfg.offset;\n    if (!(abs(d)<1e20)) return -1;\n    float reach=1.73205080757*h*cfg.band;\n    if (d>reach) return -1;\n    if (cfg.shell==1 && d < -reach) return -1;\n    if (level<cfg.maxDepth &&\n        (level<cfg.minDepth || abs(d)<=reach)) return 1;\n    if (cfg.shell==1) return abs(d)<=reach?0:-1;\n    return d<=0.0?0:-1;\n\n}\nvec3 maker_avox_sign3(vec3 p) {\n    return vec3(p.x>=0.0?1.0:-1.0,p.y>=0.0?1.0:-1.0,p.z>=0.0?1.0:-1.0);\n}\nvec3 maker_avox_octant(int i) {\n    float j=float(i);\n    return vec3(mod(j,2.0),mod(floor(j/2.0),2.0),floor(j/4.0))*2.0-1.0;\n}\nmaker_avox_Leaf maker_avox_locate(vec3 p,maker_avox_Config cfg) {\n    vec3 c=vec3(0);float h=cfg.halfSize;\n    if (any(greaterThan(abs(p),vec3(h)))) return maker_avox_Leaf(c,0.0,-1,false,0.0);\n    for (int level=0;level<=4;++level) {\n        int state=maker_avox_classify(c,h,level,cfg);\n        if (state!=1 || level>=cfg.maxDepth)\n            return maker_avox_Leaf(c,h,level,state==0,maker_avox_hash(c,h,level,cfg,3001.0));\n        h*=0.5;\n        c+=h*maker_avox_sign3(p-c);\n    }\n    return maker_avox_Leaf(c,h,4,false,0.0);\n}\nmaker_avox_Leaf maker_avox_query(vec3 p,maker_avox_Config cfg,vec3 angle) {\n    maker_avox_Leaf l=maker_avox_locate(maker_avox_inverse(p,angle),cfg);\n    l.center=maker_avox_forward(l.center,angle);\n    return l;\n}\nfloat maker_avox_mask(vec3 p,maker_avox_Config cfg,vec3 angle) {\n    vec3 local=maker_avox_inverse(p,angle);\n    maker_avox_Leaf l=maker_avox_locate(local,cfg);\n    return l.filled && maker_avox_roundBox(local-l.center,l.halfSize,cfg)<=0.0?1.0:0.0;\n}\n\n// Exact outside-distance to the finite union of rounded occupied leaves.\n// Iterative depth-first branch and bound: depth 4 needs at most 29 stack\n// entries and at most 1+8+64+512+4096 = 4681 visits, including empty nodes.\nfloat maker_avox_distance(vec3 p,maker_avox_Config cfg,vec3 angle) {\n    vec3 q=maker_avox_inverse(p,angle);\n    vec4 stack[29];\n    int levels[29];\n    stack[0]=vec4(0.0,0.0,0.0,cfg.halfSize);levels[0]=0;\n    int top=1;\n    float best=1e6;\n    for (int visit=0;visit<4681;++visit) {\n        if (top<=0) break;\n        --top;\n        vec4 cell=stack[top];int level=levels[top];\n        // Signed distance to an enclosing cube is a lower bound on\n        // the distance to any descendant union inside that cube.\n        if (maker_avox_box(q-cell.xyz,cell.w)>best) continue;\n        int state=maker_avox_classify(cell.xyz,cell.w,level,cfg);\n        if (state<0) continue;\n        if (state==0) {\n            best=min(best,maker_avox_roundBox(q-cell.xyz,cell.w,cfg));\n        } else if (level<cfg.maxDepth && top<=21) {\n            float h=cell.w*0.5;\n            vec3 nearest=maker_avox_sign3(q-cell.xyz);\n            // Push nearest octant last, to visit it first.\n            for (int j=7;j>=0;--j) {\n                stack[top]=vec4(cell.xyz-h*nearest*maker_avox_octant(j),h);\n                levels[top]=level+1;++top;\n            }\n        }\n    }\n    return best;\n}\n\n// Parallel-safe slab intersection. Rays on a slab face are included.\nbool maker_avox_intersect(vec3 ro,vec3 rd,vec3 c,float h,out float enter,out float leave) {\n    vec3 q=ro-c;enter=-1e6;leave=1e6;\n    for (int axis=0;axis<3;++axis) {\n        if (abs(rd[axis])<1e-10) {\n            if (abs(q[axis])>h) return false;\n        } else {\n            float a=(-h-q[axis])/rd[axis],b=(h-q[axis])/rd[axis];\n            enter=max(enter,min(a,b));leave=min(leave,max(a,b));\n        }\n    }\n    return leave>=max(enter,0.0);\n}\n\n// A rounded box is intersected inside its enclosing AABB using the exact\n// rounded-box distance. Bounded 24 refinement steps; ordinary boxes\n// use the exact slab entry. Tangential rounding is an approximation.\nfloat maker_avox_hit(vec3 ro,vec3 rd,maker_avox_Leaf l,maker_avox_Config cfg,float start) {\n    float a,b;\n    if (!maker_avox_intersect(ro,rd,l.center,l.halfSize*(1.0-cfg.gap),a,b)) return 1e6;\n    float t=max(a,start);\n    if (t>b) return 1e6;\n    if (cfg.rounding<=1e-6) return t;\n    float eps=max(l.halfSize*0.00015,1e-6);\n    for (int i=0;i<24;++i) {\n        if (t>b) break;\n        float d=maker_avox_roundBox(ro+rd*t-l.center,l.halfSize,cfg);\n        if (d<=eps) return t;\n        t+=max(d,eps);\n    }\n    return 1e6;\n}\n\nvec3 maker_avox_render(vec2 uv,maker_avox_Config cfg,vec3 angle,vec3 base,vec3 accent) {\n    // Orthographic camera scaled to the whole bounded root.\n    vec3 ro=maker_avox_inverse(vec3(uv*cfg.halfSize*4.0,cfg.halfSize*3.0),angle);\n    vec3 rd=normalize(maker_avox_inverse(vec3(0,0,-1),angle));\n    float entry,exitT;\n    if (!maker_avox_intersect(ro,rd,vec3(0),cfg.halfSize,entry,exitT)) return vec3(0);\n    float t=max(entry,0.0),count=exp2(float(cfg.maxDepth));\n    float width=2.0*cfg.halfSize/count;\n    vec3 p=ro+rd*t;\n    vec3 s=sign(rd);\n    vec3 index=clamp(floor((p+cfg.halfSize)/width+s*1e-5),0.0,count-1.0);\n    vec3 nextT=vec3(1e6),delta=vec3(1e6);\n    for (int axis=0;axis<3;++axis) {\n        if (abs(rd[axis])>=1e-10) {\n            float boundary=-cfg.halfSize+(index[axis]+(rd[axis]>0.0?1.0:0.0))*width;\n            nextT[axis]=(boundary-ro[axis])/rd[axis];\n            delta[axis]=width/abs(rd[axis]);\n        }\n    }\n    // DDA through the finest possible lattice: <= 46 cell visits at depth 4.\n    // Each fine cell locates its true, potentially much larger adaptive leaf.\n    // A straight ray stays in a leaf over one contiguous interval.\n    for (int step=0;step<49;++step) {\n        if (t>exitT || any(lessThan(index,vec3(0))) || any(greaterThanEqual(index,vec3(count)))) break;\n        vec3 samplePosition=-cfg.halfSize+(index+0.5)*width;\n        maker_avox_Leaf l=maker_avox_locate(samplePosition,cfg);\n        if (l.filled) {\n            float hit=maker_avox_hit(ro,rd,l,cfg,t);\n            if (hit<1e6 && hit<=exitT+1e-5*cfg.halfSize) {\n                vec3 normal=maker_avox_forward(maker_avox_normal(ro+rd*hit-l.center,l.halfSize,cfg),angle);\n                float diffuse=max(dot(normal,normalize(vec3(-0.45,0.7,0.65))),0.0);\n                float detail=0.65*float(l.level)/max(float(cfg.maxDepth),1.0)+0.35*l.randomValue;\n                vec3 c=mix(base,accent,detail);\n                float spec=pow(max(dot(normal,normalize(vec3(-0.45,0.7,1.65))),0.0),24.0);\n                return clamp(c*(0.24+0.76*diffuse)+0.18*spec,0.0,1.0);\n            }\n        }\n        float crossing=min(nextT.x,min(nextT.y,nextT.z));\n        if (crossing>=exitT) break;\n        for (int axis=0;axis<3;++axis) {\n            // Exact simultaneous ties advance all relevant axes. Avoid a\n            // wide tie tolerance that could skip a narrow occupied voxel.\n            if (nextT[axis]<=crossing) {index[axis]+=s[axis];nextT[axis]+=delta[axis];}\n        }\n        t=max(t,crossing);\n    }\n    return vec3(0);\n}\n",
+  "glsl_outputs": {
+    "distance": "{voxel_prefix}distance({position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time}))",
+    "color": "{voxel_prefix}render({view_position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time}),{base},{accent})",
+    "mask": "{voxel_prefix}mask({position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time}))",
+    "size": "2.0*{voxel_prefix}query({position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).halfSize",
+    "level": "float({voxel_prefix}query({position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).level)",
+    "center": "{voxel_prefix}query({position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).center",
+    "random": "{voxel_prefix}query({position},{voxel_prefix}config({size},{min_depth},{max_depth},{gap},{rounding},{seed},0.0,1.0,1.0,{offset},{band},{mode}, {rate},{time}),vec3({rot_x}+{speed_x}*{time},{rot_y}+{speed_y}*{time},{rot_z}+{speed_z}*{time})).randomValue"
+  }
+}

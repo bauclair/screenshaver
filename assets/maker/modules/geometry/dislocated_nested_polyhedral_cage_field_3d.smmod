@@ -1,0 +1,319 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d",
+  "name": "Dislocated Nested Polyhedral Cage Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Generates nested Platonic-solid cages in true 3D with independent centers, scales and Euler rotations, vertex spheres and optional inter-layer struts.",
+  "uses": "Connect Distance (float) to SDF Ray March Distance, then Color to Output Color. Connect Orthographic Camera Ray Generator Ray Origin and Ray Direction to the matching raymarch inputs, and set Camera Source to External Camera. Field 3D is available for consumers requiring a callable field.",
+  "notes": "Choose tetrahedron, cube, octahedron, dodecahedron or icosahedron. Each polyhedron uses normalized circumradius and mathematically derived nearest-neighbor edges. The minimum capsule and sphere residual is conservative outside the union, not exact inside overlaps. Vertex Radius is at least Tube Radius. Optional struts join corresponding vertices. Up to eight cages. Fullerene topology remains available in the separate Fullerene Cage Field 3D module.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "offset_modulation",
+      "name": "Offset Modulation",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "layer_index",
+      "name": "Nearest Layer Index",
+      "type": "float"
+    },
+    {
+      "id": "layer_progress",
+      "name": "Nearest Layer Progress",
+      "type": "float"
+    },
+    {
+      "id": "mask",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "proximity",
+      "name": "Proximity Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "layer_center",
+      "name": "Nearest Layer Center",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "feature",
+      "name": "Nearest Connector Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "solid",
+      "name": "Polyhedron",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Tetrahedron",
+        "Cube",
+        "Octahedron",
+        "Dodecahedron",
+        "Icosahedron"
+      ]
+    },
+    {
+      "id": "layers",
+      "name": "Layer Count",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.84,
+      "min": 0.02,
+      "max": 4
+    },
+    {
+      "id": "scale_ratio",
+      "name": "Scale Progression",
+      "type": "float",
+      "default": 0.77,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "offset_x",
+      "name": "Offset X Per Layer",
+      "type": "float",
+      "default": 0.135,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "offset_y",
+      "name": "Offset Y Per Layer",
+      "type": "float",
+      "default": 0.035,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "offset_z",
+      "name": "Offset Z Per Layer",
+      "type": "float",
+      "default": 0.11,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "offset_decay",
+      "name": "Offset Decay",
+      "type": "float",
+      "default": 0.88,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mode",
+      "name": "Displacement Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Linear",
+        "Orbital",
+        "Sinusoidal",
+        "Alternating"
+      ]
+    },
+    {
+      "id": "phase_step",
+      "name": "Displacement Phase Per Layer (Degrees)",
+      "type": "float",
+      "default": 45,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "offset_spin",
+      "name": "Displacement Speed (Degrees/s)",
+      "type": "float",
+      "default": 5,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step_x",
+      "name": "Rotation Per Layer X (Degrees)",
+      "type": "float",
+      "default": 14,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step_y",
+      "name": "Rotation Per Layer Y (Degrees)",
+      "type": "float",
+      "default": 21,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_step_z",
+      "name": "Rotation Per Layer Z (Degrees)",
+      "type": "float",
+      "default": 13,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_x",
+      "name": "Rotation Speed X (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_y",
+      "name": "Rotation Speed Y (Degrees/s)",
+      "type": "float",
+      "default": -10,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_z",
+      "name": "Rotation Speed Z (Degrees/s)",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "connect",
+      "name": "Connect Layers",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Off",
+        "On"
+      ]
+    },
+    {
+      "id": "tube_radius",
+      "name": "Tube Radius",
+      "type": "float",
+      "default": 0.018,
+      "min": 0.001,
+      "max": 0.15
+    },
+    {
+      "id": "vertex_radius",
+      "name": "Vertex Radius",
+      "type": "float",
+      "default": 0.026,
+      "min": 0.001,
+      "max": 0.2
+    },
+    {
+      "id": "proximity_width",
+      "name": "Proximity Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.5
+    },
+    {
+      "id": "fade",
+      "name": "Layer Attenuation",
+      "type": "float",
+      "default": 0.93,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct maker_suite_dislocated_nested_polyhedral_cage_field_3d_Result {float distance;float layer_index;float layer_progress;float mask;float proximity;vec3 layer_center;float feature;float accumulated;};\nvec2 maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(vec2 q,float a){float c=cos(a),s=sin(a);return vec2(c*q.x-s*q.y,s*q.x+c*q.y);}\nvec3 maker_suite_dislocated_nested_polyhedral_cage_field_3d_rotate(vec3 q,vec3 a){\n q.yz=maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(q.yz,a.x);q.xz=maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(q.xz,-a.y);q.xy=maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(q.xy,a.z);return q;\n}\nvec3 maker_suite_dislocated_nested_polyhedral_cage_field_3d_inverse(vec3 q,vec3 a){\n q.xy=maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(q.xy,-a.z);q.xz=maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(q.xz,a.y);q.yz=maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(q.yz,-a.x);return q;\n}\nvec3 maker_suite_dislocated_nested_polyhedral_cage_field_3d_drift(vec3 v,float mode,float phase,float phase_step,int k){\n float a=phase+float(k)*phase_step;\n if(mode<.5)return vec3(maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(v.xy,phase),v.z);\n if(mode<1.5)return vec3(maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(v.xy,a),v.z);\n if(mode<2.5)return vec3(v.x,v.y*sin(a),v.z*cos(a));\n return vec3(maker_suite_dislocated_nested_polyhedral_cage_field_3d_rot2(v.xy,phase),v.z)*(mod(float(k),2.0)<.5?1.:-1.);\n}\nfloat maker_suite_dislocated_nested_polyhedral_cage_field_3d_seg(vec3 p,vec3 a,vec3 b){vec3 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),1e-14),0.,1.));}\nbool maker_suite_dislocated_nested_polyhedral_cage_field_3d_valid(vec3 p,vec3 anchor,float t,vec3 modulation){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isnan(anchor))||isnan(t)||any(isnan(modulation))||any(isinf(p))||any(isinf(anchor))||isinf(t)||any(isinf(modulation)))return false;\n#endif\n return all(lessThanEqual(abs(p),vec3(1e4)))&&all(lessThanEqual(abs(anchor),vec3(1e4)))&&abs(t)<=1e6&&all(lessThanEqual(abs(modulation),vec3(1e4)));\n}\nmaker_suite_dislocated_nested_polyhedral_cage_field_3d_Result maker_suite_dislocated_nested_polyhedral_cage_field_3d_invalid(){return maker_suite_dislocated_nested_polyhedral_cage_field_3d_Result(1e6,-1.,0.,0.,0.,vec3(0.),0.,0.);}\nvoid maker_suite_dislocated_nested_polyhedral_cage_field_3d_topology(float solid,out vec3 v[20],out ivec2 e[30],out int nv,out int ne){\nfor(int j=0;j<20;j++)v[j]=vec3(0.);for(int j=0;j<30;j++)e[j]=ivec2(0);\nif(solid<0.5){\nnv=4;ne=6;\nv[0]=vec3(-0.5773502692,-0.5773502692,0.5773502692);\nv[1]=vec3(-0.5773502692,0.5773502692,-0.5773502692);\nv[2]=vec3(0.5773502692,-0.5773502692,-0.5773502692);\nv[3]=vec3(0.5773502692,0.5773502692,0.5773502692);\ne[0]=ivec2(0,1);\ne[1]=ivec2(0,2);\ne[2]=ivec2(0,3);\ne[3]=ivec2(1,2);\ne[4]=ivec2(1,3);\ne[5]=ivec2(2,3);\n}\nelse if(solid<1.5){\nnv=8;ne=12;\nv[0]=vec3(-0.5773502692,-0.5773502692,-0.5773502692);\nv[1]=vec3(-0.5773502692,-0.5773502692,0.5773502692);\nv[2]=vec3(-0.5773502692,0.5773502692,-0.5773502692);\nv[3]=vec3(-0.5773502692,0.5773502692,0.5773502692);\nv[4]=vec3(0.5773502692,-0.5773502692,-0.5773502692);\nv[5]=vec3(0.5773502692,-0.5773502692,0.5773502692);\nv[6]=vec3(0.5773502692,0.5773502692,-0.5773502692);\nv[7]=vec3(0.5773502692,0.5773502692,0.5773502692);\ne[0]=ivec2(0,1);\ne[1]=ivec2(0,2);\ne[2]=ivec2(0,4);\ne[3]=ivec2(1,3);\ne[4]=ivec2(1,5);\ne[5]=ivec2(2,3);\ne[6]=ivec2(2,6);\ne[7]=ivec2(3,7);\ne[8]=ivec2(4,5);\ne[9]=ivec2(4,6);\ne[10]=ivec2(5,7);\ne[11]=ivec2(6,7);\n}\nelse if(solid<2.5){\nnv=6;ne=12;\nv[0]=vec3(-1.0000000000,0.0000000000,0.0000000000);\nv[1]=vec3(1.0000000000,0.0000000000,0.0000000000);\nv[2]=vec3(0.0000000000,-1.0000000000,0.0000000000);\nv[3]=vec3(0.0000000000,1.0000000000,0.0000000000);\nv[4]=vec3(0.0000000000,0.0000000000,-1.0000000000);\nv[5]=vec3(0.0000000000,0.0000000000,1.0000000000);\ne[0]=ivec2(0,2);\ne[1]=ivec2(0,3);\ne[2]=ivec2(0,4);\ne[3]=ivec2(0,5);\ne[4]=ivec2(1,2);\ne[5]=ivec2(1,3);\ne[6]=ivec2(1,4);\ne[7]=ivec2(1,5);\ne[8]=ivec2(2,4);\ne[9]=ivec2(2,5);\ne[10]=ivec2(3,4);\ne[11]=ivec2(3,5);\n}\nelse if(solid<3.5){\nnv=20;ne=30;\nv[0]=vec3(-0.5773502692,-0.5773502692,-0.5773502692);\nv[1]=vec3(-0.5773502692,-0.5773502692,0.5773502692);\nv[2]=vec3(-0.5773502692,0.5773502692,-0.5773502692);\nv[3]=vec3(-0.5773502692,0.5773502692,0.5773502692);\nv[4]=vec3(0.5773502692,-0.5773502692,-0.5773502692);\nv[5]=vec3(0.5773502692,-0.5773502692,0.5773502692);\nv[6]=vec3(0.5773502692,0.5773502692,-0.5773502692);\nv[7]=vec3(0.5773502692,0.5773502692,0.5773502692);\nv[8]=vec3(0.0000000000,-0.3568220898,-0.9341723590);\nv[9]=vec3(0.0000000000,-0.3568220898,0.9341723590);\nv[10]=vec3(0.0000000000,0.3568220898,-0.9341723590);\nv[11]=vec3(0.0000000000,0.3568220898,0.9341723590);\nv[12]=vec3(-0.3568220898,-0.9341723590,0.0000000000);\nv[13]=vec3(-0.3568220898,0.9341723590,0.0000000000);\nv[14]=vec3(0.3568220898,-0.9341723590,0.0000000000);\nv[15]=vec3(0.3568220898,0.9341723590,0.0000000000);\nv[16]=vec3(-0.9341723590,0.0000000000,-0.3568220898);\nv[17]=vec3(0.9341723590,0.0000000000,-0.3568220898);\nv[18]=vec3(-0.9341723590,0.0000000000,0.3568220898);\nv[19]=vec3(0.9341723590,0.0000000000,0.3568220898);\ne[0]=ivec2(0,8);\ne[1]=ivec2(0,12);\ne[2]=ivec2(0,16);\ne[3]=ivec2(1,9);\ne[4]=ivec2(1,12);\ne[5]=ivec2(1,18);\ne[6]=ivec2(2,10);\ne[7]=ivec2(2,13);\ne[8]=ivec2(2,16);\ne[9]=ivec2(3,11);\ne[10]=ivec2(3,13);\ne[11]=ivec2(3,18);\ne[12]=ivec2(4,8);\ne[13]=ivec2(4,14);\ne[14]=ivec2(4,17);\ne[15]=ivec2(5,9);\ne[16]=ivec2(5,14);\ne[17]=ivec2(5,19);\ne[18]=ivec2(6,10);\ne[19]=ivec2(6,15);\ne[20]=ivec2(6,17);\ne[21]=ivec2(7,11);\ne[22]=ivec2(7,15);\ne[23]=ivec2(7,19);\ne[24]=ivec2(8,10);\ne[25]=ivec2(9,11);\ne[26]=ivec2(12,14);\ne[27]=ivec2(13,15);\ne[28]=ivec2(16,18);\ne[29]=ivec2(17,19);\n}\nelse{\nnv=12;ne=30;\nv[0]=vec3(0.0000000000,-0.5257311121,-0.8506508084);\nv[1]=vec3(0.0000000000,-0.5257311121,0.8506508084);\nv[2]=vec3(0.0000000000,0.5257311121,-0.8506508084);\nv[3]=vec3(0.0000000000,0.5257311121,0.8506508084);\nv[4]=vec3(-0.5257311121,-0.8506508084,0.0000000000);\nv[5]=vec3(-0.5257311121,0.8506508084,0.0000000000);\nv[6]=vec3(0.5257311121,-0.8506508084,0.0000000000);\nv[7]=vec3(0.5257311121,0.8506508084,0.0000000000);\nv[8]=vec3(-0.8506508084,0.0000000000,-0.5257311121);\nv[9]=vec3(0.8506508084,0.0000000000,-0.5257311121);\nv[10]=vec3(-0.8506508084,0.0000000000,0.5257311121);\nv[11]=vec3(0.8506508084,0.0000000000,0.5257311121);\ne[0]=ivec2(0,2);\ne[1]=ivec2(0,4);\ne[2]=ivec2(0,6);\ne[3]=ivec2(0,8);\ne[4]=ivec2(0,9);\ne[5]=ivec2(1,3);\ne[6]=ivec2(1,4);\ne[7]=ivec2(1,6);\ne[8]=ivec2(1,10);\ne[9]=ivec2(1,11);\ne[10]=ivec2(2,5);\ne[11]=ivec2(2,7);\ne[12]=ivec2(2,8);\ne[13]=ivec2(2,9);\ne[14]=ivec2(3,5);\ne[15]=ivec2(3,7);\ne[16]=ivec2(3,10);\ne[17]=ivec2(3,11);\ne[18]=ivec2(4,6);\ne[19]=ivec2(4,8);\ne[20]=ivec2(4,10);\ne[21]=ivec2(5,7);\ne[22]=ivec2(5,8);\ne[23]=ivec2(5,10);\ne[24]=ivec2(6,9);\ne[25]=ivec2(6,11);\ne[26]=ivec2(7,9);\ne[27]=ivec2(7,11);\ne[28]=ivec2(8,10);\ne[29]=ivec2(9,11);\n}\n}\nmaker_suite_dislocated_nested_polyhedral_cage_field_3d_Result maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval(vec3 position, vec3 anchor, float time, vec3 offset_modulation, float solid, float layers, float radius, float scale_ratio, float offset_x, float offset_y, float offset_z, float offset_decay, float mode, float phase_step, float offset_spin, float angle_x, float angle_y, float angle_z, float angle_step_x, float angle_step_y, float angle_step_z, float spin_x, float spin_y, float spin_z, float connect, float tube_radius, float vertex_radius, float proximity_width, float fade){\n\n if(!maker_suite_dislocated_nested_polyhedral_cage_field_3d_valid(position,anchor,time,offset_modulation)) return maker_suite_dislocated_nested_polyhedral_cage_field_3d_invalid();\n int n=int(clamp(floor(layers+.5),1.,8.));\n vec3 c=anchor,step_value=clamp(vec3(offset_x,offset_y,offset_z)+offset_modulation,vec3(-2.),vec3(2.));\n float r=max(radius,.02),sc=clamp(scale_ratio,.25,1.),dec=clamp(offset_decay,0.,1.),w=1.;\n vec3 a=radians(mod(vec3(angle_x,angle_y,angle_z)+time*vec3(spin_x,spin_y,spin_z),360.));\n vec3 astep=radians(vec3(angle_step_x,angle_step_y,angle_step_z));\n float ph=radians(mod(time*offset_spin,360.)),ps=radians(phase_step);\n float best=1e20,idx=0.,feature=0.,sum=0.;vec3 bc=c;\n\n vec3 vertices[20];ivec2 edges[30];int nv,ne;\n maker_suite_dislocated_nested_polyhedral_cage_field_3d_topology(solid,vertices,edges,nv,ne);\n for(int k=0;k<8;k++){\n  if(k>=n)break;\n\n vec3 nc=c+maker_suite_dislocated_nested_polyhedral_cage_field_3d_drift(step_value,mode,ph,ps,k),na=a+astep;\n float nr=max(r*sc,1e-5);\n\n  vec3 q=maker_suite_dislocated_nested_polyhedral_cage_field_3d_inverse(position-c,a);\n  float d=1e20,conn=0.;\n  for(int j=0;j<30;j++){\n   if(j>=ne)break;\n   ivec2 edge=edges[j];\n   d=min(d,maker_suite_dislocated_nested_polyhedral_cage_field_3d_seg(q,r*vertices[edge.x],r*vertices[edge.y])-tube_radius);\n  }\n  for(int j=0;j<20;j++){\n   if(j>=nv)break;\n   vec3 v=vertices[j];\n   d=min(d,length(q-r*v)-max(vertex_radius,tube_radius));\n  }\n  if(connect>.5&&k+1<n){\n   for(int j=0;j<20;j++){\n    if(j>=nv)break;\n    vec3 v=vertices[j];\n    float sd=maker_suite_dislocated_nested_polyhedral_cage_field_3d_seg(position,c+maker_suite_dislocated_nested_polyhedral_cage_field_3d_rotate(r*v,a),nc+maker_suite_dislocated_nested_polyhedral_cage_field_3d_rotate(nr*v,na))-tube_radius;\n    if(sd<d){d=sd;conn=1.;}\n   }\n  }\n  if(d<best){best=d;idx=float(k);bc=c;feature=conn;}\n  sum+=w*exp(-max(d,0.)/max(proximity_width,.001));\n\n c=nc;r=nr;a=na;step_value*=dec;w*=clamp(fade,0.,1.);\n\n }\n return maker_suite_dislocated_nested_polyhedral_cage_field_3d_Result(best,idx,idx/max(float(n-1),1.),step(best,0.),exp(-max(best,0.)/max(proximity_width,.001)),bc,feature,sum);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).distance",
+    "layer_index": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).layer_index",
+    "layer_progress": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).layer_progress",
+    "mask": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).mask",
+    "proximity": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).proximity",
+    "layer_center": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).layer_center",
+    "feature": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).feature",
+    "accumulated": "maker_suite_dislocated_nested_polyhedral_cage_field_3d_eval({position},{anchor},{time},{offset_modulation},{solid},{layers},{radius},{scale_ratio},{offset_x},{offset_y},{offset_z},{offset_decay},{mode},{phase_step},{offset_spin},{angle_x},{angle_y},{angle_z},{angle_step_x},{angle_step_y},{angle_step_z},{spin_x},{spin_y},{spin_z},{connect},{tube_radius},{vertex_radius},{proximity_width},{fade}).accumulated"
+  }
+}

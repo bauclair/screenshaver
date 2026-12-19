@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.faceted_crystal_cluster_field_3d",
+  "name": "Faceted Crystal Cluster Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#728BB7",
+  "terminal": false,
+  "description": "Creates a bounded assembly of independently tilted six-faceted mineral crystals with pointed terminations and mineral color bands.",
+  "uses": "Connect Field 3D to SDF Ray March. For mineral coloration, sample a second matching instance at Hit Position. Also works with compatible dielectric tracers using Distance.",
+  "notes": "Up to twelve convex crystals combined by minimum normalized plane residuals; conservative outside distance approximation. Rotation controls and speeds are signed degrees and degrees per second. Mineral Color is artistic, not geological simulation.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "cluster_center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0,-.85,0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Mineral Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "index",
+      "name": "Crystal Index",
+      "type": "float"
+    },
+    {
+      "id": "tip",
+      "name": "Tip Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "vein",
+      "name": "Mineral Band Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Crystal Count",
+      "type": "float",
+      "default": 8,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "radius",
+      "name": "Cluster Radius",
+      "type": "float",
+      "default": 0.52,
+      "min": 0,
+      "max": 1.6
+    },
+    {
+      "id": "length",
+      "name": "Crystal Length",
+      "type": "float",
+      "default": 1.65,
+      "min": 0.15,
+      "max": 3
+    },
+    {
+      "id": "width",
+      "name": "Crystal Width",
+      "type": "float",
+      "default": 0.21,
+      "min": 0.04,
+      "max": 0.7
+    },
+    {
+      "id": "variation",
+      "name": "Size Variation",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tilt",
+      "name": "Outward Tilt (Degrees)",
+      "type": "float",
+      "default": 27,
+      "min": 0,
+      "max": 65
+    },
+    {
+      "id": "tip",
+      "name": "Tip Fraction",
+      "type": "float",
+      "default": 0.25,
+      "min": 0.08,
+      "max": 0.65
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 54,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "rotation_x",
+      "name": "Rotation X",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Rotation Y",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Rotation Z",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "Rotation Speed X",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_y",
+      "name": "Rotation Speed Y",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_z",
+      "name": "Rotation Speed Z",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "low",
+      "name": "Mineral Base Color",
+      "type": "color3",
+      "default": [
+        0.14,
+        0.055,
+        0.28
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "high",
+      "name": "Mineral Tip Color",
+      "type": "color3",
+      "default": [
+        0.78,
+        0.46,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerCrystal{float distance;vec3 color;float index;float tip;float vein;};\nfloat maker_crystal_hash(float x,float seed){return fract(sin(x*127.1+seed*.731)*43758.5453);}\nvec2 maker_crystal_rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nfloat maker_crystal_shape(vec3 p,float r,float h,float tip){\n float tipHeight=max(h*tip,.005),s=r/tipHeight,d=-p.y;\n for(int k=0;k<6;++k){\n  float a=6.28318530718*float(k)/6.0;vec2 n=vec2(cos(a),sin(a));float plane=dot(p.xz,n);\n  d=max(d,plane-r);\n  d=max(d,(plane+(p.y-h)*s)/sqrt(1.0+s*s));\n }\n return d;\n}\nMakerCrystal maker_crystal_eval(vec3 p,vec3 center,float t,float count,float radius,float lengthCrystal,float width,float variation,float tilt,float tip,float seed,\n float rx,float ry,float rz,float sx,float sy,float sz,vec3 low,vec3 high){\n vec3 q=p-center;vec3 a=-radians(vec3(rx,ry,rz)+t*vec3(sx,sy,sz));\n q.xy=maker_crystal_rot(q.xy,a.z);q.xz=maker_crystal_rot(q.xz,-a.y);q.yz=maker_crystal_rot(q.yz,a.x);\n int n=int(clamp(floor(count+.5),1.0,12.0));\n float best=1e6,idx=0.0,tipMask=0.0,vein=0.0;vec3 col=low;\n for(int i=0;i<12;++i){\n  if(i>=n)break;float fi=float(i);\n  float random=maker_crystal_hash(fi+1.0,seed),r2=maker_crystal_hash(fi+31.0,seed);\n  float angle=fi*2.39996323+random*.65;\n  vec2 radial=vec2(cos(angle),sin(angle));\n  float spread=i==0?0.0:radius*sqrt(fi/max(float(n-1),1.0))*(.65+.35*r2);\n  vec3 anchor=vec3(radial.x*spread,0.0,radial.y*spread);\n  float bend=i==0?0.0:radians(tilt)*(.55+.45*random);\n  vec3 axis=normalize(vec3(radial.x*sin(bend),cos(bend),radial.y*sin(bend)));\n  vec3 u=normalize(cross(axis,vec3(-radial.y,0.0,radial.x))),v=cross(axis,u);\n  vec3 pp=q-anchor;vec3 local=vec3(dot(pp,u),dot(pp,axis),dot(pp,v));\n  local.xz=maker_crystal_rot(local.xz,6.28318530718*r2);\n  float h=lengthCrystal*(i==0?1.0:mix(1.0,.38+.52*random,variation));\n  float r=width*mix(1.0,.65+.65*r2,variation);\n  float d=maker_crystal_shape(local,max(r,.02),max(h,.04),clamp(tip,.08,.65));\n  if(d<best){\n   best=d;idx=fi;float height=clamp(local.y/max(h,.04),0.0,1.0);\n   tipMask=smoothstep(1.0-tip-.08,1.0-tip+.08,height);\n   vein=pow(.5+.5*cos(36.0*height+4.0*random+8.0*local.x),8.0);\n   col=mix(low,high,smoothstep(.08,.95,height))*(.77+.23*r2)*(.8+.2*vein);\n  }\n }\n return MakerCrystal(best,col,idx,tipMask,vein);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_crystal_eval({position},{cluster_center},{time},{count},{radius},{length},{width},{variation},{tilt},{tip},{seed},{rotation_x},{rotation_y},{rotation_z},{speed_x},{speed_y},{speed_z},{low},{high}).distance",
+    "color": "maker_crystal_eval({position},{cluster_center},{time},{count},{radius},{length},{width},{variation},{tilt},{tip},{seed},{rotation_x},{rotation_y},{rotation_z},{speed_x},{speed_y},{speed_z},{low},{high}).color",
+    "index": "maker_crystal_eval({position},{cluster_center},{time},{count},{radius},{length},{width},{variation},{tilt},{tip},{seed},{rotation_x},{rotation_y},{rotation_z},{speed_x},{speed_y},{speed_z},{low},{high}).index",
+    "tip": "maker_crystal_eval({position},{cluster_center},{time},{count},{radius},{length},{width},{variation},{tilt},{tip},{seed},{rotation_x},{rotation_y},{rotation_z},{speed_x},{speed_y},{speed_z},{low},{high}).tip",
+    "vein": "maker_crystal_eval({position},{cluster_center},{time},{count},{radius},{length},{width},{variation},{tilt},{tip},{seed},{rotation_x},{rotation_y},{rotation_z},{speed_x},{speed_y},{speed_z},{low},{high}).vein"
+  }
+}

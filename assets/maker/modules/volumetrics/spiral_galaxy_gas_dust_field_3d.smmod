@@ -1,0 +1,286 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d",
+  "name": "Spiral Galaxy Gas and Dust Field 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Creates a bounded three-dimensional galactic disk with logarithmic spiral arms, a central bulge, gas, offset dust lanes and luminous star-forming clumps.",
+  "uses": "Connect Density, Emission Color and Absorption Color to the corresponding fields of Chromatic Emission–Absorption Volume Integrator 3D. Use independent X, Y and Z rotation controls to view the disk from different angles.",
+  "notes": "The disk lies in local XY before rotation. Thickness is relative to radius. Pattern Speed animates the arms; Differential Shear slows their outer regions. Axis angles and speeds are signed degrees and degrees per second. This is artistic procedural structure, not an astrophysical simulation or a discrete star catalog.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "multiplier",
+      "name": "Density Multiplier",
+      "type": "float",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "density",
+      "name": "Density",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "gas",
+      "name": "Gas Density",
+      "type": "float"
+    },
+    {
+      "id": "dust",
+      "name": "Dust Density",
+      "type": "float"
+    },
+    {
+      "id": "star_formation",
+      "name": "Star Formation Density",
+      "type": "float"
+    },
+    {
+      "id": "emission",
+      "name": "Emission Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption Color",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Galaxy Radius",
+      "type": "float",
+      "default": 1.26,
+      "min": 0.1,
+      "max": 8
+    },
+    {
+      "id": "thickness",
+      "name": "Disk Thickness",
+      "type": "float",
+      "default": 0.09,
+      "min": 0.015,
+      "max": 0.4
+    },
+    {
+      "id": "arms",
+      "name": "Spiral Arm Count",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "winding",
+      "name": "Spiral Winding",
+      "type": "float",
+      "default": 2.3,
+      "min": -6,
+      "max": 6
+    },
+    {
+      "id": "width",
+      "name": "Arm Width",
+      "type": "float",
+      "default": 0.38,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "pattern_speed",
+      "name": "Pattern Speed (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "shear",
+      "name": "Differential Shear",
+      "type": "float",
+      "default": 1.8,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "bulge",
+      "name": "Central Bulge Strength",
+      "type": "float",
+      "default": 2.4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "dust_gain",
+      "name": "Dust Strength",
+      "type": "float",
+      "default": 2.3,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "clumps",
+      "name": "Star Formation Strength",
+      "type": "float",
+      "default": 2.0,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "detail",
+      "name": "Detail Frequency",
+      "type": "float",
+      "default": 11,
+      "min": 0.5,
+      "max": 40
+    },
+    {
+      "id": "gain",
+      "name": "Density Gain",
+      "type": "float",
+      "default": 4.6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 107,
+      "min": 0,
+      "max": 288
+    },
+    {
+      "id": "rot_x",
+      "name": "Rotation X",
+      "type": "float",
+      "default": 26,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_y",
+      "name": "Rotation Y",
+      "type": "float",
+      "default": -8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_z",
+      "name": "Rotation Z",
+      "type": "float",
+      "default": -13,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "Rotation Speed X",
+      "type": "float",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "speed_y",
+      "name": "Rotation Speed Y",
+      "type": "float",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "speed_z",
+      "name": "Rotation Speed Z",
+      "type": "float",
+      "default": 0,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "arm_color",
+      "name": "Spiral Arm Color",
+      "type": "color3",
+      "default": [
+        0.24,
+        0.47,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "core_color",
+      "name": "Galactic Core Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.7,
+        0.31
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "star_color",
+      "name": "Star Formation Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.29,
+        0.64
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dust_color",
+      "name": "Dust Absorption Color",
+      "type": "color3",
+      "default": [
+        0.42,
+        0.75,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nfloat maker_galaxy_hash(vec3 p,float seed){\n    // Hash lattice coordinates, not time. Periodic integer arithmetic avoids\n    // precision loss and discontinuities when smoothly advecting the domain.\n    p=mod(p,289.0);\n    float n=mod(dot(p,vec3(11.0,47.0,131.0))+mod(seed,289.0)*17.0,289.0);\n    n=mod(n*(n*19.0+7.0),289.0);\n    return fract(n/289.0);\n}\nfloat maker_galaxy_noise(vec3 p,float seed){\n    vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n    float a=mix(maker_galaxy_hash(i,seed),maker_galaxy_hash(i+vec3(1,0,0),seed),f.x);\n    float b=mix(maker_galaxy_hash(i+vec3(0,1,0),seed),maker_galaxy_hash(i+vec3(1,1,0),seed),f.x);\n    float c=mix(maker_galaxy_hash(i+vec3(0,0,1),seed),maker_galaxy_hash(i+vec3(1,0,1),seed),f.x);\n    float d=mix(maker_galaxy_hash(i+vec3(0,1,1),seed),maker_galaxy_hash(i+vec3(1,1,1),seed),f.x);\n    return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);\n}\nfloat maker_galaxy_fbm(vec3 p,float seed){\n    float a=maker_galaxy_noise(p,seed),b=maker_galaxy_noise(p*2.07+vec3(17.3,9.1,5.7),seed+31.0);\n    float c=maker_galaxy_noise(p*4.21+vec3(4.7,21.4,11.2),seed+59.0);\n    return (a*0.57+b*0.28+c*0.15);\n}\n\nstruct MakerGalaxy {float density;float gas;float dust;float star_formation;vec3 emission;vec3 absorption;};\nvec3 maker_galaxy_inverse(vec3 p,float ax,float ay,float az){\n    vec3 a=radians(vec3(ax,ay,az)),c=cos(a),s=sin(a);\n    p.xy=vec2(c.z*p.x+s.z*p.y,-s.z*p.x+c.z*p.y);\n    p.xz=vec2(c.y*p.x-s.y*p.z,s.y*p.x+c.y*p.z);\n    p.yz=vec2(c.x*p.y+s.x*p.z,-s.x*p.y+c.x*p.z);\n    return p;\n}\nMakerGalaxy maker_galaxy_eval(vec3 p,vec3 center,float time,float multiplier,float radius,float thickness,\n float arms,float winding,float width,float patternSpeed,float shear,float bulgeGain,float dustGain,\n float clumpGain,float detail,float gain,float seed,float ax,float ay,float az,\n float sx,float sy,float sz,vec3 armColor,vec3 coreColor,vec3 starColor,vec3 dustColor){\n    vec3 q=maker_galaxy_inverse(p-center,ax+sx*time,ay+sy*time,az+sz*time)/max(radius,0.02);\n    float r=length(q.xy),z=abs(q.z);\n    if(r>=1.10||z>=1.1)return MakerGalaxy(0.,0.,0.,0.,vec3(0.),vec3(1.));\n    float disk=exp(-z/max(thickness,0.015))*(1.0-smoothstep(.77,1.10,r));\n    float rr=max(r,.035),theta=r>1e-6?atan(q.y,q.x):0.0;\n    float count=clamp(floor(arms+.5),1.0,8.0);\n    float phase=count*(theta-radians(patternSpeed)*time/(1.0+max(shear,0.0)*r)-winding*log(rr+.12));\n    float lane=0.5+0.5*cos(phase);\n    float spiral=pow(max(lane,0.0),mix(13.0,1.7,clamp(width,0.0,1.0)));\n    float dustLane=pow(max(0.5+0.5*cos(phase-.78),0.0),17.0);\n    float n=maker_galaxy_fbm(q*detail,seed);\n    float armPatch=smoothstep(.32,.74,n);\n    float star=clamp(clumpGain,0.0,4.0)*disk*spiral*pow(armPatch,4.0)*(1.0-smoothstep(.78,1.1,r));\n    float bulge=bulgeGain*exp(-5.8*length(vec3(q.xy,q.z*1.9)))*(1.0-smoothstep(.6,1.0,r));\n    float diffuse=disk*exp(-1.65*r)*(.24+1.15*spiral*mix(.38,1.0,armPatch));\n    float gas=(bulge+diffuse+star)*max(gain,0.0)*max(multiplier,0.0);\n    float dust=disk*dustGain*dustLane*(.15+.85*armPatch)*smoothstep(.08,.28,r)*max(multiplier,0.0);\n    float total=gas+dust,inv=1.0/max(total,1e-6);\n    vec3 emitted=(bulge*coreColor+diffuse*armColor+star*starColor*2.2)*max(gain,0.0)*max(multiplier,0.0)*inv;\n    vec3 absorb=mix(vec3(.15),dustColor,dust*inv);\n    return MakerGalaxy(min(total,64.0),min(gas,64.0),min(dust,64.0),min(star,64.0),emitted,absorb);\n}\n",
+  "glsl_outputs": {
+    "density": "maker_galaxy_eval({position},{center},{time},{multiplier},{radius},{thickness},{arms},{winding},{width},{pattern_speed},{shear},{bulge},{dust_gain},{clumps},{detail},{gain},{seed},{rot_x},{rot_y},{rot_z},{speed_x},{speed_y},{speed_z},{arm_color},{core_color},{star_color},{dust_color}).density",
+    "gas": "maker_galaxy_eval({position},{center},{time},{multiplier},{radius},{thickness},{arms},{winding},{width},{pattern_speed},{shear},{bulge},{dust_gain},{clumps},{detail},{gain},{seed},{rot_x},{rot_y},{rot_z},{speed_x},{speed_y},{speed_z},{arm_color},{core_color},{star_color},{dust_color}).gas",
+    "dust": "maker_galaxy_eval({position},{center},{time},{multiplier},{radius},{thickness},{arms},{winding},{width},{pattern_speed},{shear},{bulge},{dust_gain},{clumps},{detail},{gain},{seed},{rot_x},{rot_y},{rot_z},{speed_x},{speed_y},{speed_z},{arm_color},{core_color},{star_color},{dust_color}).dust",
+    "star_formation": "maker_galaxy_eval({position},{center},{time},{multiplier},{radius},{thickness},{arms},{winding},{width},{pattern_speed},{shear},{bulge},{dust_gain},{clumps},{detail},{gain},{seed},{rot_x},{rot_y},{rot_z},{speed_x},{speed_y},{speed_z},{arm_color},{core_color},{star_color},{dust_color}).star_formation",
+    "emission": "maker_galaxy_eval({position},{center},{time},{multiplier},{radius},{thickness},{arms},{winding},{width},{pattern_speed},{shear},{bulge},{dust_gain},{clumps},{detail},{gain},{seed},{rot_x},{rot_y},{rot_z},{speed_x},{speed_y},{speed_z},{arm_color},{core_color},{star_color},{dust_color}).emission",
+    "absorption": "maker_galaxy_eval({position},{center},{time},{multiplier},{radius},{thickness},{arms},{winding},{width},{pattern_speed},{shear},{bulge},{dust_gain},{clumps},{detail},{gain},{seed},{rot_x},{rot_y},{rot_z},{speed_x},{speed_y},{speed_z},{arm_color},{core_color},{star_color},{dust_color}).absorption"
+  }
+}

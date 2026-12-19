@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.sdf_optical_thickness_sampler_3d",
+  "name": "SDF Optical Thickness Sampler 3D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4586A9",
+  "terminal": false,
+  "description": "Measures the length inside a closed signed-distance object along an inward ray and computes RGB absorption.",
+  "uses": "Connect scene Distance and ray-march Hit Position, Surface Normal and Hit Mask. Connect Thickness to Analytical Subsurface Scattering Response or use RGB Transmittance.",
+  "notes": "An unwired Inward Direction uses the negative normal. A wired direction must point inside the solid. Exit Mask indicates a detected exit; incomplete traces return a bounded estimate, not a verified thickness. Up to 48 steps.",
+  "inputs": [
+    {
+      "id": "field",
+      "name": "Distance Field",
+      "type": "float",
+      "default": ""
+    },
+    {
+      "id": "position",
+      "name": "Hit Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "direction",
+      "name": "Inward Direction",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "hit",
+      "name": "Hit Mask",
+      "type": "float",
+      "default": "1.0",
+      "semantic_role": "mask"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "thickness",
+      "name": "Thickness",
+      "type": "float"
+    },
+    {
+      "id": "exit_mask",
+      "name": "Exit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "exit_position",
+      "name": "Exit Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "transmittance",
+      "name": "RGB Transmittance",
+      "type": "vec3"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "steps",
+      "name": "Ray Steps",
+      "type": "float",
+      "default": 28,
+      "min": 4,
+      "max": 48
+    },
+    {
+      "id": "max_distance",
+      "name": "Maximum Distance",
+      "type": "float",
+      "default": 4,
+      "min": 0.05,
+      "max": 20
+    },
+    {
+      "id": "epsilon",
+      "name": "Hit Threshold",
+      "type": "float",
+      "default": 0.0015,
+      "min": 0.0002,
+      "max": 0.02
+    },
+    {
+      "id": "step_scale",
+      "name": "Step Multiplier",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.2,
+      "max": 1
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "absorption_color",
+      "name": "Absorption Color",
+      "type": "color3",
+      "default": [
+        0.22,
+        0.06,
+        0.45
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct maker_ath_Result{float thickness;float exit_mask;vec3 exit_position;vec3 transmittance;};\nfloat maker_ath_sdf(vec3 p){return MAKER_ATH_FIELD;}\nmaker_ath_Result maker_ath_eval(vec3 p,vec3 n,vec3 direction,float hit,float steps,float extent,float eps,float scale,float absorption,vec3 coeff){\n float nl=length(n);n=nl>1e-7?n/nl:vec3(0,0,-1);\n float dl=length(direction);vec3 rd=dl>1e-7?direction/dl:-n;\n if(hit<.5||dot(rd,n)>=0.0)return maker_ath_Result(0.0,0.0,p,vec3(1.0));\n eps=max(eps,.00001);float t=2.0*eps,prev=0.0,old=0.0;bool inside=false;int st=int(clamp(floor(steps+.5),4.0,48.0));\n for(int k=0;k<48;++k){\n  if(k>=st||t>extent)break;\n  float sd=maker_ath_sdf(p+rd*t);\n  if(!(abs(sd)<1e19))break;\n  if(sd<0.0){inside=true;prev=t;old=sd;t+=max(-sd*clamp(scale,.1,1.0),eps);}\n  else if(inside){\n   float distance=mix(prev,t,clamp(-old/max(sd-old,1e-8),0.0,1.0));\n   return maker_ath_Result(distance,1.0,p+rd*distance,exp(-distance*max(absorption,0.0)*max(coeff,vec3(0.0))));\n  }else if(k<3){t+=2.0*eps;}else break;\n }\n return maker_ath_Result(min(t,extent),0.0,p+rd*min(t,extent),exp(-min(t,extent)*max(absorption,0.0)*max(coeff,vec3(0.0))));\n}\n",
+  "glsl_outputs": {
+    "thickness": "{aesthetic_prefix}eval({position},{normal},{direction},{hit},{steps},{max_distance},{epsilon},{step_scale},{absorption},{absorption_color}).thickness",
+    "exit_mask": "{aesthetic_prefix}eval({position},{normal},{direction},{hit},{steps},{max_distance},{epsilon},{step_scale},{absorption},{absorption_color}).exit_mask",
+    "exit_position": "{aesthetic_prefix}eval({position},{normal},{direction},{hit},{steps},{max_distance},{epsilon},{step_scale},{absorption},{absorption_color}).exit_position",
+    "transmittance": "{aesthetic_prefix}eval({position},{normal},{direction},{hit},{steps},{max_distance},{epsilon},{step_scale},{absorption},{absorption_color}).transmittance"
+  }
+}

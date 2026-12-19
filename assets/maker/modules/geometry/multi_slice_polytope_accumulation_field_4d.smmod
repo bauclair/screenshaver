@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.multi_slice_polytope_accumulation_field_4d",
+  "name": "Multi-Slice Polytope Accumulation Field 4D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates genuine three-dimensional sections of a rotating four-dimensional hypercube, 16-cell or 24-cell at multiple W coordinates, with independent slice displacement and solid or inner shell geometry.",
+  "uses": "Connect Distance (float) to SDF Ray March Distance and its Color to Output Color. Connect Orthographic Camera Ray Generator Ray Origin and Ray Direction to the matching raymarch inputs, and select External Camera. Field 3D is available for consumers requiring a callable field.",
+  "notes": "The 4D polytope is intersected with parallel W hyperplanes, not projected. Radius is the four-dimensional circumradius for all three families. Slice Count is limited to 8; W coordinates and XYZ display offsets are centered about the middle index. Separate signed XYZ offsets move each section without changing its W value. Six plane rotations have independently signed angles and speeds in degrees and degrees per second. Slice Offset animates with an optional sinusoidal W displacement. Sections at or beyond the support extrema are skipped because they have no three-dimensional interior; Valid Slice Count reports the remaining sections. The maximum of normalized projected facet violations is conservative outside and exact for distance to the nearest boundary from inside each convex section away from near-parallel numerical tolerances. Inner Shell keeps a boundary layer inside each slice. Distance is the minimum signed residual of selected slice geometry, not an exact Euclidean union SDF; Selected Slice Index, Slice W and Facet Index describe the winning slice, with first-index ties. Coverage Count includes boundaries of the selected geometry. Distance is 1000000 and index -1 when no slice is valid. Duplicate overlapping sections are allowed.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "solid_distance",
+      "name": "Solid Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "interior",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage Count",
+      "type": "float"
+    },
+    {
+      "id": "slice_index",
+      "name": "Selected Slice Index",
+      "type": "float"
+    },
+    {
+      "id": "slice_w",
+      "name": "Selected Slice W",
+      "type": "float"
+    },
+    {
+      "id": "facet_index",
+      "name": "Facet Index",
+      "type": "float"
+    },
+    {
+      "id": "valid_count",
+      "name": "Valid Slice Count",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Polytope Family",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Hypercube",
+        "16-Cell",
+        "24-Cell"
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Slice Geometry",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Solid",
+        "Inner Shell"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Circumradius",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.02,
+      "max": 4.0
+    },
+    {
+      "id": "count",
+      "name": "Slice Count",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "w_offset",
+      "name": "Slice Offset",
+      "type": "float",
+      "default": 0,
+      "min": -4.0,
+      "max": 4.0
+    },
+    {
+      "id": "w_step",
+      "name": "Slice Spacing W",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 4.0
+    },
+    {
+      "id": "offset_x",
+      "name": "Offset X Per Slice",
+      "type": "float",
+      "default": 0.63,
+      "min": -4.0,
+      "max": 4.0
+    },
+    {
+      "id": "offset_y",
+      "name": "Offset Y Per Slice",
+      "type": "float",
+      "default": 0.0,
+      "min": -4.0,
+      "max": 4.0
+    },
+    {
+      "id": "offset_z",
+      "name": "Offset Z Per Slice",
+      "type": "float",
+      "default": 0.1,
+      "min": -4.0,
+      "max": 4.0
+    },
+    {
+      "id": "shell_width",
+      "name": "Shell Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.001,
+      "max": 0.5
+    },
+    {
+      "id": "w_amplitude",
+      "name": "Slice Oscillation Amplitude",
+      "type": "float",
+      "default": 0.08,
+      "min": 0,
+      "max": 4.0
+    },
+    {
+      "id": "w_frequency",
+      "name": "Slice Frequency (Hz)",
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 4.0
+    },
+    {
+      "id": "angle_xy",
+      "name": "Rotation XY (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_xz",
+      "name": "Rotation XZ (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_yz",
+      "name": "Rotation YZ (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_xw",
+      "name": "Rotation XW (Degrees)",
+      "type": "float",
+      "default": 26,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_yw",
+      "name": "Rotation YW (Degrees)",
+      "type": "float",
+      "default": 18,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_zw",
+      "name": "Rotation ZW (Degrees)",
+      "type": "float",
+      "default": -15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_xy",
+      "name": "Rotation Speed XY (Degrees/s)",
+      "type": "float",
+      "default": 3,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_xz",
+      "name": "Rotation Speed XZ (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_yz",
+      "name": "Rotation Speed YZ (Degrees/s)",
+      "type": "float",
+      "default": -2,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_xw",
+      "name": "Rotation Speed XW (Degrees/s)",
+      "type": "float",
+      "default": 7,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_yw",
+      "name": "Rotation Speed YW (Degrees/s)",
+      "type": "float",
+      "default": -5,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_zw",
+      "name": "Rotation Speed ZW (Degrees/s)",
+      "type": "float",
+      "default": 6,
+      "min": -180,
+      "max": 180
+    }
+  ],
+  "helpers": "\nconst float maker_accum_multi_slice_polytope_accumulation_field_4d_PI=3.141592653589793;\nconst float maker_accum_multi_slice_polytope_accumulation_field_4d_TAU=6.283185307179586;\nvec2 maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_accum_multi_slice_polytope_accumulation_field_4d_rotate(vec3 p,vec3 a){p.yz=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.yz,a.x);p.xz=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xz,-a.y);p.xy=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xy,a.z);return p;}\nvec3 maker_accum_multi_slice_polytope_accumulation_field_4d_unrotate(vec3 p,vec3 a){p.xy=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xy,-a.z);p.xz=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xz,a.y);p.yz=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.yz,-a.x);return p;}\nbool maker_accum_multi_slice_polytope_accumulation_field_4d_valid(vec3 p,vec3 anchor,float time){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isinf(p))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return false;\n#endif\n return all(lessThanEqual(abs(p),vec3(1e4)))&&all(lessThanEqual(abs(anchor),vec3(1e4)))&&abs(time)<=1e6;\n}\n\nstruct maker_accum_multi_slice_polytope_accumulation_field_4d_Result{float distance;float solid_distance;float interior;float coverage;float slice_index;float slice_w;float facet_index;float valid_count;};\n// Inverse of forward XY, XZ, YZ, XW, YW, ZW rotations, in that order.\nvec4 maker_accum_multi_slice_polytope_accumulation_field_4d_inverse4(vec4 p,vec3 spatial,vec3 extra){\n p.zw=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.zw,-extra.z);p.yw=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.yw,-extra.y);p.xw=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xw,-extra.x);\n p.yz=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.yz,-spatial.z);p.xz=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xz,-spatial.y);p.xy=maker_accum_multi_slice_polytope_accumulation_field_4d_rot2(p.xy,-spatial.x);return p;\n}\nvec4 maker_accum_multi_slice_polytope_accumulation_field_4d_diag(int i){\n float f=float(i);return vec4(1.,mod(f,2.)<.5?1.:-1.,mod(floor(f*.5),2.)<.5?1.:-1.,f<4.?1.:-1.);\n}\n// True projected normal length in the fixed 3D slice. The small denominator\n// floor is conservative near degeneracy; exactly parallel facets are inactive\n// for non-tangent, valid slices.\nfloat maker_accum_multi_slice_polytope_accumulation_field_4d_invnorm(vec4 n,mat4 m){\n float d=length(vec3(dot(n,m[0]),dot(n,m[1]),dot(n,m[2])));\n return d>1e-7?1./max(d,1e-5):0.;\n}\nvoid maker_accum_multi_slice_polytope_accumulation_field_4d_plane(float h,float inv,float value,float pair,inout float best,inout float idx){\n if(inv==0.)return;\n float d=(abs(value)-h)*inv;\n if(d>best){best=d;idx=2.*pair+(value<0.?1.:0.);}\n}\nfloat maker_accum_multi_slice_polytope_accumulation_field_4d_support(vec4 w,float family,float r){\n vec4 a=abs(w);\n if(family<.5)return .5*r*dot(a,vec4(1.));\n if(family<1.5)return r*max(max(a.x,a.y),max(a.z,a.w));\n // 24-cell vertices have two nonzero coordinates, each r/sqrt(2).\n float top2=max(max(a.x+a.y,a.x+a.z),max(a.x+a.w,max(a.y+a.z,max(a.y+a.w,a.z+a.w))));\n return r*.7071067811865475*top2;\n}\n\nmaker_accum_multi_slice_polytope_accumulation_field_4d_Result maker_accum_multi_slice_polytope_accumulation_field_4d_eval(vec3 position, vec3 anchor, float time, float family, float mode, float radius, float count, float w_offset, float w_step, float offset_x, float offset_y, float offset_z, float shell_width, float w_amplitude, float w_frequency, float angle_xy, float angle_xz, float angle_yz, float angle_xw, float angle_yw, float angle_zw, float spin_xy, float spin_xz, float spin_yz, float spin_xw, float spin_yw, float spin_zw){\n\n if(!maker_accum_multi_slice_polytope_accumulation_field_4d_valid(position,anchor,time))return maker_accum_multi_slice_polytope_accumulation_field_4d_Result(1e6,1e6,0.,0.,-1.,0.,-1.,0.);\n vec3 sp=radians(mod(vec3(angle_xy,angle_xz,angle_yz)+time*vec3(spin_xy,spin_xz,spin_yz),360.));\n vec3 ex=radians(mod(vec3(angle_xw,angle_yw,angle_zw)+time*vec3(spin_xw,spin_yw,spin_zw),360.));\n mat4 m=mat4(maker_accum_multi_slice_polytope_accumulation_field_4d_inverse4(vec4(1,0,0,0),sp,ex),maker_accum_multi_slice_polytope_accumulation_field_4d_inverse4(vec4(0,1,0,0),sp,ex),\n             maker_accum_multi_slice_polytope_accumulation_field_4d_inverse4(vec4(0,0,1,0),sp,ex),maker_accum_multi_slice_polytope_accumulation_field_4d_inverse4(vec4(0,0,0,1),sp,ex));\n float support=maker_accum_multi_slice_polytope_accumulation_field_4d_support(m[3],family,radius),half_extent=family<.5?.5*radius:.7071067811865475*radius;\n float diagonal_bound=family<1.5?radius:1.414213562373095*radius;\n vec4 axis_inverse=vec4(0.);\n float diagonal_inverse[8];\n if(family<.5||family>=1.5){\n  axis_inverse=vec4(maker_accum_multi_slice_polytope_accumulation_field_4d_invnorm(vec4(1,0,0,0),m),maker_accum_multi_slice_polytope_accumulation_field_4d_invnorm(vec4(0,1,0,0),m),\n                    maker_accum_multi_slice_polytope_accumulation_field_4d_invnorm(vec4(0,0,1,0),m),maker_accum_multi_slice_polytope_accumulation_field_4d_invnorm(vec4(0,0,0,1),m));\n }\n if(family>=.5){for(int i=0;i<8;i++)diagonal_inverse[i]=maker_accum_multi_slice_polytope_accumulation_field_4d_invnorm(maker_accum_multi_slice_polytope_accumulation_field_4d_diag(i),m);}\n int n=int(clamp(floor(count+.5),1.,8.));\n float w0=w_offset+w_amplitude*sin(mod(maker_accum_multi_slice_polytope_accumulation_field_4d_TAU*w_frequency*time,maker_accum_multi_slice_polytope_accumulation_field_4d_TAU));\n vec3 offset=vec3(offset_x,offset_y,offset_z),p=position-anchor;\n vec4 q0=m*vec4(p,w0),dq=m*vec4(-offset,w_step);\n float best=1e6,solids=1e6,coverage=0.,chosen=-1.,selected_w=0.,facet=-1.,valid=0.;\n for(int i=0;i<8;i++){\n  if(i>=n)break;float k=float(i)-.5*float(n-1),w=w0+k*w_step;\n  if(abs(w)>=support-max(1e-7,1e-6*radius))continue;\n  valid+=1.;vec4 q=q0+k*dq;float d=-1e6,idx=-1.;\n  if(family<.5||family>=1.5){\n   maker_accum_multi_slice_polytope_accumulation_field_4d_plane(half_extent,axis_inverse.x,q.x,0.,d,idx);maker_accum_multi_slice_polytope_accumulation_field_4d_plane(half_extent,axis_inverse.y,q.y,1.,d,idx);\n   maker_accum_multi_slice_polytope_accumulation_field_4d_plane(half_extent,axis_inverse.z,q.z,2.,d,idx);maker_accum_multi_slice_polytope_accumulation_field_4d_plane(half_extent,axis_inverse.w,q.w,3.,d,idx);\n  }\n  if(family>=.5){for(int j=0;j<8;j++)maker_accum_multi_slice_polytope_accumulation_field_4d_plane(diagonal_bound,diagonal_inverse[j],dot(maker_accum_multi_slice_polytope_accumulation_field_4d_diag(j),q),float(j)+(family>=1.5?4.:0.),d,idx);}\n  solids=min(solids,d);float g=mode<.5?d:max(d,-d-shell_width);\n  coverage+=step(g,0.);\n  if(g<best){best=g;chosen=float(i);selected_w=w;facet=idx;}\n }\n return maker_accum_multi_slice_polytope_accumulation_field_4d_Result(best,solids,step(best,0.),coverage,chosen,selected_w,facet,valid);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).distance",
+    "solid_distance": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).solid_distance",
+    "interior": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).interior",
+    "coverage": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).coverage",
+    "slice_index": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).slice_index",
+    "slice_w": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).slice_w",
+    "facet_index": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).facet_index",
+    "valid_count": "maker_accum_multi_slice_polytope_accumulation_field_4d_eval({position},{anchor},{time},{family},{mode},{radius},{count},{w_offset},{w_step},{offset_x},{offset_y},{offset_z},{shell_width},{w_amplitude},{w_frequency},{angle_xy},{angle_xz},{angle_yz},{angle_xw},{angle_yw},{angle_zw},{spin_xy},{spin_xz},{spin_yz},{spin_xw},{spin_yw},{spin_zw}).valid_count"
+  }
+}

@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d",
+  "name": "Tonal Crosshatching and Stippling 2D",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A66C52",
+  "terminal": false,
+  "description": "Transforms supplied luminance into directional ink hatch layers, density-controlled stipple dots, or a mixture.",
+  "uses": "Connect Source Color and optionally Hatch Direction. Use Color directly or Ink Mask for custom rendering.",
+  "notes": "Mark frequency is in coordinate units; antialiasing uses preview resolution. Marks are deterministic and anchored to Position. This is procedural engraving, not an image analysis or drawing engine.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "source",
+      "name": "Source Color",
+      "type": "vec3",
+      "default": "vec3(clamp(.5+.45*sin(6.0*maker_uv.x)*cos(5.0*maker_uv.y),0.0,1.0))",
+      "semantic_role": "color"
+    },
+    {
+      "id": "direction",
+      "name": "Hatch Direction",
+      "type": "vec2",
+      "default": "vec2(1.0,0.0)",
+      "semantic_role": "direction2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "ink",
+      "name": "Ink Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "hatch",
+      "name": "Hatch Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "stipple",
+      "name": "Stipple Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Mark Style",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Crosshatching",
+        "Stippling",
+        "Mixed"
+      ]
+    },
+    {
+      "id": "frequency",
+      "name": "Mark Frequency",
+      "type": "float",
+      "default": 42,
+      "min": 4,
+      "max": 150
+    },
+    {
+      "id": "angle",
+      "name": "Angle (Degrees)",
+      "type": "float",
+      "default": 18,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "width",
+      "name": "Line Width",
+      "type": "float",
+      "default": 0.35,
+      "min": 0.05,
+      "max": 0.65
+    },
+    {
+      "id": "contrast",
+      "name": "Contrast",
+      "type": "float",
+      "default": 1.15,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "id": "jitter",
+      "name": "Jitter",
+      "type": "float",
+      "default": 0.38,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 19,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "ink",
+      "name": "Ink Color",
+      "type": "color3",
+      "default": [
+        0.07,
+        0.035,
+        0.018
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "paper",
+      "name": "Paper Color",
+      "type": "color3",
+      "default": [
+        0.96,
+        0.91,
+        0.8
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerToneMarks{vec3 color;float ink;float hatch;float stipple;};\nfloat maker_marks_hash(vec2 p,float s){p=mod(p,289.0);return fract(sin(dot(p,vec2(127.1,311.7))+s*.71)*43758.5453);}\nfloat maker_marks_line(vec2 p,float a,float f,float width,float weight,float aa){\n vec2 n=vec2(-sin(a),cos(a));float d=abs(fract(dot(p,n)*f+.5)-.5);\n return (1.0-smoothstep(width*weight-aa,width*weight+aa,d))*smoothstep(0.0,.08,weight);\n}\nMakerToneMarks maker_marks_eval(vec2 p,vec3 source,vec2 direction,float mode,float freq,float angle,float width,float contrast,float jitter,float seed,vec3 ink,vec3 paper){\n float l=clamp(dot(source,vec3(.2126,.7152,.0722)),0.0,1.0);\n float dark=clamp((.5-l)*contrast+.5,0.0,1.0);\n float a=radians(angle)+(length(direction)>1e-6?atan(direction.y,direction.x):0.0);\n float aa=clamp(freq/max(u_resolution.y,1.0)*.75,.012,.23);\n float h1=maker_marks_line(p,a,freq,width*.5,smoothstep(.03,.68,dark),aa);\n float h2=maker_marks_line(p,a+1.04719755,freq,width*.48,smoothstep(.32,.90,dark),aa);\n float h3=maker_marks_line(p,a-1.04719755,freq,width*.46,smoothstep(.65,1.0,dark),aa);\n float hatch=1.0-(1.0-h1)*(1.0-h2)*(1.0-h3);\n vec2 q=p*freq*.72,cell=floor(q);float stipple=0.0;\n for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){\n  vec2 id=cell+vec2(float(x),float(y));vec2 r=vec2(maker_marks_hash(id,seed),maker_marks_hash(id,seed+71.0));\n  float weight=maker_marks_hash(id,seed+139.0);vec2 center=id+.5+(r-.5)*jitter*.8;\n  float rr=.48*sqrt(dark)*smoothstep(weight*.7-.2,weight*.7+.12,dark);\n  float d=length(q-center);\n  stipple=max(stipple,(1.0-smoothstep(rr-aa,rr+aa,d))*smoothstep(0.0,.045,rr));\n }\n float mask=mode<.5?hatch:(mode<1.5?stipple:1.0-(1.0-hatch*.83)*(1.0-stipple*.75));\n return MakerToneMarks(mix(paper,ink,clamp(mask,0.0,1.0)),mask,hatch,stipple);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_marks_eval({position},{source},{direction},{mode},{frequency},{angle},{width},{contrast},{jitter},{seed},{ink},{paper}).color",
+    "ink": "maker_marks_eval({position},{source},{direction},{mode},{frequency},{angle},{width},{contrast},{jitter},{seed},{ink},{paper}).ink",
+    "hatch": "maker_marks_eval({position},{source},{direction},{mode},{frequency},{angle},{width},{contrast},{jitter},{seed},{ink},{paper}).hatch",
+    "stipple": "maker_marks_eval({position},{source},{direction},{mode},{frequency},{angle},{width},{contrast},{jitter},{seed},{ink},{paper}).stipple"
+  }
+}

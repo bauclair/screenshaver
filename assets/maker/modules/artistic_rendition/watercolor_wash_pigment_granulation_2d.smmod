@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.artistic_rendition.watercolor_wash_pigment_granulation_2d",
+  "name": "Watercolor Wash and Pigment Granulation 2D",
+  "category": "Artistic Rendition",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A66C52",
+  "terminal": false,
+  "description": "Combines paper fibers, transparent pigment absorption, granular deposits and pigment pooling at soft wash boundaries.",
+  "uses": "Connect Pigment Color and a continuous Wash Coverage mask. Connect Color to Output Color or use the separate deposit and paper-grain outputs.",
+  "notes": "Stateless artistic approximation. Edge Pooling responds to intermediate coverage; provide a soft-edged mask. No capillary-fluid simulation or persistent paper state.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "pigment",
+      "name": "Pigment Color",
+      "type": "vec3",
+      "default": "vec3(.07,.33,.76)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "coverage",
+      "name": "Wash Coverage",
+      "type": "float",
+      "default": "1.0-smoothstep(.28,.44,length(maker_uv+vec2(.05*sin(12.0*maker_uv.y),.03*cos(13.0*maker_uv.x))))",
+      "semantic_role": "mask"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "deposit",
+      "name": "Pigment Deposit",
+      "type": "float"
+    },
+    {
+      "id": "edge",
+      "name": "Edge Pooling",
+      "type": "float"
+    },
+    {
+      "id": "grain",
+      "name": "Paper Grain",
+      "type": "float"
+    },
+    {
+      "id": "wash",
+      "name": "Wash Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "paper_scale",
+      "name": "Paper Grain Scale",
+      "type": "float",
+      "default": 82,
+      "min": 8,
+      "max": 240
+    },
+    {
+      "id": "granulation",
+      "name": "Granulation Strength",
+      "type": "float",
+      "default": 0.78,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "pooling",
+      "name": "Edge Pooling",
+      "type": "float",
+      "default": 1.2,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "wash",
+      "name": "Wash Strength",
+      "type": "float",
+      "default": 1.25,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "variation",
+      "name": "Wash Variation",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 23,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "paper",
+      "name": "Paper Color",
+      "type": "color3",
+      "default": [
+        0.97,
+        0.94,
+        0.86
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerWatercolor{vec3 color;float deposit;float edge;float grain;float wash;};\nfloat maker_wc_hash(vec2 p,float seed){p=mod(p,289.0);return fract(sin(dot(p,vec2(127.1,311.7))+seed*.71)*43758.5453);}\nfloat maker_wc_noise(vec2 p,float seed){\n vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n return mix(mix(maker_wc_hash(i,seed),maker_wc_hash(i+vec2(1,0),seed),f.x),mix(maker_wc_hash(i+vec2(0,1),seed),maker_wc_hash(i+vec2(1,1),seed),f.x),f.y);\n}\nMakerWatercolor maker_wc_eval(vec2 p,vec3 pigment,float coverage,float scale,float gran,float pooling,float wash,float variation,float seed,vec3 paper){\n float w=clamp(coverage,0.0,1.0),fine=maker_wc_noise(p*scale*vec2(1.0,1.5),seed),fiber=maker_wc_noise(p*scale*vec2(.35,2.4),seed+41.0);\n float broad=maker_wc_noise(p*7.5,seed+83.0);\n float grain=clamp(.65*fine+.35*fiber,0.0,1.0),pores=smoothstep(.25,.78,grain);\n float edge=smoothstep(.08,.27,w)*(1.0-smoothstep(.55,.96,w));\n float deposit=max(w*wash*(1.0+gran*(pores-.5))*(1.0+variation*(2.0*broad-1.0))+pooling*edge*(.7+.6*grain),0.0);\n vec3 absorption=-log(clamp(pigment,vec3(.015),vec3(1.0)));\n vec3 result=paper*(.91+.09*grain)*exp(-absorption*deposit);\n return MakerWatercolor(clamp(result,0.0,1.0),deposit,edge,grain,w);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_wc_eval({position},{pigment},{coverage},{paper_scale},{granulation},{pooling},{wash},{variation},{seed},{paper}).color",
+    "deposit": "maker_wc_eval({position},{pigment},{coverage},{paper_scale},{granulation},{pooling},{wash},{variation},{seed},{paper}).deposit",
+    "edge": "maker_wc_eval({position},{pigment},{coverage},{paper_scale},{granulation},{pooling},{wash},{variation},{seed},{paper}).edge",
+    "grain": "maker_wc_eval({position},{pigment},{coverage},{paper_scale},{granulation},{pooling},{wash},{variation},{seed},{paper}).grain",
+    "wash": "maker_wc_eval({position},{pigment},{coverage},{paper_scale},{granulation},{pooling},{wash},{variation},{seed},{paper}).wash"
+  }
+}

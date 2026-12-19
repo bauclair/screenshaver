@@ -1,0 +1,435 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.spirographic_gear_curve_field_3d",
+  "name": "Spirographic Gear Curve Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#5275A5",
+  "terminal": false,
+  "description": "Constructs exactly closed spatial gear roulettes with tilting rolling planes, axial harmonics, multiple tubular pens and independent XYZ rotation in RPM.",
+  "uses": "Connect Color to Output Color for direct shaded 3D rendering. Use Field 3D (Distance) with spatial renderers, and Surface Color for custom lighting or materials.",
+  "notes": "Inside rolling limits rolling teeth to fewer than fixed teeth; integer tooth and harmonic counts guarantee closure. Draw and Erase and Traveling Trail repeat in every rotational motif. Pen tube radii taper between pens and can pulse over time. Distance is the minimum of sampled capsule distances, not exact inside overlaps; centerline distance is unsigned, and closest point, tangent, progress and pen index identify the minimum signed-distance branch. Progress wraps at closure and may jump at intersections. Color is orthographic; Surface Color is unlit. Completely erased curves return a finite positive fallback distance. Signed RPM controls rotate X, then Y, then Z; positive is right-handed. Geometry complexity and field resampling increase GPU work.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_color",
+      "name": "Surface Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "centerline",
+      "name": "Centerline Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "progress",
+      "name": "Curve Progress",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "pen_index",
+      "name": "Pen Index",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "closest",
+      "name": "Closest Point",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "tangent",
+      "name": "Tangent Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Gear Arrangement",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Roll Inside",
+        "Roll Outside"
+      ]
+    },
+    {
+      "id": "fixed_teeth",
+      "name": "Fixed Gear Teeth",
+      "type": "float",
+      "default": 60,
+      "min": 12,
+      "max": 128
+    },
+    {
+      "id": "rolling_teeth",
+      "name": "Rolling Gear Teeth",
+      "type": "float",
+      "default": 24,
+      "min": 6,
+      "max": 128
+    },
+    {
+      "id": "radius",
+      "name": "Pattern Radius",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.035,
+      "max": 2
+    },
+    {
+      "id": "pen_count",
+      "name": "Pen Count",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "offset",
+      "name": "Pen Offset (Rolling Radius Units)",
+      "type": "float",
+      "default": 1.12,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "offset_step",
+      "name": "Pen Offset Step",
+      "type": "float",
+      "default": -0.24,
+      "min": -0.6,
+      "max": 0.6
+    },
+    {
+      "id": "pen_step",
+      "name": "Pen Rotation Step (Degrees)",
+      "type": "float",
+      "default": 22,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "pen_rpm",
+      "name": "Alternating Pen Spin (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "offset_mod",
+      "name": "Pen Offset Modulation",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "tilt",
+      "name": "Rolling Plane Inclination (Degrees)",
+      "type": "float",
+      "default": 50,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "tilt_mod",
+      "name": "Inclination Modulation (Degrees)",
+      "type": "float",
+      "default": 18,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "tilt_lobes",
+      "name": "Inclination Harmonics",
+      "type": "float",
+      "default": 1,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "lift",
+      "name": "Axial Lift (Gear Radius Units)",
+      "type": "float",
+      "default": 0.14,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "lift_lobes",
+      "name": "Axial Harmonics",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "shape_speed",
+      "name": "Spatial Modulation Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.08,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "pulse",
+      "name": "Radius Pulse Amount",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 0.35
+    },
+    {
+      "id": "pulse_rate",
+      "name": "Pulse Rate (Cycles/s)",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "trace_mode",
+      "name": "Trace Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Complete",
+        "Draw and Erase",
+        "Traveling Trail"
+      ]
+    },
+    {
+      "id": "trace_speed",
+      "name": "Trace Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.15,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "trail_length",
+      "name": "Trail Length",
+      "type": "float",
+      "default": 0.5,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "segments",
+      "name": "Segments per Motif",
+      "type": "float",
+      "default": 32,
+      "min": 24,
+      "max": 128
+    },
+    {
+      "id": "tube",
+      "name": "Tube Radius",
+      "type": "float",
+      "default": 0.0055,
+      "min": 0.0005,
+      "max": 0.05
+    },
+    {
+      "id": "tube_scale",
+      "name": "Tube Radius Scale per Pen",
+      "type": "float",
+      "default": 0.78,
+      "min": 0.2,
+      "max": 1
+    },
+    {
+      "id": "tube_pulse",
+      "name": "Tube Radius Pulse Amount",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 24,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 1.0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": -1.5,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 2.0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "palette_cycles",
+      "name": "Palette Cycles",
+      "type": "float",
+      "default": 2,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "palette_speed",
+      "name": "Palette Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.035,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "c0",
+      "name": "Color 1",
+      "type": "color3",
+      "default": [
+        0.035,
+        0.65,
+        1
+      ]
+    },
+    {
+      "id": "c1",
+      "name": "Color 2",
+      "type": "color3",
+      "default": [
+        0.58,
+        0.13,
+        0.98
+      ]
+    },
+    {
+      "id": "c2",
+      "name": "Color 3",
+      "type": "color3",
+      "default": [
+        1,
+        0.48,
+        0.08
+      ]
+    },
+    {
+      "id": "c3",
+      "name": "Color 4",
+      "type": "color3",
+      "default": [
+        0.08,
+        0.9,
+        0.55
+      ]
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.14,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "glow_width",
+      "name": "Glow Width",
+      "type": "float",
+      "default": 0.004,
+      "min": 0.0002,
+      "max": 0.03
+    }
+  ],
+  "helpers": "// Spatial gear roulette: fundamental motif, exact discrete rotation group,\n// sampled capsule union. Stateless; no feedback or arbitrary float-period closure.\nconst float MAKER_SG3_PI=3.141592653589793;\nconst float MAKER_SG3_TAU=6.283185307179586;\nconst float MAKER_SG3_MISS=1e10;\nstruct MakerSG3Config {\n    int count; int inverse; int pens; int steps; int mode;\n    float ratio; float outside; float sector; float scale; float carrier;\n    float offset; float offsetStep; float offsetMod; float clock;\n    float tilt; float tiltMod; float tiltLobes; float lift; float liftLobes; float shapePhase;\n    float penStep; float penSpin; float tube; float tubeScale; float tubePulse;\n    float drawEnd; float trailStart; float trailEnd;\n    float paletteCycles; float palettePhase;\n    vec3 angles; vec3 c0; vec3 c1; vec3 c2; vec3 c3;\n};\nstruct MakerSG3Field {\n    float distance; vec3 surface_color; float centerline; float progress;\n    float pen_index; vec3 closest; vec3 tangent;\n};\nstruct MakerSG3Nearest { float d2; float progress; vec3 point; vec3 tangent; };\nstruct MakerSG3Render {float front; float frontCoverage; vec3 frontColor;\n    float dominant; float coverage; vec3 dominantColor; float glow; vec3 glowColor;};\nvec2 maker_sg3_unit(float a){return vec2(cos(a),sin(a));}\nvec2 maker_sg3_rot2(vec2 p,float a){\n    vec2 v=maker_sg3_unit(a);return vec2(v.x*p.x-v.y*p.y,v.y*p.x+v.x*p.y);\n}\nvec3 maker_sg3_z(vec3 p,float a){return vec3(maker_sg3_rot2(p.xy,a),p.z);}\nvec3 maker_sg3_forward(vec3 p,vec3 a){\n    p.yz=maker_sg3_rot2(p.yz,a.x);\n    p.zx=maker_sg3_rot2(p.zx,a.y);\n    p.xy=maker_sg3_rot2(p.xy,a.z);return p;\n}\nvec3 maker_sg3_inverse(vec3 p,vec3 a){\n    p.xy=maker_sg3_rot2(p.xy,-a.z);\n    p.zx=maker_sg3_rot2(p.zx,-a.y);\n    p.yz=maker_sg3_rot2(p.yz,-a.x);return p;\n}\nfloat maker_sg3_angle(vec2 p){return dot(p,p)>1e-16?atan(p.y,p.x):0.0;}\nvoid maker_sg3_group(int fixedGear,int rollingGear,out int count,out int inverse){\n    int a=fixedGear,b=rollingGear,x=0,y=1;\n    for(int i=0;i<16;i++){\n        if(b==0)break;\n        int q=a/b,r=a-q*b,z=x-q*y;a=b;b=r;x=y;y=z;\n    }\n    count=fixedGear/a;inverse=int(mod(float(x),float(count)));\n}\nMakerSG3Config maker_sg3_config(float time,float family,float fixedTeeth,float rollingTeeth,\n    float radius,float penCount,float offset,float offsetStep,float penStep,float penRpm,\n    float offsetMod,float tilt,float tiltMod,float tiltLobes,float lift,float liftLobes,float shapeSpeed,\n    float pulse,float pulseRate,float traceMode,float traceSpeed,float trailLength,float segments,\n    float tube,float tubeScale,float tubePulse,float angleX,float angleY,float angleZ,\n    float rpmX,float rpmY,float rpmZ,float paletteCycles,float paletteSpeed,vec3 c0,vec3 c1,vec3 c2,vec3 c3){\n    MakerSG3Config c;\n    int fixedGear=int(floor(clamp(fixedTeeth,12.0,128.0)+0.5));\n    int rollingGear=int(floor(clamp(rollingTeeth,6.0,128.0)+0.5));\n    c.outside=family>=0.5?1.0:-1.0;\n    if(c.outside<0.0 && rollingGear>=fixedGear)rollingGear=fixedGear-1;\n    maker_sg3_group(fixedGear,rollingGear,c.count,c.inverse);\n    c.ratio=float(rollingGear)/float(fixedGear);\n    c.sector=MAKER_SG3_TAU/float(c.count);\n    c.pens=int(floor(clamp(penCount,1.0,4.0)+0.5));\n    c.steps=int(floor(clamp(segments,24.0,128.0)+0.5));\n    c.tiltLobes=floor(clamp(tiltLobes,1.0,8.0)+0.5);c.liftLobes=floor(clamp(liftLobes,1.0,8.0)+0.5);\n    // Prevent poor sampling at high exterior gear ratios or fast spatial lobes.\n    float harmonic=max(1.0,abs(c.ratio+c.outside));\n    if(abs(tiltMod)>0.001)harmonic=max(harmonic,c.ratio+1.0+c.tiltLobes);\n    if(lift>0.0001)harmonic=max(harmonic,c.liftLobes);\n    int minimum=int(ceil(min(128.0,12.0*harmonic)));\n    if(c.steps<minimum)c.steps=minimum;\n    c.clock=MAKER_SG3_TAU*fract(time*pulseRate);\n    c.carrier=1.0+c.outside*c.ratio;\n    float maxOffset=clamp(offset+max(0.0,offsetStep*float(c.pens-1))+offsetMod,0.0,2.5);\n    c.scale=radius*(1.0+clamp(pulse,0.0,0.35)*sin(c.clock))/max(c.carrier+c.ratio*maxOffset+lift,1e-5);\n    c.offset=offset;c.offsetStep=offsetStep;c.offsetMod=offsetMod;\n    c.penStep=radians(penStep);c.penSpin=MAKER_SG3_TAU*fract(time*penRpm/60.0);\n    c.tilt=radians(tilt);c.tiltMod=radians(tiltMod);c.lift=lift;\n    c.shapePhase=MAKER_SG3_TAU*fract(time*shapeSpeed);\n    c.tube=max(tube,0.0001);c.tubeScale=clamp(tubeScale,0.2,1.0);c.tubePulse=clamp(tubePulse,0.0,0.5);\n    c.mode=int(floor(clamp(traceMode,0.0,2.0)+0.5));\n    c.drawEnd=1.0-abs(2.0*fract(time*traceSpeed+0.5)-1.0);\n    c.trailEnd=fract(time*traceSpeed);c.trailStart=c.trailEnd-clamp(trailLength,0.02,1.0);\n    if(traceSpeed<0.0){\n        c.trailStart=c.trailEnd;c.trailEnd+=clamp(trailLength,0.02,1.0);\n        if(c.trailEnd>1.0){c.trailStart-=1.0;c.trailEnd-=1.0;}\n    }\n    // One RPM is precisely one turn per 60 seconds. X then Y then Z.\n    c.angles=MAKER_SG3_TAU*fract(vec3(angleX,angleY,angleZ)/360.0+time*vec3(rpmX,rpmY,rpmZ)/60.0);\n    c.paletteCycles=floor(clamp(paletteCycles,0.0,8.0)+0.5);c.palettePhase=fract(time*paletteSpeed);\n    c.c0=c0;c.c1=c1;c.c2=c2;c.c3=c3;\n    return c;\n}\nfloat maker_sg3_pen_angle(MakerSG3Config c,int pen){\n    return float(pen)*c.penStep+(mod(float(pen),2.0)<0.5?c.penSpin:-c.penSpin);\n}\nfloat maker_sg3_pen_radius(MakerSG3Config c,int pen){\n    return c.tube*pow(c.tubeScale,float(pen))*(1.0+c.tubePulse*sin(c.clock+float(pen)*1.618));\n}\nfloat maker_sg3_pen_offset(MakerSG3Config c,int pen){\n    return -c.outside*c.ratio*c.scale*clamp(c.offset+c.offsetStep*float(pen)+c.offsetMod*sin(c.clock+float(pen)*1.618),0.0,2.5);\n}\nvec3 maker_sg3_point(MakerSG3Config c,float u,float b){\n    // The rolling plane tilts around the local radial direction.\n    // Tilt=0 and lift=0 recover the planar gear roulette; tilt=90 and\n    // no modulation/lift recover a toroidal curve. Every harmonic is\n    // integer in motif space, so the motif repeats without a seam.\n    float v=u>=1.0?0.0:u;\n    float theta=MAKER_SG3_TAU*c.ratio*u;\n    float psi=MAKER_SG3_TAU*c.outside*v;\n    float beta=c.tilt+c.tiltMod*sin(MAKER_SG3_TAU*c.tiltLobes*v+c.shapePhase);\n    float axial=c.scale*c.lift*sin(MAKER_SG3_TAU*c.liftLobes*v+c.shapePhase);\n    vec2 xy=maker_sg3_rot2(vec2(c.scale*c.carrier+b*cos(psi),b*sin(psi)*cos(beta)),theta);\n    return vec3(xy,b*sin(psi)*sin(beta)+axial);\n}\nfloat maker_sg3_progress(MakerSG3Config c,float k,float u){\n    float j=mod(mod(k,float(c.count))*float(c.inverse),float(c.count));\n    return fract((j+u)/float(c.count));\n}\nvec3 maker_sg3_palette(MakerSG3Config c,float progress,int pen){\n    float q=fract(c.paletteCycles*progress+c.palettePhase+float(pen)/float(c.pens))*4.0;\n    float f=fract(q);\n    if(q<1.0)return mix(c.c0,c.c1,f);\n    if(q<2.0)return mix(c.c1,c.c2,f);\n    if(q<3.0)return mix(c.c2,c.c3,f);\n    return mix(c.c3,c.c0,f);\n}\n// Clip the stable sampled segment to a visible motif interval. The negative\n// traveling speed selects the opposite side of the head, including wraparound.\nbool maker_sg3_clip(MakerSG3Config c,int part,vec3 a,vec3 b,float u0,float u1,\n    out vec3 aa,out vec3 bb,out float v0,out float v1){\n    float lo=0.0,hi=1.0;\n    if(c.mode==0){if(part>0)return false;}\n    else if(c.mode==1){if(part>0)return false;hi=c.drawEnd;}\n    else if(part==0){lo=c.trailStart;hi=c.trailEnd;}\n    else {if(c.trailStart>=0.0)return false;lo=c.trailStart+1.0;hi=1.0;}\n    v0=max(u0,lo);v1=min(u1,hi);\n    if(v1<=v0)return false;\n    aa=mix(a,b,(v0-u0)/(u1-u0));bb=mix(a,b,(v1-u0)/(u1-u0));return true;\n}\nvoid maker_sg3_candidate(MakerSG3Config c,vec3 p,vec3 a,vec3 b,float v0,float v1,float k,inout MakerSG3Nearest best){\n    float ang=c.sector*k;vec3 q=maker_sg3_z(p,-ang),e=b-a;\n    float ee=dot(e,e),s=clamp(dot(q-a,e)/max(ee,1e-16),0.0,1.0);\n    vec3 cp=a+s*e,d=q-cp;float d2=dot(d,d);\n    if(d2<best.d2){\n        best.d2=d2;best.progress=maker_sg3_progress(c,k,mix(v0,v1,s));\n        best.point=maker_sg3_z(cp,ang);\n        best.tangent=ee>1e-16?maker_sg3_z(e*inversesqrt(ee),ang):vec3(1,0,0);\n    }\n}\n// Exact nearest sampled segment across its discrete rotated replicas. A sphere\n// enclosing the segment proves that replicas outside the angular interval\n// cannot improve the current best. In the axial degeneracy use all replicas.\nvoid maker_sg3_segment(MakerSG3Config c,vec3 p,float rho,float theta,vec3 a,vec3 b,\n    float v0,float v1,inout MakerSG3Nearest best){\n    vec3 mid=0.5*(a+b);float halfLen=0.5*length(b-a);\n    float mr=length(mid.xy),dz=p.z-mid.z;\n    float minMid=sqrt((rho-mr)*(rho-mr)+dz*dz);\n    float gap=max(minMid-halfLen,0.0);\n    if(gap*gap>best.d2+1e-9)return;\n    if(c.count==1||rho<1e-8){maker_sg3_candidate(c,p,a,b,v0,v1,0.0,best);return;}\n    float delta=theta-maker_sg3_angle(mid.xy);\n    float nearK=floor(delta/c.sector+0.5);\n    maker_sg3_candidate(c,p,a,b,v0,v1,nearK,best);\n    float start=nearK,stop=nearK+float(c.count-1);\n    if(mr>1e-8){\n        float reach=sqrt(max(best.d2,0.0))+halfLen+2e-6;\n        // Use a cancellation-resistant form of the cosine law.\n        float chord=(reach*reach-minMid*minMid)/max(2.0*rho*mr,1e-16);\n        float alpha=acos(clamp(1.0-chord,-1.0,1.0));\n        start=ceil((delta-alpha)/c.sector-1e-5);\n        stop=floor((delta+alpha)/c.sector+1e-5);\n    }\n    for(int i=0;i<128;i++){\n        if(i>=c.count)break;\n        float k=start+float(i);if(k>stop)break;\n        if(abs(k-nearK)>0.1)maker_sg3_candidate(c,p,a,b,v0,v1,k,best);\n    }\n}\nMakerSG3Field maker_sg3_field(vec3 position,vec3 center,MakerSG3Config c){\n    vec3 local=maker_sg3_inverse(position-center,c.angles);\n    float rho=length(local.xy);\n    MakerSG3Field result=MakerSG3Field(MAKER_SG3_MISS,vec3(0),MAKER_SG3_MISS,0.0,0.0,center,vec3(1,0,0));\n    for(int pen=0;pen<4;pen++){\n        if(pen>=c.pens)break;\n        float spin=maker_sg3_pen_angle(c,pen),b=maker_sg3_pen_offset(c,pen),tube=maker_sg3_pen_radius(c,pen);\n        vec3 p=maker_sg3_z(local,-spin);float theta=maker_sg3_angle(p.xy);\n        MakerSG3Nearest best=MakerSG3Nearest(MAKER_SG3_MISS*MAKER_SG3_MISS,0.0,vec3(0),vec3(1,0,0));\n        vec3 prev=maker_sg3_point(c,0.0,b);\n        for(int s=0;s<128;s++){\n            if(s>=c.steps)break;\n            float u0=float(s)/float(c.steps),u1=float(s+1)/float(c.steps);\n            vec3 next=maker_sg3_point(c,u1,b);\n            for(int part=0;part<2;part++){\n                vec3 a1,b1;float v0,v1;\n                if(maker_sg3_clip(c,part,prev,next,u0,u1,a1,b1,v0,v1))\n                    maker_sg3_segment(c,p,rho,theta,a1,b1,v0,v1,best);\n            }\n            prev=next;\n        }\n        if(best.d2>=MAKER_SG3_MISS*MAKER_SG3_MISS)continue;\n        float d=sqrt(best.d2);\n        result.centerline=min(result.centerline,d);\n        if(d-tube<result.distance){\n            result.distance=d-tube;result.progress=best.progress;result.pen_index=float(pen);\n            result.closest=center+maker_sg3_forward(maker_sg3_z(best.point,spin),c.angles);\n            result.tangent=maker_sg3_forward(maker_sg3_z(best.tangent,spin),c.angles);\n            result.surface_color=maker_sg3_palette(c,result.progress,pen);\n        }\n    }\n    if(result.distance>=MAKER_SG3_MISS){\n        result.distance=length(local)+1.0;result.centerline=result.distance;\n    }\n    return result;\n}\n// Orthographic ray from outside the object: finite capsule side and end spheres.\nfloat maker_sg3_sphere_hit(vec3 ro,vec3 rd,vec3 c,float r){\n    vec3 o=ro-c;float t=-dot(o,rd);vec3 v=o+t*rd;\n    float h=r*r-dot(v,v);\n    if(h<0.0)return MAKER_SG3_MISS;\n    float hit=t-sqrt(max(h,0.0));return hit>=0.0?hit:MAKER_SG3_MISS;\n}\nfloat maker_sg3_capsule_hit(vec3 ro,vec3 rd,vec3 a,vec3 b,float r){\n    vec3 e=b-a,o=ro-a;float ee=dot(e,e);\n    float hit=min(maker_sg3_sphere_hit(ro,rd,a,r),maker_sg3_sphere_hit(ro,rd,b,r));\n    if(ee<1e-16)return hit;\n    float len=sqrt(ee);vec3 axis=e/len;\n    vec3 v=rd-axis*dot(rd,axis),w=o-axis*dot(o,axis);\n    float vv=dot(v,v);\n    if(vv>1e-12){\n        float t=-dot(w,v)/vv;vec3 x=w+t*v;\n        float h=r*r-dot(x,x);\n        if(h>=0.0){\n            float entry=t-sqrt(max(h,0.0)/vv);\n            float z=dot(o+rd*entry,axis);\n            if(entry>=0.0&&z>=0.0&&z<=len)hit=min(hit,entry);\n        }\n    }\n    return hit;\n}\nvec3 maker_sg3_shade(vec3 color,vec3 n,vec3 rd,vec3 light){\n    float diffuse=max(dot(n,light),0.0);\n    float spec=pow(max(dot(n,normalize(light-rd)),0.0),28.0);\n    return clamp(color*(0.24+0.76*diffuse)+vec3(0.24)*spec,0.0,1.0);\n}\nvoid maker_sg3_render_candidate(MakerSG3Config c,vec3 ro,vec3 rd,vec3 light,\n    vec3 a,vec3 b,float v0,float v1,float k,float tube,float aa,float glow,float glowWidth,\n    int pen,inout MakerSG3Render result){\n    float ang=c.sector*k;a=maker_sg3_z(a,ang);b=maker_sg3_z(b,ang);\n    vec3 o=a-ro,e=b-a;\n    float t0=dot(o,rd),te=dot(e,rd);\n    vec3 o2=o-rd*t0,e2=e-rd*te;\n    float e22=dot(e2,e2);\n    float h=e22>1e-16?clamp(-dot(o2,e2)/e22,0.0,1.0):(te>0.0?0.0:1.0);\n    vec3 near=o2+h*e2;float d2=dot(near,near);\n    float outer=tube+aa+(glow>0.0?4.0*glowWidth:0.0);\n    if(d2>outer*outer)return;\n    float d=sqrt(d2);\n    float coverage=1.0-smoothstep(-aa,aa,d-tube);\n    if(glow>0.0&&d>tube){\n        float halo=glow*exp(-(d-tube)/max(glowWidth,1e-5))*(1.0-smoothstep(3.0*glowWidth,4.0*glowWidth,d-tube));\n        if(halo>result.glow){\n            result.glow=halo;result.glowColor=maker_sg3_palette(c,maker_sg3_progress(c,k,mix(v0,v1,h)),pen);\n        }\n    }\n    if(coverage<=0.0)return;\n    float hit=d<=tube?maker_sg3_capsule_hit(ro,rd,a,b,tube):MAKER_SG3_MISS;\n    vec3 normal;\n    if(hit<MAKER_SG3_MISS){\n        vec3 cp=ro+rd*hit-a;float ee=dot(e,e);\n        h=clamp(dot(cp,e)/max(ee,1e-16),0.0,1.0);\n        vec3 n=cp-e*h;normal=dot(n,n)>1e-16?normalize(n):-rd;\n    }else{\n        hit=t0+h*te;normal=d>1e-8?-near/d:-rd;\n    }\n    if(hit<result.front||coverage>result.coverage||(coverage==result.coverage&&hit<result.dominant)){\n        vec3 color=maker_sg3_shade(maker_sg3_palette(c,maker_sg3_progress(c,k,mix(v0,v1,h)),pen),normal,rd,light);\n        if(hit<result.front){result.front=hit;result.frontCoverage=coverage;result.frontColor=color;}\n        if(coverage>result.coverage||(coverage==result.coverage&&hit<result.dominant)){\n            result.coverage=coverage;result.dominant=hit;result.dominantColor=color;\n        }\n    }\n}\nvoid maker_sg3_render_interval(MakerSG3Config c,vec3 ro,vec3 rd,vec3 light,\n    vec3 a,vec3 b,float v0,float v1,float lo,float hi,float tube,float aa,float glow,float glowWidth,\n    int pen,inout MakerSG3Render result){\n    float first=ceil(lo/c.sector-1e-5),last=floor(hi/c.sector+1e-5);\n    for(int i=0;i<128;i++){\n        if(i>=c.count)break;\n        float k=first+float(i);if(k>last)break;\n        maker_sg3_render_candidate(c,ro,rd,light,a,b,v0,v1,k,tube,aa,glow,glowWidth,pen,result);\n    }\n}\n// A segment's enclosing sphere projected on the stronger view axis gives\n// two short angular intervals. Enumerate only replicas that can cover this ray.\nvoid maker_sg3_render_segment(MakerSG3Config c,vec3 ro,vec3 rd,vec3 light,vec3 screenAxis,\n    vec3 a,vec3 b,float v0,float v1,float tube,float aa,float glow,float glowWidth,\n    int pen,inout MakerSG3Render result){\n    vec3 mid=0.5*(a+b);\n    float bound=0.5*length(b-a)+tube+aa+(glow>0.0?4.0*glowWidth:0.0)+2e-6;\n    float amp=length(mid.xy)*length(screenAxis.xy);\n    float target=dot(ro,screenAxis)-screenAxis.z*mid.z;\n    if(abs(target)>amp+bound)return;\n    float delta=maker_sg3_angle(screenAxis.xy)-maker_sg3_angle(mid.xy);\n    if(amp<1e-8||bound>=amp+abs(target)){\n        maker_sg3_render_interval(c,ro,rd,light,a,b,v0,v1,0.0,MAKER_SG3_TAU-c.sector*0.5,tube,aa,glow,glowWidth,pen,result);return;\n    }\n    float low=acos(clamp((target+bound)/amp,-1.0,1.0));\n    float high=acos(clamp((target-bound)/amp,-1.0,1.0));\n    maker_sg3_render_interval(c,ro,rd,light,a,b,v0,v1,delta+low,delta+high,tube,aa,glow,glowWidth,pen,result);\n    maker_sg3_render_interval(c,ro,rd,light,a,b,v0,v1,delta-high,delta-low,tube,aa,glow,glowWidth,pen,result);\n}\nvec3 maker_sg3_render(vec2 view,vec3 center,MakerSG3Config c,float radius,float pulse,\n    float glow,float glowWidth,float pixelSize){\n    float aa=max(pixelSize*0.5,1e-6);\n    float bound=radius*(1.0+clamp(pulse,0.0,0.35))+c.tube*(1.0+c.tubePulse)+4.0*glowWidth+aa;\n    vec2 q=view-center.xy;\n    if(dot(q,q)>bound*bound)return vec3(0);\n    vec3 ro=maker_sg3_inverse(vec3(q,bound+0.2),c.angles);\n    vec3 rd=maker_sg3_inverse(vec3(0,0,-1),c.angles);\n    vec3 light=maker_sg3_inverse(normalize(vec3(-0.45,0.8,0.65)),c.angles);\n    vec3 vx=maker_sg3_inverse(vec3(1,0,0),c.angles),vy=maker_sg3_inverse(vec3(0,1,0),c.angles);\n    vec3 axis=dot(vx.xy,vx.xy)>=dot(vy.xy,vy.xy)?vx:vy;\n    MakerSG3Render result=MakerSG3Render(MAKER_SG3_MISS,0.0,vec3(0),MAKER_SG3_MISS,0.0,vec3(0),0.0,vec3(0));\n    for(int pen=0;pen<4;pen++){\n        if(pen>=c.pens)break;\n        float spin=maker_sg3_pen_angle(c,pen),b=maker_sg3_pen_offset(c,pen),tube=maker_sg3_pen_radius(c,pen);\n        vec3 prev=maker_sg3_z(maker_sg3_point(c,0.0,b),spin);\n        for(int s=0;s<128;s++){\n            if(s>=c.steps)break;\n            float u0=float(s)/float(c.steps),u1=float(s+1)/float(c.steps);\n            vec3 next=maker_sg3_z(maker_sg3_point(c,u1,b),spin);\n            for(int part=0;part<2;part++){\n                vec3 a1,b1;float v0,v1;\n                if(maker_sg3_clip(c,part,prev,next,u0,u1,a1,b1,v0,v1))\n                    maker_sg3_render_segment(c,ro,rd,light,axis,a1,b1,v0,v1,tube,aa,glow,glowWidth,pen,result);\n            }\n            prev=next;\n        }\n    }\n    vec3 surface=mix(result.dominantColor,result.frontColor,result.frontCoverage/max(result.coverage,1e-6))*result.coverage;\n    return clamp(surface+(1.0-result.coverage)*result.glow*result.glowColor,0.0,1.0);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).distance",
+    "color": "maker_sg3_render({view_position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3}),{radius},{pulse},{glow},{glow_width},1.0/max(u_resolution.y,1.0))",
+    "surface_color": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).surface_color",
+    "centerline": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).centerline",
+    "progress": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).progress",
+    "pen_index": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).pen_index",
+    "closest": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).closest",
+    "tangent": "maker_sg3_field({position},{center},maker_sg3_config({time},{family},{fixed_teeth},{rolling_teeth},{radius},{pen_count},{offset},{offset_step},{pen_step},{pen_rpm},{offset_mod},{tilt},{tilt_mod},{tilt_lobes},{lift},{lift_lobes},{shape_speed},{pulse},{pulse_rate},{trace_mode},{trace_speed},{trail_length},{segments},{tube},{tube_scale},{tube_pulse},{angle_x},{angle_y},{angle_z},{rpm_x},{rpm_y},{rpm_z},{palette_cycles},{palette_speed},{c0},{c1},{c2},{c3})).tangent"
+  }
+}

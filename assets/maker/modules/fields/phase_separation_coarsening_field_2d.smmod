@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.phase_separation_coarsening_field_2d",
+  "name": "Phase Separation and Coarsening Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Evolves a conserved scalar phase field by bounded Cahn-Hilliard diffusion, forming domains, interfaces and coarsening patterns.",
+  "uses": "Connect Color to Output Color. Use Phase A Mask, Phase B Mask, Interface Mask, Concentration, Chemical Potential and Surface Normal for procedural materials.",
+  "notes": "One stateful feedback module per graph. This is conserved phase separation, not a velocity or liquid-vapor hydrodynamics solver. Periodic or no-flux boundaries. Simulation Speed or Diffusion Mobility zero freezes the seeded state. Parameter changes reseed. Native GLSL and Shadertoy ZIP. Chemical Potential uses local finite differences of the interpolated phase.",
+  "inputs": [
+    {
+      "id": "uv",
+      "name": "UV",
+      "type": "vec2",
+      "semantic_role": "uv",
+      "default": "maker_uv*vec2(u_resolution.y/max(u_resolution.x,1.0),1.0)+0.5"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "phase_a",
+      "name": "Phase A Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "phase_b",
+      "name": "Phase B Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "interface_mask",
+      "name": "Interface Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "concentration",
+      "name": "Concentration",
+      "type": "float"
+    },
+    {
+      "id": "chemical",
+      "name": "Chemical Potential",
+      "type": "float"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "bias",
+      "name": "Phase Bias",
+      "type": "float",
+      "default": 0,
+      "min": -0.6,
+      "max": 0.6
+    },
+    {
+      "id": "noise",
+      "name": "Initial Perturbation",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mobility",
+      "name": "Diffusion Mobility",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "separation",
+      "name": "Separation Strength",
+      "type": "float",
+      "default": 1.15,
+      "min": 0.1,
+      "max": 1.2
+    },
+    {
+      "id": "kappa",
+      "name": "Interface Stiffness",
+      "type": "float",
+      "default": 0.34,
+      "min": 0.25,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Simulation Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "grid",
+      "name": "Simulation Resolution",
+      "type": "float",
+      "default": 128,
+      "min": 32,
+      "max": 256
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 108,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Wrapped",
+        "No Flux"
+      ]
+    },
+    {
+      "id": "width",
+      "name": "Interface Width",
+      "type": "float",
+      "default": 0.27,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "relief",
+      "name": "Relief Strength",
+      "type": "float",
+      "default": 3.5,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "phase_a",
+      "name": "Phase A Color",
+      "type": "color3",
+      "default": [
+        0.09,
+        0.61,
+        0.55
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "phase_b",
+      "name": "Phase B Color",
+      "type": "color3",
+      "default": [
+        0.08,
+        0.035,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "interface",
+      "name": "Interface Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.74,
+        0.3
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerPhaseCoarsening{vec3 color;float phase_a;float phase_b;float interface_mask;float concentration;float chemical;vec3 normal;};\nivec2 maker_ps_view_addr(ivec2 p,ivec2 n,int boundary){\n    return boundary==0?(p%n+n)%n:clamp(p,ivec2(0),n-1);\n}\nfloat maker_ps_view_read(sampler2D state,ivec2 p,ivec2 n,int boundary){\n    return texelFetch(state,maker_ps_view_addr(p,n,boundary),0).r;\n}\nfloat maker_ps_view_interp(sampler2D state,vec2 p,ivec2 n,int boundary){\n    ivec2 i=ivec2(floor(p));vec2 f=fract(p);\n    return mix(mix(maker_ps_view_read(state,i,n,boundary),maker_ps_view_read(state,i+ivec2(1,0),n,boundary),f.x),\n        mix(maker_ps_view_read(state,i+ivec2(0,1),n,boundary),maker_ps_view_read(state,i+ivec2(1),n,boundary),f.x),f.y);\n}\nMakerPhaseCoarsening maker_ps_view(sampler2D state,vec2 uv,float grid,float bound,float separation,float kappa,float width,float relief,vec3 a,vec3 b,vec3 rim){\n    ivec2 n=max(ivec2(1),min(ivec2(floor(grid+.5)),textureSize(state,0)));\n    int boundary=int(clamp(floor(bound+.5),0.0,1.0));\n    vec2 p=(boundary==0?fract(uv):clamp(uv,vec2(0),vec2(1)))*vec2(n)-.5;\n    float phi=maker_ps_view_interp(state,p,n,boundary);\n    float xm=maker_ps_view_interp(state,p-vec2(1,0),n,boundary),xp=maker_ps_view_interp(state,p+vec2(1,0),n,boundary);\n    float ym=maker_ps_view_interp(state,p-vec2(0,1),n,boundary),yp=maker_ps_view_interp(state,p+vec2(0,1),n,boundary);\n    float lap=xm+xp+ym+yp-4.0*phi;\n    vec2 grad=.5*vec2(xp-xm,yp-ym);\n    float mu=separation*(phi*phi*phi-phi)-kappa*lap;\n    float fraction=smoothstep(-width,width,phi),edge=(1.0-smoothstep(.08*width,width,abs(phi)))*smoothstep(.012,.20,length(grad));\n    vec3 nrm=normalize(vec3(-grad*relief,1.0));\n    vec3 light=normalize(vec3(-.48,.62,.68));\n    float diffuse=.51+.49*max(dot(nrm,light),0.0),spec=pow(max(dot(reflect(-light,nrm),vec3(0,0,1)),0.0),32.0);\n    vec3 base=mix(b,a,fraction);\n    vec3 color=mix(base,rim,edge*.78)*diffuse+rim*spec*edge*.30;\n    return MakerPhaseCoarsening(color,fraction,1.0-fraction,edge,clamp(.5+.5*phi,0.0,1.0),mu,nrm);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).color",
+    "phase_a": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).phase_a",
+    "phase_b": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).phase_b",
+    "interface_mask": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).interface_mask",
+    "concentration": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).concentration",
+    "chemical": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).chemical",
+    "normal": "maker_ps_view(iChannel0,{uv},{grid},{boundary},{separation},{kappa},{width},{relief},{phase_a},{phase_b},{interface}).normal"
+  }
+}

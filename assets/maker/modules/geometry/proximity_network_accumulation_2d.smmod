@@ -1,0 +1,218 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.proximity_network_accumulation_2d",
+  "name": "Proximity Network Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Derives a finite animated graph from spatial relationships between deterministic sites using threshold, nearest-neighbor, Gabriel and relative-neighborhood connectivity.",
+  "uses": "Connect Line Mask or Node Mask to Linear RGB Gradient Value; use Edge Count or endpoint indices to drive color or other graph parameters.",
+  "notes": "Up to 24 sites in ring, phyllotactic or seeded scatter layouts. Max Link Distance is relative to Distribution Radius and applies to all connectivity modes. K Nearest uses the undirected union of directed nearest-neighbor selections, with deterministic index ties. Gabriel tests the open diameter disk; Relative Neighborhood tests the open intersection of endpoint-radius disks. Each unordered edge is evaluated once. Coincident sites do not form an edge. Distance is 1000000 and edge indices -1 for an empty graph.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "accumulated",
+      "name": "Accumulated Response",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "node_distance",
+      "name": "Nearest Node Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "node_mask",
+      "name": "Node Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "edge_count",
+      "name": "Edge Count",
+      "type": "float"
+    },
+    {
+      "id": "source_index",
+      "name": "Nearest Source Index",
+      "type": "float"
+    },
+    {
+      "id": "target_index",
+      "name": "Nearest Target Index",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "layout_mode",
+      "name": "Site Layout",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Ring",
+        "Phyllotactic",
+        "Seeded Scatter"
+      ]
+    },
+    {
+      "id": "topology",
+      "name": "Connectivity",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Distance Threshold",
+        "K Nearest",
+        "Gabriel",
+        "Relative Neighborhood"
+      ]
+    },
+    {
+      "id": "count",
+      "name": "Point Count",
+      "type": "float",
+      "default": 19,
+      "min": 2,
+      "max": 24
+    },
+    {
+      "id": "radius",
+      "name": "Distribution Radius",
+      "type": "float",
+      "default": 0.42,
+      "min": 0.01,
+      "max": 3
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 7,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "max_link",
+      "name": "Maximum Link Distance",
+      "type": "float",
+      "default": 0.72,
+      "min": 0.05,
+      "max": 3
+    },
+    {
+      "id": "neighbors",
+      "name": "Neighbor Count",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 6
+    },
+    {
+      "id": "motion",
+      "name": "Motion Amplitude",
+      "type": "float",
+      "default": 0.06,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "speed",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 0.7,
+      "min": -8,
+      "max": 8
+    },
+    {
+      "id": "angle",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "node_radius",
+      "name": "Node Radius",
+      "type": "float",
+      "default": 0.007,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "half_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0035,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.002,
+      "min": 0.0001,
+      "max": 0.1
+    }
+  ],
+  "helpers": "\nvec2 maker_accum_proximity_network_accumulation_2d_rot(vec2 v,float a){float c=cos(a),s=sin(a);return vec2(c*v.x-s*v.y,s*v.x+c*v.y);}\nfloat maker_accum_proximity_network_accumulation_2d_segment(vec2 p,vec2 a,vec2 b,out float t,out vec2 q){vec2 v=b-a;t=clamp(dot(p-a,v)/max(dot(v,v),1e-14),0.,1.);q=a+v*t;return length(p-q);}\nbool maker_accum_proximity_network_accumulation_2d_valid(vec2 p,vec2 anchor,float time){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isinf(p))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return false;\n#endif\n return all(lessThanEqual(abs(p),vec2(1e4)))&&all(lessThanEqual(abs(anchor),vec2(1e4)))&&abs(time)<=1e6;\n}\nfloat maker_accum_proximity_network_accumulation_2d_stroke(float d,float w,float s){return 1.-smoothstep(w,w+max(s,.0001),d);}\n\nstruct maker_accum_proximity_network_accumulation_2d_Result{float distance;float line_mask;float accumulated;float node_distance;float node_mask;float edge_count;float source_index;float target_index;};\nfloat maker_accum_proximity_network_accumulation_2d_hash(float i,float seed,float salt){return fract(sin(i*127.1+seed*311.7+salt*74.7)*43758.5453);}\n\nmaker_accum_proximity_network_accumulation_2d_Result maker_accum_proximity_network_accumulation_2d_eval(vec2 position, vec2 anchor, float time, float layout_mode, float topology, float count, float radius, float seed, float max_link, float neighbors, float motion, float speed, float angle, float spin, float node_radius, float half_width, float softness){\n\n if(!maker_accum_proximity_network_accumulation_2d_valid(position,anchor,time))return maker_accum_proximity_network_accumulation_2d_Result(1e6,0.,0.,1e6,0.,0.,-1.,-1.);\n int n=int(clamp(floor(count+.5),2.,24.)),kn=int(clamp(floor(neighbors+.5),1.,6.));\n float a=radians(mod(angle+spin*time,360.)),t=mod(time*speed,6.28318530718);\n vec2 sites[24];float node=1e6,best=1e6,total=0.,peak=0.,edges=0.,source=-1.,target=-1.;\n for(int i=0;i<24;i++){\n  if(i>=n)break;\n  float f=float(i),theta=6.28318530718*f/float(n),r=radius;\n  if(layout_mode>.5&&layout_mode<1.5){theta=f*2.39996322973;r=radius*sqrt((f+.5)/float(n));}\n  if(layout_mode>=1.5){theta=6.28318530718*maker_accum_proximity_network_accumulation_2d_hash(f,seed,1.);r=radius*sqrt(maker_accum_proximity_network_accumulation_2d_hash(f,seed,2.));}\n  vec2 jitter=motion*radius*vec2(sin(t+f*1.73),cos(t+f*2.29));\n  sites[i]=anchor+maker_accum_proximity_network_accumulation_2d_rot(r*vec2(cos(theta),sin(theta))+jitter,a);\n  node=min(node,length(position-sites[i]));\n }\n float cap=radius*max_link;float eps=max(radius*radius*1e-6,1e-12);\n for(int i=0;i<24;i++){\n  if(i>=n)break;vec2 a0=sites[i];\n  for(int j=0;j<24;j++){\n   if(j>=n)break;if(j<=i)continue;vec2 b=sites[j],edge=b-a0;float l2=dot(edge,edge);\n   if(l2<=eps||l2>cap*cap)continue;\n   bool accept=true;int ri=0,rj=0;vec2 mid=(a0+b)*.5;\n   if(topology>.5){\n    for(int k=0;k<24;k++){\n     if(k>=n)break;if(k==i||k==j)continue;vec2 c=sites[k],u=c-a0,v=c-b;float di=dot(u,u),dj=dot(v,v);\n     if(topology<1.5){\n      if(di<l2-eps||(abs(di-l2)<=eps&&k<j))ri++;\n      if(dj<l2-eps||(abs(dj-l2)<=eps&&k<i))rj++;\n      if(ri>=kn&&rj>=kn){accept=false;break;}\n     }else if(topology<2.5){vec2 d=c-mid;if(dot(d,d)<.25*l2-eps){accept=false;break;}}\n     else if(max(di,dj)<l2-eps){accept=false;break;}\n    }\n   }\n   if(!accept)continue;\n   float frac;vec2 q;float d=maker_accum_proximity_network_accumulation_2d_segment(position,a0,b,frac,q),m=maker_accum_proximity_network_accumulation_2d_stroke(d,half_width,softness);\n   edges+=1.;total+=m;peak=max(m,peak);if(d<best){best=d;source=float(i);target=float(j);}\n  }\n }\n return maker_accum_proximity_network_accumulation_2d_Result(best,peak,total,node,maker_accum_proximity_network_accumulation_2d_stroke(node,node_radius,softness),edges,source,target);\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).distance",
+    "line_mask": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).line_mask",
+    "accumulated": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).accumulated",
+    "node_distance": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).node_distance",
+    "node_mask": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).node_mask",
+    "edge_count": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).edge_count",
+    "source_index": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).source_index",
+    "target_index": "maker_accum_proximity_network_accumulation_2d_eval({position},{anchor},{time},{layout_mode},{topology},{count},{radius},{seed},{max_link},{neighbors},{motion},{speed},{angle},{spin},{node_radius},{half_width},{softness}).target_index"
+  }
+}

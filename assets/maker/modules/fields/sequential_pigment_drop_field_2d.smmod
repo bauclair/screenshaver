@@ -1,0 +1,254 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.sequential_pigment_drop_field_2d",
+  "name": "Sequential Pigment Drop Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#75654E",
+  "terminal": false,
+  "description": "Deposits ordered circular pigments and displaces older pigment outward using an inverse radial map.",
+  "uses": "Connect Pigment Color to Output Color. Feed comb or vortex warped coordinates into Position to manipulate the deposited pigment. Use Coverage and Boundary Mask for compositing.",
+  "notes": "Stateless, newest-to-oldest evaluation; up to 48 deposits. Spread is the half extent of the square distribution. Clustered uses four seeded centers; Single Center gives nested rings. Reversed radii are sorted. Complete ignores time; Progressive grows from blank and stops, Repeating resets each sequence. Growth Duration is measured in drop intervals; age is normalized over the sequence and weighted by visible pigment. Pigment Index is 1–4 for the strongest visible color, or 0 when background dominates. Coverage excludes background. Boundary Mask measures edges at the inverse sample coordinate; softness blends only inside each new drop. Position and center outside ±100000 or time outside ±1000000 are rejected. Parameters are held fixed while evaluating deposition history.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Pigment Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "pigment_index",
+      "name": "Pigment Index",
+      "type": "float"
+    },
+    {
+      "id": "coverage",
+      "name": "Pigment Coverage",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "age",
+      "name": "Deposition Age",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Drop Count",
+      "default": 32,
+      "min": 1,
+      "max": 48,
+      "type": "float"
+    },
+    {
+      "id": "min_radius",
+      "name": "Minimum Drop Radius",
+      "default": 0.085,
+      "min": 0.002,
+      "max": 0.7,
+      "type": "float"
+    },
+    {
+      "id": "max_radius",
+      "name": "Maximum Drop Radius",
+      "default": 0.22,
+      "min": 0.002,
+      "max": 0.7,
+      "type": "float"
+    },
+    {
+      "id": "spread",
+      "name": "Distribution Spread",
+      "default": 0.64,
+      "min": 0,
+      "max": 2,
+      "type": "float"
+    },
+    {
+      "id": "distribution",
+      "name": "Distribution",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "type": "choice",
+      "options": [
+        "Scattered",
+        "Clustered",
+        "Single Center"
+      ]
+    },
+    {
+      "id": "clustering",
+      "name": "Cluster Strength",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "type": "float"
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "default": 37,
+      "min": 0,
+      "max": 4092,
+      "type": "float"
+    },
+    {
+      "id": "sequence",
+      "name": "Pigment Sequence",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "type": "choice",
+      "options": [
+        "Cycle Four",
+        "Seeded Random",
+        "Alternate Two"
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Deposition Mode",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "type": "choice",
+      "options": [
+        "Complete",
+        "Progressive",
+        "Repeating"
+      ]
+    },
+    {
+      "id": "speed",
+      "name": "Deposition Speed (Sequences/s)",
+      "default": 0.12,
+      "min": 0,
+      "max": 2,
+      "type": "float"
+    },
+    {
+      "id": "growth",
+      "name": "Growth Duration (Drop Intervals)",
+      "default": 0.8,
+      "min": 0.05,
+      "max": 4,
+      "type": "float"
+    },
+    {
+      "id": "softness",
+      "name": "Boundary Softness",
+      "default": 0.003,
+      "min": 0,
+      "max": 0.1,
+      "type": "float"
+    },
+    {
+      "id": "edge_width",
+      "name": "Boundary Mask Width",
+      "default": 0.007,
+      "min": 0.001,
+      "max": 0.1,
+      "type": "float"
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "default": [
+        0.93,
+        0.89,
+        0.79
+      ],
+      "min": 0,
+      "max": 1,
+      "type": "color3"
+    },
+    {
+      "id": "pigment_a",
+      "name": "Pigment A",
+      "default": [
+        0.08,
+        0.23,
+        0.29
+      ],
+      "min": 0,
+      "max": 1,
+      "type": "color3"
+    },
+    {
+      "id": "pigment_b",
+      "name": "Pigment B",
+      "default": [
+        0.57,
+        0.16,
+        0.23
+      ],
+      "min": 0,
+      "max": 1,
+      "type": "color3"
+    },
+    {
+      "id": "pigment_c",
+      "name": "Pigment C",
+      "default": [
+        0.2,
+        0.52,
+        0.48
+      ],
+      "min": 0,
+      "max": 1,
+      "type": "color3"
+    },
+    {
+      "id": "pigment_d",
+      "name": "Pigment D",
+      "default": [
+        0.92,
+        0.62,
+        0.24
+      ],
+      "min": 0,
+      "max": 1,
+      "type": "color3"
+    }
+  ],
+  "helpers": "// Reverse evaluation of ordered circular deposits; no persistent state.\nstruct MakerMarbleDropResult {\n    vec3 color;\n    float pigment_index;\n    float coverage;\n    float boundary;\n    float age;\n};\n\nfloat maker_mdrop_hash(float seed, float index, float salt) {\n    // Bounded modular arithmetic with products below the exact float integer range.\n    float n=mod(floor(seed+0.5)*53.0+index*109.0+salt*233.0,4093.0);\n    n=mod(n*n+17.0,4093.0);\n    n=mod(n*173.0+903.0,4093.0);\n    n=mod(n*n+43.0,4093.0);\n    return n/4093.0;\n}\n\nbool maker_mdrop_valid(vec2 p,float t) {\n#if __VERSION__ >= 130\n    if (any(isnan(p))||isnan(t)) return false;\n#endif\n    return all(lessThanEqual(abs(p),vec2(1e5))) && abs(t)<=1e6;\n}\n\nvec2 maker_mdrop_center(vec2 origin,float seed,float index,float spread,\n                       float distribution,float clustering) {\n    if (distribution>=1.5) return origin;\n    vec2 randomPoint=2.0*vec2(maker_mdrop_hash(seed,index,1.0),\n                             maker_mdrop_hash(seed,index,2.0))-1.0;\n    if (distribution>=0.5) {\n        float group=mod(index,4.0);\n        vec2 anchor=2.0*vec2(maker_mdrop_hash(seed,group,9.0),\n                             maker_mdrop_hash(seed,group,10.0))-1.0;\n        randomPoint=mix(randomPoint,0.8*anchor+0.2*randomPoint,clamp(clustering,0.0,1.0));\n    }\n    return origin+clamp(spread,0.0,2.0)*randomPoint;\n}\n\nfloat maker_mdrop_index(float seed,float index,float sequence) {\n    if (sequence>=1.5) return 1.0+mod(index,2.0);\n    if (sequence>=0.5) return 1.0+floor(4.0*maker_mdrop_hash(seed,index,4.0));\n    return 1.0+mod(index,4.0);\n}\n\nvec3 maker_mdrop_color(float index,vec3 a,vec3 b,vec3 c,vec3 d) {\n    if(index<1.5) return a;\n    if(index<2.5) return b;\n    if(index<3.5) return c;\n    return d;\n}\n\nMakerMarbleDropResult maker_mdrop_eval(vec2 p,vec2 origin,float t,\n    float countRaw,float minRadius,float maxRadius,float spread,float distribution,\n    float clustering,float seedRaw,float sequence,float mode,float speed,float growth,\n    float softness,float edgeWidth,vec3 background,vec3 a,vec3 b,vec3 c,vec3 d) {\n    vec3 bg=clamp(background,vec3(0.0),vec3(1.0));\n    MakerMarbleDropResult result=MakerMarbleDropResult(bg,0.0,0.0,0.0,0.0);\n    if (!maker_mdrop_valid(p,t)||!maker_mdrop_valid(origin,t)) return result;\n    float seed=clamp(seedRaw,0.0,4092.0);\n    int count=int(clamp(floor(countRaw+0.5),1.0,48.0));\n    float low=clamp(min(minRadius,maxRadius),0.002,0.7);\n    float high=clamp(max(minRadius,maxRadius),0.002,0.7);\n    float duration=clamp(growth,0.05,4.0);\n    float endTime=float(count-1)+duration;\n    float phase=1.0;\n    if(mode>=0.5) {\n        float cycles=t*clamp(speed,0.0,2.0);\n        phase=mode>=1.5?fract(cycles):clamp(cycles,0.0,1.0);\n    }\n    float timeline=phase*endTime;\n    vec3 rgb=vec3(0.0);\n    float remaining=1.0,largest=0.0,ageSum=0.0;\n    float soft=clamp(softness,0.0,0.1);\n    float edge=max(clamp(edgeWidth,0.001,0.1),0.001);\n    // Each surviving earlier layer is evaluated at the inverse mapped coordinate.\n    // Older deposits never cover a newer deposit. A hard-edged hit stops the loop.\n    for(int k=0;k<48;++k) {\n        if(k>=count || remaining<=0.0) break;\n        float index=float(count-1-k);\n        float elapsed=timeline-index;\n        if(elapsed<=0.0) continue;\n        float radius=mix(low,high,maker_mdrop_hash(seed,index,3.0));\n        if(mode>=0.5) radius*=sqrt(smoothstep(0.0,duration,elapsed));\n        if(radius<=0.0) continue;\n        vec2 center=maker_mdrop_center(origin,seed,index,spread,distribution,clustering);\n        vec2 q=p-center;\n        float dist=length(q);\n        result.boundary=max(result.boundary,remaining*(1.0-smoothstep(0.0,edge,abs(dist-radius))));\n        float alpha=0.0;\n        if(dist<radius) alpha=soft>0.0?smoothstep(0.0,min(soft,radius),radius-dist):1.0;\n        float visible=remaining*alpha;\n        if(visible>0.0) {\n            float pigment=maker_mdrop_index(seed,index,sequence);\n            rgb+=visible*clamp(maker_mdrop_color(pigment,a,b,c,d),vec3(0.0),vec3(1.0));\n            ageSum+=visible*clamp(elapsed/endTime,0.0,1.0);\n            if(visible>largest) { largest=visible; result.pigment_index=pigment; }\n        }\n        remaining*=1.0-alpha;\n        // Area-preserving radial map on the old pigment outside the inserted drop.\n        // Inside the new disc the prior sample is its center (soft edge only).\n        if(dist>radius) p=center+(q/dist)*sqrt(max((dist-radius)*(dist+radius),0.0));\n        else p=center;\n    }\n    result.color=rgb+remaining*bg;\n    result.coverage=clamp(1.0-remaining,0.0,1.0);\n    if(remaining>=largest) result.pigment_index=0.0;\n    result.age=result.coverage>1e-6?ageSum/result.coverage:0.0;\n    return result;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_mdrop_eval({position},{center},{time},{count},{min_radius},{max_radius},{spread},{distribution},{clustering},{seed},{sequence},{mode},{speed},{growth},{softness},{edge_width},{background},{pigment_a},{pigment_b},{pigment_c},{pigment_d}).color",
+    "pigment_index": "maker_mdrop_eval({position},{center},{time},{count},{min_radius},{max_radius},{spread},{distribution},{clustering},{seed},{sequence},{mode},{speed},{growth},{softness},{edge_width},{background},{pigment_a},{pigment_b},{pigment_c},{pigment_d}).pigment_index",
+    "coverage": "maker_mdrop_eval({position},{center},{time},{count},{min_radius},{max_radius},{spread},{distribution},{clustering},{seed},{sequence},{mode},{speed},{growth},{softness},{edge_width},{background},{pigment_a},{pigment_b},{pigment_c},{pigment_d}).coverage",
+    "boundary": "maker_mdrop_eval({position},{center},{time},{count},{min_radius},{max_radius},{spread},{distribution},{clustering},{seed},{sequence},{mode},{speed},{growth},{softness},{edge_width},{background},{pigment_a},{pigment_b},{pigment_c},{pigment_d}).boundary",
+    "age": "maker_mdrop_eval({position},{center},{time},{count},{min_radius},{max_radius},{spread},{distribution},{clustering},{seed},{sequence},{mode},{speed},{growth},{softness},{edge_width},{background},{pigment_a},{pigment_b},{pigment_c},{pigment_d}).age"
+  }
+}

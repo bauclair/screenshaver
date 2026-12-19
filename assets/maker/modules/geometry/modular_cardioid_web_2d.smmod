@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.modular_cardioid_web_2d",
+  "name": "Modular Cardioid Web",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4C78A8",
+  "terminal": false,
+  "description": "Connects equally spaced circle vertices to modularly multiplied target indices, forming cardioid and generalized chord-web envelopes.",
+  "uses": "Connect Web Color to Output Color. Multiplier 2 gives the classic cardioid; try 3, 4, fractional or negative values. Animate using Multiplier Sweep or Endpoint Drift, or supply Multiplier Modulation.",
+  "notes": "At most 256 chords; vertex count is rounded. Target index is positive modulo of multiplier times source index plus endpoint offset. Continuous mode permits fractional endpoints; Snap to Vertex rounds before wrapping. Aspect 1 is a circle; other values scale Y before rotation. Coincident or negligibly short chords are omitted. Reversed duplicate chords contribute separately. Line Mask is the largest core response; Chord Intensity and Halo Intensity are additive and exclude Color Gain. Web Color is unclamped. Solid uses Color A. Source Index interpolates by source order; Chord Length interpolates by length divided by the largest diameter. Nearest distance is unsigned; unused indices and distance return -1, with Closest Chord Point at Center for an empty valid web. Position or center outside ±100000, time outside ±1000000, or multiplier modulation outside ±100000 is rejected. Large absolute times reduce float precision.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "modulation",
+      "name": "Multiplier Modulation",
+      "type": "float",
+      "default": "0.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Web Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "line_mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "core",
+      "name": "Chord Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "halo",
+      "name": "Halo Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "distance",
+      "name": "Nearest Chord Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "source_index",
+      "name": "Nearest Source Index",
+      "type": "float"
+    },
+    {
+      "id": "target_index",
+      "name": "Nearest Target Index",
+      "type": "float"
+    },
+    {
+      "id": "closest",
+      "name": "Closest Chord Point",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Vertex Count",
+      "type": "float",
+      "default": 128,
+      "min": 8,
+      "max": 256
+    },
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.44,
+      "min": 0.01,
+      "max": 2
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect Ratio",
+      "type": "float",
+      "default": 1,
+      "min": 0.25,
+      "max": 4
+    },
+    {
+      "id": "multiplier",
+      "name": "Multiplier",
+      "type": "float",
+      "default": 2,
+      "min": -32,
+      "max": 32
+    },
+    {
+      "id": "sweep",
+      "name": "Multiplier Sweep Amplitude",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "sweep_frequency",
+      "name": "Sweep Frequency (Hz)",
+      "type": "float",
+      "default": 0.08,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "offset",
+      "name": "Endpoint Offset (Vertices)",
+      "type": "float",
+      "default": 0,
+      "min": -256,
+      "max": 256
+    },
+    {
+      "id": "offset_speed",
+      "name": "Endpoint Drift (Vertices/s)",
+      "type": "float",
+      "default": 0,
+      "min": -64,
+      "max": 64
+    },
+    {
+      "id": "mapping",
+      "name": "Mapping Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Continuous",
+        "Snap to Vertex"
+      ]
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "line_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0015,
+      "min": 0.0001,
+      "max": 0.08
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.0015,
+      "min": 0,
+      "max": 0.08
+    },
+    {
+      "id": "halo_width",
+      "name": "Additional Halo Width",
+      "type": "float",
+      "default": 0.008,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "halo_strength",
+      "name": "Halo Strength",
+      "type": "float",
+      "default": 0.18,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "color_mode",
+      "name": "Color Mode",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Source Index",
+        "Chord Length"
+      ]
+    },
+    {
+      "id": "color_a",
+      "name": "Color A",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.74,
+        0.96
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "color_b",
+      "name": "Color B",
+      "type": "color3",
+      "default": [
+        0.93,
+        0.53,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "gain",
+      "name": "Color Gain",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 8
+    }
+  ],
+  "helpers": "// Circular modular chord construction. Independent analytical finite-segment sampler.\nstruct MakerCardioidWeb {\n    vec3 color;\n    float line_mask;\n    float core;\n    float halo;\n    float distance;\n    float source_index;\n    float target_index;\n    vec2 closest;\n};\n\nbool maker_cweb_valid(vec2 p,float t,float modulation) {\n#if __VERSION__ >= 130\n    if(any(isnan(p))||isnan(t)||isnan(modulation)) return false;\n#endif\n    return all(lessThanEqual(abs(p),vec2(1e5))) && abs(t)<=1e6 && abs(modulation)<=1e5;\n}\n\nvec2 maker_cweb_unit(float angle) {\n    return vec2(cos(angle),sin(angle));\n}\n\nvec2 maker_cweb_rotate(vec2 v,vec2 cs) {\n    return vec2(cs.x*v.x-cs.y*v.y,cs.y*v.x+cs.x*v.y);\n}\n\nMakerCardioidWeb maker_cweb_eval(vec2 p,vec2 center,float t,float modulation,\n    float countRaw,float radiusRaw,float aspectRaw,float multiplier,float sweep,\n    float sweepFrequency,float offsetRaw,float offsetSpeed,float mapping,\n    float rotation,float spin,float lineWidth,float softness,float haloWidth,\n    float haloStrength,float colorMode,vec3 colorA,vec3 colorB,float gain) {\n    MakerCardioidWeb result=MakerCardioidWeb(vec3(0.0),0.0,0.0,0.0,-1.0,-1.0,-1.0,vec2(0.0));\n    if(!maker_cweb_valid(p,t,modulation)||!maker_cweb_valid(center,t,modulation)) return result;\n    result.closest=center;\n    const float tau=6.283185307179586;\n    int count=int(clamp(floor(countRaw+0.5),8.0,256.0));\n    float n=float(count);\n    float radius=clamp(radiusRaw,0.01,2.0),aspect=clamp(aspectRaw,0.25,4.0);\n    float factor=clamp(clamp(multiplier,-32.0,32.0)+clamp(modulation,-32.0,32.0)\n        +clamp(sweep,0.0,16.0)*sin(tau*fract(t*clamp(sweepFrequency,0.0,2.0))),-64.0,64.0);\n    float offset=mod(clamp(offsetRaw,-256.0,256.0)+t*clamp(offsetSpeed,-64.0,64.0),n);\n    float angle=radians(clamp(rotation,-180.0,180.0))+tau*fract(t*clamp(spin,-180.0,180.0)/360.0);\n    vec2 rot=maker_cweb_unit(angle);\n    vec2 scale=radius*vec2(1.0,aspect);\n    vec2 sourceStep=maker_cweb_unit(tau/n);\n    vec2 targetStep=maker_cweb_unit(tau*fract(factor/n));\n    vec2 src=vec2(1.0,0.0),dst=maker_cweb_unit(tau*offset/n);\n    float halfWidth=clamp(lineWidth,0.0001,0.08),soft=max(clamp(softness,0.0,0.08),0.000001);\n    float coreReach=halfWidth+soft;\n    float haloExtra=clamp(haloWidth,0.0,0.2),haloGain=clamp(haloStrength,0.0,4.0);\n    float reach=coreReach+(haloGain>0.0?haloExtra:0.0);\n    float best2=1e20;\n    vec3 a=clamp(colorA,vec3(0.0),vec3(1.0)),b=clamp(colorB,vec3(0.0),vec3(1.0));\n    float colorGain=clamp(gain,0.0,8.0);\n    for(int i=0;i<256;++i) {\n        if(i>=count) break;\n        float id=float(i);\n        float target=mod(factor*id+offset,n);\n        if(mapping>=0.5) target=mod(floor(target+0.5),n);\n        // Periodically rebase the trigonometric recurrence to bound roundoff.\n        if(mod(id,32.0)==0.0) {\n            src=maker_cweb_unit(tau*id/n);\n            dst=maker_cweb_unit(tau*target/n);\n        }\n        vec2 s=src,d=mapping>=0.5?maker_cweb_unit(tau*target/n):dst;\n        src=maker_cweb_rotate(src,sourceStep);\n        dst=maker_cweb_rotate(dst,targetStep);\n        float separation=abs(id-target);\n        // Coincident vertices do not create artificial point markers.\n        if(min(separation,n-separation)<0.00001) continue;\n        vec2 start=center+maker_cweb_rotate(s*scale,rot);\n        vec2 end=center+maker_cweb_rotate(d*scale,rot);\n        vec2 v=end-start;\n        float length2=dot(v,v);\n        if(length2<=1e-12) continue;\n        vec2 closest=start+clamp(dot(p-start,v)/length2,0.0,1.0)*v;\n        vec2 delta=p-closest;\n        float dist2=dot(delta,delta);\n        if(dist2<best2) {\n            best2=dist2;\n            result.source_index=id;\n            result.target_index=target;\n            result.closest=closest;\n        }\n        if(dist2>=reach*reach) continue;\n        float dist=sqrt(dist2);\n        float core=1.0-smoothstep(halfWidth,coreReach,dist);\n        float halo=haloExtra>0.0&&haloGain>0.0?haloGain*(1.0-smoothstep(0.0,reach,dist)):0.0;\n        float hue=0.0;\n        if(colorMode>=1.5) hue=clamp(sqrt(length2)/(2.0*radius*max(1.0,aspect)),0.0,1.0);\n        else if(colorMode>=0.5) hue=id/(n-1.0);\n        result.line_mask=max(result.line_mask,core);\n        result.core+=core;\n        result.halo+=halo;\n        result.color+=mix(a,b,hue)*(core+halo)*colorGain;\n    }\n    if(result.source_index>=0.0) result.distance=sqrt(best2);\n    return result;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).color",
+    "line_mask": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).line_mask",
+    "core": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).core",
+    "halo": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).halo",
+    "distance": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).distance",
+    "source_index": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).source_index",
+    "target_index": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).target_index",
+    "closest": "maker_cweb_eval({position},{center},{time},{modulation},{count},{radius},{aspect},{multiplier},{sweep},{sweep_frequency},{offset},{offset_speed},{mapping},{rotation},{spin},{line_width},{softness},{halo_width},{halo_strength},{color_mode},{color_a},{color_b},{gain}).closest"
+  }
+}

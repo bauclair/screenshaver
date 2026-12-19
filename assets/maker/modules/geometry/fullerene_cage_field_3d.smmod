@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.fullerene_cage_field_3d",
+  "name": "Fullerene Cage Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Generates a hollow regular truncated icosahedral cage with sixty atomic sites and ninety finite capsule bonds, using symmetry-reduced spatial distance evaluation and independent animated three-axis rotation.",
+  "uses": "Connect Combined Distance to SDF Ray March Distance. Connect Orthographic Camera Ray Generator and select External Camera in SDF Ray March for a full view of the centered cage. Select Ball and Stick, Bonds Only or Atoms Only. Set positive or negative rotation speeds on X, Y and Z to animate in either direction. Use the separate atom and bond fields, masks and indices to assign materials or build other compositions.",
+  "notes": "Regular one-third edge truncation of an icosahedron yields twelve pentagons and twenty hexagons, all bonds equal length. This is idealized C60 geometry, not a chemically relaxed molecular model. Circumradius is in world units; atom radius, bond radius and mask feather are fractions of it. Distance outputs use world units; union distance is exact outside and approximate inside overlaps. Display Mode affects Combined Distance only; component outputs stay available. Zero-based atom and bond indices identify fixed local topology; bond class 0 joins two hexagons, class 1 joins a pentagon and hexagon. Ties can select either equally near primitive near symmetry boundaries. Rotation uses right-handed X then Y then Z; positive speed is counterclockwise viewed from the positive axis toward the origin, negative is clockwise. Rotation Modulation adds degrees per axis. Position, center and modulation components and time outside ±1000000 are rejected (positive distance sentinel, zero masks, indices and class -1). Long times lose floating-point precision.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "rotation_modulation",
+      "name": "Rotation Modulation",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "combined_distance",
+      "name": "Combined Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "atom_distance",
+      "name": "Atom Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "bond_distance",
+      "name": "Bond Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "atom_mask",
+      "name": "Atom Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "bond_mask",
+      "name": "Bond Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "atom_index",
+      "name": "Nearest Atom Index",
+      "type": "float"
+    },
+    {
+      "id": "bond_index",
+      "name": "Nearest Bond Index",
+      "type": "float"
+    },
+    {
+      "id": "bond_class",
+      "name": "Nearest Bond Class",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Circumradius",
+      "type": "float",
+      "default": 1,
+      "min": 0.025,
+      "max": 50
+    },
+    {
+      "id": "atom_size",
+      "name": "Atom Radius Fraction",
+      "type": "float",
+      "default": 0.065,
+      "min": 0.002,
+      "max": 0.3
+    },
+    {
+      "id": "bond_size",
+      "name": "Bond Radius Fraction",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.002,
+      "max": 0.2
+    },
+    {
+      "id": "feather",
+      "name": "Mask Feather Fraction",
+      "type": "float",
+      "default": 0.012,
+      "min": 0.0001,
+      "max": 0.15
+    },
+    {
+      "id": "activation",
+      "name": "Display Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Ball and Stick",
+        "Bonds Only",
+        "Atoms Only"
+      ]
+    },
+    {
+      "id": "angle_x",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 25,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "X Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "speed_y",
+      "name": "Y Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "speed_z",
+      "name": "Z Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    }
+  ],
+  "helpers": "// Geometry generated from the golden-ratio icosahedron; regular one-third edge truncation.\nstruct MakerFullFace { vec3 a; vec3 b; vec3 c; vec3 atom0; vec3 atom1; vec3 bond0; vec3 bond1; };\nMakerFullFace maker_full_face(vec3 p) {\n    float best = -1.0e30; int face = 0; float score;\n    score = dot(p,vec3(-0.3568220898,0.0000000000,-0.9341723590)); if (score > best) { best = score; face = 0; }\n    score = dot(p,vec3(0.3568220898,0.0000000000,-0.9341723590)); if (score > best) { best = score; face = 1; }\n    score = dot(p,vec3(0.0000000000,-0.9341723590,-0.3568220898)); if (score > best) { best = score; face = 2; }\n    score = dot(p,vec3(-0.5773502692,-0.5773502692,-0.5773502692)); if (score > best) { best = score; face = 3; }\n    score = dot(p,vec3(0.5773502692,-0.5773502692,-0.5773502692)); if (score > best) { best = score; face = 4; }\n    score = dot(p,vec3(-0.3568220898,0.0000000000,0.9341723590)); if (score > best) { best = score; face = 5; }\n    score = dot(p,vec3(0.3568220898,0.0000000000,0.9341723590)); if (score > best) { best = score; face = 6; }\n    score = dot(p,vec3(0.0000000000,-0.9341723590,0.3568220898)); if (score > best) { best = score; face = 7; }\n    score = dot(p,vec3(-0.5773502692,-0.5773502692,0.5773502692)); if (score > best) { best = score; face = 8; }\n    score = dot(p,vec3(0.5773502692,-0.5773502692,0.5773502692)); if (score > best) { best = score; face = 9; }\n    score = dot(p,vec3(0.0000000000,0.9341723590,-0.3568220898)); if (score > best) { best = score; face = 10; }\n    score = dot(p,vec3(-0.5773502692,0.5773502692,-0.5773502692)); if (score > best) { best = score; face = 11; }\n    score = dot(p,vec3(0.5773502692,0.5773502692,-0.5773502692)); if (score > best) { best = score; face = 12; }\n    score = dot(p,vec3(0.0000000000,0.9341723590,0.3568220898)); if (score > best) { best = score; face = 13; }\n    score = dot(p,vec3(-0.5773502692,0.5773502692,0.5773502692)); if (score > best) { best = score; face = 14; }\n    score = dot(p,vec3(0.5773502692,0.5773502692,0.5773502692)); if (score > best) { best = score; face = 15; }\n    score = dot(p,vec3(-0.9341723590,-0.3568220898,0.0000000000)); if (score > best) { best = score; face = 16; }\n    score = dot(p,vec3(-0.9341723590,0.3568220898,0.0000000000)); if (score > best) { best = score; face = 17; }\n    score = dot(p,vec3(0.9341723590,-0.3568220898,0.0000000000)); if (score > best) { best = score; face = 18; }\n    score = dot(p,vec3(0.9341723590,0.3568220898,0.0000000000)); if (score > best) { best = score; face = 19; }\n    if (face == 0) return MakerFullFace(vec3(0.0000000000,-0.6053223185,-0.9794320855),vec3(-0.9794320855,0.0000000000,-0.6053223185),vec3(0.0000000000,0.6053223185,-0.9794320855),vec3(3.0,40.0,41.0),vec3(13.0,10.0,0.0),vec3(8.0,68.0,27.0),vec3(20.0,2.0,0.0));\n    if (face == 1) return MakerFullFace(vec3(0.0000000000,-0.6053223185,-0.9794320855),vec3(0.0000000000,0.6053223185,-0.9794320855),vec3(0.9794320855,0.0000000000,-0.6053223185),vec3(0.0,10.0,14.0),vec3(51.0,50.0,4.0),vec3(2.0,21.0,28.0),vec3(79.0,9.0,1.0));\n    if (face == 2) return MakerFullFace(vec3(0.0000000000,-0.6053223185,-0.9794320855),vec3(0.6053223185,-0.9794320855,0.0000000000),vec3(-0.6053223185,-0.9794320855,0.0000000000),vec3(2.0,30.0,32.0),vec3(22.0,20.0,1.0),vec3(7.0,54.0,42.0),vec3(38.0,5.0,3.0));\n    if (face == 3) return MakerFullFace(vec3(0.0000000000,-0.6053223185,-0.9794320855),vec3(-0.6053223185,-0.9794320855,0.0000000000),vec3(-0.9794320855,0.0000000000,-0.6053223185),vec3(1.0,20.0,23.0),vec3(42.0,40.0,3.0),vec3(5.0,39.0,44.0),vec3(69.0,8.0,4.0));\n    if (face == 4) return MakerFullFace(vec3(0.0000000000,-0.6053223185,-0.9794320855),vec3(0.9794320855,0.0000000000,-0.6053223185),vec3(0.6053223185,-0.9794320855,0.0000000000),vec3(4.0,50.0,52.0),vec3(33.0,30.0,2.0),vec3(9.0,80.0,59.0),vec3(55.0,7.0,6.0));\n    if (face == 5) return MakerFullFace(vec3(0.0000000000,-0.6053223185,0.9794320855),vec3(0.0000000000,0.6053223185,0.9794320855),vec3(-0.9794320855,0.0000000000,0.6053223185),vec3(5.0,15.0,18.0),vec3(46.0,45.0,8.0),vec3(12.0,29.0,36.0),vec3(74.0,18.0,10.0));\n    if (face == 6) return MakerFullFace(vec3(0.0000000000,-0.6053223185,0.9794320855),vec3(0.9794320855,0.0000000000,0.6053223185),vec3(0.0000000000,0.6053223185,0.9794320855),vec3(9.0,55.0,56.0),vec3(19.0,15.0,5.0),vec3(19.0,85.0,37.0),vec3(30.0,12.0,11.0));\n    if (face == 7) return MakerFullFace(vec3(0.0000000000,-0.6053223185,0.9794320855),vec3(-0.6053223185,-0.9794320855,0.0000000000),vec3(0.6053223185,-0.9794320855,0.0000000000),vec3(6.0,21.0,22.0),vec3(32.0,31.0,7.0),vec3(15.0,40.0,42.0),vec3(56.0,17.0,13.0));\n    if (face == 8) return MakerFullFace(vec3(0.0000000000,-0.6053223185,0.9794320855),vec3(-0.9794320855,0.0000000000,0.6053223185),vec3(-0.6053223185,-0.9794320855,0.0000000000),vec3(8.0,45.0,47.0),vec3(24.0,21.0,6.0),vec3(18.0,75.0,45.0),vec3(41.0,15.0,14.0));\n    if (face == 9) return MakerFullFace(vec3(0.0000000000,-0.6053223185,0.9794320855),vec3(0.6053223185,-0.9794320855,0.0000000000),vec3(0.9794320855,0.0000000000,0.6053223185),vec3(7.0,31.0,34.0),vec3(57.0,55.0,9.0),vec3(17.0,57.0,60.0),vec3(86.0,19.0,16.0));\n    if (face == 10) return MakerFullFace(vec3(0.0000000000,0.6053223185,-0.9794320855),vec3(-0.6053223185,0.9794320855,0.0000000000),vec3(0.6053223185,0.9794320855,0.0000000000),vec3(11.0,25.0,27.0),vec3(37.0,35.0,12.0),vec3(24.0,46.0,50.0),vec3(61.0,26.0,22.0));\n    if (face == 11) return MakerFullFace(vec3(0.0000000000,0.6053223185,-0.9794320855),vec3(-0.9794320855,0.0000000000,-0.6053223185),vec3(-0.6053223185,0.9794320855,0.0000000000),vec3(13.0,41.0,43.0),vec3(28.0,25.0,11.0),vec3(27.0,70.0,52.0),vec3(47.0,24.0,23.0));\n    if (face == 12) return MakerFullFace(vec3(0.0000000000,0.6053223185,-0.9794320855),vec3(0.6053223185,0.9794320855,0.0000000000),vec3(0.9794320855,0.0000000000,-0.6053223185),vec3(12.0,35.0,38.0),vec3(53.0,51.0,14.0),vec3(26.0,62.0,66.0),vec3(81.0,28.0,25.0));\n    if (face == 13) return MakerFullFace(vec3(0.0000000000,0.6053223185,0.9794320855),vec3(0.6053223185,0.9794320855,0.0000000000),vec3(-0.6053223185,0.9794320855,0.0000000000),vec3(17.0,36.0,37.0),vec3(27.0,26.0,16.0),vec3(35.0,63.0,50.0),vec3(48.0,33.0,31.0));\n    if (face == 14) return MakerFullFace(vec3(0.0000000000,0.6053223185,0.9794320855),vec3(-0.6053223185,0.9794320855,0.0000000000),vec3(-0.9794320855,0.0000000000,0.6053223185),vec3(16.0,26.0,29.0),vec3(48.0,46.0,18.0),vec3(33.0,49.0,53.0),vec3(76.0,36.0,32.0));\n    if (face == 15) return MakerFullFace(vec3(0.0000000000,0.6053223185,0.9794320855),vec3(0.9794320855,0.0000000000,0.6053223185),vec3(0.6053223185,0.9794320855,0.0000000000),vec3(19.0,56.0,58.0),vec3(39.0,36.0,17.0),vec3(37.0,87.0,67.0),vec3(64.0,35.0,34.0));\n    if (face == 16) return MakerFullFace(vec3(-0.6053223185,-0.9794320855,0.0000000000),vec3(-0.9794320855,0.0000000000,0.6053223185),vec3(-0.9794320855,0.0000000000,-0.6053223185),vec3(24.0,47.0,49.0),vec3(44.0,42.0,23.0),vec3(45.0,77.0,73.0),vec3(71.0,44.0,43.0));\n    if (face == 17) return MakerFullFace(vec3(-0.6053223185,0.9794320855,0.0000000000),vec3(-0.9794320855,0.0000000000,-0.6053223185),vec3(-0.9794320855,0.0000000000,0.6053223185),vec3(28.0,43.0,44.0),vec3(49.0,48.0,29.0),vec3(52.0,72.0,73.0),vec3(78.0,53.0,51.0));\n    if (face == 18) return MakerFullFace(vec3(0.6053223185,-0.9794320855,0.0000000000),vec3(0.9794320855,0.0000000000,-0.6053223185),vec3(0.9794320855,0.0000000000,0.6053223185),vec3(33.0,52.0,54.0),vec3(59.0,57.0,34.0),vec3(59.0,82.0,84.0),vec3(88.0,60.0,58.0));\n    return MakerFullFace(vec3(0.6053223185,0.9794320855,0.0000000000),vec3(0.9794320855,0.0000000000,0.6053223185),vec3(0.9794320855,0.0000000000,-0.6053223185),vec3(39.0,58.0,59.0),vec3(54.0,53.0,38.0),vec3(67.0,89.0,84.0),vec3(83.0,66.0,65.0));\n}\n\n// Clockwise/counterclockwise object rotation, with right-handed Euler order X, then Y, then Z.\nvec3 maker_full_rx(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(p.x,c*p.y-s*p.z,s*p.y+c*p.z);}\nvec3 maker_full_ry(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);}\nvec3 maker_full_rz(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(c*p.x-s*p.y,s*p.x+c*p.y,p.z);}\nvec3 maker_full_local(vec3 p,vec3 a){return maker_full_rx(maker_full_ry(maker_full_rz(p,-a.z),-a.y),-a.x);}\n\nstruct MakerFullResult {\n    float combined_distance; float atom_distance; float bond_distance;\n    float atom_mask; float bond_mask; float atom_index; float bond_index;\n    float bond_class;\n};\nvoid maker_full_atom(vec3 p,vec3 v,float id,inout float best,inout float idx){\n    vec3 d=p-v; float d2=dot(d,d);\n    if(d2<best || (d2==best && id<idx)){best=d2;idx=id;}\n}\nvoid maker_full_bond(vec3 p,vec3 a,vec3 b,float id,float cls,inout float best,inout float idx,inout float kind){\n    vec3 v=b-a;vec3 q=a+v*clamp(dot(p-a,v)/dot(v,v),0.0,1.0);\n    vec3 d=p-q;float d2=dot(d,d);\n    if(d2<best || (d2==best && id<idx)){best=d2;idx=id;kind=cls;}\n}\nMakerFullResult maker_fullerene_eval(vec3 position,vec3 center,float time,vec3 modulation,\n float radius,float atom_size,float bond_size,float feather,float activation,\n float angle_x,float angle_y,float angle_z,float speed_x,float speed_y,float speed_z){\n    MakerFullResult miss=MakerFullResult(1.0e6,1.0e6,1.0e6,0.0,0.0,-1.0,-1.0,-1.0);\n    // On versions with explicit NaN tests, reject non-finite coordinates before comparisons.\n#if __VERSION__ >= 130\n    if(any(isnan(position)) || any(isnan(center)) || isnan(time) || any(isnan(modulation))\n        || any(isinf(position)) || any(isinf(center)) || isinf(time) || any(isinf(modulation))) return miss;\n#endif\n    // Finite input bounds prevent unbounded coordinate and time arithmetic.\n    if(!(all(lessThanEqual(abs(position),vec3(1.0e6))) && all(lessThanEqual(abs(center),vec3(1.0e6)))\n        && abs(time)<=1.0e6 && all(lessThanEqual(abs(modulation),vec3(1.0e6))))) return miss;\n    radius=clamp(radius,0.025,50.0);\n    atom_size=clamp(atom_size,0.002,0.3);bond_size=clamp(bond_size,0.002,0.2);feather=clamp(feather,0.0001,0.15);\n    vec3 angles=radians(mod(vec3(angle_x,angle_y,angle_z)+time*vec3(speed_x,speed_y,speed_z)+modulation,360.0));\n    vec3 p=maker_full_local((position-center)/radius,angles);\n    // The side planes of every original icosahedron face are symmetry mirrors.\n    // Therefore the nearest cage primitive has an equally close representative\n    // in the selected face's radial cone: six truncated vertices and six edges.\n    MakerFullFace f=maker_full_face(p);\n    vec3 a=(2.0*f.a+f.b)/3.0, b=(f.a+2.0*f.b)/3.0;\n    vec3 c=(2.0*f.b+f.c)/3.0, d=(f.b+2.0*f.c)/3.0;\n    vec3 e=(2.0*f.c+f.a)/3.0, g=(f.c+2.0*f.a)/3.0;\n    float atom2=1.0e30,bond2=1.0e30,ai=-1.0,bi=-1.0,kind=-1.0;\n    maker_full_atom(p,a,f.atom0.x,atom2,ai);maker_full_atom(p,b,f.atom0.y,atom2,ai);\n    maker_full_atom(p,c,f.atom0.z,atom2,ai);maker_full_atom(p,d,f.atom1.x,atom2,ai);\n    maker_full_atom(p,e,f.atom1.y,atom2,ai);maker_full_atom(p,g,f.atom1.z,atom2,ai);\n    maker_full_bond(p,a,b,f.bond0.x,0.0,bond2,bi,kind);maker_full_bond(p,b,c,f.bond0.y,1.0,bond2,bi,kind);\n    maker_full_bond(p,c,d,f.bond0.z,0.0,bond2,bi,kind);maker_full_bond(p,d,e,f.bond1.x,1.0,bond2,bi,kind);\n    maker_full_bond(p,e,g,f.bond1.y,0.0,bond2,bi,kind);maker_full_bond(p,g,a,f.bond1.z,1.0,bond2,bi,kind);\n    float ad=sqrt(max(atom2,0.0))-atom_size,bd=sqrt(max(bond2,0.0))-bond_size;\n    float combined=activation<0.5?min(ad,bd):(activation<1.5?bd:ad);\n    return MakerFullResult(radius*combined,radius*ad,radius*bd,\n        1.0-smoothstep(-feather,feather,ad),1.0-smoothstep(-feather,feather,bd),\n        ai,bi,kind);\n}\n",
+  "glsl_outputs": {
+    "combined_distance": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).combined_distance",
+    "atom_distance": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).atom_distance",
+    "bond_distance": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).bond_distance",
+    "atom_mask": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).atom_mask",
+    "bond_mask": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).bond_mask",
+    "atom_index": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).atom_index",
+    "bond_index": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).bond_index",
+    "bond_class": "maker_fullerene_eval({position},{center},{time},{rotation_modulation},{radius},{atom_size},{bond_size},{feather},{activation},{angle_x},{angle_y},{angle_z},{speed_x},{speed_y},{speed_z}).bond_class"
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d",
+  "name": "Chromatic Emission–Absorption Volume Integrator 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Integrates independently sampled density, RGB emission and RGB optical absorption along a view ray, including the zero-extinction emission limit.",
+  "uses": "Connect a scalar Density output. Optional RGB Emission Field and Absorption Field are sampled in the same 3D space. Connect Color to Output Color.",
+  "notes": "Up to 64 deterministic midpoint samples. The input fields are re-evaluated at each sample. Emission Coupling one ties emissivity to density; zero treats the emission field as independent emissivity. RGB Transmittance and Integrated Emission are linear; Color includes the background, exposure and optional tone mapping. This is emission–absorption, not full scattering. Stop Distance below zero uses Integration Distance.",
+  "inputs": [
+    {
+      "id": "density",
+      "name": "Density Field",
+      "type": "float",
+      "default": "",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "emission",
+      "name": "Emission Field",
+      "type": "vec3",
+      "default": "vec3(1.0)"
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption Field",
+      "type": "vec3",
+      "default": "vec3(1.0)"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-3.8)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "default": "normalize(vec3(maker_uv,1.4))",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "stop_distance",
+      "name": "Stop Distance",
+      "type": "float",
+      "default": "-1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "emission",
+      "name": "Integrated Emission",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "transmittance",
+      "name": "RGB Transmittance",
+      "type": "vec3"
+    },
+    {
+      "id": "opacity",
+      "name": "Opacity",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "extent",
+      "name": "Integration Distance",
+      "type": "float",
+      "default": 7.6,
+      "min": 0.05,
+      "max": 64
+    },
+    {
+      "id": "samples",
+      "name": "Sample Count",
+      "type": "float",
+      "default": 32,
+      "min": 1,
+      "max": 64
+    },
+    {
+      "id": "extinction",
+      "name": "Extinction Coefficient",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "gain",
+      "name": "Emission Gain",
+      "type": "float",
+      "default": 1.8,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "coupling",
+      "name": "Emission Coupling",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "emission_tint",
+      "name": "Emission Color",
+      "type": "color3",
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "absorption_tint",
+      "name": "Absorption Color",
+      "type": "color3",
+      "default": [
+        1,
+        1,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "tone",
+      "name": "Tone Mapping",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Linear",
+        "Exponential"
+      ]
+    }
+  ],
+  "helpers": "\nstruct maker_cvi_Result{vec3 color;vec3 emission;vec3 transmittance;float opacity;};\nfloat maker_cvi_densityAt(vec3 p){return MAKER_CVI_DENSITY;}\nvec3 maker_cvi_emissionAt(vec3 p){return MAKER_CVI_EMISSION;}\nvec3 maker_cvi_absorptionAt(vec3 p){return MAKER_CVI_ABSORPTION;}\nfloat maker_cvi_weight(float x){\n    // Stable integral of exp(-s*x) from 0 to 1, including zero extinction.\n    if(x<0.001)return 1.0-x*0.5+x*x/6.0;\n    return (1.0-exp(-min(x,80.0)))/x;\n}\nmaker_cvi_Result maker_cvi_integrate(vec3 origin,vec3 direction,vec3 background,float stopDistance,\n float extent,float samples,float extinction,float emissionGain,float coupling,vec3 emissionTint,\n vec3 absorptionTint,float exposure,float tone){\n    vec3 accum=vec3(0.0),T=vec3(1.0);\n    float len=length(direction);\n    float endDistance=clamp(extent,0.0,64.0);\n    if(stopDistance>=0.0)endDistance=min(endDistance,stopDistance);\n    if(len>1e-8 && len<1e19 && endDistance>0.0){\n        vec3 ray=direction/len;\n        int n=int(clamp(floor(samples+0.5),1.0,64.0));\n        float ds=endDistance/float(n);\n        for(int k=0;k<64;++k){\n            if(k>=n||max(T.x,max(T.y,T.z))<0.0001)break;\n            vec3 p=origin+ray*((float(k)+0.5)*ds);\n            float rho=maker_cvi_densityAt(p);\n            rho=(abs(rho)<1e19)?clamp(rho,0.0,64.0):0.0;\n            float sourceWeight=mix(1.0,rho,clamp(coupling,0.0,1.0));\n            if(rho<=0.0&&sourceWeight<=0.0)continue;\n            vec3 absField=maker_cvi_absorptionAt(p);\n            if(!all(lessThan(abs(absField),vec3(1e19))))absField=vec3(1.0);\n            vec3 sigma=rho*max(extinction,0.0)*clamp(absField,vec3(0.0),vec3(8.0))*max(absorptionTint,vec3(0.0));\n            vec3 tau=clamp(sigma*ds,vec3(0.0),vec3(1e6));\n            vec3 emField=maker_cvi_emissionAt(p);\n            if(!all(lessThan(abs(emField),vec3(1e19))))emField=vec3(0.0);\n            vec3 j=sourceWeight*max(emissionGain,0.0)*max(emissionTint,vec3(0.0))*clamp(emField,vec3(0.0),vec3(64.0));\n            vec3 w=vec3(maker_cvi_weight(tau.x),maker_cvi_weight(tau.y),maker_cvi_weight(tau.z));\n            accum+=T*j*ds*w;\n            T*=exp(-min(tau,vec3(80.0)));\n        }\n    }\n    vec3 linear=accum+T*max(background,vec3(0.0));\n    vec3 color=linear*max(exposure,0.0);\n    if(tone>=0.5)color=1.0-exp(-color);\n    return maker_cvi_Result(color,accum,T,1.0-dot(T,vec3(1.0/3.0)));\n}\n",
+  "glsl_outputs": {
+    "color": "{volume_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{extent},{samples},{extinction},{gain},{coupling},{emission_tint},{absorption_tint},{exposure},{tone}).color",
+    "emission": "{volume_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{extent},{samples},{extinction},{gain},{coupling},{emission_tint},{absorption_tint},{exposure},{tone}).emission",
+    "transmittance": "{volume_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{extent},{samples},{extinction},{gain},{coupling},{emission_tint},{absorption_tint},{exposure},{tone}).transmittance",
+    "opacity": "{volume_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{extent},{samples},{extinction},{gain},{coupling},{emission_tint},{absorption_tint},{exposure},{tone}).opacity"
+  }
+}

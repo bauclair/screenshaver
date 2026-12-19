@@ -1,0 +1,297 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.swept_cross_section_accumulation_field_3d",
+  "name": "Swept Cross-Section Accumulation Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Constructs a continuous three-dimensional sweep of varying cross sections along an animated curved axis, with solid, hollow and regularly spaced rib modes.",
+  "uses": "Connect Distance (float) to SDF Ray March Distance and its Color to Output Color. Connect Orthographic Camera Ray Generator Ray Origin and Ray Direction to the matching raymarch inputs, and select External Camera. Field 3D is available for consumers requiring a callable field.",
+  "notes": "Sections remain parallel in the local XY plane while their centers follow an analytic path along local Z. Circle, regular polygon and rounded box profiles can be stretched, tapered and continuously twisted. Hollow and Station Ribs modes use a homothetic inner profile. Station ribs are clipped wall slices at evenly spaced Z positions, including the ends; no gaps in Solid or Hollow mode. Distance is a conservative signed field, not exact Euclidean distance: the section residual is divided by a bound on center motion, taper and twist, then intersected with the end caps and optional station slabs. Cross Section Distance is the axial-plane profile residual after aspect correction and before the sweep slope correction; Station Index is the nearest axial station, not the nearest surface. XYZ angles and speeds are independent and signed. Up to 32 stations, computed without a station loop.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "section_distance",
+      "name": "Cross Section Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "axial_distance",
+      "name": "Axial Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "progress",
+      "name": "Sweep Progress",
+      "type": "float"
+    },
+    {
+      "id": "radius",
+      "name": "Cross Section Radius",
+      "type": "float"
+    },
+    {
+      "id": "section_center",
+      "name": "Cross Section Center",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "station_index",
+      "name": "Nearest Station Index",
+      "type": "float"
+    },
+    {
+      "id": "interior",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "profile",
+      "name": "Section Shape",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Circle",
+        "Polygon",
+        "Rounded Box"
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Sweep Mode",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Hollow",
+        "Station Ribs"
+      ]
+    },
+    {
+      "id": "height",
+      "name": "Sweep Length",
+      "type": "float",
+      "default": 1.6,
+      "min": 0.05,
+      "max": 6.0
+    },
+    {
+      "id": "start_radius",
+      "name": "Start Radius",
+      "type": "float",
+      "default": 0.32,
+      "min": 0.01,
+      "max": 3.0
+    },
+    {
+      "id": "end_scale",
+      "name": "End Radius Scale",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.05,
+      "max": 3.0
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect Ratio",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.25,
+      "max": 4.0
+    },
+    {
+      "id": "sides",
+      "name": "Polygon Sides",
+      "type": "float",
+      "default": 6,
+      "min": 3,
+      "max": 24
+    },
+    {
+      "id": "roundness",
+      "name": "Corner Roundness",
+      "type": "float",
+      "default": 0.22,
+      "min": 0,
+      "max": 1.0
+    },
+    {
+      "id": "wall_fraction",
+      "name": "Wall Fraction",
+      "type": "float",
+      "default": 0.24,
+      "min": 0.02,
+      "max": 0.95
+    },
+    {
+      "id": "stations",
+      "name": "Station Count",
+      "type": "float",
+      "default": 9,
+      "min": 2,
+      "max": 32
+    },
+    {
+      "id": "rib_half_width",
+      "name": "Station Half Width",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.001,
+      "max": 0.3
+    },
+    {
+      "id": "bend_x",
+      "name": "Bend Amplitude X",
+      "type": "float",
+      "default": 0.13,
+      "min": -2.0,
+      "max": 2.0
+    },
+    {
+      "id": "bend_y",
+      "name": "Bend Amplitude Y",
+      "type": "float",
+      "default": 0.09,
+      "min": -2.0,
+      "max": 2.0
+    },
+    {
+      "id": "cycles",
+      "name": "Bend Cycles",
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 4.0
+    },
+    {
+      "id": "phase",
+      "name": "Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "phase_speed",
+      "name": "Phase Speed (Degrees/s)",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "section_angle",
+      "name": "Section Angle (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "twist",
+      "name": "Total Twist (Degrees)",
+      "type": "float",
+      "default": 90,
+      "min": -720,
+      "max": 720
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 20,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 10,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_x",
+      "name": "Rotation Speed X (Degrees/s)",
+      "type": "float",
+      "default": 5,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_y",
+      "name": "Rotation Speed Y (Degrees/s)",
+      "type": "float",
+      "default": -7,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_z",
+      "name": "Rotation Speed Z (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    }
+  ],
+  "helpers": "\nconst float maker_accum_swept_cross_section_accumulation_field_3d_PI=3.141592653589793;\nconst float maker_accum_swept_cross_section_accumulation_field_3d_TAU=6.283185307179586;\nvec2 maker_accum_swept_cross_section_accumulation_field_3d_rot2(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_accum_swept_cross_section_accumulation_field_3d_rotate(vec3 p,vec3 a){p.yz=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.yz,a.x);p.xz=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.xz,-a.y);p.xy=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.xy,a.z);return p;}\nvec3 maker_accum_swept_cross_section_accumulation_field_3d_unrotate(vec3 p,vec3 a){p.xy=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.xy,-a.z);p.xz=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.xz,a.y);p.yz=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.yz,-a.x);return p;}\nbool maker_accum_swept_cross_section_accumulation_field_3d_valid(vec3 p,vec3 anchor,float time){\n#if __VERSION__ >= 130\n if(any(isnan(p))||any(isinf(p))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return false;\n#endif\n return all(lessThanEqual(abs(p),vec3(1e4)))&&all(lessThanEqual(abs(anchor),vec3(1e4)))&&abs(time)<=1e6;\n}\n\nstruct maker_accum_swept_cross_section_accumulation_field_3d_Result{float distance;float section_distance;float axial_distance;float progress;float radius;vec3 section_center;float station_index;float interior;};\n// Exact signed radial-plane distances for isotropic shapes. Stretching\n// multiplies by the minimum scale, preserving sign and a conservative bound.\nfloat maker_accum_swept_cross_section_accumulation_field_3d_profile(vec2 p,float r,float profile,float aspect,float sides,float roundness){\n vec2 q=vec2(p.x,p.y/aspect);float d;\n if(profile<.5)d=length(q)-r;\n else if(profile<1.5){\n  float sector=maker_accum_swept_cross_section_accumulation_field_3d_TAU/sides,theta=length(q)>1e-9?atan(q.y,q.x):0.;\n  float a=mod(theta,sector)-.5*sector,rho=length(q);\n  float h=rho*cos(a)-r*cos(.5*sector);\n  float e=max(abs(rho*sin(a))-r*sin(.5*sector),0.);\n  d=h<=0.?h:length(vec2(h,e));\n }else{\n  float corner=r*roundness;\n  vec2 u=abs(q)-r+corner;\n  d=length(max(u,0.))+min(max(u.x,u.y),0.)-corner;\n }\n return d*min(1.,aspect);\n}\n\nmaker_accum_swept_cross_section_accumulation_field_3d_Result maker_accum_swept_cross_section_accumulation_field_3d_eval(vec3 position, vec3 anchor, float time, float profile, float mode, float height, float start_radius, float end_scale, float aspect, float sides, float roundness, float wall_fraction, float stations, float rib_half_width, float bend_x, float bend_y, float cycles, float phase, float phase_speed, float section_angle, float twist, float angle_x, float angle_y, float angle_z, float spin_x, float spin_y, float spin_z){\n\n if(!maker_accum_swept_cross_section_accumulation_field_3d_valid(position,anchor,time))return maker_accum_swept_cross_section_accumulation_field_3d_Result(1e6,1e6,1e6,0.,0.,anchor,-1.,0.);\n vec3 angles=radians(mod(vec3(angle_x,angle_y,angle_z)+time*vec3(spin_x,spin_y,spin_z),360.));\n vec3 p=maker_accum_swept_cross_section_accumulation_field_3d_unrotate(position-anchor,angles);\n float h=height,ax=abs(p.z)-.5*h,t=clamp(p.z/h+.5,0.,1.);\n float a=radians(mod(phase+phase_speed*time,360.)),b=a+maker_accum_swept_cross_section_accumulation_field_3d_TAU*cycles*t;\n vec2 c=vec2(bend_x,bend_y)*(vec2(cos(b),sin(b))-vec2(cos(a),sin(a)));\n float r=start_radius*mix(1.,end_scale,t);\n float angle=radians(section_angle+twist*t),n=clamp(floor(sides+.5),3.,24.);\n vec2 q=maker_accum_swept_cross_section_accumulation_field_3d_rot2(p.xy-c,-angle);\n float outer=maker_accum_swept_cross_section_accumulation_field_3d_profile(q,r,profile,aspect,n,roundness),cross_d=outer;\n if(mode>=.5)cross_d=max(outer,-maker_accum_swept_cross_section_accumulation_field_3d_profile(q,r*(1.-wall_fraction),profile,aspect,n,roundness));\n // Bound the Hausdorff speed of all section boundaries, including inner wall.\n // The maximum radius bound accounts for the aspect stretch and box corners.\n float extent=max(1.,aspect)*(profile>=1.5?1.41421356237:1.);\n float maxr=start_radius*max(1.,end_scale)*extent;\n float motion=maker_accum_swept_cross_section_accumulation_field_3d_TAU*cycles*max(abs(bend_x),abs(bend_y))/h\n             +abs(start_radius*(end_scale-1.))*extent/h\n             +abs(radians(twist))*maxr/h;\n float d=max(cross_d*inversesqrt(1.+motion*motion),ax);\n float count=clamp(floor(stations+.5),2.,32.),index=clamp(floor(t*(count-1.)+.5),0.,count-1.);\n if(mode>=1.5){float z=(index/(count-1.)-.5)*h;d=max(d,abs(p.z-z)-rib_half_width);}\n return maker_accum_swept_cross_section_accumulation_field_3d_Result(d,outer,ax,t,r,anchor+maker_accum_swept_cross_section_accumulation_field_3d_rotate(vec3(c,(t-.5)*h),angles),index,step(d,0.));\n\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).distance",
+    "section_distance": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).section_distance",
+    "axial_distance": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).axial_distance",
+    "progress": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).progress",
+    "radius": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).radius",
+    "section_center": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).section_center",
+    "station_index": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).station_index",
+    "interior": "maker_accum_swept_cross_section_accumulation_field_3d_eval({position},{anchor},{time},{profile},{mode},{height},{start_radius},{end_scale},{aspect},{sides},{roundness},{wall_fraction},{stations},{rib_half_width},{bend_x},{bend_y},{cycles},{phase},{phase_speed},{section_angle},{twist},{angle_x},{angle_y},{angle_z},{spin_x},{spin_y},{spin_z}).interior"
+  }
+}

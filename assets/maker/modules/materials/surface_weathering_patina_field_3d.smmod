@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.materials.surface_weathering_patina_field_3d",
+  "name": "Surface Weathering and Patina Field 3D",
+  "category": "Materials",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#9D668D",
+  "terminal": false,
+  "description": "Creates coordinated oxidation, tarnish, grime, polished-edge wear and roughness from procedural surface texture.",
+  "uses": "Connect Hit Position, Surface Normal, Curvature and Ambient Occlusion from SDF Ray March. Use Color as material color and Roughness for compatible lighting.",
+  "notes": "Positive curvature is treated as convex wear; negative as cavity accumulation. AO one is unoccluded. Weathering Speed zero is static; nonzero changes progress without looping. Artistic approximation, not chemical corrosion.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "default": "vec3(0.0,0.0,-1.0)",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "curvature",
+      "name": "Curvature",
+      "type": "float",
+      "default": "0.0"
+    },
+    {
+      "id": "ao",
+      "name": "Ambient Occlusion",
+      "type": "float",
+      "default": "1.0"
+    },
+    {
+      "id": "base",
+      "name": "Base Color",
+      "type": "vec3",
+      "default": "vec3(.55,.28,.10)",
+      "semantic_role": "color"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "oxidation",
+      "name": "Oxidation Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "wear",
+      "name": "Wear Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "grime",
+      "name": "Grime Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "roughness",
+      "name": "Roughness",
+      "type": "float"
+    },
+    {
+      "id": "coverage",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "scale",
+      "name": "Weathering Scale",
+      "type": "float",
+      "default": 5,
+      "min": 0.5,
+      "max": 30
+    },
+    {
+      "id": "progress",
+      "name": "Weathering Progress",
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "speed",
+      "name": "Weathering Speed",
+      "type": "float",
+      "default": 0,
+      "min": -0.1,
+      "max": 0.1
+    },
+    {
+      "id": "patches",
+      "name": "Patch Contrast",
+      "type": "float",
+      "default": 1.2,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "edge",
+      "name": "Edge Wear Strength",
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "grime",
+      "name": "Grime Strength",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "streak",
+      "name": "Streak Strength",
+      "type": "float",
+      "default": 0.34,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 91,
+      "min": 0,
+      "max": 999
+    },
+    {
+      "id": "patina",
+      "name": "Patina Color",
+      "type": "color3",
+      "default": [
+        0.055,
+        0.43,
+        0.34
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dirt",
+      "name": "Grime Color",
+      "type": "color3",
+      "default": [
+        0.09,
+        0.06,
+        0.035
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "base_rough",
+      "name": "Base Roughness",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.02,
+      "max": 1
+    },
+    {
+      "id": "aged_rough",
+      "name": "Weathered Roughness",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.02,
+      "max": 1
+    }
+  ],
+  "helpers": "\nstruct MakerPatina{vec3 color;float oxidation;float wear;float grime;float roughness;float coverage;};\nfloat maker_patina_hash(vec3 p,float seed){\n p=mod(p,289.0);float n=mod(dot(p,vec3(11,47,131))+mod(seed,289.0)*17.0,289.0);\n return fract(mod(n*(19.0*n+7.0),289.0)/289.0);\n}\nfloat maker_patina_noise(vec3 p,float seed){\n vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);\n float a=mix(maker_patina_hash(i,seed),maker_patina_hash(i+vec3(1,0,0),seed),f.x);\n float b=mix(maker_patina_hash(i+vec3(0,1,0),seed),maker_patina_hash(i+vec3(1,1,0),seed),f.x);\n float c=mix(maker_patina_hash(i+vec3(0,0,1),seed),maker_patina_hash(i+vec3(1,0,1),seed),f.x);\n float d=mix(maker_patina_hash(i+vec3(0,1,1),seed),maker_patina_hash(i+vec3(1,1,1),seed),f.x);\n return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);\n}\nMakerPatina maker_patina_eval(vec3 p,vec3 n,float curvature,float ao,vec3 base,float time,float scale,float progress,float speed,float patchContrast,float edge,float grimeStrength,float streak,float seed,vec3 patina,vec3 dirt,float baseRough,float agedRough){\n vec3 q=p*scale;float age=clamp(progress+time*speed,0.0,1.0);\n float a=maker_patina_noise(q,seed),b=maker_patina_noise(q*2.8+vec3(7,9,3),seed+61.0);\n float f=maker_patina_noise(q*9.7,seed+119.0);\n float run=maker_patina_noise(q*vec3(3.5,.32,3.5),seed+181.0);\n float occ=1.0-clamp(ao,0.0,1.0);float nl=length(n);n=nl>1e-7?n/nl:vec3(0,1,0);\n float convex=max(curvature,0.0),concave=max(-curvature,0.0);\n float wear=clamp(edge*convex*(.55+.45*f)*(1.0-.4*occ),0.0,1.0)*age;\n float t=mix(.88,.18,age);float moisture=.55*a+.29*b+.16*f+streak*.18*(run-.45)+occ*.14+concave*.12-.05*n.y;\n float oxidation=smoothstep(t-.13/max(patchContrast,.2),t+.13/max(patchContrast,.2),moisture)*age*(1.0-wear);\n float grime=clamp(grimeStrength*(occ*.8+concave*.25+run*.24*streak)*age*(.55+.45*b),0.0,1.0)*(1.0-wear);\n vec3 clean=base*(.88+.16*f),weathered=patina*(.69+.41*b+.18*f);\n vec3 result=mix(mix(clean,weathered,oxidation),dirt,grime*.84);\n float coverage=1.0-(1.0-oxidation)*(1.0-grime);\n float roughness=mix(clamp(baseRough,.02,1.0),clamp(agedRough,.02,1.0),coverage);\n roughness=mix(roughness,max(.02,baseRough*.58),wear);\n return MakerPatina(result,oxidation,wear,grime,roughness,coverage);\n}\n",
+  "glsl_outputs": {
+    "color": "maker_patina_eval({position},{normal},{curvature},{ao},{base},{time},{scale},{progress},{speed},{patches},{edge},{grime},{streak},{seed},{patina},{dirt},{base_rough},{aged_rough}).color",
+    "oxidation": "maker_patina_eval({position},{normal},{curvature},{ao},{base},{time},{scale},{progress},{speed},{patches},{edge},{grime},{streak},{seed},{patina},{dirt},{base_rough},{aged_rough}).oxidation",
+    "wear": "maker_patina_eval({position},{normal},{curvature},{ao},{base},{time},{scale},{progress},{speed},{patches},{edge},{grime},{streak},{seed},{patina},{dirt},{base_rough},{aged_rough}).wear",
+    "grime": "maker_patina_eval({position},{normal},{curvature},{ao},{base},{time},{scale},{progress},{speed},{patches},{edge},{grime},{streak},{seed},{patina},{dirt},{base_rough},{aged_rough}).grime",
+    "roughness": "maker_patina_eval({position},{normal},{curvature},{ao},{base},{time},{scale},{progress},{speed},{patches},{edge},{grime},{streak},{seed},{patina},{dirt},{base_rough},{aged_rough}).roughness",
+    "coverage": "maker_patina_eval({position},{normal},{curvature},{ao},{base},{time},{scale},{progress},{speed},{patches},{edge},{grime},{streak},{seed},{patina},{dirt},{base_rough},{aged_rough}).coverage"
+  }
+}
