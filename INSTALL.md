@@ -56,7 +56,6 @@ Choose a channel or a specific release.
 | --- | --- | --- |
 | Stable | The recommended beta channel | [Stable source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/stable.zip) |
 | Nightly | Current development changes | [Nightly source ZIP](https://github.com/bauclair/screenshaver/archive/refs/heads/nightly.zip) |
-| Public Beta 1 | A fixed release you can reinstall later | [v0.5.7-beta.1 release](https://github.com/bauclair/screenshaver/releases/tag/v0.5.7-beta.1) |
 
 To clone Stable with Git:
 
@@ -65,7 +64,7 @@ git clone --branch stable https://github.com/bauclair/screenshaver.git
 cd screenshaver
 ```
 
-Use `--branch nightly` to clone Nightly or `--branch v0.5.7-beta.1` to check out that exact release. If you download a ZIP, extract the complete archive and open its top-level directory before running the installer.
+Use `--branch nightly` to clone Nightly. If you download a ZIP, extract the complete archive and open its top-level directory before running the installer.
 
 HTTPS cloning does not require a GitHub account or SSH key for a public repository.
 
