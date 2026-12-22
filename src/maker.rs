@@ -4,6 +4,8 @@ use std::time::{Duration,Instant};
 use std::sync::mpsc::{self, SyncSender, Receiver, TryRecvError};
 use crate::maker_graph::Graph;
 use crate::maker_ui::{CandidateJob, CandidateAnalysis};
+#[path = "maker_mp4.rs"]
+pub(crate) mod mp4;
 
 // The worker owns an independent hidden SDL2 window and OpenGL context.
 // No GL object or SDL window is shared between threads.
@@ -707,6 +709,17 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
 
 // Called only in a separate process, before normal argument parsing.
 pub fn run_candidate_worker()->Result<(),String>{
+    if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--mp4-export")) {
+        let request = std::env::args_os().nth(3).ok_or("Missing MP4 request path")?;
+        let result = mp4::run_worker(std::path::Path::new(&request));
+        if let Err(error) = &result {
+            // The progress reader may not have drained the pipe at exit.
+            // Retain an error diagnostic in the job's private directory.
+            let _=std::fs::write(std::path::Path::new(&request).with_file_name("error.txt"),error.as_bytes());
+            println!("{}", serde_json::json!({"error": error}));
+        }
+        return result;
+    }
     use std::io::{BufRead,BufReader,Write};
     operational_log(format_args!("[MAKER WORKER] startup"));
     worker_limits::child_setup()?;
@@ -930,7 +943,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
             next_restart=Instant::now()+Duration::from_secs(2);
             crate::maker::operational_log(format_args!("[MAKER WORKER] restarting worker ({restarts}/{MAX_WORKER_RESTARTS})"));
         }
-        if !worker_busy && !worker_failed && !gpu_circuit_open {
+        if !worker_busy && !worker_failed && !gpu_circuit_open && !ui.mp4_export_running() {
             let epoch=ui.candidate_epoch();
             if retry_request.as_ref().is_some_and(|r|match r {
                 WorkerRequest::Candidate{epoch:e,..}|WorkerRequest::Motion{epoch:e,..}|
@@ -964,7 +977,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
         }
         let preview_started=Instant::now();
         preview.poll_completion();
-        if ui.preview_active() {
+        if ui.preview_active() && !ui.mp4_export_running() {
             preview.render(dw as i32,dh as i32,scale,ui.preview_rect(),start.elapsed().as_secs_f32(),ui.graph());
         } else {
             // Stopping the shader does not erase pixels already in the SDL

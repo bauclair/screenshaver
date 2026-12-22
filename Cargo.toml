@@ -1,6 +1,6 @@
 [package]
 name = "screenshaver"
-version = "0.5.33"
+version = "0.5.34"
 edition = "2024"
 autolib = false
 
@@ -44,6 +44,8 @@ zeroize = "1.8"
 mpris = "2.1"
 okpalette = "1.1.1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+openh264 = { version = "0.9.10", default-features = false, features = ["source"] }
+mp4 = "0.14.0"
 
 [build-dependencies]
 cc = "1"
