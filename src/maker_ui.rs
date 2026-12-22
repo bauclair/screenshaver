@@ -2926,6 +2926,7 @@ pub struct MakerUi {
     project_dialog: Option<MakerProjectBrowser>,
     examine_module: Option<String>,
     glsl_export_dialog: Option<(String,String,bool,String,bool,ExportFormat)>,
+    mp4_export_dialog: Option<crate::maker::mp4::Dialog>,
     last_glsl_curator: String,
     project_path: Option<std::path::PathBuf>,
     recent_projects: Vec<std::path::PathBuf>,
@@ -3273,7 +3274,7 @@ impl MakerUi {
             egui::TextureOptions::LINEAR,
         );
         Ok(Self{inactive_tabs:Vec::new(),close_all_running:false,active_tab:0,project_tab_scroll_x:0.0,project_open:true,next_tab_epoch:1,context,painter,events:Vec::new(),pointer:egui::Pos2::ZERO,
-            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
+            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,mp4_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
             status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,about_open:false,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
@@ -3473,6 +3474,7 @@ impl MakerUi {
 
     pub fn preview_rect(&self)->egui::Rect{self.preview_rect}
     pub fn preview_active(&self)->bool{self.preview_active}
+    pub(crate) fn mp4_export_running(&self)->bool{self.mp4_export_dialog.as_ref().is_some_and(|dialog|dialog.running())}
     pub fn handle_event(&mut self, event: &Event) {
         // SDL mouse x/y are window-space logical coordinates, already in egui points.
         // Dividing by the drawable/window pixel ratio offsets hit testing on HiDPI.
@@ -3495,7 +3497,7 @@ impl MakerUi {
                 self.events.push(egui::Event::PointerButton { pos: self.pointer, button, pressed, modifiers: self.modifiers });
             }
             Event::MouseWheel { x, y, .. } => {
-                if !self.about_open && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
+                if !self.about_open && self.mp4_export_dialog.is_none() && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
                     && self.glsl_export_dialog.is_none() && self.project_dialog.is_none() && self.unsaved_action.is_none()
                     && !(self.parameter_popup.is_some() && self.parameter_wheel_rect.contains(self.pointer)) {
                     if self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.shift && *y != 0 {
@@ -3540,7 +3542,7 @@ impl MakerUi {
                     mac_cmd: false, command: keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD),
                 };
                 if *repeat { return; }
-                if !self.about_open && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
+                if !self.about_open && self.mp4_export_dialog.is_none() && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
                     match *key {
                         Keycode::Equals | Keycode::Plus | Keycode::KpPlus => self.pending_menu_command=Some("zoom_in"),
                         Keycode::Minus | Keycode::KpMinus => self.pending_menu_command=Some("zoom_out"),
@@ -3672,6 +3674,7 @@ impl MakerUi {
         let project_dialog=&mut self.project_dialog;
         let examine_module=&mut self.examine_module;
         let glsl_export_dialog=&mut self.glsl_export_dialog;
+        let mp4_export_dialog=&mut self.mp4_export_dialog;
         let last_glsl_curator=&mut self.last_glsl_curator;
         let project_path=&mut self.project_path;
         let recent_projects=&mut self.recent_projects;
@@ -4477,6 +4480,7 @@ impl MakerUi {
                             (maker_text("maker.ui.989f61110446", "Delete Project    Ctrl+Shift+D"), "delete", project_path.is_some()),
                             (maker_text("maker.ui.9f4fb64396bd", "Export GLSL File    Ctrl+X"), "export_glsl", true),
                             (maker_text("maker.ui.40527b02838b", "Export GLSL Code    Ctrl+Shift+X"), "export_glsl_clipboard", true),
+                            (maker_text("maker.mp4.title", "Export to MP4"), "export_mp4", has_active_project && mp4_export_dialog.is_none()),
                             (maker_text("maker.ui.783e4b239d4d", "Exit    Ctrl+Q"), "exit", true),
                         ] {
                             if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
@@ -4694,6 +4698,9 @@ impl MakerUi {
                                 Err(e)=>{if *after_save_action==Some("close_all") {*close_all_running=false;} *after_save_action=None;*status=maker_text("maker.dynamic.19", "Save failed: {0}").replace("{0}", &(e).to_string())},
                             }
                         }else{*project_dialog=Some(MakerProjectBrowser::open(true,None,thumbnail_hash.as_deref().unwrap_or(project_name)));}
+                    }
+                    Some("export_mp4")=>{
+                        if mp4_export_dialog.is_none(){*mp4_export_dialog=Some(crate::maker::mp4::Dialog::new(project_name));}
                     }
                     Some("export_glsl_clipboard")=>{
                         *glsl_export_dialog=Some((String::new(),String::new(),false,last_glsl_curator.clone(),true,ExportFormat::Native));
@@ -6033,9 +6040,9 @@ impl MakerUi {
                 // Scrollbar widgets must win hit testing over graph-node Areas.
                 // Keep their geometry and pan calculations unchanged; only their
                 // interaction/paint layer is elevated above node Areas.
-                let scrollbars_interactive = glsl_export_dialog.is_none() && !*about_open;
+                let scrollbars_interactive = glsl_export_dialog.is_none() && mp4_export_dialog.is_none() && !*about_open;
                 ui.with_layer_id(egui::LayerId::new(
-                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() {
+                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() || mp4_export_dialog.is_some() {
                         egui::Order::Background
                     } else {
                         egui::Order::Foreground
@@ -6256,6 +6263,12 @@ impl MakerUi {
                 ));
             }
 
+            if let Some(dialog)=mp4_export_dialog.as_mut() {
+                if let Some(message)=dialog.show(ctx,graph){
+                    *status=message;
+                    *mp4_export_dialog=None;
+                }
+            }
             if *about_open {
                 let dialog = egui::Modal::new(egui::Id::new("maker_about")).show(ctx, |ui| {
                     let available = ctx.content_rect().size();
@@ -6326,6 +6339,7 @@ impl MakerUi {
     /// Save / Discard / Cancel workflow. A canceled confirmation leaves the
     /// editor and its project tabs intact.
     pub fn request_application_close(&mut self) {
+        self.mp4_export_dialog=None;
         if !self.close_all_running {
             self.close_all_running = true;
             self.context.request_repaint();
