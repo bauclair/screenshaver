@@ -34,6 +34,18 @@ const POLYTOPE_120: &str = "screenshaver.geometry.polytope_120_cell_3d";
 // Use the same packed edge table and rotations as the portable shader.
 // The raster stages only need vertex data, so omit the fragment traversal.
 fn polytope_raster_helpers(helpers: &str) -> Option<String> {
+    // Newer official definitions include an ISF-compatible branch. The
+    // native raster shader must use only the packed uint tables/functions,
+    // not the earlier ISF vertex decoder or duplicated #else directives.
+    if helpers.starts_with("#ifdef MAKER_ISF_120_CELL") {
+        let (_, native_and_shared) = helpers.split_once("\n#else\n")?;
+        let (native, shared) = native_and_shared.split_once("\n#endif\n")?;
+        let (tables, _) = native.split_once("const uint maker_cell_min[")?;
+        let (_, decoder) = native.split_once("vec4 maker_cell_vertex(uint index)")?;
+        let (shared, _) = shared.split_once("struct MakerCellProjection")?;
+        return Some(format!("{tables}\nvec4 maker_cell_vertex(uint index){decoder}\n{shared}"));
+    }
+    // Older unguarded native-only definitions use the original layout.
     let (tables, _) = helpers.split_once("const uint maker_cell_min[")?;
     let (_, functions) = helpers.split_once("vec4 maker_cell_vertex(")?;
     let (functions, _) = functions.split_once("struct MakerCellProjection")?;
@@ -178,7 +190,7 @@ struct LiveFrame {
 pub struct Preview { rasterized_geometry: bool, feedback: Option<crate::compile_shader::multipass::Runtime>, submitted_flock_rows:i32, flock_live: murmuration::Runtime, flock_candidate: murmuration::Runtime, adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool, recoverable_workload:bool }
 impl Preview {
     pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{rasterized_geometry:false,feedback:None,submitted_flock_rows:0,flock_live:Default::default(),flock_candidate:Default::default(),adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false,recoverable_workload:false})}}
-    fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32){
+    fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32,role:&str){
         // Exact render identity, independent of project-local revision counters and layout.
         let key=(identity(graph),w,h);
         if self.revision.as_ref()==Some(&key){return}
@@ -215,8 +227,8 @@ impl Preview {
             };
             if self.program==0 || self.source!=source || self.rasterized_geometry!=raster.is_some() {
                 crate::maker::candidate_complexity_gate(&source)?;
-                crate::maker::record_activation("live","before-compile",graph,&source,w,h,t)?;
-                trace::snapshot_best_effort(graph,&source,w,h,t,self.adaptive.as_ref().map_or(0,|a|a.work));
+                crate::maker::record_activation(role,"before-compile",graph,&source,w,h,t)?;
+                if role=="live" {trace::snapshot_best_effort(graph,&source,w,h,t,self.adaptive.as_ref().map_or(0,|a|a.work));}
                 trace::mark("live compile/link begin",true);
                 let started=Instant::now();
                 let (program,feedback)=if let Some(fragment) = raster_fragment.or(gear_fragment.as_deref()) {
@@ -382,7 +394,7 @@ impl Preview {
                 self.adaptive=Some(Adaptive{key,target:(pw,ph),hardware,work,limit,size,low:0,reduced:false,reported_limit:false,dense_hilbert:budgeted_hilbert});
             }
             let (rw,rh)=self.adaptive.as_ref().unwrap().size;
-            self.update(graph,rw,rh,t);
+            self.update(graph,rw,rh,t,"live");
             if !self.admitted || self.program==0{return}
             if self.first_draw {
                 trace::snapshot_best_effort(graph,&self.source,rw,rh,t,self.adaptive.as_ref().map_or(0,|a|a.work));
@@ -904,3 +916,150 @@ fn log_shader(s:u32)->String{unsafe{let mut len=0;gl::GetShaderiv(s,gl::INFO_LOG
 fn log_program(p:u32)->String{unsafe{let mut len=0;gl::GetProgramiv(p,gl::INFO_LOG_LENGTH,&mut len);let mut buf=vec![0u8;len.max(1) as usize];gl::GetProgramInfoLog(p,len,std::ptr::null_mut(),buf.as_mut_ptr() as *mut _);String::from_utf8_lossy(&buf).into_owned()}}
 
 pub(crate) fn trace_presentation(stage:&str){trace::mark(stage,false);}
+
+// Offline export owns a dedicated GL context in a disposable worker. Reuse the
+// same graph compiler, raster optimizations, feedback runtime and flock masks
+// as the live preview; never read pixels from the editor's UI framebuffer.
+pub(crate) fn render_mp4_frames(
+    graph: &Graph, width: i32, height: i32, frames: u32, fps: u32,
+    mut write_frame: impl FnMut(u32, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let size = (width, height);
+    if hardware_size(size) != size {
+        return Err("GPU does not support the MP4 export resolution".into());
+    }
+    let mut preview = Preview::new()?;
+    let result = (|| -> Result<(), String> {
+        // Offline rendering need not meet the interactive (33 ms) budget.
+        // Structural admission, compiler limits and the process watchdog
+        // still apply, and each render uses the exact requested resolution.
+        let (work, _) = crate::maker_ui::adaptive_preview_work(graph)?;
+        preview.adaptive = Some(Adaptive {
+            key: identity(graph), target: size, hardware: size, work,
+            limit: u64::MAX, size, low: 0, reduced: false,
+            reported_limit: false, dense_hilbert: dense_hilbert(graph),
+        });
+        preview.update(graph, width, height, 0.0, "mp4");
+        if !preview.admitted || preview.program == 0 {
+            return Err(preview.error.clone().unwrap_or_else(|| "Unable to compile MP4 shader".into()));
+        }
+        let raster = raster_node(graph);
+        let frame = &mut preview.draw_frame;
+        unsafe {
+            gl::GenFramebuffers(1, &mut frame.fbo);
+            gl::GenTextures(1, &mut frame.texture);
+            gl::BindTexture(gl::TEXTURE_2D, frame.texture);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR as i32);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR as i32);
+            gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGBA8 as i32, width, height, 0,
+                gl::RGBA, gl::UNSIGNED_BYTE, std::ptr::null());
+            gl::BindFramebuffer(gl::FRAMEBUFFER, frame.fbo);
+            gl::FramebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT0,
+                gl::TEXTURE_2D, frame.texture, 0);
+            if raster.is_some() {
+                gl::GenRenderbuffers(1, &mut frame.depth);
+                gl::BindRenderbuffer(gl::RENDERBUFFER, frame.depth);
+                gl::RenderbufferStorage(gl::RENDERBUFFER, gl::DEPTH_COMPONENT24, width, height);
+                gl::FramebufferRenderbuffer(gl::FRAMEBUFFER, gl::DEPTH_ATTACHMENT,
+                    gl::RENDERBUFFER, frame.depth);
+                gl::BindRenderbuffer(gl::RENDERBUFFER, 0);
+            }
+            if frame.fbo == 0 || frame.texture == 0 || (raster.is_some() && frame.depth == 0)
+                || gl::CheckFramebufferStatus(gl::FRAMEBUFFER) != gl::FRAMEBUFFER_COMPLETE {
+                return Err("Unable to allocate MP4 export framebuffer".into());
+            }
+            gl::BindTexture(gl::TEXTURE_2D, 0);
+            gl::PixelStorei(gl::PACK_ALIGNMENT, 1);
+            gl::Disable(gl::DITHER);
+        }
+        frame.size = size;
+        let fbo = frame.fbo;
+        let program = preview.program;
+        let stride = width as usize * 4;
+        let mut pixels = vec![0u8; stride * height as usize];
+        for index in 0..frames {
+            let time = index as f32 / fps as f32;
+            // Persistent simulation state advances one frame per fixed tick.
+            let masks = preview.flock_live.prepare(graph, preview.vao, size, time, false)?;
+            unsafe {
+                gl::BindFramebuffer(gl::FRAMEBUFFER, fbo);
+                gl::Viewport(0, 0, width, height);
+                gl::Disable(gl::SCISSOR_TEST);
+                gl::Disable(gl::DEPTH_TEST);
+                gl::Disable(gl::BLEND);
+                gl::ColorMask(gl::TRUE, gl::TRUE, gl::TRUE, gl::TRUE);
+                gl::ClearColor(0.0, 0.0, 0.0, 1.0);
+                gl::Clear(gl::COLOR_BUFFER_BIT);
+                gl::UseProgram(program);
+                gl::BindVertexArray(preview.vao);
+            }
+            uniform_1f(program, "u_time", time);
+            uniform_2f(program, "u_resolution", width as f32, height as f32);
+            uniform_2f(program, "u_viewport_origin", 0.0, 0.0);
+            for node in &graph.nodes {
+                for parameter in &node.definition().parameters {
+                    if let Some(value) = node.parameters.get(&parameter.id) {
+                        let name = format!("u_n{}_{}", node.id, parameter.id);
+                        match parameter.ty.as_str() {
+                            "float" | "choice" => if let Some(v) = value.as_f64() {
+                                uniform_1f(program, &name, v as f32);
+                            },
+                            "color3" => if let Some(a) = value.as_array().filter(|a| a.len() == 3) {
+                                uniform_3f(program, &name, [
+                                    a[0].as_f64().unwrap_or(0.0) as f32,
+                                    a[1].as_f64().unwrap_or(0.0) as f32,
+                                    a[2].as_f64().unwrap_or(0.0) as f32,
+                                ]);
+                            },
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            if let Some(node) = raster {
+                draw_raster_geometry(program, node, time);
+            } else if let Some(feedback) = preview.feedback.as_mut() {
+                feedback.draw(program, size, time)?;
+            } else {
+                masks.render(program, || unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3) });
+            }
+            unsafe {
+                gl::BindFramebuffer(gl::READ_FRAMEBUFFER, fbo);
+                gl::ReadBuffer(gl::COLOR_ATTACHMENT0);
+                gl::ReadPixels(0, 0, width, height, gl::RGBA, gl::UNSIGNED_BYTE,
+                    pixels.as_mut_ptr().cast());
+                let error = gl::GetError();
+                if error != gl::NO_ERROR {
+                    return Err(format!("OpenGL MP4 readback error 0x{error:x}"));
+                }
+            }
+            // GL rows run bottom to top; video rows run top to bottom.
+            for y in 0..height as usize / 2 {
+                let other = height as usize - 1 - y;
+                let (top, bottom) = pixels.split_at_mut(other * stride);
+                top[y * stride..(y + 1) * stride].swap_with_slice(&mut bottom[..stride]);
+            }
+            write_frame(index, &pixels)?;
+        }
+        Ok(())
+    })();
+    preview.destroy();
+    result
+}
+
+#[cfg(test)]
+mod mp4_raster_regression {
+    use super::*;
+    #[test]
+    fn polytope_native_raster_excludes_isf_and_bvh() {
+        let asset: serde_json::Value = serde_json::from_str(include_str!(
+            "../assets/maker/modules/geometry/polytope_120_cell_3d.smmod")).unwrap();
+        let source = polytope_raster_helpers(asset["helpers"].as_str().unwrap()).unwrap();
+        assert!(source.contains("vec4 maker_cell_vertex(uint index)"));
+        assert!(source.contains("maker_cell_edges["));
+        assert!(source.contains("vec4 maker_cell_rotate("));
+        assert!(!source.contains("vec4 maker_cell_vertex(int index)"));
+        assert!(!source.contains("#else") && !source.contains("#endif") && !source.contains("maker_cell_min["));
+        assert!(source.len() < 64*1024);
+    }
+}
