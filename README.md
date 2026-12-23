@@ -40,7 +40,7 @@ Besides English, Screenshaver UI localizations are currently available for Frenc
 ## Documentation, Social Media and Galleries
 
 - **Screenshaver and Maker User Manual (PDF)** · [View on GitHub](https://github.com/bauclair/screenshaver/blob/main/docs/Screenshaver_and_Maker_User_Manual.pdf) · [Download PDF](https://raw.githubusercontent.com/bauclair/screenshaver/main/docs/Screenshaver_and_Maker_User_Manual.pdf)
-- [Collecting Third-Party Shaders for Screenshaver](https://github.com/bauclair/screenshaver/main/docs/Collecting_GL_Shaders_for_Screenshaver.md)
+- [Collecting Third-Party Shaders for Screenshaver](https://github.com/bauclair/screenshaver/blob/main/docs/Collecting_GL_Shaders_for_Screenshaver.md)
 
 - For examples of GL shaders created by Screenshaver Maker, browse our growing collections at [Shadertoy](https://www.shadertoy.com/results?query=screenshaver) and [ISF](https://editor.isf.video/shaders?q=screenshaver).
 
