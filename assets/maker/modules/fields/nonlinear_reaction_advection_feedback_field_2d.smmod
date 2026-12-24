@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d",
+  "name": "Nonlinear Reaction–Advection Feedback Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Evolves an excitable two-channel field under selectable advection, diffusion and nonlinear reaction with seeded disturbances.",
+  "uses": "Connect Color to Output Color. Pattern Intensity, Pattern Boundary Mask and Simulation State can drive other nodes.",
+  "notes": "Persistent 256-square grid with periodic sampling. This is an artistic excitable-medium simulation, not a fluid solver. Reversing flow or rotation speed reverses the corresponding transport; disturbances near the border can replenish patterns. Restart playback to reset the deterministic seed. Only one reachable feedback simulation is supported.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "intensity",
+      "name": "Pattern Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "boundary",
+      "name": "Pattern Boundary Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "contrast",
+      "name": "Local Contrast",
+      "type": "float"
+    },
+    {
+      "id": "state",
+      "name": "Simulation State",
+      "type": "vec2"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "flow",
+      "name": "Advection Mode",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 5,
+      "options": [
+        "Single Vortex",
+        "Counter-Rotating Vortices",
+        "Radial Expansion",
+        "Radial Contraction",
+        "Spiral Flow",
+        "Turbulent Flow"
+      ]
+    },
+    {
+      "id": "flow_speed",
+      "name": "Flow Speed",
+      "type": "float",
+      "default": 0.7,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "rotation_speed",
+      "name": "Rotation Speed",
+      "type": "float",
+      "default": 0.9,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "radial",
+      "name": "Radial Transport Strength",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "diffusion",
+      "name": "Diffusion Strength",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 0.24
+    },
+    {
+      "id": "reaction",
+      "name": "Nonlinear Amplification",
+      "type": "float",
+      "default": 1.15,
+      "min": 0.15,
+      "max": 1.8
+    },
+    {
+      "id": "recovery",
+      "name": "Recovery Rate",
+      "type": "float",
+      "default": 0.052,
+      "min": 0.015,
+      "max": 0.12
+    },
+    {
+      "id": "threshold",
+      "name": "Excitation Threshold",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.015,
+      "max": 0.16
+    },
+    {
+      "id": "perturbation",
+      "name": "Perturbation Strength",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Disturbance",
+      "type": "float",
+      "default": 0.18,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 27,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "separation",
+      "name": "Channel Separation",
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dark",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.025,
+        0.012,
+        0.07
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "excited",
+      "name": "Excited Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.9,
+        0.91
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "recovering",
+      "name": "Recovery Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.35,
+        0.12
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "vec2 maker_radv_sample(vec2 p){\n#ifdef MAKER_ISF_FEEDBACK_PAIR\n return maker_isf_feedback_sample(p);\n#else\n ivec2 size=clamp(textureSize(iChannel0,0),ivec2(1),ivec2(256));\n vec2 uv=p*vec2(u_resolution.y/max(u_resolution.x,1.0),1.0)+.5;\n vec2 cell=clamp(uv*vec2(size)-.5,vec2(0),vec2(size)-1.0);\n ivec2 a=ivec2(floor(cell)),b=min(a+1,size-1);vec2 f=fract(cell);\n return mix(mix(texelFetch(iChannel0,a,0).rg,texelFetch(iChannel0,ivec2(b.x,a.y),0).rg,f.x),mix(texelFetch(iChannel0,ivec2(a.x,b.y),0).rg,texelFetch(iChannel0,b,0).rg,f.x),f.y);\n#endif\n}\nfloat maker_radv_contrast(vec2 p){\n vec2 h=vec2(u_resolution.x/max(u_resolution.y,1.0),1.0)/256.0;\n float dx=maker_radv_sample(p+vec2(h.x,0)).r-maker_radv_sample(p-vec2(h.x,0)).r;\n float dy=maker_radv_sample(p+vec2(0,h.y)).r-maker_radv_sample(p-vec2(0,h.y)).r;\n return clamp(.5*length(vec2(dx,dy)),0.0,1.0);\n}\nvec3 maker_radv_color(vec2 state,float separation,vec3 dark,vec3 excited,vec3 recovering){\n float u=smoothstep(.02,.75,state.x);float v=smoothstep(.015,.68,state.y)*separation;\n vec3 base=mix(dark,recovering,v*(1.0-.5*u));return mix(base,excited,u);\n}\n",
+  "glsl_outputs": {
+    "intensity": "maker_radv_sample({position}).r",
+    "color": "maker_radv_color(maker_radv_sample({position}),{separation},{dark},{excited},{recovering})",
+    "boundary": "smoothstep(0.025,0.2,maker_radv_contrast({position}))",
+    "contrast": "maker_radv_contrast({position})",
+    "state": "maker_radv_sample({position})"
+  }
+}

@@ -7,6 +7,10 @@ pub(super) const TRAIL_ID: &str = "screenshaver.compositing.persistent_trail_acc
 const CHAMBER_ID: &str = "screenshaver.compositing.optical_feedback_chamber_2d";
 const CHAMBER_DEMO: &str = include_str!("../assets/maker/runtime/optical_feedback/demo.glsl");
 const CHAMBER_UPDATE: &str = include_str!("../assets/maker/runtime/optical_feedback/update.glsl");
+const RADV_ID: &str = "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d";
+const RADV_KERNEL: &str = include_str!("../assets/maker/runtime/reaction_advection/kernel.glsl");
+const RADV_UPDATE: &str = include_str!("../assets/maker/runtime/reaction_advection/update.glsl");
+const TRAIL_DEPOSITION: &str = include_str!("../assets/maker/runtime/persistent_trail/deposition.glsl");
 const TRAIL_DEMO: &str = include_str!("../assets/maker/runtime/persistent_trail/demo.glsl");
 const TRAIL_UPDATE: &str = include_str!("../assets/maker/runtime/persistent_trail/accumulate.glsl");
 pub(super) const SLIME_ID: &str = "screenshaver.fields.slime_trail_network_2d";
@@ -165,7 +169,7 @@ vec4 vortexRead(vec2 cell) {{ return IMG_NORM_PIXEL(makerVortexState, (cell + 0.
 
 pub(super) fn is_feedback_module(id: &str) -> bool {
     matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID
-        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID | COMPETITIVE_CA_ID | PHASE_SEPARATION_ID)
+        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID | COMPETITIVE_CA_ID | PHASE_SEPARATION_ID | RADV_ID)
 }
 
 pub(super) fn nodes(graph: &Graph) -> impl Iterator<Item = &Node> {
@@ -194,7 +198,31 @@ fn slime_sources(node: &Node) -> (String, String) {
     )
 }
 
+fn radv_parameters(node:&Node)->String {
+    let p=|key,default,min,max|number(node,key,default,min,max);
+    let flow=p("flow",1.0,0.0,5.0).round() as u32;
+    let speed=p("flow_speed",0.7,-2.0,2.0);
+    let rotation=p("rotation_speed",0.9,-2.0,2.0);
+    let radial=p("radial",0.6,0.0,2.0);
+    let diffusion=p("diffusion",0.20,0.0,0.24);
+    let reaction=p("reaction",1.15,0.15,1.8);
+    let recovery=p("recovery",0.052,0.015,0.12);
+    let threshold=p("threshold",0.045,0.015,0.16);
+    let perturbation=p("perturbation",0.36,0.0,1.0);
+    let boundary=p("boundary",0.18,0.0,1.0);
+    let seed=p("seed",27.0,0.0,65535.0).round();
+    format!("const int RADV_FLOW={flow};\nconst float RADV_SPEED={speed:e}, RADV_ROTATION={rotation:e}, RADV_RADIAL={radial:e}, RADV_DIFFUSION={diffusion:e}, RADV_REACTION={reaction:e}, RADV_RECOVERY={recovery:e}, RADV_THRESHOLD={threshold:e}, RADV_PERTURBATION={perturbation:e}, RADV_BOUNDARY={boundary:e}, RADV_SEED={seed:e};\n")
+}
+
+fn trail_color(node:&Node,key:&str,fallback:[f32;3])->String {
+    let values=node.parameters.get(key).and_then(|x|x.as_array());
+    let channel=|i:usize|values.and_then(|a|a.get(i)).and_then(|x|x.as_f64())
+      .map(|v|v as f32).filter(|v|v.is_finite()).unwrap_or(fallback[i]).clamp(0.0,1.0);
+    format!("vec3({:e},{:e},{:e})",channel(0),channel(1),channel(2))
+}
+
 fn source(node: &Node) -> String {
+    if node.module_id==RADV_ID {return format!("{}{RADV_KERNEL}\n{RADV_UPDATE}",radv_parameters(node));}
     let parameter = |name, default, min, max| number(node, name, default, min, max);
     if node.module_id == INK_ID {
         let speed = parameter("speed", 1.0, 0.0, 2.0);
@@ -254,7 +282,14 @@ fn emitter_parameters(node: &Node) -> String {
     }
     let retention = number(node, "retention", 0.965, 0.7, 0.995);
     let black = number(node, "black_level", 0.02, 0.0, 0.8);
-    format!("const float TRAIL_RETENTION={retention:e}, TRAIL_BLACK={black:e};\n")
+    let mode=number(node,"mode",0.0,0.0,3.0).round() as u32;
+    let mask=number(node,"mask_mode",0.0,0.0,1.0).round() as u32;
+    let pigment_source=number(node,"pigment_mode",0.0,0.0,1.0).round() as u32;
+    let strength=number(node,"strength",0.42,0.0,1.0);
+    let fade=number(node,"fade_speed",1.0,0.0,4.0);
+    let substrate=trail_color(node,"substrate",[0.92,0.89,0.82]);
+    let pigment=trail_color(node,"pigment",[0.12,0.045,0.07]);
+    format!("const float TRAIL_RETENTION={retention:e}, TRAIL_BLACK={black:e}, TRAIL_STRENGTH={strength:e}, TRAIL_FADE={fade:e};\nconst int TRAIL_MODE={mode}, TRAIL_MASK={mask}, TRAIL_PIGMENT_SOURCE={pigment_source};\nconst vec3 TRAIL_SUBSTRATE={substrate}, TRAIL_PIGMENT={pigment};\n{TRAIL_DEPOSITION}\n")
 }
 
 fn emitter_feedback(node: &Node) -> String {
@@ -293,7 +328,7 @@ pub(super) fn isf_color_helpers(node: &Node, connected: bool) -> String {
 }
 
 pub(super) fn supports_isf_pair(id: &str) -> bool {
-    matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | MAGNETIC_ID)
+    matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | MAGNETIC_ID | RADV_ID)
 }
 
 fn isf_pair_size(node: &Node) -> u32 {
@@ -321,6 +356,7 @@ pub(super) fn isf_pair_helpers(node: &Node) -> String {
         (0.0, 1.0)
     };
     let (constants, simulation) = match node.module_id.as_str() {
+        RADV_ID => (radv_parameters(node), concat!(include_str!("../assets/maker/runtime/reaction_advection/kernel.glsl"), "\n",include_str!("../assets/maker/runtime/isf/reaction_advection.glsl"))),
         INK_ID => {
             let speed = parameter("speed", 1.0, 0.0, 2.0);
             let swirl = parameter("swirl", 0.8, 0.0, 2.0);
@@ -415,6 +451,10 @@ const float makerSlimeSeed = {seed:e};
 }
 
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {
+    if node.module_id==RADV_ID {
+        return serde_json::json!({"buffers":[{"source":native_feedback_pass(&source(node)),"size":[256,256],
+            "channels":[{"buffer":0,"previous":true},null,null,null]}],"image":[{"buffer":0},null,null,null]});
+    }
     if is_batch1_simulation(&node.module_id) {
         let grid = batch1_grid(node);
         return serde_json::json!({
@@ -482,6 +522,13 @@ pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json:
 
 pub(super) fn shadertoy_archive(node: &Node, image: &str, emitter: Option<&str>) -> Result<Vec<u8>, String> {
     let precision = "precision highp float;\nprecision highp int;\n";
+    if node.module_id==RADV_ID {
+        return super::multipass_export::archive(vec![
+            ("Buffer_A.glsl",format!("{precision}{FEEDBACK_CLOCK}\n{}",source(node))),
+            ("Image.glsl",format!("{precision}{image}")),
+            ("README.txt","Paste Buffer_A.glsl into Buffer A and Image.glsl into Image. Set iChannel0 in both tabs to Buffer A. Use nearest filtering and clamp wrapping, and floating-point state. Render at 256 by 256 pixels or larger; the lower-left region stores the state. Restart playback to reset the seed.\n".into()),
+        ]);
+    }
     if is_batch1_simulation(&node.module_id) {
         let grid = batch1_grid(node);
         return super::multipass_export::archive(vec![

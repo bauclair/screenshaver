@@ -1,0 +1,286 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.animated_spatial_field_section_contour_sampler_2d",
+  "name": "Animated Spatial Field Section and Contour Sampler 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Samples an animated plane through any connected spatial scalar field and extracts gradient-compensated thin contours.",
+  "uses": "Connect a 3D scalar field output to Source Field, then Color to Output Color. Connect Contour Mask to a colorizer or use Color with Persistent Trail Accumulation.",
+  "notes": "The plane is centered on Center and rotates about that point. Section depth is along the rotated normal. Gradient is estimated in plane world units. Contour width is in nominal pixels; gradient compensation is an approximation, not an exact contour distance. Four-sample mode uses nine field queries; center mode uses five. Signed speeds permit either rotation direction.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Field",
+      "type": "float",
+      "default": ""
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "value",
+      "name": "Sampled Scalar Value",
+      "type": "float"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Contour Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "gradient",
+      "name": "Gradient Magnitude",
+      "type": "float"
+    },
+    {
+      "id": "interior",
+      "name": "Section Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "sample_position",
+      "name": "Sample Position 3D",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "index",
+      "name": "Contour Index",
+      "type": "float"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "depth",
+      "name": "Section Depth",
+      "type": "float",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "amplitude",
+      "name": "Section Oscillation Amplitude",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "sweep_speed",
+      "name": "Section Oscillation Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.12,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "scale",
+      "name": "Section Scale",
+      "type": "float",
+      "default": 2.0,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "Rotation Speed X (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_y",
+      "name": "Rotation Speed Y (Degrees/s)",
+      "type": "float",
+      "default": 12,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_z",
+      "name": "Rotation Speed Z (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "mode",
+      "name": "Contour Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Single Threshold",
+        "Repeated Contours"
+      ]
+    },
+    {
+      "id": "threshold",
+      "name": "Contour Threshold",
+      "type": "float",
+      "default": 0.03,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "interval",
+      "name": "Contour Interval",
+      "type": "float",
+      "default": 0.1,
+      "min": 0.005,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Contour Half Width (Pixels)",
+      "type": "float",
+      "default": 1.1,
+      "min": 0.25,
+      "max": 8
+    },
+    {
+      "id": "compensation",
+      "name": "Gradient Compensation",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Disabled",
+        "Enabled"
+      ]
+    },
+    {
+      "id": "derivative",
+      "name": "Gradient Sample Step",
+      "type": "float",
+      "default": 0.003,
+      "min": 0.0001,
+      "max": 0.1
+    },
+    {
+      "id": "quality",
+      "name": "Sampling Quality",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Center Sample",
+        "Four Samples"
+      ]
+    },
+    {
+      "id": "fill",
+      "name": "Interior Fill",
+      "type": "float",
+      "default": 0.14,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.89,
+        0.83
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "interior_color",
+      "name": "Interior Color",
+      "type": "color3",
+      "default": [
+        0.43,
+        0.2,
+        0.13
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "line",
+      "name": "Contour Color",
+      "type": "color3",
+      "default": [
+        0.07,
+        0.055,
+        0.09
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "struct maker_section_Result {float value;vec3 color;float mask;float gradient;float interior;vec3 sample_position;float index;};\nvec2 maker_section_rotate(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_section_rotate3(vec3 p,vec3 a){p.yz=maker_section_rotate(p.yz,a.x);p.xz=maker_section_rotate(p.xz,-a.y);p.xy=maker_section_rotate(p.xy,a.z);return p;}\nfloat maker_section_sample(vec3 p){float v=MAKER_SECTION_FIELD;return (isnan(v)||isinf(v))?1e6:clamp(v,-1e6,1e6);}\nfloat maker_section_index(float v,float threshold,float interval,float mode){return mode<0.5?0.0:floor((v-threshold)/interval+0.5);}\nfloat maker_section_mask(float v,float threshold,float interval,float mode,float gradient,float pixel,float width){\n    float i=maker_section_index(v,threshold,interval,mode);\n    float d=abs(v-threshold-i*interval)/max(gradient,0.0001);\n    return 1.0-smoothstep(max(0.0,width-0.5)*pixel,(width+0.5)*pixel,d);\n}\nmaker_section_Result maker_section_eval(vec2 uv,vec3 anchor,float time,float depth,float amplitude,float sweep_speed,float scale,vec3 angle,vec3 speed,float mode,float threshold,float interval,float width,float compensation,float derivative,float quality,float fill,vec3 bg,vec3 ink,vec3 line,float height){\n    vec3 a=radians(mod(angle+speed*time,360.0));\n    vec3 ex=maker_section_rotate3(vec3(1,0,0),a),ey=maker_section_rotate3(vec3(0,1,0),a),ez=maker_section_rotate3(vec3(0,0,1),a);\n    float z=depth+amplitude*sin(6.28318530718*mod(time*sweep_speed,1.0));\n    vec3 p=anchor+scale*(uv.x*ex+uv.y*ey)+z*ez;\n    float v=maker_section_sample(p);\n    float stepSize=max(derivative,0.0001);\n    vec2 g=vec2(maker_section_sample(p+ex*stepSize)-maker_section_sample(p-ex*stepSize),maker_section_sample(p+ey*stepSize)-maker_section_sample(p-ey*stepSize))/(2.0*stepSize);\n    float grad=length(g),norm=compensation>=0.5?max(grad,0.0001):1.0;\n    float pixel=max(scale,0.05)/max(height,1.0);\n    float mask=maker_section_mask(v,threshold,interval,mode,norm,pixel,width);\n    if(quality>=0.5){\n        mask=0.0;\n        for(int k=0;k<4;++k){\n            float sx=(k==0||k==2)?-0.25:0.25,sy=k<2?-0.25:0.25;\n            vec3 q=p+pixel*(sx*ex+sy*ey);\n            mask+=0.25*maker_section_mask(maker_section_sample(q),threshold,interval,mode,norm,pixel,width);\n        }\n    }\n    float inside=v<=threshold?1.0:0.0;\n    vec3 col=mix(mix(bg,ink,fill*inside),line,mask);\n    return maker_section_Result(v,col,mask,grad,inside,p,maker_section_index(v,threshold,interval,mode));\n}\n",
+  "glsl_outputs": {
+    "value": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).value",
+    "color": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).color",
+    "mask": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).mask",
+    "gradient": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).gradient",
+    "interior": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).interior",
+    "sample_position": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).sample_position",
+    "index": "{aesthetic_prefix}eval({position},{anchor},{time},{depth},{amplitude},{sweep_speed},{scale},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z}),{mode},{threshold},{interval},{width},{compensation},{derivative},{quality},{fill},{background},{interior_color},{line},u_resolution.y).index"
+  }
+}

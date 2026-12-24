@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d",
+  "name": "Generalized Koch Fractal Boundary Field 2D",
+  "category": "Fractals",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#6340A0",
+  "terminal": false,
+  "description": "Recursively replaces closed polygon edges with adjustable triangular motifs, including mixed inward and outward, seeded and continuously morphing variants.",
+  "uses": "Connect Color to Output Color. Use Field 2D or Signed Distance for downstream geometry, Boundary Mask for outlines, and Gradient or Nearest Point for directional effects. Set Rotation Speed to zero to stop rotation.",
+  "notes": "The first three modes use one bump per segment; the remaining modes use Bump Count. Width and height are fractions of each bump cell. Inward Probability and Random Seed affect random and morphing modes; Morph Amount and Morph Speed affect Animated Morphing Koch. Depth is reduced by whole levels when necessary to keep at most 3072 leaf segments. Boundary distance is to the finite traced polyline; sign and Interior Mask use even-odd fill. Overlapping paths may self-intersect; the gradient is undefined at ties and crossings. Rotation speed is in signed degrees per second. Morph speed is in signed cycles per second.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "signed_distance",
+      "name": "Signed Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "boundary_distance",
+      "name": "Boundary Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "boundary_mask",
+      "name": "Boundary Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "interior_mask",
+      "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "gradient",
+      "name": "Gradient",
+      "type": "vec2",
+      "semantic_role": ""
+    },
+    {
+      "id": "nearest_point",
+      "name": "Nearest Point",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Fractal Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Classical Koch",
+        "Inverted Koch",
+        "Alternating Koch",
+        "Multi-Bump Koch",
+        "Mixed Inward/Outward",
+        "Seeded Random Koch",
+        "Animated Morphing Koch"
+      ],
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "sides",
+      "name": "Base Polygon Sides",
+      "type": "float",
+      "default": 3,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "depth",
+      "name": "Recursion Depth",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "radius",
+      "name": "Base Radius",
+      "type": "float",
+      "default": 0.36,
+      "min": 0.02,
+      "max": 3
+    },
+    {
+      "id": "bumps",
+      "name": "Bump Count",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "height",
+      "name": "Bump Height",
+      "type": "float",
+      "default": 0.2886751346,
+      "min": 0,
+      "max": 0.48
+    },
+    {
+      "id": "width",
+      "name": "Bump Width",
+      "type": "float",
+      "default": 0.3333333333333333,
+      "min": 0.1,
+      "max": 0.8
+    },
+    {
+      "id": "probability",
+      "name": "Inward Probability",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 42,
+      "min": 0,
+      "max": 8190
+    },
+    {
+      "id": "morph",
+      "name": "Morph Amount",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "morph_speed",
+      "name": "Morph Speed (Hz)",
+      "type": "float",
+      "default": 0.13,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 90,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_speed",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 6,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "line_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0025,
+      "min": 0.0001,
+      "max": 0.05
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.0012,
+      "min": 1e-05,
+      "max": 0.02
+    },
+    {
+      "id": "spacing",
+      "name": "Contour Spacing",
+      "type": "float",
+      "default": 0.034,
+      "min": 0.005,
+      "max": 0.2
+    },
+    {
+      "id": "contour_strength",
+      "name": "Contour Strength",
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "interior",
+      "name": "Interior Color",
+      "type": "color3",
+      "default": [
+        0.035,
+        0.19,
+        0.24
+      ]
+    },
+    {
+      "id": "exterior",
+      "name": "Exterior Color",
+      "type": "color3",
+      "default": [
+        0.006,
+        0.012,
+        0.039
+      ]
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.72,
+        0.23
+      ]
+    }
+  ],
+  "helpers": "// Independent finite polygon edge-substitution geometry. No lookup table or\n// packed topology codes: a segment is subdivided into evenly spaced tent motifs.\nstruct MakerKochBoundary {\n    float signed_distance;\n    float boundary_distance;\n    float boundary_mask;\n    float interior_mask;\n    vec2 gradient;\n    vec2 nearest_point;\n    vec3 color;\n};\n\nvec2 maker_koch_rotate(vec2 p, vec2 cs) {\n    return vec2(p.x*cs.x-p.y*cs.y,p.x*cs.y+p.y*cs.x);\n}\n\n// A bounded integer-valued arithmetic hash, portable to legacy GLSL.\nfloat maker_koch_hash(float path, int bump, int level, float seed) {\n    float h=mod(path*127.0+float(bump+1)*197.0+float(level+1)*271.0+seed*53.0,8191.0);\n    h=mod(h*109.0+997.0,8191.0);\n    h=mod(h*(1.0+mod(h,127.0))+83.0,8191.0);\n    return h/8191.0;\n}\nfloat maker_koch_direction(int mode,float path,int bump,int level,float seed,\n                          float probability,float morph,float phase) {\n    if(mode==1)return -1.0;\n    if(mode==2)return mod(float(level),2.0)<0.5?1.0:-1.0;\n    if(mode==4)return mod(path+float(bump+level),2.0)<0.5?1.0:-1.0;\n    if(mode<5)return 1.0;\n    float h=maker_koch_hash(path,bump,level,seed);\n    float signValue=h<probability?-1.0:1.0;\n    if(mode==5)return signValue;\n    float offset=6.28318530718*maker_koch_hash(path,bump,level,mod(seed+137.0,8191.0));\n    return mix(signValue,sin(phase+offset),morph);\n}\n\nbool maker_koch_crossing(vec2 p,vec2 a,vec2 b) {\n    if((a.y>p.y)==(b.y>p.y))return false;\n    return p.x<a.x+(p.y-a.y)*(b.x-a.x)/(b.y-a.y);\n}\n\n// Vertex indices: 0, then base/tip/base for each tent, then the endpoint.\n// Adjacent children share the same computed vertex, including flat gaps.\nvec2 maker_koch_vertex(int v,int bumps,float width,float height,int mode,\n    float path,int level,float seed,float probability,float morph,float phase) {\n    if(v==0)return vec2(0.0);\n    if(v==3*bumps+1)return vec2(1.0,0.0);\n    int j=(v-1)/3;\n    int part=v-1-3*j;\n    float x=float(j)+0.5;\n    float y=0.0;\n    if(part==0)x-=0.5*width;\n    else if(part==2)x+=0.5*width;\n    else y=height*maker_koch_direction(mode,path,j,level,seed,probability,morph,phase);\n    return vec2(x,y)/float(bumps);\n}\n\nMakerKochBoundary maker_koch_eval(vec2 position,vec2 center,float time,\n    float modeRaw,float sidesRaw,float depthRaw,float radiusRaw,float bumpRaw,\n    float heightRaw,float widthRaw,float probabilityRaw,float seedRaw,\n    float morphRaw,float morphSpeed,float rotation,float spin,\n    float lineWidth,float softness,float spacing,float contourStrength,\n    vec3 interiorColor,vec3 exteriorColor,vec3 boundaryColor) {\n    MakerKochBoundary r=MakerKochBoundary(1e6,1e6,0.0,0.0,vec2(0.0),center,exteriorColor);\n    if(!all(lessThanEqual(abs(position),vec2(1e6)))||\n       !all(lessThanEqual(abs(center),vec2(1e6)))||!(abs(time)<=1e6))return r;\n    int mode=int(clamp(floor(modeRaw+0.5),0.0,6.0));\n    int sides=int(clamp(floor(sidesRaw+0.5),3.0,12.0));\n    int requested=int(clamp(floor(depthRaw+0.5),0.0,5.0));\n    int bumps=mode<3?1:int(clamp(floor(bumpRaw+0.5),1.0,3.0));\n    int children=3*bumps+1;\n    // All leaves remain within a fixed budget. Reduce whole levels, never\n    // truncate a polygon traversal (which would break the distance or parity).\n    int depth=0;\n    int leaves=sides;\n    for(int j=0;j<5;j++){\n        if(j>=requested||leaves>3072/children)break;\n        leaves*=children;\n        depth++;\n    }\n    float width=clamp(widthRaw,0.1,0.8),height=clamp(heightRaw,0.0,0.48);\n    float probability=clamp(probabilityRaw,0.0,1.0),morph=clamp(morphRaw,0.0,1.0);\n    float seed=clamp(floor(seedRaw+0.5),0.0,8190.0);\n    float radius=clamp(radiusRaw,0.02,3.0);\n    float theta=radians(mod(rotation+mod(time*spin,360.0),360.0));\n    float phase=6.28318530718*mod(time*morphSpeed,1.0);\n    vec2 cs=vec2(cos(theta),sin(theta));\n    vec2 p=maker_koch_rotate(position-center,vec2(cs.x,-cs.y))/radius;\n    // Descendants lie inside a capsule around their parent segment. The\n    // maximum child-to-parent length ratio gives a geometric-series envelope.\n    float gap=(1.0-width)*(bumps==1?0.5:1.0);\n    float ratio=max(gap,length(vec2(width*0.5,height)))/float(bumps);\n    float envelope[6];\n    envelope[0]=0.0;\n    for(int j=1;j<=5;j++)envelope[j]=height/float(bumps)+ratio*envelope[j-1];\n\n    // Iterative depth-first traversal. With 12 roots, five levels, and at\n    // most ten children, this stack has sufficient capacity even before\n    // the stricter global leaf budget is applied.\n    vec2 aa[64],bb[64];\n    float paths[64];\n    int levels[64];\n    int top=0;\n    float best2=1e30;\n    vec2 nearest=vec2(0.0),nearestNormal=vec2(1.0,0.0);\n    float stepAngle=6.28318530718/float(sides);\n    for(int j=0;j<12;j++){\n        if(j>=sides)break;\n        float a0=stepAngle*float(j),a1=stepAngle*float(j+1);\n        vec2 a=vec2(cos(a0),sin(a0));\n        vec2 b=j==sides-1?vec2(1.0,0.0):vec2(cos(a1),sin(a1));\n        aa[top]=a;bb[top]=b;paths[top]=float(j+1);levels[top]=0;top++;\n        // Root vertices survive all substitutions; initialize an actual\n        // upper bound on nearest distance, never a provisional chord distance.\n        float d2=dot(p-a,p-a);\n        if(d2<best2){best2=d2;nearest=a;}\n    }\n    bool inside=false;\n    // 3072 leaves plus all ancestors, at branching factor >=4, <=4096 nodes.\n    // A culled subtree contributes its original chord's crossing parity:\n    // the closed descendant path plus chord is wholly inside the capsule,\n    // so the parity difference outside it is zero.\n    for(int visit=0;visit<4096;visit++){\n        if(top<=0)break;\n        top--;\n        vec2 a=aa[top],b=bb[top],e=b-a;\n        float path=paths[top];\n        int level=levels[top];\n        float len2=max(dot(e,e),1e-18);\n        vec2 q=a+clamp(dot(p-a,e)/len2,0.0,1.0)*e;\n        float d2=dot(p-q,p-q);\n        if(level==depth){\n            if(maker_koch_crossing(p,a,b))inside=!inside;\n            if(d2<=best2){\n                best2=d2;nearest=q;\n                nearestNormal=vec2(e.y,-e.x)*inversesqrt(len2);\n            }\n            continue;\n        }\n        float padding=sqrt(len2)*envelope[depth-level]+1e-6;\n        float limit=sqrt(best2)+padding;\n        if(d2>limit*limit){\n            if(maker_koch_crossing(p,a,b))inside=!inside;\n            continue;\n        }\n        vec2 outward=vec2(e.y,-e.x);\n        // Push in reverse so processing order follows the polygon.\n        vec2 previous=b;\n        for(int j=9;j>=0;j--){\n            if(j>=children)continue;\n            vec2 v=maker_koch_vertex(j,bumps,width,height,mode,path,level,seed,probability,morph,phase);\n            vec2 next=a+v.x*e+v.y*outward;\n            aa[top]=next;bb[top]=previous;\n            paths[top]=mod(path*131.0+float(j+1)*71.0,8191.0);\n            levels[top]=level+1;top++;\n            previous=next;\n        }\n    }\n    float unsignedD=sqrt(max(best2,0.0))*radius;\n    float sd=inside?-unsignedD:unsignedD;\n    vec2 g=p-nearest;\n    if(best2>1e-14)g*=inversesqrt(best2)*(inside?-1.0:1.0);\n    else g=nearestNormal;\n    r.signed_distance=sd;\n    r.boundary_distance=unsignedD;\n    r.interior_mask=inside?1.0:0.0;\n    r.gradient=maker_koch_rotate(g,cs);\n    r.nearest_point=center+radius*maker_koch_rotate(nearest,cs);\n    float soft=max(softness,0.00001);\n    float halfWidth=max(lineWidth,0.00001);\n    r.boundary_mask=1.0-smoothstep(halfWidth,halfWidth+soft,unsignedD);\n    r.color=mix(interiorColor,exteriorColor,smoothstep(-soft,soft,sd));\n    float pitch=max(spacing,0.001);\n    float band=abs(fract(unsignedD/pitch+0.5)-0.5)*pitch;\n    float bandMask=(1.0-smoothstep(halfWidth*0.35,halfWidth*0.35+soft,band))\n                   *exp(-unsignedD/(pitch*4.0))*clamp(contourStrength,0.0,1.0);\n    r.color=mix(r.color,boundaryColor,max(r.boundary_mask,bandMask));\n    return r;\n}\n",
+  "glsl_outputs": {
+    "signed_distance": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).signed_distance",
+    "boundary_distance": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).boundary_distance",
+    "boundary_mask": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).boundary_mask",
+    "interior_mask": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).interior_mask",
+    "gradient": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).gradient",
+    "nearest_point": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).nearest_point",
+    "color": "maker_koch_eval({position},{center},{time},{mode},{sides},{depth},{radius},{bumps},{height},{width},{probability},{seed},{morph},{morph_speed},{rotation},{rotation_speed},{line_width},{softness},{spacing},{contour_strength},{interior},{exterior},{boundary}).color"
+  }
+}
