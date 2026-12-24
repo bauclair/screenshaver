@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.compositing.anisotropic_edge_preserving_filter_2d",
+  "name": "Anisotropic Edge-Preserving Filter 2D",
+  "category": "Compositing",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A17330",
+  "terminal": false,
+  "description": "Smooths a callable scalar field along its local guide contours while preserving changes across strong edges.",
+  "uses": "Connect a spatial scalar output to Source Field. Optionally connect a separate Guide Field. Send Filtered Field to a palette or another field consumer; Detail Residual isolates removed detail.",
+  "notes": "An unconnected guide reuses Source Field. Sample Step uses coordinate units; spatial sigma is in sample intervals and range sigma is in guide-value units. The kernel uses up to 49 source and guide samples plus the guide gradient. Gradient Magnitude is measured per coordinate unit. Edge Mask is based on the guide change per sample. Blend zero preserves the original field. No temporal history is used.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Source Field",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "guide",
+      "name": "Guide Field",
+      "type": "float",
+      "semantic_role": "",
+      "default": "0.0"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "filtered",
+      "name": "Filtered Field",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "original",
+      "name": "Original Field",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "gradient",
+      "name": "Gradient Magnitude",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "edge",
+      "name": "Edge Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "detail",
+      "name": "Detail Residual",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Filter Radius (Samples)",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "sample_step",
+      "name": "Sample Step",
+      "type": "float",
+      "default": 0.014,
+      "min": 0.001,
+      "max": 0.1
+    },
+    {
+      "id": "sigma",
+      "name": "Spatial Sigma",
+      "type": "float",
+      "default": 1.5,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "range",
+      "name": "Range Sigma",
+      "type": "float",
+      "default": 0.24,
+      "min": 0.001,
+      "max": 2
+    },
+    {
+      "id": "anisotropy",
+      "name": "Directional Anisotropy",
+      "type": "float",
+      "default": 6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "grad_ref",
+      "name": "Guide Gradient Reference",
+      "type": "float",
+      "default": 0.08,
+      "min": 0.001,
+      "max": 1
+    },
+    {
+      "id": "blend",
+      "name": "Original/Filtered Blend",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Direction-adapted normalized kernel on a procedural scalar field.\n// All sampling occurs at independent positions in the source and guide.\nstruct maker_aef_Result {\n    float filtered;\n    float original;\n    float gradient;\n    float edge;\n    float detail;\n};\nfloat maker_aef_source(vec2 p){return MAKER_AEF_SOURCE;}\nfloat maker_aef_guide(vec2 p){return MAKER_AEF_GUIDE;}\nbool maker_aef_finite(float x){return abs(x)<=1e12;}\nmaker_aef_Result maker_aef_eval(vec2 p,float radius,float sampleStep,\n    float sigma,float rangeSigma,float anisotropy,float gradRef,float blend) {\n    float center=maker_aef_source(p);\n    if(!maker_aef_finite(center))center=0.0;\n    maker_aef_Result outv=maker_aef_Result(center,center,0.0,0.0,0.0);\n    float guide=maker_aef_guide(p);\n    if(!maker_aef_finite(guide))return outv;\n    float h=max(sampleStep,1e-5);\n    vec2 gx=vec2(h,0),gy=vec2(0,h);\n    vec2 g=0.5*vec2(maker_aef_guide(p+gx)-maker_aef_guide(p-gx),\n                    maker_aef_guide(p+gy)-maker_aef_guide(p-gy));\n    if(!maker_aef_finite(g.x)||!maker_aef_finite(g.y))return outv;\n    float mag=length(g);\n    vec2 normal=mag>1e-8?g/mag:vec2(0.0);\n    float edge=mag/(mag+max(gradRef,1e-5));\n    outv.gradient=mag/h;\n    outv.edge=edge;\n    if(blend<=0.0)return outv;\n    int rad=int(clamp(floor(radius+0.5),1.0,3.0));\n    float invSpatial=0.5/max(sigma*sigma,1e-6);\n    float invRange=0.5/max(rangeSigma*rangeSigma,1e-10);\n    float compression=clamp(anisotropy,0.0,16.0)*edge;\n    float sum=0.0,weights=0.0;\n    for(int j=-3;j<=3;j++){\n        if(abs(float(j))>float(rad))continue;\n        for(int i=-3;i<=3;i++){\n            if(abs(float(i))>float(rad))continue;\n            vec2 q=vec2(float(i),float(j));\n            vec2 samplePos=p+h*q;\n            float v=maker_aef_source(samplePos);\n            float a=maker_aef_guide(samplePos);\n            if(!maker_aef_finite(v)||!maker_aef_finite(a))continue;\n            float crossEdge=dot(q,normal),difference=a-guide;\n            float w=exp(-min(invSpatial*(dot(q,q)+compression*crossEdge*crossEdge)\n                     +invRange*difference*difference,80.0));\n            sum+=w*v; weights+=w;\n        }\n    }\n    float filtered=weights>1e-8?sum/weights:center;\n    outv.filtered=mix(center,filtered,clamp(blend,0.0,1.0));\n    outv.detail=center-outv.filtered;\n    return outv;\n}\n",
+  "glsl_outputs": {
+    "filtered": "{aesthetic_prefix}eval({position},{radius},{sample_step},{sigma},{range},{anisotropy},{grad_ref},{blend}).filtered",
+    "original": "{aesthetic_prefix}eval({position},{radius},{sample_step},{sigma},{range},{anisotropy},{grad_ref},{blend}).original",
+    "gradient": "{aesthetic_prefix}eval({position},{radius},{sample_step},{sigma},{range},{anisotropy},{grad_ref},{blend}).gradient",
+    "edge": "{aesthetic_prefix}eval({position},{radius},{sample_step},{sigma},{range},{anisotropy},{grad_ref},{blend}).edge",
+    "detail": "{aesthetic_prefix}eval({position},{radius},{sample_step},{sigma},{range},{anisotropy},{grad_ref},{blend}).detail"
+  }
+}

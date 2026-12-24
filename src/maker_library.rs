@@ -9,6 +9,15 @@ impl Library {
  fn load()->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("optics/refractive_ray_bundle_caustic_projector_3d.smmod",include_str!("../assets/maker/modules/optics/refractive_ray_bundle_caustic_projector_3d.smmod")),
+        ("compositing/anisotropic_edge_preserving_filter_2d.smmod",include_str!("../assets/maker/modules/compositing/anisotropic_edge_preserving_filter_2d.smmod")),
+        ("coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod",include_str!("../assets/maker/modules/coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod")),
+        ("fractals/generalized_koch_fractal_boundary_field_2d.smmod",include_str!("../assets/maker/modules/fractals/generalized_koch_fractal_boundary_field_2d.smmod")),
+        ("geometry/generalized_enneper_surface_field_3d.smmod",include_str!("../assets/maker/modules/geometry/generalized_enneper_surface_field_3d.smmod")),
+        ("fields/nonlinear_reaction_advection_feedback_field_2d.smmod",include_str!("../assets/maker/modules/fields/nonlinear_reaction_advection_feedback_field_2d.smmod")),
+        ("geometry/beveled_polygon_stack_field_3d.smmod",include_str!("../assets/maker/modules/geometry/beveled_polygon_stack_field_3d.smmod")),
+        ("fractals/kaleidoscopic_ifs_transformation_3d.smmod",include_str!("../assets/maker/modules/fractals/kaleidoscopic_ifs_transformation_3d.smmod")),
+        ("fields/animated_spatial_field_section_contour_sampler_2d.smmod",include_str!("../assets/maker/modules/fields/animated_spatial_field_section_contour_sampler_2d.smmod")),
         ("optics/multi_surface_material_integrator_3d.smmod",include_str!("../assets/maker/modules/optics/multi_surface_material_integrator_3d.smmod")),
         ("optics/depth_aware_aperture_defocus.smmod",include_str!("../assets/maker/modules/optics/depth_aware_aperture_defocus.smmod")),
         ("coordinates/iterative_inversion_orbit_statistics_3d.smmod",include_str!("../assets/maker/modules/coordinates/iterative_inversion_orbit_statistics_3d.smmod")),

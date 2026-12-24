@@ -1,0 +1,300 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.generalized_enneper_surface_field_3d",
+  "name": "Generalized Enneper Surface Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Creates higher-order minimal surfaces with a bounded parameter disk, two-sided grid shading, a separate boundary rim and animated XYZ rotation.",
+  "uses": "Connect Color to Output Color for direct shaded rendering. Connect Surface Distance Estimate to SDF Ray March for custom lighting; use Boundary Distance for separate rim effects.",
+  "notes": "Order one is classical Enneper. Higher orders produce additional lobes; large parameter radii can self-intersect. Height Scale deforms the minimal surface. Distance and boundary are approximate nearest-branch estimates, not guaranteed conservative signed distances. Surface Coordinates are normalized disk coordinates; Surface Side Mask identifies the selected oriented sheet. Direct Color frames the object with an orthographic view. Rotation speeds are signed RPM.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "anchor",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Surface Distance Estimate",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "grid_mask",
+      "name": "Grid Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "side",
+      "name": "Surface Side Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "uv",
+      "name": "Surface Coordinates",
+      "type": "vec2"
+    },
+    {
+      "id": "surface_color",
+      "name": "Surface Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "order",
+      "name": "Surface Order",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "size",
+      "name": "Size",
+      "type": "float",
+      "default": 0.75,
+      "min": 0.15,
+      "max": 2.0
+    },
+    {
+      "id": "extent",
+      "name": "Parameter Radius",
+      "type": "float",
+      "default": 1.22,
+      "min": 0.6,
+      "max": 1.6
+    },
+    {
+      "id": "thickness",
+      "name": "Surface Thickness",
+      "type": "float",
+      "default": 0.012,
+      "min": 0.004,
+      "max": 0.05
+    },
+    {
+      "id": "height_scale",
+      "name": "Height Scale",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.35,
+      "max": 1.8
+    },
+    {
+      "id": "rim",
+      "name": "Boundary Rim Thickness",
+      "type": "float",
+      "default": 0.012,
+      "min": 0,
+      "max": 0.06
+    },
+    {
+      "id": "radial",
+      "name": "Radial Grid Divisions",
+      "type": "float",
+      "default": 10,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "angular",
+      "name": "Angular Grid Divisions",
+      "type": "float",
+      "default": 30,
+      "min": 3,
+      "max": 72
+    },
+    {
+      "id": "grid_width",
+      "name": "Grid Line Width",
+      "type": "float",
+      "default": 0.052,
+      "min": 0.005,
+      "max": 0.22
+    },
+    {
+      "id": "grid_strength",
+      "name": "Grid Strength",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "quality",
+      "name": "Ray March Steps",
+      "type": "float",
+      "default": 96,
+      "min": 48,
+      "max": 128
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 33,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 18,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 2,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 1,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.52,
+        0.9
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.65,
+        0.16,
+        0.48
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "grid",
+      "name": "Grid Color",
+      "type": "color3",
+      "default": [
+        0.83,
+        0.94,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rim_color",
+      "name": "Boundary Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.63,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bg",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.014,
+        0.021,
+        0.042
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Independent generalized Enneper evaluation from polynomial Weierstrass data.\nstruct MakerEnneperConfig {int order;float size;float extent;float stretch;float unit;float thickness;float rim;vec3 angle;float radial;float angular;float grid_width;float grid_strength;vec3 front;vec3 back;vec3 grid;vec3 edge;};\nstruct MakerEnneperSample {vec3 point;vec3 du;vec3 dv;};\nstruct MakerEnneperField {float distance;float boundary;vec3 normal;float grid_mask;float side;vec2 uv;vec3 surface_color;};\nvec2 maker_genenn_cm(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}\nvec2 maker_genenn_r2(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_genenn_rot(vec3 p,vec3 a){p.yz=maker_genenn_r2(p.yz,a.x);p.xz=maker_genenn_r2(p.xz,-a.y);p.xy=maker_genenn_r2(p.xy,a.z);return p;}\nvec3 maker_genenn_inv(vec3 p,vec3 a){p.xy=maker_genenn_r2(p.xy,-a.z);p.xz=maker_genenn_r2(p.xz,a.y);p.yz=maker_genenn_r2(p.yz,-a.x);return p;}\nMakerEnneperConfig maker_genenn_config(float time,float order,float size,float extent,float stretch,float thickness,float rim,float radial,float angular,float grid_width,float grid_strength,vec3 angle,vec3 rpm,vec3 front,vec3 back,vec3 grid,vec3 edge){\n int m=int(clamp(floor(order+0.5),1.0,4.0));float r=clamp(extent,.6,1.6),h=clamp(stretch,.35,1.8);float n=float(2*m+1);\n float reach=r+pow(r,n)/n;\n float scale=max(size,.15)/max(reach*max(1.0,h),.001);\n return MakerEnneperConfig(m,size,r,h,scale,thickness*size,rim*size,radians(mod(angle+6.0*rpm*time,360.0)),radial,angular,grid_width,grid_strength,front,back,grid,edge);\n}\nMakerEnneperSample maker_genenn_map(vec2 w,MakerEnneperConfig c){\n vec2 wm=vec2(1,0);for(int j=0;j<4;++j){if(j>=c.order)break;wm=maker_genenn_cm(wm,w);}\n vec2 w2m=maker_genenn_cm(wm,wm),high=maker_genenn_cm(w2m,w),mid=maker_genenn_cm(wm,w);\n vec2 xy=w-vec2(high.x,-high.y)/float(2*c.order+1);\n vec3 p=vec3(xy,2.0*mid.x/float(c.order+1)*c.stretch)*c.unit;\n vec3 du=vec3(1.0-w2m.x,w2m.y,2.0*wm.x*c.stretch)*c.unit;\n vec3 dv=vec3(w2m.y,1.0+w2m.x,-2.0*wm.y*c.stretch)*c.unit;\n return MakerEnneperSample(p,du,dv);\n}\nvec2 maker_genenn_disk(vec2 w,float r){return w*min(1.0,r/max(length(w),1e-8));}\nvec2 maker_genenn_refine(vec3 p,vec2 w,MakerEnneperConfig c){\n for(int k=0;k<5;++k){\n    MakerEnneperSample s=maker_genenn_map(w,c);vec3 d=p-s.point;\n    float a=dot(s.du,s.du)+1e-10,b=dot(s.du,s.dv),e=dot(s.dv,s.dv)+1e-10;\n    vec2 g=vec2(dot(d,s.du),dot(d,s.dv));vec2 stepw=vec2(e*g.x-b*g.y,a*g.y-b*g.x)/max(a*e-b*b,1e-16);\n    stepw*=min(1.0,.28*c.extent/max(length(stepw),1e-8));\n    vec2 q=maker_genenn_disk(w+stepw,c.extent);\n    vec3 delta=p-maker_genenn_map(q,c).point;\n    if(dot(delta,delta)>dot(d,d))q=maker_genenn_disk(w+.25*stepw,c.extent);\n    delta=p-maker_genenn_map(q,c).point;\n    if(dot(delta,delta)<dot(d,d))w=q;\n }\n return w;\n}\nvec2 maker_genenn_rim(vec3 p,vec2 w,MakerEnneperConfig c){\n float a=dot(w,w)>1e-12?atan(w.y,w.x):0.0;\n for(int j=0;j<5;++j){\n    w=c.extent*vec2(cos(a),sin(a));MakerEnneperSample s=maker_genenn_map(w,c);vec3 d=p-s.point;\n    vec3 tangent=-w.y*s.du+w.x*s.dv;\n    float stepAngle=clamp(dot(d,tangent)/max(dot(tangent,tangent),1e-12),-.35,.35);\n    vec2 q=c.extent*vec2(cos(a+stepAngle),sin(a+stepAngle));\n    vec3 err=p-maker_genenn_map(q,c).point;\n    if(dot(err,err)<dot(d,d))a+=stepAngle;else a+=.2*stepAngle;\n }\n return c.extent*vec2(cos(a),sin(a));\n}\nfloat maker_genenn_grid(vec2 w,MakerEnneperConfig c){\n float r=length(w)/c.extent;float angle=dot(w,w)>1e-12?atan(w.y,w.x):0.0;\n float vr=r*floor(c.radial+0.5),va=angle*floor(c.angular+0.5)/6.28318530718;\n float dr=abs(fract(vr+0.5)-0.5),da=abs(fract(va+0.5)-0.5);\n float aa=.018;float radial=1.0-smoothstep(c.grid_width,c.grid_width+aa,dr);\n float angular=(1.0-smoothstep(c.grid_width,c.grid_width+aa,da))*smoothstep(.025,.08,r);\n return max(radial,angular);\n}\nMakerEnneperField maker_genenn_local(vec3 p,MakerEnneperConfig c){\n // Every parameter circle obeys a radial ellipsoid identity. Invert the\n // monotone radius equation, then test the finitely many height branches.\n vec3 v=p/c.unit;v.z/=c.stretch;\n float k=float(c.order+1),n=float(2*c.order+1);\n float rho=sqrt(dot(v.xy,v.xy)+(k*k/n)*v.z*v.z);\n float lo=0.0,hi=c.extent;\n for(int j=0;j<14;++j){float r=.5*(lo+hi);if(r+pow(r,n)/n<rho)lo=r;else hi=r;}\n float r=.5*(lo+hi);\n float theta=acos(clamp(v.z*k/max(2.0*pow(max(r,1e-6),k),1e-12),-1.0,1.0));\n float best=1e30,nearRim=1e30;vec2 w=vec2(0),edgew=vec2(c.extent,0);\n for(int j=0;j<10;++j){\n   if(j>=2*(c.order+1))break;\n   float branch=floor(float(j)*.5),sgn=mod(float(j),2.0)<.5?1.0:-1.0;\n   float a=(6.28318530718*branch+sgn*theta)/k;\n   vec2 direction=vec2(cos(a),sin(a)),candidate=r*direction,edge=c.extent*direction;\n   vec3 d=p-maker_genenn_map(candidate,c).point;float e=dot(d,d);\n   if(e<best){best=e;w=candidate;}\n   if(c.rim>0.0){d=p-maker_genenn_map(edge,c).point;e=dot(d,d);if(e<nearRim){nearRim=e;edgew=edge;}}\n }\n w=maker_genenn_refine(p,w,c);\n MakerEnneperSample s=maker_genenn_map(w,c);vec3 delta=p-s.point;\n vec3 normal=normalize(cross(s.du,s.dv));\n float side=step(0.0,dot(delta,normal)),dist=length(delta)-c.thickness;\n // Refine the boundary independently; samples use the selected height branches.\n if(c.rim<=0.0){float a=dot(w,w)>1e-12?atan(w.y,w.x):0.0;edgew=c.extent*vec2(cos(a),sin(a));}\n edgew=maker_genenn_rim(p,edgew,c);\n vec3 ed=p-maker_genenn_map(edgew,c).point;float boundary=length(ed);\n float g=maker_genenn_grid(w,c);\n vec3 rgb=mix(mix(c.back,c.front,side),c.grid,g*c.grid_strength);\n if(c.rim>0.0&&boundary-c.rim<dist){dist=boundary-c.rim;normal=length(ed)>1e-8?normalize(ed):normal;rgb=c.edge;}\n return MakerEnneperField(dist,boundary,normal,g,side,w/c.extent,rgb);\n}\nMakerEnneperField maker_genenn_field(vec3 p,vec3 anchor,MakerEnneperConfig c){\n MakerEnneperField f=maker_genenn_local(maker_genenn_inv(p-anchor,c.angle),c);\n f.normal=maker_genenn_rot(f.normal,c.angle);return f;\n}\nvec3 maker_genenn_render(vec2 uv,vec3 anchor,MakerEnneperConfig c,float steps,vec3 bg,float resolution){\n // Camera is object-centered and orthographic; field anchor is retained for\n // spatial composition, while direct rendering frames the object itself.\n vec3 ray=vec3(0,0,-1),origin=vec3(uv*c.size*2.38,2.0*c.size);\n vec3 o=maker_genenn_inv(origin,c.angle),d=maker_genenn_inv(ray,c.angle);\n float bound=c.size*1.12+max(c.rim,c.thickness);\n float b=dot(o,d),disc=b*b-dot(o,o)+bound*bound;\n if(disc<0.0)return bg;\n float t=max(0.0,-b-sqrt(disc)),end=-b+sqrt(disc);\n float eps=max(c.size*.0015,c.size*1.15/max(resolution,1.0));\n for(int j=0;j<128;++j){\n    if(float(j)>=steps||t>end)break;\n    MakerEnneperField f=maker_genenn_local(o+t*d,c);\n    if(f.distance<eps){\n       vec3 n=maker_genenn_rot(f.normal,c.angle);if(dot(n,ray)>0.0)n=-n;\n       vec3 l=normalize(vec3(-.5,.7,.8));float nd=max(dot(n,l),0.0);\n       float spec=pow(max(dot(n,normalize(l-ray)),0.0),44.0);\n       vec3 rgb=f.surface_color*(.27+.73*nd)+.28*spec;\n       return clamp(rgb,0.0,1.0);\n    }\n    t+=clamp(f.distance*.57,eps*.5,c.size*.075);\n }\n return bg;\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).distance",
+    "color": "maker_genenn_render({view_position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color}),{quality},{bg},u_resolution.y)",
+    "boundary": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).boundary",
+    "normal": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).normal",
+    "grid_mask": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).grid_mask",
+    "side": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).side",
+    "uv": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).uv",
+    "surface_color": "maker_genenn_field({position},{anchor},maker_genenn_config({time},{order},{size},{extent},{height_scale},{thickness},{rim},{radial},{angular},{grid_width},{grid_strength},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{front},{back},{grid},{rim_color})).surface_color"
+  }
+}
