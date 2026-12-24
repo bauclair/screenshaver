@@ -1,0 +1,259 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.coordinates.neighbor_aware_animated_instance_lattice_field_3d",
+  "name": "Neighbor-Aware Animated Instance Lattice Field 3D",
+  "category": "Coordinates",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#50857C",
+  "terminal": false,
+  "description": "Repeats a connected local 3D distance field as individually displaced, scaled and rotated instances with bounded neighboring-cell evaluation.",
+  "uses": "Connect an origin-centered 3D primitive or combined Distance to Instance Distance, then Minimum Distance to SDF Ray March Distance and its Color to Output Color. Use a camera that travels through the lattice.",
+  "notes": "The source is clipped to Source Bounding Radius. Scale is limited so each instance radius is at most 72 percent of the smallest cell spacing; jitter is limited to 20 percent. A 27-cell neighborhood uses enclosing-sphere pruning. A positive bound for omitted cells prevents overstepping but may be smaller than the true distance. Instance metadata identifies the closest evaluated copy. Signed speeds are world-axis Euler rates; Sequential Phase offsets each cell, Alternating reverses neighboring spins, and Seeded Random varies phases and speeds. Source must be a conservative signed field for safe ray marching.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Instance Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Minimum Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "cell",
+      "name": "Cell Identifier",
+      "type": "vec3",
+      "semantic_role": ""
+    },
+    {
+      "id": "instance_position",
+      "name": "Instance Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "rotation",
+      "name": "Instance Rotation",
+      "type": "vec3",
+      "semantic_role": ""
+    },
+    {
+      "id": "random_value",
+      "name": "Random Value",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "spacing_x",
+      "name": "Cell Spacing X",
+      "type": "float",
+      "default": 1.65,
+      "min": 0.15,
+      "max": 8
+    },
+    {
+      "id": "spacing_y",
+      "name": "Cell Spacing Y",
+      "type": "float",
+      "default": 1.65,
+      "min": 0.15,
+      "max": 8
+    },
+    {
+      "id": "spacing_z",
+      "name": "Cell Spacing Z",
+      "type": "float",
+      "default": 1.65,
+      "min": 0.15,
+      "max": 8
+    },
+    {
+      "id": "origin_x",
+      "name": "Grid Origin X",
+      "type": "float",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "origin_y",
+      "name": "Grid Origin Y",
+      "type": "float",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "origin_z",
+      "name": "Grid Origin Z",
+      "type": "float",
+      "default": 0,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "bound",
+      "name": "Source Bounding Radius",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.02,
+      "max": 4
+    },
+    {
+      "id": "scale",
+      "name": "Instance Scale",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "scale_variation",
+      "name": "Scale Variation",
+      "type": "float",
+      "default": 0.18,
+      "min": 0,
+      "max": 0.9
+    },
+    {
+      "id": "jitter",
+      "name": "Position Jitter",
+      "type": "float",
+      "default": 0.1,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "mode",
+      "name": "Animation Mode",
+      "type": "choice",
+      "default": 2,
+      "options": [
+        "Synchronized",
+        "Alternating",
+        "Sequential Phase",
+        "Seeded Random"
+      ],
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 47,
+      "min": 0,
+      "max": 8190
+    },
+    {
+      "id": "rot_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rot_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_x",
+      "name": "Rotation Speed X (Degrees/s)",
+      "type": "float",
+      "default": 13,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_y",
+      "name": "Rotation Speed Y (Degrees/s)",
+      "type": "float",
+      "default": -19,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_z",
+      "name": "Rotation Speed Z (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "phase_x",
+      "name": "Cell Phase X (Degrees)",
+      "type": "float",
+      "default": 45,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "phase_y",
+      "name": "Cell Phase Y (Degrees)",
+      "type": "float",
+      "default": 65,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "phase_z",
+      "name": "Cell Phase Z (Degrees)",
+      "type": "float",
+      "default": 90,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "speed_variation",
+      "name": "Rotation Speed Variation",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Finite neighborhood of independently transformed copies of a bounded field.\nstruct maker_ail_Result {\n    float distance;\n    vec3 cell;\n    vec3 instance_position;\n    vec3 rotation;\n    float random_value;\n};\nfloat maker_ail_source(vec3 p){return MAKER_AIL_SOURCE;}\nfloat maker_ail_hash(vec3 cell,float salt,float seed){\n    vec3 k=mod(cell,4093.0);\n    float a=mod(dot(k,vec3(73.,197.,311.))+salt*137.+seed*53.,8191.);\n    a=mod(a*127.+337.,8191.);\n    a=mod(a*(1.+mod(a,113.))+91.,8191.);\n    return a/8191.;\n}\nvec3 maker_ail_rotate_x(vec3 v,float a){\n    float c=cos(a),s=sin(a);return vec3(v.x,c*v.y-s*v.z,s*v.y+c*v.z);\n}\nvec3 maker_ail_rotate_y(vec3 v,float a){\n    float c=cos(a),s=sin(a);return vec3(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);\n}\nvec3 maker_ail_rotate_z(vec3 v,float a){\n    float c=cos(a),s=sin(a);return vec3(c*v.x-s*v.y,s*v.x+c*v.y,v.z);\n}\nvoid maker_ail_consider(vec3 p,vec3 cell,vec3 spacing,vec3 origin,float minSpacing,\n    float sourceBound,float baseScale,float scaleVariation,float jitter,\n    float mode,float seed,float t,vec3 initial,vec3 rates,vec3 phase,\n    float spinVariation,inout maker_ail_Result best){\n    vec3 random=vec3(maker_ail_hash(cell,1.,seed),maker_ail_hash(cell,2.,seed),maker_ail_hash(cell,3.,seed));\n    float randomSize=maker_ail_hash(cell,4.,seed),randomRate=maker_ail_hash(cell,5.,seed);\n    // Clamp each copy's enclosing radius to fit the bounded neighborhood.\n    float scale=clamp(baseScale*(1.0+scaleVariation*(2.0*randomSize-1.0)),0.0001,\n                      0.72*minSpacing/sourceBound);\n    vec3 center=origin+cell*spacing+(2.0*random-1.0)*(jitter*minSpacing*0.57735026919);\n    float enclosing=length(p-center)-sourceBound*scale;\n    if(enclosing>best.distance)return;\n    vec3 offset=vec3(0.0);\n    float rateFactor=1.0;\n    if(mode>0.5&&mode<1.5){\n        float parity=mod(cell.x+cell.y+cell.z,2.0);\n        offset=parity*phase;rateFactor=1.0-2.0*parity;\n    }else if(mode>=1.5&&mode<2.5){\n        offset=vec3(dot(cell,vec3(1.,.5,.25)),dot(cell,vec3(.25,1.,.5)),dot(cell,vec3(.5,.25,1.)))*phase;\n    }else if(mode>=2.5){\n        offset=(2.0*random-1.0)*phase;\n        rateFactor=1.0+spinVariation*(2.0*randomRate-1.0);\n    }\n    vec3 angle=mod(initial+mod(rates*rateFactor*t,360.0)+mod(offset,360.0),360.0);\n    vec3 rad=radians(angle);\n    vec3 q=(p-center)/scale;\n    // Inverse of the world-space X, then Y, then Z rotation.\n    q=maker_ail_rotate_z(q,-rad.z);\n    q=maker_ail_rotate_y(q,-rad.y);\n    q=maker_ail_rotate_x(q,-rad.x);\n    float source=maker_ail_source(q);\n    if(!(abs(source)<=1e12))return;\n    // Clip unbounded/oversized input fields to the declared local sphere.\n    float distance=max(source,length(q)-sourceBound)*scale;\n    if(distance<best.distance){\n        best=maker_ail_Result(distance,cell,center,angle,randomSize);\n    }\n}\nmaker_ail_Result maker_ail_eval(vec3 p,float t,vec3 spacing,vec3 origin,\n    float bound,float baseScale,float scaleVariation,float jitter,\n    float mode,float seed,vec3 initial,vec3 rates,vec3 phase,float spinVariation){\n    maker_ail_Result best=maker_ail_Result(1e6,vec3(0.0),origin,vec3(0.0),0.0);\n    if(!all(lessThanEqual(abs(p-origin),vec3(1e5)))||!(abs(t)<=1e6))return best;\n    spacing=max(spacing,vec3(.05));\n    float minSpacing=min(spacing.x,min(spacing.y,spacing.z));\n    float sourceBound=clamp(bound,.02,4.0);\n    jitter=clamp(jitter,0.0,.2);\n    vec3 cell=floor((p-origin)/spacing+0.5);\n    maker_ail_consider(p,cell,spacing,origin,minSpacing,sourceBound,baseScale,scaleVariation,jitter,\n        mode,seed,t,initial,rates,phase,spinVariation,best);\n    // A guaranteed enclosing sphere per instance lets us skip expensive\n    // source calls without missing any winning candidate in the 3x3x3 block.\n    float maximumRadius=min(sourceBound*baseScale*(1.0+scaleVariation),0.72*minSpacing)+jitter*minSpacing;\n    vec3 delta=p-(origin+cell*spacing);\n    for(int z=-1;z<=1;z++)for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){\n        if(x==0&&y==0&&z==0)continue;\n        vec3 off=vec3(float(x),float(y),float(z));\n        if(length(delta-off*spacing)-maximumRadius>best.distance)continue;\n        maker_ail_consider(p,cell+off,spacing,origin,minSpacing,sourceBound,baseScale,scaleVariation,jitter,\n            mode,seed,t,initial,rates,phase,spinVariation,best);\n    }\n    // All omitted centers differ by at least two cells in one axis.\n    // Their positive enclosing-sphere lower bound prevents stepping past\n    // unseen geometry in elongated grids. Metadata remains the nearest\n    // evaluated instance (the bound itself is not an instance).\n    vec3 a=abs(delta),farAxis=2.0*spacing-a;\n    float omitted=min(length(vec3(farAxis.x,a.y,a.z)),\n        min(length(vec3(a.x,farAxis.y,a.z)),length(vec3(a.x,a.y,farAxis.z))))-maximumRadius;\n    best.distance=min(best.distance,omitted);\n    return best;\n}\n",
+  "glsl_outputs": {
+    "distance": "{aesthetic_prefix}eval({position},{time},vec3({spacing_x},{spacing_y},{spacing_z}),vec3({origin_x},{origin_y},{origin_z}),{bound},{scale},{scale_variation},{jitter},{mode},{seed},vec3({rot_x},{rot_y},{rot_z}),vec3({spin_x},{spin_y},{spin_z}),vec3({phase_x},{phase_y},{phase_z}),{speed_variation}).distance",
+    "cell": "{aesthetic_prefix}eval({position},{time},vec3({spacing_x},{spacing_y},{spacing_z}),vec3({origin_x},{origin_y},{origin_z}),{bound},{scale},{scale_variation},{jitter},{mode},{seed},vec3({rot_x},{rot_y},{rot_z}),vec3({spin_x},{spin_y},{spin_z}),vec3({phase_x},{phase_y},{phase_z}),{speed_variation}).cell",
+    "instance_position": "{aesthetic_prefix}eval({position},{time},vec3({spacing_x},{spacing_y},{spacing_z}),vec3({origin_x},{origin_y},{origin_z}),{bound},{scale},{scale_variation},{jitter},{mode},{seed},vec3({rot_x},{rot_y},{rot_z}),vec3({spin_x},{spin_y},{spin_z}),vec3({phase_x},{phase_y},{phase_z}),{speed_variation}).instance_position",
+    "rotation": "{aesthetic_prefix}eval({position},{time},vec3({spacing_x},{spacing_y},{spacing_z}),vec3({origin_x},{origin_y},{origin_z}),{bound},{scale},{scale_variation},{jitter},{mode},{seed},vec3({rot_x},{rot_y},{rot_z}),vec3({spin_x},{spin_y},{spin_z}),vec3({phase_x},{phase_y},{phase_z}),{speed_variation}).rotation",
+    "random_value": "{aesthetic_prefix}eval({position},{time},vec3({spacing_x},{spacing_y},{spacing_z}),vec3({origin_x},{origin_y},{origin_z}),{bound},{scale},{scale_variation},{jitter},{mode},{seed},vec3({rot_x},{rot_y},{rot_z}),vec3({spin_x},{spin_y},{spin_z}),vec3({phase_x},{phase_y},{phase_z}),{speed_variation}).random_value"
+  }
+}

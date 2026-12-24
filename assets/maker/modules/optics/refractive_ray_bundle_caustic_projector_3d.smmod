@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.refractive_ray_bundle_caustic_projector_3d",
+  "name": "Refractive Ray-Bundle Caustic Projector 3D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#3674A6",
+  "terminal": false,
+  "description": "Projects concentrated transmitted illumination from a bounded 3D dielectric onto an orientable receiving plane using a current-frame ray bundle and normalized light footprints.",
+  "uses": "Connect Color to Output Color for a direct receiver-plane view. Leave Distance Field empty for a built-in refractor, or connect an origin-centered 3D distance output. Use Caustic Color for illuminated materials, or Caustic Intensity for downstream scalar processing.",
+  "notes": "Independent four-buffer pipeline: light-ray hits, group bounds, irradiance gather, edge-preserving resolve. Not persistent feedback. Ray Sampling Density rounds to multiples of eight (24 to 64); the receiving map is 192 square. The refractor is clipped to Object Bounding Radius. Transmission traces one entrance and exit; misses, unresolved paths and total internal reflection are rejected. Dispersion traces three wavelengths when nonzero. Receiver Position uses normalized coordinates; the centered unit square spans Receiver Half Width in world-plane units. Transmission Mask measures footprint coverage, not a physical transmission fraction. High-complexity source graphs may be deferred. Native and multipass Shadertoy only; one reachable projector and no other multipass effects per graph.",
+  "inputs": [
+    {
+      "id": "source",
+      "name": "Distance Field",
+      "type": "float",
+      "semantic_role": "distance",
+      "default": "0.0"
+    },
+    {
+      "id": "position",
+      "name": "Receiver Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "intensity",
+      "name": "Caustic Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "caustic_color",
+      "name": "Caustic Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "concentration",
+      "name": "Light Concentration Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "transmission",
+      "name": "Transmission Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shape",
+      "name": "Built-in Refractor",
+      "type": "choice",
+      "default": 2,
+      "options": [
+        "Sphere",
+        "Biconvex Lens",
+        "Undulating Ring"
+      ],
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "object_bound",
+      "name": "Object Bounding Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "ior",
+      "name": "Refractive Index",
+      "type": "float",
+      "default": 1.5,
+      "min": 1.01,
+      "max": 2.6
+    },
+    {
+      "id": "dispersion",
+      "name": "Chromatic Dispersion",
+      "type": "float",
+      "default": 0.045,
+      "min": 0,
+      "max": 0.25
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption",
+      "type": "float",
+      "default": 0.08,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "light_azimuth",
+      "name": "Light Azimuth (Degrees)",
+      "type": "float",
+      "default": 20,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "light_elevation",
+      "name": "Light Elevation (Degrees)",
+      "type": "float",
+      "default": 76,
+      "min": 20,
+      "max": 90
+    },
+    {
+      "id": "aperture",
+      "name": "Light Aperture Half Width",
+      "type": "float",
+      "default": 1.05,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "id": "receiver_distance",
+      "name": "Receiver Distance",
+      "type": "float",
+      "default": 1.35,
+      "min": 0.2,
+      "max": 6
+    },
+    {
+      "id": "receiver_half",
+      "name": "Receiver Half Width",
+      "type": "float",
+      "default": 1.65,
+      "min": 0.5,
+      "max": 5
+    },
+    {
+      "id": "receiver_x",
+      "name": "Receiver X Tilt (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -65,
+      "max": 65
+    },
+    {
+      "id": "receiver_z",
+      "name": "Receiver Z Tilt (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -65,
+      "max": 65
+    },
+    {
+      "id": "density",
+      "name": "Ray Sampling Density",
+      "type": "float",
+      "default": 48,
+      "min": 24,
+      "max": 64
+    },
+    {
+      "id": "softness",
+      "name": "Caustic Softness",
+      "type": "float",
+      "default": 0.065,
+      "min": 0.002,
+      "max": 0.15
+    },
+    {
+      "id": "steps",
+      "name": "Ray March Steps",
+      "type": "float",
+      "default": 40,
+      "min": 16,
+      "max": 64
+    },
+    {
+      "id": "relax",
+      "name": "Step Multiplier",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.2,
+      "max": 0.95
+    },
+    {
+      "id": "epsilon",
+      "name": "Hit Threshold",
+      "type": "float",
+      "default": 0.0015,
+      "min": 0.0003,
+      "max": 0.01
+    },
+    {
+      "id": "filter",
+      "name": "Filter Strength",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "filter_range",
+      "name": "Filter Range Sigma",
+      "type": "float",
+      "default": 0.32,
+      "min": 0.02,
+      "max": 1.5
+    },
+    {
+      "id": "filter_anisotropy",
+      "name": "Filter Anisotropy",
+      "type": "float",
+      "default": 6,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "gain",
+      "name": "Light Intensity",
+      "type": "float",
+      "default": 1.4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "threshold",
+      "name": "Concentration Threshold",
+      "type": "float",
+      "default": 1.15,
+      "min": 0,
+      "max": 10
+    },
+    {
+      "id": "rotation_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 24,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 14,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "spin_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "spin_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 2,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "spin_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 1,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "tint",
+      "name": "Light Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.96,
+        1
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.008,
+        0.014,
+        0.035
+      ]
+    }
+  ],
+  "helpers": "struct MakerCausticSample {\n    float intensity;\n    vec3 caustic_color;\n    float concentration;\n    float transmission;\n    vec3 color;\n};\nvec4 maker_rc_fetch_map(ivec2 cell){\n    return texelFetch(iChannel0,clamp(cell,ivec2(0),ivec2(191)),0);\n}\nMakerCausticSample maker_rc_sample(vec2 p,float gain,float exposure,\n    float threshold,vec3 tint,vec3 background){\n    MakerCausticSample r=MakerCausticSample(0.0,vec3(0.0),0.0,0.0,background);\n    vec2 uv=p+.5;\n    if(any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return r;\n    vec2 at=uv*192.0-.5;\n    ivec2 cell=ivec2(floor(at));vec2 f=fract(at);\n    vec4 data=mix(mix(maker_rc_fetch_map(cell),maker_rc_fetch_map(cell+ivec2(1,0)),f.x),\n                  mix(maker_rc_fetch_map(cell+ivec2(0,1)),maker_rc_fetch_map(cell+ivec2(1,1)),f.x),f.y);\n    r.caustic_color=max(data.rgb,vec3(0.0))*max(gain,0.0)*max(exposure,0.0)*tint;\n    r.intensity=dot(r.caustic_color,vec3(.2126,.7152,.0722));\n    r.concentration=smoothstep(threshold,threshold+max(threshold*.5,.01),r.intensity);\n    r.transmission=clamp(data.a,0.0,1.0);\n    r.color=background+(vec3(1.0)-background)*(vec3(1.0)-exp(-r.caustic_color));\n    return r;\n}\n",
+  "glsl_outputs": {
+    "intensity": "maker_rc_sample({position},{gain},{exposure},{threshold},{tint},{background}).intensity",
+    "caustic_color": "maker_rc_sample({position},{gain},{exposure},{threshold},{tint},{background}).caustic_color",
+    "concentration": "maker_rc_sample({position},{gain},{exposure},{threshold},{tint},{background}).concentration",
+    "transmission": "maker_rc_sample({position},{gain},{exposure},{threshold},{tint},{background}).transmission",
+    "color": "maker_rc_sample({position},{gain},{exposure},{threshold},{tint},{background}).color"
+  }
+}

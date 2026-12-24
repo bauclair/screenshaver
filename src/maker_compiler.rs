@@ -6,6 +6,8 @@ use crate::maker_graph::{Graph,NodeId};
 mod multipass_export;
 #[path = "maker_feedback_export.rs"]
 mod feedback_export;
+#[path = "maker_caustic_export.rs"]
+mod caustic_export;
 #[path = "maker_text_block.rs"]
 pub(crate) mod text_block;
 
@@ -42,10 +44,13 @@ pub(crate) fn is_feedback_module(id: &str) -> bool {
  feedback_export::is_feedback_module(id) || is_live_flock(id)
 }
 
+pub(crate) const CAUSTIC_ID: &str = "screenshaver.optics.refractive_ray_bundle_caustic_projector_3d";
+pub(crate) const EDGE_FILTER_ID: &str = "screenshaver.compositing.anisotropic_edge_preserving_filter_2d";
+pub(crate) const INSTANCE_LATTICE_ID: &str = "screenshaver.coordinates.neighbor_aware_animated_instance_lattice_field_3d";
 pub(crate) const DEFOCUS_ID: &str = "screenshaver.optics.depth_aware_aperture_defocus";
 pub(crate) const MULTI_SURFACE_ID: &str = "screenshaver.optics.multi_surface_material_integrator_3d";
 pub(crate) fn is_multipass_module(id: &str) -> bool {
-    id == DEFOCUS_ID || is_feedback_module(id)
+    id == DEFOCUS_ID || id == CAUSTIC_ID || is_feedback_module(id)
 }
 
 pub(crate) fn is_live_flock(id: &str) -> bool {
@@ -115,7 +120,8 @@ pub fn fragment_source_for_file_export(graph:&Graph, curator:&str, format:Export
 
 fn is_shadertoy_bundle(graph: &Graph, format: ExportFormat) -> bool {
  format == ExportFormat::Shadertoy && (multipass_export::flocks(graph).next().is_some()
-  || feedback_export::nodes(graph).next().is_some() || defocus_nodes(graph).next().is_some())
+  || feedback_export::nodes(graph).next().is_some() || defocus_nodes(graph).next().is_some()
+  || caustic_export::nodes(graph).next().is_some())
 }
 
 pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static str {
@@ -123,6 +129,9 @@ pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static 
 }
 
 pub(crate) fn export_file(graph: &Graph, curator: &str, format: ExportFormat) -> Result<Vec<u8>, String> {
+ if format == ExportFormat::Shadertoy && caustic_export::nodes(graph).next().is_some() {
+  return caustic_export::shadertoy(graph,curator);
+ }
  if format == ExportFormat::Shadertoy && defocus_nodes(graph).next().is_some() {
   let (scene,image)=defocus_sources(graph,curator,format,true)?;
   return multipass_export::archive(vec![
@@ -178,12 +187,16 @@ fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, forma
  fragment_source_impl(&emitter, "", Some(format), false, false).map(Some)
 }
 
+const FIELD_SECTION_ID: &str = "screenshaver.fields.animated_spatial_field_section_contour_sampler_2d";
 const AESTHETIC_SHADOW: &str = "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d";
 const AESTHETIC_RELIEF: &str = "screenshaver.materials.procedural_surface_relief_normal_3d";
 const AESTHETIC_SPECTRAL: &str = "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d";
 const AESTHETIC_THICKNESS: &str = "screenshaver.optics.sdf_optical_thickness_sampler_3d";
 fn aesthetic_callable_spec(module:&str)->Option<(&'static str,&'static str)> {
  match module {
+  EDGE_FILTER_ID=>Some(("maker_aef_","MAKER_AEF_SOURCE")),
+  INSTANCE_LATTICE_ID=>Some(("maker_ail_","MAKER_AIL_SOURCE")),
+  FIELD_SECTION_ID=>Some(("maker_section_","MAKER_SECTION_FIELD")),
   AESTHETIC_SHADOW=>Some(("maker_ash_","MAKER_ASH_FIELD")),
   AESTHETIC_RELIEF=>Some(("maker_arel_","MAKER_AREL_FIELD")),
   AESTHETIC_SPECTRAL=>Some(("maker_asp_","MAKER_ASP_FIELD")),
@@ -206,6 +219,8 @@ fn deferred_input(module: &str, port: usize) -> bool {
   || (module == CHROMATIC_VOLUME_ID && port < 3)
   || (module == LOCAL_VOLUME_ID && port < 2)
   || (aesthetic_callable_spec(module).is_some() && (port==0 || (module==AESTHETIC_SPECTRAL && port==1)))
+  || (module==EDGE_FILTER_ID && port==1)
+  || (module==CAUSTIC_ID && port==0)
   || (module==MULTI_SURFACE_ID && port<5)
   || (feedback_export::uses_emitter(module) && port == 0)
   || (module == DEFORMED_GRID && port == 0)
@@ -226,7 +241,7 @@ pub(crate) fn sandbox_export_notice(graph: &Graph) -> Option<String> {
   .filter(|node| reachable.contains(&node.id))
   .filter(|node| {
    let id = node.module_id.as_str();
-   id == POLYTOPE_120_CELL_ID || feedback_export::is_feedback_module(id) || is_live_flock(id) || id == DEFOCUS_ID
+   id == POLYTOPE_120_CELL_ID || feedback_export::is_feedback_module(id) || is_live_flock(id) || id == DEFOCUS_ID || id == CAUSTIC_ID
   })
   .map(|node| node.definition().name.as_str())
   .collect();
@@ -267,7 +282,7 @@ fn defocus_sources(graph:&Graph,curator:&str,format:ExportFormat,watermark:bool)
   return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.export_format"));
  }
  let node=defocus_nodes(graph).next().ok_or_else(||runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.layout"))?;
- let scene=fragment_source_stage(graph,curator,Some(format),false,false,Some(node.id))?;
+ let scene=fragment_source_stage(graph,curator,Some(format),false,false,Some(node.id),None)?;
  // Use the original attribution and project reconstruction header on Image.
  // Do not carry the scene compiler's helpers or parameter uniforms into Image.
  let delimiter=if format==ExportFormat::Native{"\nout vec4 fragColor;\n"}else{"\n#define u_resolution (iResolution.xy)\n"};
@@ -296,7 +311,15 @@ fn defocus_sources(graph:&Graph,curator:&str,format:ExportFormat,watermark:bool)
  Ok((scene,image))
 }
 
+pub(crate) fn validate_caustic_graph(graph:&Graph)->Result<(),String>{caustic_export::validate(graph)}
+pub(crate) fn caustic_grid_and_bands(node:&crate::maker_graph::Node)->(u64,u64){caustic_export::grid_and_bands(node)}
 fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool)->Result<String,String>{
+ if caustic_export::nodes(graph).next().is_some(){
+  if stamp || !matches!(format,None|Some(ExportFormat::Native)){
+   return Err(runtime_text_or_factory_english("maker.optics.refractive_caustics.export_format"));
+  }
+  return caustic_export::native(graph,curator,watermark);
+ }
  if defocus_nodes(graph).next().is_some(){
   if stamp {return Err(runtime_text_or_factory_english("maker.optics.depth_aware_aperture_defocus.layout"));}
   let target=format.unwrap_or(ExportFormat::Native);
@@ -309,10 +332,10 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
   }
   return Ok(image);
  }
- fragment_source_stage(graph,curator,format,watermark,stamp,None)
+ fragment_source_stage(graph,curator,format,watermark,stamp,None,None)
 }
 
-fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>)->Result<String,String>{
+fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>,capture_caustic:Option<NodeId>)->Result<String,String>{
  let production=format.is_some();
  graph.validate_renderable()?;
  let reachable=graph.output_reachable_ids();
@@ -478,6 +501,9 @@ bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
  } else if vortex_shape.is_some() {
   src.push_str("#define MAKER_VORTEX_STAMP\n");
  }
+ if caustic_export::nodes(graph).next().is_some() && format==Some(ExportFormat::Native) {
+  src.push_str("uniform sampler2D iChannel0;\n");
+ }
  if (exported_flock.is_some() || exported_feedback.is_some()) && format == Some(ExportFormat::Native) {
   src.push_str("uniform sampler2D iChannel0, iChannel1, iChannel2;\n");
  } else if !production {
@@ -589,11 +615,17 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       }
      }
     }
-    AESTHETIC_SHADOW | AESTHETIC_RELIEF | AESTHETIC_SPECTRAL | AESTHETIC_THICKNESS | MULTI_SURFACE_ID => {
+    CAUSTIC_ID => {
+     if let Some(c)=graph.input_connection(n.id,0){callable.require(c.from,c.from_port,"float")?;}
+    }
+    EDGE_FILTER_ID | INSTANCE_LATTICE_ID | AESTHETIC_SHADOW | AESTHETIC_RELIEF | AESTHETIC_SPECTRAL | AESTHETIC_THICKNESS | MULTI_SURFACE_ID | FIELD_SECTION_ID => {
      let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
        &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
        &[("module",&n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
+     if n.module_id==EDGE_FILTER_ID {
+      if let Some(c)=graph.input_connection(n.id,1){callable.require(c.from,c.from_port,"float")?;}
+     }
      if n.module_id==AESTHETIC_SPECTRAL {
       if let Some(c)=graph.input_connection(n.id,1){callable.require(c.from,c.from_port,"vec3")?;}
      }
@@ -769,8 +801,15 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
       &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
       &[("module",&n.definition().name)]))?;
-    let field=callable.reference(c.from,c.from_port,"p","float")?;
+    let position=if n.module_id==EDGE_FILTER_ID {"vec3(p,0.0)"}else{"p"};
+    let field=callable.reference(c.from,c.from_port,position,"float")?;
     let mut helper=n.definition().helpers.replace(token,&field);
+    if n.module_id==EDGE_FILTER_ID {
+     let guide=if let Some(c)=graph.input_connection(n.id,1){
+      callable.reference(c.from,c.from_port,"vec3(p,0.0)","float")?
+     }else{"maker_aef_source(p)".to_owned()};
+     helper=helper.replace("MAKER_AEF_GUIDE",&guide);
+    }
     if n.module_id==AESTHETIC_SPECTRAL {
      let background=if let Some(c)=graph.input_connection(n.id,1) {
       callable.reference(c.from,c.from_port,"p","vec3")?
@@ -1290,6 +1329,12 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
 "#));
   }
  }
+ if let Some(id)=capture_caustic{
+  let node=graph.node(id).ok_or_else(||runtime_text_or_factory_english("maker.optics.refractive_caustics.limit"))?;
+  let field=graph.input_connection(id,0).map(|c|callable.reference(c.from,c.from_port,"q","float")).transpose()?;
+  src.push_str(&caustic_export::trace_tail(node,field,format));
+  return Ok(src);
+ }
  if watermark {src.push_str(&crate::maker_watermark::helpers());}
  if format==Some(ExportFormat::Shadertoy){
   src.push_str("void mainImage(out vec4 fragColor, in vec2 fragCoord){\n  vec2 maker_uv=(fragCoord-u_viewport_origin-0.5*u_resolution)/max(u_resolution.y,1.0);\n");
@@ -1615,6 +1660,11 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   }
  }
  let aesthetic_pure=match m.id.as_str() {
+  CAUSTIC_ID=>Some(("maker_rc_sample","MakerCausticSample")),
+  "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d"=>Some(("maker_koch_eval","MakerKochBoundary")),
+  "screenshaver.geometry.generalized_enneper_surface_field_3d"=>Some(("maker_genenn_field","MakerEnneperField")),
+  "screenshaver.geometry.beveled_polygon_stack_field_3d"=>Some(("maker_bps_eval","MakerBpsResult")),
+  "screenshaver.fractals.kaleidoscopic_ifs_transformation_3d"=>Some(("maker_kifs_eval","MakerKifsResult")),
   "screenshaver.volumetrics.vortex_smoke_ring_density_field_3d"=>Some(("maker_vsr_preview","MakerVsrPreview")),
   "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"=>Some(("maker_sn_preview","MakerSnView")),
   "screenshaver.fields.competitive_cellular_automaton_field_2d"=>Some(("maker_ca_view","MakerCompetitive")),
@@ -1845,6 +1895,7 @@ impl<'a> CallableGenerator<'a> {
      disconnected_input(&m.id,input,id)
     }else if self.graph.input_connection(id,index).is_none() && matches!((m.id.as_str(),input.id.as_str()),
        ("screenshaver.volumetrics.volumetric_flame_temperature_field_3d" | "screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d","origin") |
+       ("screenshaver.fields.spherical_power_fractal_field_3d","center") |
        ("screenshaver.volumetrics.spiral_galaxy_gas_dust_field_3d" | "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" | "screenshaver.volumetrics.filamentary_nebula_density_field_3d" | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d","center") |
        (LOCAL_VOLUME_ID | AESTHETIC_SHADOW,"light_position")) {
      // Library inference marks origin/center as position3d, but these are fixed
