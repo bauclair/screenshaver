@@ -399,7 +399,7 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
         let (work, calls) = match edge.from_port {
             0 => (96 * tree_nodes, tree_nodes),
             1 => (ray_cells * (96 * classify + 96 + if rounding { 480 } else { 0 }), ray_cells * classify),
-            p if p == node.definition().outputs.len() => (96 * tree_nodes, tree_nodes),
+            p if node.callable_output_index() == Some(p) => (96 * tree_nodes, tree_nodes),
             _ => (96 * classify, classify),
         };
         local = local.saturating_add(work);
@@ -508,10 +508,17 @@ fn new_sampling_profile(graph:&Graph,node:&crate::maker_graph::Node)->Option<(u6
         crate::maker_compiler::EDGE_FILTER_ID=>{
             let r=node.parameters.get("radius").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(2.0).round().clamp(1.0,3.0) as u64;
             let taps=(2*r+1).pow(2);
-            let has_guide=graph.input_connection(node.id,1).is_some();
+            let has_guide=graph.input_connection(node.id,1).is_some() || crate::maker_compiler::resources::resource_input_for(node.definition(),1)
+                .is_some_and(|slot|graph.input_connection(node.id,slot).is_some());
             Some(((256+96*taps)*outputs,(1+taps+if has_guide{0}else{5+taps})*outputs,if has_guide{(5+taps)*outputs}else{0}))
         },
         crate::maker_compiler::INSTANCE_LATTICE_ID=>Some((2400*outputs,27*outputs,0)),
+        // Store/capture cost is charged as its own stage. These consumers
+        // still pay for their actual repeated bilinear texture lookups.
+        crate::maker_compiler::resources::HEIGHT_NORMAL_ID if crate::maker_compiler::resources::resource_input_for(node.definition(),0)
+            .is_some_and(|slot|graph.input_connection(node.id,slot).is_some())=>Some(((19+4*16)*outputs,1,0)),
+        crate::maker_compiler::resources::GRID_ID if crate::maker_compiler::resources::resource_input_for(node.definition(),0)
+            .is_some_and(|slot|graph.input_connection(node.id,slot).is_some())=>Some((1024+43*16,1,0)),
         _=>None
     }
 }
@@ -1667,6 +1674,17 @@ pub(crate) fn safety_work(graph:&Graph)->Result<(u64,Vec<(NodeId,u64,u64)>),Stri
 // conservative until separate discovery regression testing is completed.
 fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),String> {
     let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| maker_text("maker.audit.safety_output", "Missing output"))?.id;
+    if crate::maker_compiler::resources::active(graph){
+        let mut total=0u64;let mut details=Vec::new();
+        let mut roots=crate::maker_compiler::resources::capture_roots(graph)?;
+        roots.push(out);
+        for root in roots{
+            let (cost,mut stage)=safety_work_stage(graph,live,root,true)?;
+            total=total.saturating_add(cost);details.append(&mut stage);
+        }
+        details.sort_by(|a,b|b.2.cmp(&a.2).then_with(||a.0.cmp(&b.0)));
+        return Ok((total,details))
+    }
     safety_work_mode_from(graph,live,out)
 }
 
@@ -1683,16 +1701,22 @@ pub(crate) fn validate_caustic_geometry_budget(graph:&Graph,node:&crate::maker_g
 }
 
 fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(NodeId,u64,u64)>),String> {
+    safety_work_stage(graph,live,out,false)
+}
+fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),String> {
     fn visit(graph:&Graph,id:NodeId,seen:&mut std::collections::HashSet<NodeId>,
-        active:&mut std::collections::HashSet<NodeId>,order:&mut Vec<NodeId>)->Result<(),String>{
+        active:&mut std::collections::HashSet<NodeId>,order:&mut Vec<NodeId>,spatial:bool)->Result<(),String>{
         if seen.contains(&id){return Ok(())}
         if !active.insert(id){return Err(maker_text("maker.audit.safety_cycle", "Rendering deferred: cyclic safety dependency"))}
         if graph.node(id).is_none(){return Err(maker_text("maker.audit.safety_dependency", "Rendering deferred: missing safety dependency"))}
-        for c in graph.connections.iter().filter(|c|c.to==id){visit(graph,c.from,seen,active,order)?;}
+        for c in graph.connections.iter().filter(|c|c.to==id){
+            if spatial && crate::maker_compiler::resources::is_resource_edge(graph,c){continue}
+            visit(graph,c.from,seen,active,order,spatial)?;
+        }
         active.remove(&id);seen.insert(id);order.push(id);Ok(())
     }
     let mut order=Vec::new();
-    visit(graph,out,&mut std::collections::HashSet::new(),&mut std::collections::HashSet::new(),&mut order)?;
+    visit(graph,out,&mut std::collections::HashSet::new(),&mut std::collections::HashSet::new(),&mut order,spatial)?;
     let mut profiles=HashMap::new();
     let mut amplified=false;
     for &id in &order {
@@ -1709,6 +1733,7 @@ fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(No
         let contribution=local.saturating_mul(count);
         total=total.saturating_add(contribution);details.push((id,count,contribution));
         for c in graph.connections.iter().filter(|c|c.to==id){
+            if spatial && crate::maker_compiler::resources::is_resource_edge(graph,c){continue}
             let entry=counts.entry(c.from).or_insert(0);
             // Field Traversal's position is a value argument, evaluated once
             // per invocation. Its seed remains sampled inside the 16-step loop.
@@ -1781,6 +1806,7 @@ pub(crate) fn rendering_admission_with_limit(graph:&Graph,w:i32,h:i32,limit:u64)
 fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Result<(),String>{
     graph.validate_renderable()?;
     if w<=0 || h<=0{return Err(maker_text("maker.audit.preview_dimensions", "Preview dimensions unavailable"))}
+    crate::maker_compiler::resources::validate_size(graph,w,h)?;
     if graph_source_cost(graph)>MAX_COMPILE_COST{return Err(maker_text("maker.audit.source_budget", "Rendering deferred: source complexity budget"))}
     let (work,details)=safety_work_mode(graph,live)?;
     let frame=work.saturating_mul(w as u64).saturating_mul(h as u64);
@@ -1812,6 +1838,7 @@ pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
 
 fn graph_preflight(graph:&Graph)->Result<(),String> {
     graph.validate_renderable()?;
+    if crate::maker_compiler::resources::active(graph){return Err(runtime_text_or_factory_english("maker.resource.discovery_deferred"))}
     crate::maker_compiler::validate_defocus_graph(graph)?;
     crate::maker_compiler::validate_caustic_graph(graph)?;
     if graph.nodes.iter().any(|node|graph.output_reachable_ids().contains(&node.id)&&node.module_id==crate::maker_compiler::CAUSTIC_ID){
@@ -2112,13 +2139,13 @@ impl ConnectionFeasibility {
         let mut by_type=HashMap::<String,Vec<usize>>::new();
         let mut output_counts=vec![0usize;node_ids.len()];
         for (i,node) in graph.nodes.iter().enumerate(){
-            for port in 0..node.input_count(){
+            for port in 0..node.legacy_input_count(){
                 if let Some(descriptor)=node.input_port(port){
                     node_inputs[i].push(inputs.len());inputs.push(IndexedPort{node:i,port,descriptor});
                 }
             }
             if node.definition().terminal {continue}
-            for port in 0..node.output_count(){
+            for port in 0..node.legacy_output_count(){
                 if let Some(descriptor)=node.output_port(port){
                     by_type.entry(descriptor.ty.clone()).or_default().push(outputs.len());
                     outputs.push(IndexedPort{node:i,port,descriptor});output_counts[i]+=1;
@@ -5599,7 +5626,8 @@ impl MakerUi {
                                 if used < target { ui.add_space(target - used); }
                                 // Ports occupy the vertical left/right edges of the node.
                                 // They remain visible when the node is collapsed.
-                                let inputs = &module.inputs;
+                                let inputs:Vec<crate::maker_module::Port>=(0..graph.node(id).map(|n|n.input_count()).unwrap_or(0))
+                                    .filter_map(|index|graph.node(id).and_then(|n|n.input_port(index))).collect();
                                 let mut outputs:Vec<crate::maker_module::Port>=(0..graph.node(id).map(|n|n.output_count()).unwrap_or(0))
                                     .filter_map(|index|graph.node(id).and_then(|n|n.output_port(index))).collect();
                                 // Callable outputs are permanent typed ports on eligible modules.
@@ -5653,7 +5681,7 @@ impl MakerUi {
                                     }
                                     if let Some(&output_index) = output_order.get(row) {
                                         let port=&outputs[output_index];
-                                        let name = if output_index == module.outputs.len() && port.id == "callable_field" {
+                                        let name = if port.id == "callable_field" && crate::maker_graph::Node::module_callable_output_index(module) == Some(output_index) {
                                             let label = if port.ty == "field2d" {
                                                 runtime_text_or_factory_english("maker.workspace.field_2d")
                                             } else {
@@ -5751,7 +5779,7 @@ impl MakerUi {
                     let disc_painter=ctx.layer_painter(area.response.layer_id).with_clip_rect(canvas);
                     for (&(owner,row),&center) in &input_ports {
                         if owner==id {
-                            if let Some(port)=module.inputs.get(row) {
+                            if let Some(port)=graph.node(id).and_then(|n|n.input_port(row)) {
                                 disc_painter.circle_filled(center,5.0* *canvas_zoom,port_color(&port.ty));
                             }
                         }
@@ -7054,6 +7082,7 @@ fn port_color(ty:&str)->egui::Color32{
         "vec2"=>egui::Color32::from_rgb(123,207,152),
         "vec3"=>egui::Color32::from_rgb(229,173,96),
         "field2d"|"field3d"=>egui::Color32::from_rgb(224,64,251),
+        crate::maker_compiler::resources::PORT_TYPE=>egui::Color32::from_rgb(255,112,138),
         _=>egui::Color32::GRAY,
     }
 }
@@ -7110,6 +7139,17 @@ fn workspace_port_label<'a>(
     input: bool,
 ) -> std::borrow::Cow<'a, str> {
     let prefix = if input { "saved_input_" } else { "saved_output_" };
+    if port.ty==crate::maker_compiler::resources::PORT_TYPE {
+        let key=match port.id.as_str(){
+            "scalar_buffer"=>"maker.resource.scalar_buffer",
+            "source_buffer"=>"maker.resource.source_buffer",
+            "guide_buffer"=>"maker.resource.guide_buffer",
+            "filtered_buffer"=>"maker.resource.filtered_buffer",
+            "height_buffer"=>"maker.resource.height_buffer",
+            _=>return std::borrow::Cow::Borrowed(&port.name),
+        };
+        return std::borrow::Cow::Owned(runtime_text_or_factory_english(key));
+    }
     if unresolved && port.id.strip_prefix(prefix).and_then(|suffix| suffix.parse::<usize>().ok()) == Some(index) {
         let label = if input {
             runtime_text_or_factory_english("maker.workspace.recovered_input")
@@ -7126,8 +7166,8 @@ fn workspace_port_label<'a>(
 fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     pending: Option<(NodeId, usize)>, dragging: Option<(NodeId, usize)>) -> String {
     let Some(node) = graph.node(to) else { return maker_text("maker.audit.missing_destination", "Destination node missing") };
-    let Some(port) = node.definition().inputs.get(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
-    let name = workspace_port_label(node.definition(), node.unresolved(), port, to_port, true);
+    let Some(port) = node.input_port(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
+    let name = workspace_port_label(node.definition(), node.unresolved(), &port, to_port, true);
     let ty = port.ty.as_str();
     let occupied = graph.input_connection(to, to_port).is_some();
     let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", name.as_ref()).replace("{1}", ty);
@@ -7329,7 +7369,7 @@ mod maker_category_palette_tests {
 
 // Graph-space port pitch includes egui's vertical item spacing at render time.
 fn staggered_port_height(node: &crate::maker_graph::Node) -> f32 {
-    let inputs = node.definition().inputs.len() as f32;
+    let inputs = node.input_count() as f32;
     let outputs = node.output_count() as f32;
     (inputs * 25.0).max(if outputs > 0.0 { outputs * 25.0 + 12.5 } else { 0.0 })
 }
@@ -7566,9 +7606,21 @@ fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
     if module.inputs.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.inputs{ui.label(format!("{} ({})",module_control_label(module, "input", &p.id, &p.name),p.ty));}
+    for i in module.inputs.len()..crate::maker_graph::Node::module_input_count(module){
+        if let Some(port)=crate::maker_compiler::resources::port_at(module,crate::maker_compiler::resources::Direction::Input,i){
+            let p=crate::maker_compiler::resources::descriptor(port);
+            ui.label(format!("{} ({})",workspace_port_label(module,false,&p,i,true),p.ty));
+        }
+    }
     ui.strong(maker_text("maker.ui.e7ce99764a2d", "Outputs"));
     if module.outputs.is_empty(){ui.label(maker_text("maker.ui.66b2710c4c35", "None (terminal node)"));}
     for p in &module.outputs{ui.label(format!("{} ({})",module_control_label(module, "output", &p.id, &p.name),p.ty));}
+    for i in module.outputs.len()..crate::maker_graph::Node::module_output_count(module){
+        if let Some(port)=crate::maker_compiler::resources::port_at(module,crate::maker_compiler::resources::Direction::Output,i){
+            let p=crate::maker_compiler::resources::descriptor(port);
+            ui.label(format!("{} ({})",workspace_port_label(module,false,&p,i,false),p.ty));
+        }
+    }
     ui.strong(maker_text("maker.ui.e68b36b17cbd", "Parameters"));
     if module.parameters.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.parameters{ui.label(format!("{} ({})",module_control_label(module, "parameter", &p.id, &p.name),p.ty));}

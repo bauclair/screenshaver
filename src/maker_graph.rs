@@ -2,6 +2,7 @@
 use std::collections::{HashMap,HashSet};
 use serde_json::Value;
 use crate::maker_library;
+use crate::maker_compiler::resources::{self,Direction};
 use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 pub type NodeId=u64;
 #[derive(Clone,Debug)]
@@ -29,20 +30,50 @@ impl Node {
     else {return None};
    outputs.iter().position(|p|p.ty=="float").map(|index|(index,dimension))
   }
+  /// Stable catalog identity of the synthetic field output. The index is the
+  /// existing legacy slot, not an inference callers should repeat. Future
+  /// generated resource ports must be appended AFTER this legacy layout.
+  pub(crate) fn module_callable_output_index(m:&crate::maker_module::Module)->Option<usize>{
+   Self::module_callable_spec(m).map(|_|m.outputs.len())
+  }
+  pub(crate) fn callable_output_index(&self)->Option<usize>{
+   Self::module_callable_output_index(self.resolved_definition()?)
+  }
+  /// Effective type for a resolved catalog output, including generated ports.
+  pub(crate) fn module_output_type(m:&crate::maker_module::Module,index:usize)->Option<&str>{
+   if let Some(p)=m.outputs.get(index){return Some(&p.ty)}
+   if Self::module_callable_output_index(m)==Some(index){
+    return Self::module_callable_spec(m).map(|(_,ty)|ty);
+   }
+   resources::port_at(m,Direction::Output,index).map(|_|resources::PORT_TYPE)
+  }
+  pub(crate) fn module_input_type(m:&crate::maker_module::Module,index:usize)->Option<&str>{
+   m.inputs.get(index).map(|p|p.ty.as_str()).or_else(||resources::port_at(m,Direction::Input,index).map(|_|resources::PORT_TYPE))
+  }
+  pub(crate) fn module_output_count(m:&crate::maker_module::Module)->usize{
+   m.outputs.len()+usize::from(Self::module_callable_output_index(m).is_some())+resources::port_count(m,Direction::Output)
+  }
+  pub(crate) fn module_input_count(m:&crate::maker_module::Module)->usize{
+   m.inputs.len()+resources::port_count(m,Direction::Input)
+  }
   pub fn output_port(&self,index:usize)->Option<crate::maker_module::Port>{
    let m=self.definition();
    if let Some(p)=m.outputs.get(index){return Some(p.clone())}
-   if index==m.outputs.len() {
+   if self.callable_output_index()==Some(index) {
     return self.callable_spec().map(|(_,ty)|crate::maker_module::Port{
      id:"callable_field".into(),name:if ty=="field2d"{"Field 2D"}else{"Field 3D"}.into(),
      ty:ty.into(),default:String::new(),semantic_role:String::new()});
    }
-   None
+   resources::port_at(self.resolved_definition()?,Direction::Output,index).map(resources::descriptor)
   }
-  pub fn output_count(&self)->usize{self.definition().outputs.len()+usize::from(self.callable_spec().is_some())}
-  pub fn input_count(&self)->usize{self.definition().inputs.len()}
-  pub fn input_port(&self,index:usize)->Option<crate::maker_module::Port>{self.definition().inputs.get(index).cloned()}
-  pub fn port_rows(&self)->usize{self.definition().inputs.len().max(self.output_count())}
+  pub(crate) fn legacy_output_count(&self)->usize{self.definition().outputs.len()+usize::from(self.callable_output_index().is_some())}
+  pub(crate) fn legacy_input_count(&self)->usize{self.definition().inputs.len()}
+  pub fn output_count(&self)->usize{self.legacy_output_count()+self.resolved_definition().map_or(0,|m|resources::port_count(m,Direction::Output))}
+  pub fn input_count(&self)->usize{self.legacy_input_count()+self.resolved_definition().map_or(0,|m|resources::port_count(m,Direction::Input))}
+  pub fn input_port(&self,index:usize)->Option<crate::maker_module::Port>{
+   self.definition().inputs.get(index).cloned().or_else(||resources::port_at(self.resolved_definition()?,Direction::Input,index).map(resources::descriptor))
+  }
+  pub fn port_rows(&self)->usize{self.input_count().max(self.output_count())}
 }
 impl Node {
  fn new(id:NodeId,module_id:&str,pos:[f32;2])->Result<Self,String>{
@@ -149,7 +180,8 @@ impl Graph {
    if self.input_connection(output.id,0).is_none(){return Err(runtime_text_or_factory_english("maker.graph.output_unconnected"))}
    for node in self.nodes.iter().filter(|n|reachable.contains(&n.id)){
     for (port,input) in node.definition().inputs.iter().enumerate(){
-     if self.input_required(node.id,port) && self.input_connection(node.id,port).is_none(){
+     if self.input_required(node.id,port) && self.input_connection(node.id,port).is_none()
+      && !resources::resource_input_for(node.definition(),port).is_some_and(|slot|self.input_connection(node.id,slot).is_some()){
       return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.required_input"), &[("module", &node.definition().name), ("input", &input.name)]));
      }
     }
@@ -191,6 +223,14 @@ impl Graph {
    let ap=source.output_port(from_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_port_missing"))?;let bp=target.input_port(to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_port_missing"))?;
   if a.id=="screenshaver.test.universal_test" && ap.id=="preview_color" && !b.terminal {return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
   if ap.ty!=bp.ty{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.incompatible_types"), &[("source", &a.name), ("output", &ap.name), ("source_type", &ap.ty), ("target", &b.name), ("input", &bp.name), ("target_type", &bp.ty)]))}
+  if ap.ty==resources::PORT_TYPE && resources::connection_read(self,Connection{from,from_port,to,to_port}).is_err(){
+   return Err(runtime_text_or_factory_english("maker.resource.incompatible"))
+  }
+  // Resource and legacy counterparts are alternatives, never silently
+  // overwrite an existing conventional wire at a different input slot.
+  if resources::paired_input(b,to_port).is_some_and(|slot|self.input_connection(to,slot).is_some()){
+   return Err(runtime_text_or_factory_english("maker.resource.alternative_input"))
+  }
   if self.connection_would_cycle(from,to){return Err(runtime_text_or_factory_english("maker.graph.circular_dependency"))}
   Ok(())
  }
@@ -231,6 +271,8 @@ impl Graph {
    let bt=target.input_port(c.to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.bad_input_port"))?;
    if a.id=="screenshaver.test.universal_test" && at.id=="preview_color" && !b.terminal{return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
    if at.ty!=bt.ty{return Err(runtime_text_or_factory_english("maker.graph.invalid_types"))}
+   if at.ty==resources::PORT_TYPE && resources::connection_read(self,*c).is_err(){return Err(runtime_text_or_factory_english("maker.resource.incompatible"))}
+   if resources::paired_input(b,c.to_port).is_some_and(|slot|self.input_connection(c.to,slot).is_some()){return Err(runtime_text_or_factory_english("maker.resource.alternative_input"))}
   }
   for n in &self.nodes{if self.connections.iter().filter(|c|c.from==n.id).any(|c|self.reaches(c.to,n.id,&mut HashSet::new())){return Err(runtime_text_or_factory_english("maker.graph.cycle"))}}
   Ok(())
@@ -256,5 +298,51 @@ impl Graph {
   if node.module_name.is_empty(){node.module_name=node.module_id.clone()}
   self.next_id=self.next_id.max(id.checked_add(1).ok_or_else(|| runtime_text_or_factory_english("maker.graph.node_id_overflow"))?);
   self.nodes.push(node);self.revision=self.revision.wrapping_add(1);Ok(id)
+ }
+}
+
+
+#[cfg(test)]
+mod legacy_port_layout_tests {
+ use super::*;
+ #[test]
+ fn every_official_definition_preserves_legacy_output_layout() {
+  let _=crate::maker_library::initialize();
+  let mut g=Graph::blank();
+  let mut official=0;
+  for m in crate::maker_library::get().modules.values().filter(|m|m.trust==crate::maker_module::Trust::Official) {
+   official+=1;
+   // Independent copy of the old synthesis rules: detect a positional input
+   // with scalar output, and no incoming callable-field ports.
+   let dimension=if m.terminal||m.inputs.iter().any(|p|p.ty.starts_with("field")){None}
+   else if m.inputs.iter().any(|p|p.ty=="vec3"&&(p.semantic_role=="position3d"||p.id=="position")){Some("field3d")}
+   else if m.inputs.iter().any(|p|p.ty=="vec2"&&(p.semantic_role=="position2d"||p.semantic_role=="uv"||p.id=="uv")){Some("field2d")}
+   else{None};
+   let expected=m.outputs.iter().position(|p|p.ty=="float").zip(dimension);
+   let legacy_index=expected.map(|_|m.outputs.len());
+   assert_eq!(Node::module_callable_spec(m),expected,"{}",m.id);
+   assert_eq!(Node::module_callable_output_index(m),legacy_index,"{}",m.id);
+   let id=if m.terminal {g.nodes[0].id}else{g.add(&m.id,[0.0;2]).unwrap()};
+   let node=g.node(id).unwrap();
+   assert_eq!(node.callable_output_index(),legacy_index,"{}",m.id);
+   assert_eq!(node.legacy_output_count(),m.outputs.len()+usize::from(expected.is_some()),"{}",m.id);
+   assert_eq!(node.output_count(),Node::module_output_count(m));
+   assert_eq!(node.input_count(),Node::module_input_count(m));
+   for (i,p) in m.outputs.iter().enumerate(){
+    let resolved=node.output_port(i).unwrap();
+    assert_eq!((&resolved.id,&resolved.ty,&resolved.name,&resolved.default,&resolved.semantic_role),(&p.id,&p.ty,&p.name,&p.default,&p.semantic_role));
+    assert_eq!(Node::module_output_type(m,i),Some(p.ty.as_str()));
+   }
+   if let Some((_,ty))=expected {
+    let slot=legacy_index.unwrap();
+    let p=node.output_port(slot).unwrap();
+    assert_eq!(p.id,"callable_field");
+    assert_eq!(p.ty,ty);
+    assert_eq!(Node::module_output_type(m,slot),Some(ty));
+   }
+   assert!(node.output_port(node.output_count()).is_none());
+   assert!(Node::module_output_type(m,node.output_count()).is_none());
+  }
+  assert_eq!(official,765);
  }
 }
