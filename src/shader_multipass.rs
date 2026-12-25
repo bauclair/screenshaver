@@ -3,11 +3,17 @@ use serde::Deserialize;
 use std::ffi::CString;
 
 const PREFIX: &str = "// Screenshaver-Multipass-";
-const MARKER: &str = "// Screenshaver-Multipass-v1: ";
-const MAX_BUFFERS: usize = 4;
-const BUFFER_BUDGET: u64 = 256 * 1024 * 1024;
+pub(crate) const MARKER: &str = "// Screenshaver-Multipass-v1: ";
+// Shared by the Maker resource planner and the native manifest/runtime.
+pub(crate) const MAX_BUFFERS: usize = 4;
+pub(crate) const CHANNEL_COUNT: usize = 4;
+pub(crate) const BUFFER_BUDGET: u64 = 256 * 1024 * 1024;
+pub(crate) const MAX_FIXED_DIMENSION: i32 = 2048;
+pub(crate) const MAX_MANIFEST_BYTES: usize = 512 * 1024;
+// RGBA32F (16 bytes/texel), two textures per pass in the v1 runtime.
+pub(crate) const BYTES_PER_PASS_PIXEL: u64 = 32;
 
-fn playback_size(size: (i32, i32), passes: usize, fixed_bytes: u64) -> Result<(i32, i32), String> {
+pub(crate) fn playback_size(size: (i32, i32), passes: usize, fixed_bytes: u64) -> Result<(i32, i32), String> {
     let (w, h) = size;
     if w <= 0 || h <= 0 {
         return Err("Invalid Screenshaver multipass scene dimensions".into());
@@ -16,13 +22,13 @@ fn playback_size(size: (i32, i32), passes: usize, fixed_bytes: u64) -> Result<(i
     let available = BUFFER_BUDGET.checked_sub(fixed_bytes)
         .ok_or("Screenshaver multipass buffers exceed the 256 MiB allocation budget")?;
     if passes == 0 { return Ok(size); }
-    if available < 32 * passes as u64 + 4 {
+    if available < BYTES_PER_PASS_PIXEL * passes as u64 + 4 {
         return Err("Screenshaver multipass buffers exceed the 256 MiB allocation budget".into());
     }
-    let pixel_budget = available / (32 * passes as u64);
+    let pixel_budget = available / (BYTES_PER_PASS_PIXEL * passes as u64);
     if pixels <= pixel_budget { return Ok(size); }
     // Reserve an additional RGBA8 surface for the final, scaled Image pass.
-    let pixel_budget = available / (32 * passes as u64 + 4);
+    let pixel_budget = available / (BYTES_PER_PASS_PIXEL * passes as u64 + 4);
     let scale = (pixel_budget as f64 / pixels as f64).sqrt();
     Ok((((w as f64 * scale).floor() as i32).max(1),
         ((h as f64 * scale).floor() as i32).max(1)))
@@ -44,7 +50,7 @@ struct Channel {
     previous: bool,
 }
 
-type Channels = [Option<Channel>; 4];
+type Channels = [Option<Channel>; CHANNEL_COUNT];
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -62,6 +68,10 @@ struct Manifest {
     buffers: Vec<Buffer>,
     #[serde(default)]
     image: Channels,
+    /// Opt-in current-frame-only Maker resources; legacy manifests keep
+    /// their existing feedback clock and playback behavior.
+    #[serde(default)]
+    spatial: bool,
 }
 
 pub(crate) fn has_marker(source: &str) -> bool {
@@ -72,14 +82,14 @@ fn parse(source: &str) -> Result<Option<Manifest>, String> {
     let mut markers = source.lines().map(str::trim_start).filter(|line| line.starts_with(PREFIX));
     let Some(header) = markers.next() else { return Ok(None) };
     let json = header.strip_prefix(MARKER).ok_or("Unsupported Screenshaver multipass manifest version")?;
-    if markers.next().is_some() || json.len() > 512 * 1024 {
+    if markers.next().is_some() || json.len() > MAX_MANIFEST_BYTES {
         return Err("Invalid Screenshaver multipass manifest size or duplicate header".into());
     }
     let manifest: Manifest = serde_json::from_str(json)
         .map_err(|error| format!("Invalid Screenshaver multipass manifest: {error}"))?;
     let count = manifest.buffers.len();
     if manifest.buffers.iter().filter_map(|pass| pass.size)
-        .any(|(width, height)| !(1..=2048).contains(&width) || !(1..=2048).contains(&height))
+        .any(|(width, height)| !(1..=MAX_FIXED_DIMENSION).contains(&width) || !(1..=MAX_FIXED_DIMENSION).contains(&height))
     {
         return Err("Invalid Screenshaver multipass buffer dimensions".into());
     }
@@ -91,12 +101,22 @@ fn parse(source: &str) -> Result<Option<Manifest>, String> {
         .chain(std::iter::once(&manifest.image)).enumerate()
     {
         for channel in channels.iter().flatten() {
+            if manifest.spatial && channel.previous {
+                return Err("Spatial multipass shaders cannot read previous-frame buffers".into());
+            }
             if channel.buffer >= count || (!channel.previous && channel.buffer >= target) {
                 return Err("A current-frame channel must reference an earlier buffer; use previous-frame feedback for self references".into());
             }
         }
     }
     Ok(Some(manifest))
+}
+
+/// Validate exactly the v1 manifest that the native renderer would parse.
+/// The planner uses this before any GPU work; no GL context is needed.
+pub(crate) fn validate_manifest_header(source: &str) -> Result<(), String> {
+    parse(source)?.ok_or_else(|| "Missing Screenshaver multipass manifest".to_owned())?;
+    Ok(())
 }
 
 pub(crate) fn build(vertex: &str, source: &str) -> Result<(u32, Option<Runtime>), String> {
@@ -306,7 +326,7 @@ impl Runtime {
     fn reset(&mut self, size: (i32, i32)) -> Result<(), String> {
         let bytes: i64 = self.passes.iter().map(|pass| {
             let (width, height) = pass.size.unwrap_or(size);
-            i64::from(width) * i64::from(height) * 32
+            i64::from(width) * i64::from(height) * BYTES_PER_PASS_PIXEL as i64
         }).sum();
         if size.0 <= 0 || size.1 <= 0 || bytes > BUFFER_BUDGET as i64 {
             return Err("Screenshaver multipass buffers exceed the 256 MiB allocation budget".into());
@@ -397,8 +417,11 @@ impl Runtime {
     fn render(&mut self, image: Option<u32>, target_size: (i32, i32), time: f32, speed: f32, reset_on_rewind: bool) -> Result<(), String> {
         let dynamic_passes = self.passes.iter().filter(|pass| pass.size.is_none()).count();
         let fixed_bytes = self.passes.iter().filter_map(|pass| pass.size)
-            .map(|(width, height)| width as u64 * height as u64 * 32).sum();
+            .map(|(width, height)| width as u64 * height as u64 * BYTES_PER_PASS_PIXEL).sum();
         let size = playback_size(target_size, dynamic_passes, fixed_bytes)?;
+        if self.manifest.spatial && size!=target_size {
+            return Err("Screenshaver spatial buffers exceed the 256 MiB allocation budget at this resolution".into());
+        }
         let state = DrawState::capture();
         let restore_program = image.unwrap_or_else(|| integer(gl::CURRENT_PROGRAM) as u32);
         let mut external = [0; 4];
@@ -425,7 +448,11 @@ impl Runtime {
             let speed_magnitude = if speed.is_finite() {
                 speed.abs().min(MAX_PLAYBACK_STEPS as f32)
             } else { 1.0 };
-            let steps = if self.fractional_feedback && !initialize {
+            let steps = if self.manifest.spatial {
+                // Pure spatial passes must correspond to this Image time,
+                // even at zero, fractional, or negative policy speed.
+                1
+            } else if self.fractional_feedback && !initialize {
                 speed_magnitude.ceil() as u32
             } else {
                 self.playback.steps(speed, initialize)
@@ -469,7 +496,7 @@ impl Runtime {
             let image_frame = self.frame - 1;
             // Opt-in Image shaders can blend previous and current continuous data.
             // Buffers still bind their exact, unblended feedback state.
-            let feedback_blend = if !self.fractional_feedback && image_frame > 0 && speed.abs() < 1.0 {
+            let feedback_blend = if !self.manifest.spatial && !self.fractional_feedback && image_frame > 0 && speed.abs() < 1.0 {
                 self.playback.credit.clamp(0.0, 1.0) as f32
             } else {
                 1.0

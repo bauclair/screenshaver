@@ -213,7 +213,7 @@ impl Explorer {
         let cap=wire_limit();
         let max_depth=if cap==0 {feasibility.reachable_input_count()} else {feasibility.reachable_input_count().min(cap)};
         if min_depth==0 || min_depth>max_depth {return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.depth"), &[("min", &min_depth.to_string()), ("max", &max_depth.to_string())]));}
-        let mut required=std::collections::HashMap::new();for n in &base.nodes {let ports:Vec<usize>=(0..n.input_count()).filter(|&p|base.input_required(n.id,p)).collect();required.insert(n.id,ports);}
+        let mut required=std::collections::HashMap::new();for n in &base.nodes {let ports:Vec<usize>=(0..n.legacy_input_count()).filter(|&p|base.input_required(n.id,p)).collect();required.insert(n.id,ports);}
         let base_valid={let mut g=base.clone();g.connections.clear();g.validate().is_ok()};
         Ok(Self{base,output,feasibility,required,base_valid,frames:vec![Frame{edges:root,choices,next:0,threshold:None}],depth_limit:min_depth,min_depth,max_depth,seed,examined:0,valid:0,rejected_parent:0,reference_checks:0,reference_mismatches:0,reference_enabled,prefilter_enabled,prefiltered:0,traversal_digest:0x6a09e667f3bcc909})
     }
@@ -533,11 +533,11 @@ fn exhaustive_oracle(base:&Graph,limit:usize)->Result<HashSet<Vec<Edge>>,String>
         }
         for target in &graph.nodes {
             if !reachable.contains(&target.id){continue}
-            for port in 0..target.input_count(){
+            for port in 0..target.legacy_input_count(){
                 if graph.input_connection(target.id,port).is_some(){continue}
                 for source in &graph.nodes {
                     if source.definition().terminal || source.id==target.id{continue}
-                    for source_port in 0..source.output_count(){
+                    for source_port in 0..source.legacy_output_count(){
                         if graph.check_connection(source.id,source_port,target.id,port).is_err(){continue}
                         let mut next=graph.clone();
                         if next.connect(source.id,source_port,target.id,port).is_ok(){
@@ -635,4 +635,34 @@ pub(super) fn run()->Result<(),String>{
     }
     println!("[MAKER CANONICAL TEST] completed; production discovery unchanged; verifier memory is excluded only when VERIFY=0");
     Ok(())
+}
+
+#[cfg(test)]
+mod resource_port_baseline_tests {
+    use super::*;
+    // A CPU-only harness for repeatable before/after comparison, separate from
+    // physical-GPU throughput. No checkpoint file or user settings required.
+    #[test]
+    #[ignore = "explicit full-catalog CPU enumeration benchmark"]
+    fn resource_port_legacy_enumeration_baseline() {
+        let _ = maker_library::initialize();
+        set_production_wire_limit(5);
+        let base = catalog_graph(1).unwrap();
+        assert_eq!(base.nodes.len(), 765);
+        for seed in [42u64,12345,934261] {
+            let start = Instant::now();
+            let mut explorer = Explorer::new(base.clone(), seed, false, true).unwrap();
+            let index_time=start.elapsed();
+            let tick=Instant::now();
+            let mut seen=HashSet::new();
+            while seen.len()<2000 {
+                let edge=explorer.step().unwrap().expect("catalog exhausted");
+                assert!(seen.insert(edge));
+            }
+            println!("PORT_BASELINE seed={seed} instances={} pairs={} states={} examined={} valid={} digest={:016x} index_ms={:.2} enumeration_ms={:.2}",
+                base.nodes.len()-1, explorer.feasibility.feasible_pairs, seen.len(),
+                explorer.examined,explorer.valid,explorer.traversal_digest,
+                index_time.as_secs_f64()*1000.0,tick.elapsed().as_secs_f64()*1000.0);
+        }
+    }
 }

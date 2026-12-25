@@ -2,6 +2,11 @@
 use crate::manage_localization::{format_named_parameters, runtime_text_or_factory_english};
 use crate::maker_graph::{Graph,NodeId};
 
+// Typed resource contracts and CPU planning; no ports or passes are activated
+// by this module until a native producer/consumer implementation is installed.
+#[path = "maker_resources.rs"]
+pub(crate) mod resources;
+
 #[path = "maker_multipass_export.rs"]
 mod multipass_export;
 #[path = "maker_feedback_export.rs"]
@@ -119,7 +124,7 @@ pub fn fragment_source_for_file_export(graph:&Graph, curator:&str, format:Export
 }
 
 fn is_shadertoy_bundle(graph: &Graph, format: ExportFormat) -> bool {
- format == ExportFormat::Shadertoy && (multipass_export::flocks(graph).next().is_some()
+ !resources::active(graph) && format == ExportFormat::Shadertoy && (multipass_export::flocks(graph).next().is_some()
   || feedback_export::nodes(graph).next().is_some() || defocus_nodes(graph).next().is_some()
   || caustic_export::nodes(graph).next().is_some())
 }
@@ -129,6 +134,7 @@ pub(crate) fn export_extension(graph: &Graph, format: ExportFormat) -> &'static 
 }
 
 pub(crate) fn export_file(graph: &Graph, curator: &str, format: ExportFormat) -> Result<Vec<u8>, String> {
+ if resources::active(graph){return fragment_source_for_file_export(graph,curator,format).map(String::into_bytes);}
  if format == ExportFormat::Shadertoy && caustic_export::nodes(graph).next().is_some() {
   return caustic_export::shadertoy(graph,curator);
  }
@@ -316,6 +322,10 @@ fn defocus_sources(graph:&Graph,curator:&str,format:ExportFormat,watermark:bool)
 pub(crate) fn validate_caustic_graph(graph:&Graph)->Result<(),String>{caustic_export::validate(graph)}
 pub(crate) fn caustic_grid_and_bands(node:&crate::maker_graph::Node)->(u64,u64){caustic_export::grid_and_bands(node)}
 fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool)->Result<String,String>{
+ if resources::active(graph){
+  if stamp||!matches!(format,None|Some(ExportFormat::Native)){return Err(runtime_text_or_factory_english("maker.resource.native_only"))}
+  return resources::native_source(graph,curator,watermark);
+ }
  if caustic_export::nodes(graph).next().is_some(){
   if stamp || !matches!(format,None|Some(ExportFormat::Native)){
    return Err(runtime_text_or_factory_english("maker.optics.refractive_caustics.export_format"));
@@ -338,9 +348,15 @@ fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>,
 }
 
 fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>,capture_caustic:Option<NodeId>)->Result<String,String>{
+ fragment_source_stage_impl(graph,curator,format,watermark,stamp,capture_depth,capture_caustic,None)
+}
+fn fragment_source_resource_stage(graph:&Graph,curator:&str,watermark:bool,stage:&resources::ResourceStage)->Result<String,String>{
+ fragment_source_stage_impl(graph,curator,Some(ExportFormat::Native),watermark,false,None,None,Some(stage))
+}
+fn fragment_source_stage_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>,capture_caustic:Option<NodeId>,resource_stage:Option<&resources::ResourceStage>)->Result<String,String>{
  let production=format.is_some();
  graph.validate_renderable()?;
- let reachable=graph.output_reachable_ids();
+ let reachable=resource_stage.map_or_else(||graph.output_reachable_ids(),|stage|stage.reachable.clone());
  let legacy_web_export = matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf));
  if format == Some(ExportFormat::Sandbox) {
   if let Some(notice) = sandbox_export_notice(graph) { return Err(notice); }
@@ -421,7 +437,9 @@ fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>
   src.push_str(&format!(" * Curated by: {}\n",curator.trim()));
  }
  src.push_str(" * Maker modules used to create this shader:\n");
- for node in graph.nodes.iter().filter(|node|reachable.contains(&node.id)) {
+ let full_attribution=resource_stage.is_some_and(|stage|stage.capture.is_none()).then(||graph.output_reachable_ids());
+ let attribution_reachable=full_attribution.as_ref().unwrap_or(&reachable);
+ for node in graph.nodes.iter().filter(|node|attribution_reachable.contains(&node.id)) {
   let module=node.definition();
   let name=attribution_text(&module.name);
   let creator=attribution_text(&module.created_by);
@@ -432,7 +450,7 @@ fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>
   src.push('\n');
  }
  src.push_str(" */\n");
- if production { src.push_str(&crate::deconstruct_shader::export_comment(graph)?); }
+ if production && resource_stage.is_none_or(|stage|stage.capture.is_none()) { src.push_str(&crate::deconstruct_shader::export_comment(graph)?); }
  match format {
   None=>src.push_str("out vec4 fragColor;\nuniform vec2 u_resolution;\nuniform vec2 u_viewport_origin;\nuniform float u_time;\n"),
   Some(ExportFormat::Native)=>src.push_str("out vec4 fragColor;\nuniform vec3 iResolution;\nuniform float iTime;\n#define u_resolution (iResolution.xy)\n#define u_time (iTime)\n"),
@@ -489,6 +507,19 @@ bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
    src.push_str(include_str!("../assets/maker/runtime/isf/es100_builtins.glsl"));
  }
  if production {src.push_str("const vec2 u_viewport_origin=vec2(0.0);\n");}
+ if let Some(stage)=resource_stage{
+  for (channel,binding) in stage.channels.iter().enumerate(){
+   if binding.is_some(){src.push_str(&format!("uniform sampler2D iChannel{channel};\n"));}
+  }
+  // Node-specific scalar texture functions have the same signature as the
+  // field2d callback. They are emitted only for audited buffered inputs.
+  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&matches!(n.module_id.as_str(),resources::HEIGHT_NORMAL_ID|DEFORMED_GRID)){
+   if let Some(sample)=stage.sample(graph,n.id,0)?{
+    let name=resources::field_sampler_name(n.id,0);
+    src.push_str(&format!("float {name}(vec2 p){{return {sample};}}\n"));
+   }
+  }
+ }
  if let Some(node) = exported_feedback.filter(|_| isf_slime) {
   src.push_str(&feedback_export::slime_isf_helpers(node));
  } else if let Some(node) = exported_feedback.filter(|_| isf_feedback_state) {
@@ -620,14 +651,18 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     CAUSTIC_ID => {
      if let Some(c)=graph.input_connection(n.id,0){callable.require(c.from,c.from_port,"float")?;}
     }
-    EDGE_FILTER_ID | INSTANCE_LATTICE_ID | AESTHETIC_SHADOW | AESTHETIC_RELIEF | AESTHETIC_SPECTRAL | AESTHETIC_THICKNESS | MULTI_SURFACE_ID | FIELD_SECTION_ID => {
+    EDGE_FILTER_ID => {
+     for port in 0..2 {
+      if resource_stage.map(|stage|stage.sample(graph,n.id,port)).transpose()?.flatten().is_some(){continue}
+      if let Some(c)=graph.input_connection(n.id,port){callable.require(c.from,c.from_port,"float")?;}
+      else if port==0{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"),&[("module",&n.definition().name)]));}
+     }
+    }
+    INSTANCE_LATTICE_ID | AESTHETIC_SHADOW | AESTHETIC_RELIEF | AESTHETIC_SPECTRAL | AESTHETIC_THICKNESS | MULTI_SURFACE_ID | FIELD_SECTION_ID => {
      let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
        &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
        &[("module",&n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
-     if n.module_id==EDGE_FILTER_ID {
-      if let Some(c)=graph.input_connection(n.id,1){callable.require(c.from,c.from_port,"float")?;}
-     }
      if n.module_id==AESTHETIC_SPECTRAL {
       if let Some(c)=graph.input_connection(n.id,1){callable.require(c.from,c.from_port,"vec3")?;}
      }
@@ -678,7 +713,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
        let c=graph.input_connection(n.id,index).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.ring_paths"))?;
        let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_source_missing"))?;
        let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_a_position_dependent_scalar_field"))?;
-       if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.ring_fields"))}
+       if dimension!="field3d" || source.callable_output_index()!=Some(c.from_port){return Err(runtime_text_or_factory_english("maker.compiler.validation.ring_fields"))}
        callable.require(c.from,scalar,"float")?;
       }
      }
@@ -695,7 +730,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_3d_distance_field"), &[("module", &n.definition().name)]))?;
       let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_field_source_missing"))?;
       let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_position_dependent_scalar_sdf"))?;
-      if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_field3d_callable_output"))}
+      if dimension!="field3d" || source.callable_output_index()!=Some(c.from_port){return Err(runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_field3d_callable_output"))}
       callable.require(c.from,scalar,"float")?;
      }
     "screenshaver.lighting.layered_refractive_boundary_traversal" => {
@@ -703,7 +738,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      // The field3d disc is synthesized after the declared scalar outputs.
      let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_source"))?;
      let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_scalar"))?;
-     if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){
+     if dimension!="field3d" || source.callable_output_index()!=Some(c.from_port){
       return Err(runtime_text_or_factory_english("maker.compiler.validation.layered_field"));
      }
      callable.require(c.from,scalar,"float")?;
@@ -731,6 +766,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
     for (port,input) in n.definition().inputs.iter().enumerate() {
      if input.ty=="field2d"||input.ty=="field3d" {
+      if resource_stage.is_some() && resources::buffered_input(graph,n.id,port).is_some(){continue}
       let Some(c)=graph.input_connection(n.id,port) else {
        if n.module_id=="screenshaver.test.universal_test" || (n.module_id == DEFORMED_GRID && port == 0) || (n.module_id == INTERNAL_REFLECTION && port == 2) || (n.module_id == LIT_VOLUMETRIC_FOG && port == 1) {continue}
        return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.required_input"), &[("module", &n.definition().name), ("input", &input.name)]));
@@ -742,7 +778,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
        callable.require(c.from,c.from_port,&port.ty)?;
       }else{
        let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_is_not_position_dependent"))?;
-       if dimension!=input.ty || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.callable_field_dimension_or_output_mismatch"))}
+       if dimension!=input.ty || source.callable_output_index()!=Some(c.from_port){return Err(runtime_text_or_factory_english("maker.compiler.validation.callable_field_dimension_or_output_mismatch"))}
        callable.require(c.from,scalar,"float")?;
       }
      }
@@ -822,14 +858,18 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    // Prototypes precede all specialized helpers; definitions follow them.
    for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
     let Some((prefix,token))=aesthetic_callable_spec(&n.module_id) else {continue};
-    let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
+    let position=if n.module_id==EDGE_FILTER_ID {"vec3(p,0.0)"}else{"p"};
+    let buffered=if n.module_id==EDGE_FILTER_ID{resource_stage.map(|stage|stage.sample(graph,n.id,0)).transpose()?.flatten()}else{None};
+    let field=if let Some(sample)=buffered{sample}else{
+     let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
       &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
       &[("module",&n.definition().name)]))?;
-    let position=if n.module_id==EDGE_FILTER_ID {"vec3(p,0.0)"}else{"p"};
-    let field=callable.reference(c.from,c.from_port,position,"float")?;
+     callable.reference(c.from,c.from_port,position,"float")?
+    };
     let mut helper=n.definition().helpers.replace(token,&field);
     if n.module_id==EDGE_FILTER_ID {
-     let guide=if let Some(c)=graph.input_connection(n.id,1){
+     let buffered=resource_stage.map(|stage|stage.sample(graph,n.id,1)).transpose()?.flatten();
+     let guide=if let Some(sample)=buffered{sample}else if let Some(c)=graph.input_connection(n.id,1){
       callable.reference(c.from,c.from_port,"vec3(p,0.0)","float")?
      }else{"maker_aef_source(p)".to_owned()};
      helper=helper.replace("MAKER_AEF_GUIDE",&guide);
@@ -862,9 +902,13 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == DEFORMED_GRID) {
    let field = graph.input_connection(n.id, 0);
-   let sample = field
-    .map(|c| format!("maker_field2d_{}_{}(uv)", c.from, c.from_port))
-    .unwrap_or_else(|| format!("maker_grid_preset_{}(uv)", n.id));
+   let buffered = resource_stage.is_some() && resources::buffered_input(graph,n.id,0).is_some();
+   let sample = if buffered {
+    format!("{}(uv)",resources::field_sampler_name(n.id,0))
+   } else {
+    field.map(|c| format!("maker_field2d_{}_{}(uv)", c.from, c.from_port))
+     .unwrap_or_else(|| format!("maker_grid_preset_{}(uv)", n.id))
+   };
    let intersection=include_str!("../assets/maker/modules/geometry/height_field_ray_intersection_3d.glsl")
     .replace("MakerHeightHit", "MakerGridHit")
     .replace("maker_height_", "maker_grid_height_")
@@ -872,7 +916,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    src.push_str(&include_str!("../assets/maker/modules/geometry/deformed_grid_surface_3d.glsl")
     .replace("GRID_INTERSECTION", &intersection)
     .replace("GRID_SOURCE", &sample)
-    .replace("GRID_HAS_FIELD", if field.is_some() { "true" } else { "false" })
+    .replace("GRID_HAS_FIELD", if buffered || field.is_some() { "true" } else { "false" })
     .replace("_ID", &format!("_{}", n.id))
     .replace("nID_", &format!("n{}_", n.id)));
   }
@@ -1013,7 +1057,7 @@ float maker_temporal_layers_{id}(vec3 position,float layers,float spatialScale,f
     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Field 3D")]))?;
     let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.adaptive_traversal_field_source_missing"))?;
     let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.adaptive_traversal_requires_a_position_dependent_scalar_field_3d"))?;
-    if dimension!="field3d" || c.from_port!=source.definition().outputs.len() {
+    if dimension!="field3d" || source.callable_output_index()!=Some(c.from_port) {
      return Err(runtime_text_or_factory_english("maker.compiler.validation.adaptive_traversal_requires_a_field_3d_callable_output"));
     }
     let field=callable.reference(c.from,scalar,"sample_position","float")?;
@@ -1062,7 +1106,7 @@ void maker_adaptive_traverse_{id}(vec3 origin,vec3 direction,out float intensity
     let c=graph.input_connection(n.id,index).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.ring_paths_required"))?;
     let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_source_missing"))?;
     let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_a_callable_scalar_field"))?;
-    if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_field_3d"))}
+    if dimension!="field3d" || source.callable_output_index()!=Some(c.from_port){return Err(runtime_text_or_factory_english("maker.compiler.validation.repeated_ring_path_must_be_field_3d"))}
     fields.push(callable.reference(c.from,scalar,"sample_position","float")?);
    }
    let id=n.id;
@@ -1202,7 +1246,7 @@ vec3 maker_sdf_render_{id}(vec2 uv,float speed,float maxDistance,float epsilon,f
    let bg_conn=graph.input_connection(n.id,1).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_input"), &[("module", &n.definition().name), ("input", "Background")]))?;
    let source=graph.node(field_conn.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_source"))?;
    let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.layered_scalar"))?;
-   if dimension!="field3d" || field_conn.from_port!=source.definition().outputs.len(){
+   if dimension!="field3d" || source.callable_output_index()!=Some(field_conn.from_port){
     return Err(runtime_text_or_factory_english("maker.compiler.validation.layered_field"));
    }
    let field=callable.reference(field_conn.from,scalar,"sample_position","float")?;
@@ -1318,7 +1362,7 @@ vec3 maker_optical_render_{id}(vec2 uv){{
    let c=graph.input_connection(n.id,0).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_connected_distance_field"))?;
    let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_source_missing"))?;
    let (scalar,dimension)=source.callable_spec().ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_callable_sdf"))?;
-   if dimension!="field3d" || c.from_port!=source.definition().outputs.len(){return Err(runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_field3d_callable_output"))}
+   if dimension!="field3d" || source.callable_output_index()!=Some(c.from_port){return Err(runtime_text_or_factory_english("maker.compiler.validation.secondary_reflection_requires_a_field3d_callable_output"))}
    let field=callable.reference(c.from,scalar,"sample_position","float")?;
    let id=n.id;
    src.push_str(&format!(r#"
@@ -1415,7 +1459,10 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
   src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_feedback_update(gl_FragCoord.xy); return; }\n");
  }
  if stamp { src.push_str("  maker_uv *= 1.5 * u_resolution.y / max(min(u_resolution.x, u_resolution.y), 1.0);\n"); }
- if let Some(id)=capture_depth{
+ if let Some((id,port))=resource_stage.and_then(|stage|stage.capture){
+  emit_requested(graph,id,&reachable,&mut emitted,&mut src,Some(port))?;
+  src.push_str(&format!("  fragColor=vec4(v{id}_p{port},0.0,0.0,1.0);\n"));
+ }else if let Some(id)=capture_depth{
   let color=graph.input_connection(id,0).ok_or_else(||runtime_text_or_factory_english("maker.compiler.validation.missing_default"))?;
   let depth=graph.input_connection(id,1).ok_or_else(||runtime_text_or_factory_english("maker.compiler.validation.missing_default"))?;
   emit(graph,color.from,&reachable,&mut emitted,&mut src)?;
@@ -1511,6 +1558,9 @@ fn disconnected_input(module: &str, port: &crate::maker_module::Port, id: NodeId
 }
 
 fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String)->Result<(),String>{
+ emit_requested(graph,id,reachable,emitted,src,None)
+}
+fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String,forced:Option<usize>)->Result<(),String>{
  if emitted.contains(&id){return Ok(())}
  let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
  if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_cannot_be_an_upstream_source"))}
@@ -1528,7 +1578,9 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  let mut vars=std::collections::HashMap::new();
  for (port,p) in m.inputs.iter().enumerate(){
   if deferred_input(&m.id, port) { continue; }
-  let expression=if p.ty.starts_with("field") {
+  let expression=if p.ty=="field2d" && resources::buffered_input(graph,id,port).is_some(){
+    resources::field_sampler_name(id,port)
+   }else if p.ty.starts_with("field") {
     let Some(c)=graph.input_connection(id,port) else {
      if m.id=="screenshaver.test.universal_test" || (m.id == LIT_VOLUMETRIC_FOG && port == 1) {
       vars.insert(p.id.clone(),p.default.clone());
@@ -1636,7 +1688,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   if output.ty.starts_with("field"){continue}
   // Keep every output consumed by a reachable node. This intentionally retains
   // conservative dependencies for specialized consumers and callable contexts.
-  if !graph.connections.iter().any(|c|c.from==id && c.from_port==port && reachable.contains(&c.to)){continue}
+  if forced!=Some(port) && !graph.connections.iter().any(|c|c.from==id && c.from_port==port && reachable.contains(&c.to)){continue}
   let expression=if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
   expressions.push((port,output.ty.as_str(),expression));
  }
@@ -1916,7 +1968,9 @@ impl<'a> CallableGenerator<'a> {
    for (index,input) in m.inputs.iter().enumerate(){
     if deferred_input(&m.id, index) { continue; }
     let is_domain=(m.id=="screenshaver.geometry.domain_repeat_3d" || m.id=="screenshaver.geometry.domain_fold_3d" || m.id=="screenshaver.geometry.rotation_3d") && input.id=="field";
-    let value=if is_domain {
+    let value=if input.ty=="field2d" && resources::buffered_input(self.graph,id,index).is_some(){
+     resources::field_sampler_name(id,index)
+    }else if is_domain {
      let c=self.graph.input_connection(id,index).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"), &[("module", &m.name)]))?;
      self.require(c.from,c.from_port,&input.ty)?;
      format!("{}({domain_position})",Self::name(c.from,c.from_port))
@@ -1963,8 +2017,8 @@ impl<'a> CallableGenerator<'a> {
   self.signatures.push(format!("{ty} {name}(vec3 maker_position);\n"));
   self.definitions.push(format!("{ty} {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;return {expression};}}\n"));
   self.generated.insert((id,port));
-  if self.graph.node(id).is_some_and(|n|n.callable_spec()==Some((port,"field2d"))) {
-   let wrapper=format!("maker_field2d_{id}_{}",m.outputs.len());
+  if let Some(slot)=self.graph.node(id).filter(|n|n.callable_spec()==Some((port,"field2d"))).and_then(|n|n.callable_output_index()) {
+   let wrapper=format!("maker_field2d_{id}_{slot}");
    self.signatures.push(format!("float {wrapper}(vec2 p);\n"));
    self.definitions.push(format!("float {wrapper}(vec2 p){{return {name}(vec3(p,0.0));}}\n"));
   }

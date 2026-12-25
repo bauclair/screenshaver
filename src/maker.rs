@@ -110,16 +110,22 @@ pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
             if let Some(source) = graph.node(connection.from) {
                 if let Some(port) = source.output_port(connection.from_port) {
                     record["from_port_id"] = serde_json::json!(port.id);
+                    if port.ty==crate::maker_compiler::resources::PORT_TYPE {
+                        record["from_resource_type"]=serde_json::json!(port.ty);
+                    }
                 }
                 if let Some((scalar, _)) = source.callable_spec() {
                     let outputs = &source.definition().outputs;
-                    if connection.from_port == outputs.len() {
+                    if source.callable_output_index() == Some(connection.from_port) {
                         record["from_callable_output_id"] = serde_json::json!(outputs[scalar].id);
                     }
                 }
             }
             if let Some(port) = graph.node(connection.to).and_then(|node| node.input_port(connection.to_port)) {
                 record["to_port_id"] = serde_json::json!(port.id);
+                if port.ty==crate::maker_compiler::resources::PORT_TYPE {
+                    record["to_resource_type"]=serde_json::json!(port.ty);
+                }
             }
         }
     }
@@ -154,8 +160,18 @@ fn project_port_index(
     };
     let module = crate::maker_library::get().module(saved_node["module_id"].as_str()?);
     let Some(module) = module else { return explicit_id.is_none().then_some(index) };
+    // Resource endpoints require an explicit stable ID AND resource type.
+    // Numeric-only legacy projects can never be reinterpreted as resources.
+    use crate::maker_compiler::resources::{self,Direction};
+    let resource_key=if output {"from_resource_type"}else{"to_resource_type"};
+    if let Some(kind)=record.get(resource_key) {
+        if kind.as_str()!=Some(resources::PORT_TYPE){return None}
+        let port=resources::port_id(module,if output{Direction::Output}else{Direction::Input},explicit_id.as_deref()?)?;
+        return Some(port.slot);
+    }
     let live = if output { &module.outputs } else { &module.inputs };
     let callable = if output { Node::module_callable_spec(module) } else { None };
+    let callable_index = if output { Node::module_callable_output_index(module) } else { None };
     let snapshot = match saved_node.get(snapshot_key) {
         Some(value) => Some(value.as_array()?.iter().map(port_from_wire).collect::<Option<Vec<_>>>()?),
         None => None,
@@ -169,7 +185,7 @@ fn project_port_index(
         // that already carry the live callable index and an older snapshot.
         output && index >= ports.len() && (
             index == ports.len()
-            || callable.is_some_and(|(_, ty)| index == live.len() && target_type == Some(ty))
+            || callable.is_some_and(|(_, ty)| callable_index == Some(index) && target_type == Some(ty))
         )
     } else {
         false
@@ -201,7 +217,7 @@ fn project_port_index(
                 saved_type == ty && saved.and_then(|ports| unique_port_index(ports, &backing_id)) == Some(saved_scalar)
             })
             && target_type.map_or(true, |target| target == ty))
-            .then_some(live.len());
+            .then_some(callable_index?);
     }
     let id = if let Some(id) = explicit_id {
         if let Some(ports) = saved {
@@ -220,7 +236,7 @@ fn project_port_index(
             record[id_key] = serde_json::json!(port.id);
             return Some(index);
         }
-        return (index == live.len() && callable.is_some()).then_some(index);
+        return (callable_index == Some(index)).then_some(index);
     };
     let resolved = unique_port_index(live, &id)?;
     (expected_type.map_or(true, |ty| live[resolved].ty == ty)).then_some(resolved)
@@ -246,19 +262,18 @@ pub(crate) fn project_graph_from_wire(wire: &serde_json::Value) -> Result<Graph,
         let target_index = project_port_index(&mut record, to, false, None);
         let target_type = target_index.and_then(|index| {
             let module = crate::maker_library::get().module(to["module_id"].as_str()?)?;
-            Some(module.inputs.get(index)?.ty.as_str())
+            crate::maker_graph::Node::module_input_type(module,index)
         });
         let source_index = project_port_index(&mut record, from, true, target_type);
         let source_type = source_index.and_then(|index| {
             let module = crate::maker_library::get().module(from["module_id"].as_str()?)?;
-            if index == module.outputs.len() {
-                crate::maker_graph::Node::module_callable_spec(module).map(|(_, ty)| ty)
-            } else {
-                module.outputs.get(index).map(|port| port.ty.as_str())
-            }
+            crate::maker_graph::Node::module_output_type(module,index)
         });
         if let (Some(source_index), Some(target_index)) = (source_index, target_index) {
+            let alternative = crate::maker_library::get().module(to["module_id"].as_str().unwrap_or(""))
+                .and_then(|module| crate::maker_compiler::resources::paired_input(module,target_index));
             if !matches!((source_type, target_type), (Some(source), Some(target)) if source != target)
+                && !alternative.is_some_and(|slot|destinations.contains(&(connection["to"].as_u64(),slot)))
                 && destinations.insert((connection["to"].as_u64(), target_index))
             {
                 record["from_port"] = serde_json::json!(source_index);
@@ -320,8 +335,8 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
         }
         let invalid_reason=definition.and_then(|def|{
             let bad=connections.iter().any(|c|{
-                (c["from"].as_u64()==Some(id)&&c["from_port"].as_u64().is_some_and(|p|p as usize>=def.outputs.len()+usize::from(def.outputs.iter().any(|p|p.ty=="float")&&!def.terminal)))||
-                (c["to"].as_u64()==Some(id)&&c["to_port"].as_u64().is_some_and(|p|p as usize>=def.inputs.len()))
+                (c["from"].as_u64()==Some(id)&&c["from_port"].as_u64().is_some_and(|p|p as usize>=crate::maker_graph::Node::module_output_count(def)))||
+                (c["to"].as_u64()==Some(id)&&c["to_port"].as_u64().is_some_and(|p|p as usize>=crate::maker_graph::Node::module_input_count(def)))
             });
             bad.then(||crate::manage_localization::runtime_text_or_factory_english("maker.graph.saved_ports_incompatible"))
         });
@@ -460,6 +475,51 @@ mod project_port_tests {
         }
     }
 
+    #[test]
+    fn native_port_foundation_preserves_numeric_and_named_project_wires() {
+        use crate::maker_graph::Graph;
+        use super::graph_to_wire;
+        use crate::maker_compiler::{fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        // Project loading already normalizes the terminal to the first node.
+        // Use the ordinary workspace order so attribution order is comparable.
+        let mut ordinary=Graph::blank();let out=ordinary.nodes[0].id;
+        let uv=ordinary.add("screenshaver.coordinates.uv",[0.0;2]).unwrap();
+        let noise=ordinary.add("screenshaver.noise.value2d",[0.0;2]).unwrap();
+        let palette=ordinary.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        ordinary.connect(uv,0,noise,0).unwrap();
+        ordinary.connect(noise,0,palette,0).unwrap();
+        ordinary.connect(palette,0,out,0).unwrap();
+        let mut cases=vec![ordinary];
+        for (producer,consumer,direct) in [
+            ("screenshaver.noise.fbm_2d","screenshaver.geometry.height_field_normal_2d",false),
+            ("screenshaver.geometry.sdf_sphere","screenshaver.volumetrics.lit_volumetric_fog_3d",false),
+            ("screenshaver.geometry.axially_modulated_oblique_lattice_field_3d","screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d",true),
+        ] {
+            let mut g=Graph::blank();let out=g.nodes[0].id;
+            let source=g.add(producer,[0.0;2]).unwrap();let target=g.add(consumer,[0.0;2]).unwrap();
+            let port=if direct {0}else{g.node(source).unwrap().callable_output_index().unwrap()};
+            g.connect(source,port,target,0).unwrap();g.connect(target,0,out,0).unwrap();
+            cases.push(g);
+        }
+        for g in cases {
+            let expected=fragment_source_for_export(&g,"",ExportFormat::Native).unwrap();
+            let named=project_graph_to_wire(&g);
+            let raw=graph_to_wire(&g);
+            let mut numeric=raw.clone();
+            for n in numeric["nodes"].as_array_mut().unwrap(){
+                let map=n.as_object_mut().unwrap();map.remove("saved_inputs");map.remove("saved_outputs");
+            }
+            for saved in [&named,&raw,&numeric] {
+                let restored=project_graph_from_wire(saved).unwrap();
+                assert!(restored.unresolved_connections.is_empty());
+                assert_eq!(restored.connections,g.connections);
+                assert_eq!(fragment_source_for_export(&restored,"",ExportFormat::Native).unwrap(),expected);
+                let again=project_graph_from_wire(&project_graph_to_wire(&restored)).unwrap();
+                assert_eq!(again.connections,g.connections);
+            }
+        }
+    }
     #[test]
     fn project_ports_round_trip_after_callable_index_moves() {
         // Other Maker tests may already have initialized the shared library.
