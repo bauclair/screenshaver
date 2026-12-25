@@ -1,0 +1,368 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.dynamics.geodesic_surface_wave_field_3d",
+  "name": "Geodesic Surface Wave Field 3D",
+  "category": "Dynamics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#B34E70",
+  "terminal": false,
+  "description": "Animated great-circle waves from up to four independently positioned emitters on a deformable sphere.",
+  "uses": "Spherical ripple interference, resonant planets, luminous wavefronts, animated surface displacement, and procedural material masks.",
+  "notes": "Connect Color directly to Output Color for a shaded view. Distance is a conservative signed radial field for 3D sampling; Surface Color, displacement and masks sample Position. Waves use spherical directions, not geodesics on arbitrary meshes. Zero wave speed freezes propagation; zero RPM stops rotation. The expanding mode repeats from source to antipode.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_color",
+      "name": "Surface Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "displacement",
+      "name": "Wave Displacement",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "intensity",
+      "name": "Wave Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "crest",
+      "name": "Crest Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "interference",
+      "name": "Wave Interference",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "nearest",
+      "name": "Nearest Geodesic Distance (Degrees)",
+      "type": "float",
+      "semantic_role": "angle"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Wave Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Continuous",
+        "Pulsed",
+        "Expanding Wavefront"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.25,
+      "max": 3
+    },
+    {
+      "id": "amplitude",
+      "name": "Relative Wave Amplitude",
+      "type": "float",
+      "default": 0.045,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "frequency",
+      "name": "Wave Frequency",
+      "type": "float",
+      "default": 13,
+      "min": 1,
+      "max": 18
+    },
+    {
+      "id": "speed",
+      "name": "Wave Speed (Degrees/s)",
+      "type": "float",
+      "default": 24,
+      "min": 0,
+      "max": 180
+    },
+    {
+      "id": "damping",
+      "name": "Wave Damping",
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "interval",
+      "name": "Pulse Interval (s)",
+      "type": "float",
+      "default": 2,
+      "min": 0.25,
+      "max": 12
+    },
+    {
+      "id": "width",
+      "name": "Wavefront Width (Degrees)",
+      "type": "float",
+      "default": 13,
+      "min": 4,
+      "max": 45
+    },
+    {
+      "id": "count",
+      "name": "Emitter Count",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "lon1",
+      "name": "Emitter 1 Longitude (Degrees)",
+      "type": "float",
+      "default": -105,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "lat1",
+      "name": "Emitter 1 Latitude (Degrees)",
+      "type": "float",
+      "default": 28,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "phase1",
+      "name": "Emitter 1 Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "lon2",
+      "name": "Emitter 2 Longitude (Degrees)",
+      "type": "float",
+      "default": -48,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "lat2",
+      "name": "Emitter 2 Latitude (Degrees)",
+      "type": "float",
+      "default": -18,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "phase2",
+      "name": "Emitter 2 Phase (Degrees)",
+      "type": "float",
+      "default": 75,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "lon3",
+      "name": "Emitter 3 Longitude (Degrees)",
+      "type": "float",
+      "default": 175,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "lat3",
+      "name": "Emitter 3 Latitude (Degrees)",
+      "type": "float",
+      "default": 12,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "phase3",
+      "name": "Emitter 3 Phase (Degrees)",
+      "type": "float",
+      "default": 150,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "lon4",
+      "name": "Emitter 4 Longitude (Degrees)",
+      "type": "float",
+      "default": 42,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "lat4",
+      "name": "Emitter 4 Latitude (Degrees)",
+      "type": "float",
+      "default": -45,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "phase4",
+      "name": "Emitter 4 Phase (Degrees)",
+      "type": "float",
+      "default": 230,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Y (RPM)",
+      "type": "float",
+      "default": 2,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.9,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "base",
+      "name": "Base Color",
+      "type": "color3",
+      "default": [
+        0.026,
+        0.075,
+        0.19
+      ]
+    },
+    {
+      "id": "trough",
+      "name": "Trough Color",
+      "type": "color3",
+      "default": [
+        0.42,
+        0.075,
+        0.58
+      ]
+    },
+    {
+      "id": "crest_color",
+      "name": "Crest Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.78,
+        0.94
+      ]
+    },
+    {
+      "id": "bg",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.008,
+        0.013,
+        0.032
+      ]
+    }
+  ],
+  "helpers": "// Original analytic superposition of great-circle waves on a sphere.\n// The radial residual is zero on the displaced surface; it is not an exact SDF.\nconst float GSW_PI=3.141592653589793;\nconst float GSW_TAU=6.283185307179586;\nstruct MakerGSWConfig {\n    float radius; float amplitude; float frequency; float speed;\n    float damping; float interval; float width; float time;\n    int count; int mode;\n    vec3 angles;\n    vec3 e1; vec3 e2; vec3 e3; vec3 e4;\n    vec4 phase;\n};\nvec3 maker_gsw_emitter(float lon,float lat){\n    lon*=GSW_PI/180.0; lat*=GSW_PI/180.0;\n    return vec3(cos(lat)*cos(lon),sin(lat),cos(lat)*sin(lon));\n}\nMakerGSWConfig maker_gsw_config(float tm,float radius,float amp,float freq,float sp,float damp,float interval,float width,float count,float mode,vec3 degrees,vec3 rpm,vec4 longitude,vec4 latitude,vec4 phase){\n    MakerGSWConfig c;\n    c.radius=max(radius,0.1);c.amplitude=clamp(amp,0.0,0.2)*c.radius;\n    c.frequency=clamp(freq,1.0,18.0);c.speed=sp*GSW_PI/180.0;\n    c.damping=max(damp,0.0);c.interval=max(interval,0.25);c.width=clamp(width,4.0,45.0)*GSW_PI/180.0;\n    c.time=tm;c.count=int(clamp(floor(count+0.5),1.0,4.0));\n    c.mode=int(clamp(floor(mode+0.5),0.0,2.0));\n    c.angles=degrees*(GSW_PI/180.0)+GSW_TAU*fract(tm*rpm/60.0);\n    c.e1=maker_gsw_emitter(longitude.x,latitude.x);c.e2=maker_gsw_emitter(longitude.y,latitude.y);\n    c.e3=maker_gsw_emitter(longitude.z,latitude.z);c.e4=maker_gsw_emitter(longitude.w,latitude.w);\n    c.phase=phase/360.0;\n    return c;\n}\nvec2 maker_gsw_rot(vec2 p,float a){float s=sin(a),c=cos(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_gsw_local(vec3 p,vec3 a){\n    p.xy=maker_gsw_rot(p.xy,-a.z);\n    p.zx=maker_gsw_rot(p.zx,-a.y);\n    p.yz=maker_gsw_rot(p.yz,-a.x);\n    return p;\n}\nstruct MakerGSWSample {float displacement;float intensity;float crest;float interference;float nearest;};\nMakerGSWSample maker_gsw_sample(vec3 p,MakerGSWConfig c){\n    float len=length(p);\n    vec3 d=maker_gsw_local(len>0.00001?p/len:vec3(0.0,1.0,0.0),c.angles);\n    float sum=0.0,energy=0.0,nearest=GSW_PI;\n    for(int i=0;i<4;++i){\n        if(i>=c.count)break;\n        vec3 e=c.e1;float phase=c.phase.x;\n        if(i==1){e=c.e2;phase=c.phase.y;}\n        if(i==2){e=c.e3;phase=c.phase.z;}\n        if(i==3){e=c.e4;phase=c.phase.w;}\n        float theta=acos(clamp(dot(d,e),-1.0,1.0));\n        nearest=min(nearest,theta);\n        // Taper the source and antipode to avoid singular radial gradients.\n        float envelope=exp(-c.damping*theta)*smoothstep(0.0,0.12,theta)*smoothstep(0.0,0.12,GSW_PI-theta);\n        float offset=theta-c.time*c.speed;\n        float w=sin(c.frequency*offset+GSW_TAU*phase);\n        if(c.mode==1){\n            float spacing=max(abs(c.speed)*c.interval,0.30);\n            float gap=abs(fract(offset/spacing+phase+0.5)-0.5)*spacing;\n            float band=min(c.width,0.48*spacing);\n            envelope*=1.0-smoothstep(0.0,band,gap);\n        }else if(c.mode==2){\n            float age=fract(c.time*c.speed/GSW_PI+phase);\n            float front=age*GSW_PI;\n            float delta=theta-front;\n            envelope*=smoothstep(0.0,0.12,age)*(1.0-smoothstep(0.88,1.0,age));\n            envelope*=1.0-smoothstep(0.0,c.width,abs(delta));\n            w=cos(c.frequency*delta);\n        }\n        float v=w*envelope;sum+=v;energy+=v*v;\n    }\n    float inv=1.0/float(c.count);\n    MakerGSWSample s;\n    s.interference=clamp(sum*inv,-1.0,1.0);\n    s.displacement=c.amplitude*s.interference;\n    s.intensity=clamp(energy*inv,0.0,1.0);\n    s.crest=smoothstep(0.06,0.36,s.interference);\n    s.nearest=nearest*180.0/GSW_PI;\n    return s;\n}\nfloat maker_gsw_residual(vec3 p,MakerGSWConfig c){\n    return length(p)-c.radius-maker_gsw_sample(p,c).displacement;\n}\nfloat maker_gsw_distance(vec3 p,MakerGSWConfig c){\n    // Slope bound inside the enclosing annulus. Outside it the enclosing\n    // spheres provide a useful conservative advance. Preserve the zero set.\n    float len=length(p);\n    if(c.amplitude<0.000001)return len-c.radius;\n    float outer=len-c.radius-c.amplitude;\n    float inner=len-c.radius+c.amplitude;\n    float slope=c.frequency+c.damping+25.0;\n    if(c.mode==1)slope+=1.5/min(c.width,0.48*max(abs(c.speed)*c.interval,0.30));\n    if(c.mode==2)slope+=1.5/c.width;\n    float bound=1.0+c.amplitude*slope/max(c.radius-c.amplitude,0.001);\n    float f=maker_gsw_residual(p,c)/bound;\n    return f>=0.0?max(f,outer):min(f,inner);\n}\nvec3 maker_gsw_surface_color(MakerGSWSample s,vec3 base,vec3 trough,vec3 crest){\n    vec3 dark=mix(base,trough,smoothstep(0.02,0.37,-s.interference));\n    return mix(dark,crest,s.crest);\n}\nvec3 maker_gsw_render(vec2 uv,MakerGSWConfig c,vec3 base,vec3 trough,vec3 crest,vec3 bg,float glow){\n    // Orthographic front view; bounded ray interval and first-root refinement.\n    vec3 ro=vec3(uv*2.65*c.radius,-3.0*c.radius);\n    vec3 rd=vec3(0.0,0.0,1.0);\n    float outer=c.radius+c.amplitude+0.002*c.radius;\n    float disc=outer*outer-dot(ro.xy,ro.xy);\n    vec3 background=bg*(0.65+0.35*exp(-1.8*dot(uv,uv)));\n    if(disc<=0.0)return background;\n    float halfspan=sqrt(max(disc,0.0));\n    float lo=-ro.z-halfspan,hi=-ro.z+halfspan;\n    float last=lo;\n    float best=1e9;bool hit=false;\n    float a=lo,b=lo;\n    // A fixed bracket search avoids visibility instability from an overestimated SDF.\n    for(int i=0;i<112;++i){\n        float t=mix(lo,hi,float(i+1)/112.0);\n        float f=maker_gsw_residual(ro+rd*t,c);\n        best=min(best,abs(f));\n        if(f<=0.0){a=last;b=t;hit=true;break;}\n        last=t;\n    }\n    if(!hit)return background+crest*(0.08*glow*exp(-best/max(0.022*c.radius,0.0001)));\n    for(int i=0;i<9;++i){\n        float mid=0.5*(a+b);\n        if(maker_gsw_residual(ro+rd*mid,c)>0.0)a=mid;else b=mid;\n    }\n    vec3 p=ro+rd*(0.5*(a+b));\n    MakerGSWSample s=maker_gsw_sample(p,c);\n    float h=0.0015*c.radius;\n    vec3 x=vec3(h,0.0,0.0),y=vec3(0.0,h,0.0),z=vec3(0.0,0.0,h);\n    vec3 n=normalize(vec3(maker_gsw_residual(p+x,c)-maker_gsw_residual(p-x,c),maker_gsw_residual(p+y,c)-maker_gsw_residual(p-y,c),maker_gsw_residual(p+z,c)-maker_gsw_residual(p-z,c)));\n    vec3 light=normalize(vec3(-0.55,0.8,-1.0));\n    float lambert=max(dot(light,n),0.0);\n    float rim=pow(1.0-clamp(dot(n,-rd),0.0,1.0),2.5);\n    float gloss=pow(max(dot(n,normalize(light-rd)),0.0),32.0);\n    vec3 color=maker_gsw_surface_color(s,base,trough,crest)*(0.43+0.57*lambert);\n    color+=crest*(0.23*rim+glow*(0.27*s.crest+0.12*sqrt(s.intensity)))+vec3(0.1)*gloss;\n    return clamp(color,0.0,1.0);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_gsw_distance({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4})))",
+    "color": "maker_gsw_render({view_position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4})),{base},{trough},{crest_color},{bg},{glow})",
+    "surface_color": "maker_gsw_surface_color(maker_gsw_sample({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4}))),{base},{trough},{crest_color})",
+    "displacement": "maker_gsw_sample({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4}))).displacement",
+    "intensity": "maker_gsw_sample({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4}))).intensity",
+    "crest": "maker_gsw_sample({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4}))).crest",
+    "interference": "maker_gsw_sample({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4}))).interference",
+    "nearest": "maker_gsw_sample({position},maker_gsw_config({time},{radius},{amplitude},{frequency},{speed},{damping},{interval},{width},{count},{mode},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),vec4({lon1},{lon2},{lon3},{lon4}),vec4({lat1},{lat2},{lat3},{lat4}),vec4({phase1},{phase2},{phase3},{phase4}))).nearest"
+  }
+}

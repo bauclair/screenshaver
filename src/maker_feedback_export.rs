@@ -10,6 +10,32 @@ const CHAMBER_UPDATE: &str = include_str!("../assets/maker/runtime/optical_feedb
 const RADV_ID: &str = "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d";
 const RADV_KERNEL: &str = include_str!("../assets/maker/runtime/reaction_advection/kernel.glsl");
 const RADV_UPDATE: &str = include_str!("../assets/maker/runtime/reaction_advection/update.glsl");
+const VSF_ID: &str = "screenshaver.fields.vorticity_streamfunction_fluid_simulation_field_2d";
+const VSF_GRID_KERNEL: &str = include_str!("../assets/maker/runtime/streamfunction_fluid/grid.glsl");
+const VSF_TRANSPORT: &str = include_str!("../assets/maker/runtime/streamfunction_fluid/transport.glsl");
+const VSF_RELAX: &str = include_str!("../assets/maker/runtime/streamfunction_fluid/relax.glsl");
+
+fn vsf_grid(node: &Node) -> u32 {
+    number(node, "grid", 128.0, 64.0, 256.0).round() as u32
+}
+
+fn vsf_sources(node: &Node) -> (String, String) {
+    let p = |key, default, min, max| number(node, key, default, min, max);
+    let grid = vsf_grid(node);
+    let boundary = p("boundary",0.0,0.0,1.0).round() as u32;
+    let seed = p("seed",17.0,0.0,65535.0).round() as u32;
+    let speed = p("speed",1.0,0.0,2.0);
+    let viscosity = p("viscosity",0.045,0.0,0.2);
+    let turbulence = p("turbulence",0.75,0.0,2.0);
+    let dissipation = p("dissipation",0.005,0.0,0.05);
+    let buoyancy = p("buoyancy",0.3,-1.0,1.0);
+    let diffusion = p("diffusion",0.012,0.0,0.2);
+    let sharpness = p("sharpness",0.9,0.0,1.0);
+    let renewal = p("renewal",0.8,0.0,1.5);
+    let constants = format!("const int VSF_GRID={grid}, VSF_BOUNDARY={boundary};\nconst uint VSF_SEED={seed}u;\nconst float VSF_SPEED={speed:e}, VSF_VISCOSITY={viscosity:e}, VSF_TURBULENCE={turbulence:e}, VSF_DISSIPATION={dissipation:e}, VSF_BUOYANCY={buoyancy:e}, VSF_DIFFUSION={diffusion:e}, VSF_SHARPNESS={sharpness:e}, VSF_RENEWAL={renewal:e};\n");
+    (format!("{constants}{VSF_GRID_KERNEL}\n{VSF_TRANSPORT}"),
+     format!("{constants}{VSF_GRID_KERNEL}\n{VSF_RELAX}"))
+}
 const TRAIL_DEPOSITION: &str = include_str!("../assets/maker/runtime/persistent_trail/deposition.glsl");
 const TRAIL_DEMO: &str = include_str!("../assets/maker/runtime/persistent_trail/demo.glsl");
 const TRAIL_UPDATE: &str = include_str!("../assets/maker/runtime/persistent_trail/accumulate.glsl");
@@ -169,7 +195,7 @@ vec4 vortexRead(vec2 cell) {{ return IMG_NORM_PIXEL(makerVortexState, (cell + 0.
 
 pub(super) fn is_feedback_module(id: &str) -> bool {
     matches!(id, MODULE_ID | INK_ID | RIPPLE_ID | SLIME_ID | TRAIL_ID
-        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID | COMPETITIVE_CA_ID | PHASE_SEPARATION_ID | RADV_ID)
+        | EROSION_ID | FROST_ID | MAGNETIC_ID | CHAMBER_ID | CAPILLARY_ID | VORTEX_ID | DG_2D_ID | DG_3D_ID | COMPETITIVE_CA_ID | PHASE_SEPARATION_ID | RADV_ID | VSF_ID)
 }
 
 pub(super) fn nodes(graph: &Graph) -> impl Iterator<Item = &Node> {
@@ -451,6 +477,19 @@ const float makerSlimeSeed = {seed:e};
 }
 
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {
+    if node.module_id == VSF_ID {
+        let grid = vsf_grid(node);
+        let (transport, relax) = vsf_sources(node);
+        return serde_json::json!({
+            "buffers": [
+                {"source": native_feedback_pass(&transport), "size": [grid, grid],
+                 "channels": [{"buffer": 1, "previous": true}, null, null, null]},
+                {"source": native_feedback_pass(&relax), "size": [grid, grid],
+                 "channels": [{"buffer": 0, "previous": false}, null, null, null]}
+            ],
+            "image": [{"buffer": 1}, null, null, null]
+        });
+    }
     if node.module_id==RADV_ID {
         return serde_json::json!({"buffers":[{"source":native_feedback_pass(&source(node)),"size":[256,256],
             "channels":[{"buffer":0,"previous":true},null,null,null]}],"image":[{"buffer":0},null,null,null]});
@@ -522,6 +561,16 @@ pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json:
 
 pub(super) fn shadertoy_archive(node: &Node, image: &str, emitter: Option<&str>) -> Result<Vec<u8>, String> {
     let precision = "precision highp float;\nprecision highp int;\n";
+    if node.module_id == VSF_ID {
+        let grid = vsf_grid(node);
+        let (transport, relax) = vsf_sources(node);
+        return super::multipass_export::archive(vec![
+            ("Buffer_A.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{transport}")),
+            ("Buffer_B.glsl", format!("{precision}{FEEDBACK_CLOCK}\n{relax}")),
+            ("Image.glsl", format!("{precision}{image}")),
+            ("README.txt", format!("Paste the corresponding files in Buffer A, Buffer B and Image. Leave Common empty.\nBuffer A: iChannel0 = Buffer B (previous frame).\nBuffer B: iChannel0 = Buffer A (current frame).\nImage: iChannel0 = Buffer B.\nUse nearest filtering, clamp wrapping and full-precision floating-point buffers. The lower-left {grid} by {grid} region stores the state. Render at least {grid} by {grid} pixels for the selected grid. Restart playback to reseed.\n")),
+        ]);
+    }
     if node.module_id==RADV_ID {
         return super::multipass_export::archive(vec![
             ("Buffer_A.glsl",format!("{precision}{FEEDBACK_CLOCK}\n{}",source(node))),

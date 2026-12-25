@@ -1,0 +1,216 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fields.vorticity_streamfunction_fluid_simulation_field_2d",
+  "name": "Vorticity–Streamfunction Fluid Simulation Field 2D",
+  "category": "Fields",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#267A77",
+  "terminal": false,
+  "description": "Evolves vorticity and a transported scalar using a streamfunction-derived velocity, numerical viscosity, buoyancy, and two-stage persistent feedback.",
+  "uses": "Connect Color to Output Color for fluid marbling. Fluid Concentration can drive a thin-film thickness multiplier or palette. Use Normalized UV with equirectangular mapping.",
+  "notes": "Square state grid, 64–256 cells per side. Periodic Plane wraps both axes; Spherical UV Strip wraps longitude and fades the polar caps. This is a bounded planar fluid approximation, not a metric-correct spherical CFD solver. Velocity is in cells per simulation step before Flow Speed. Speed zero freezes the simulation. Restart playback to reseed. Native and Shadertoy multi-pass export; one reachable feedback simulation per graph.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "concentration",
+      "name": "Fluid Concentration",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "vorticity",
+      "name": "Vorticity",
+      "type": "float"
+    },
+    {
+      "id": "streamfunction",
+      "name": "Streamfunction",
+      "type": "float"
+    },
+    {
+      "id": "velocity",
+      "name": "Velocity",
+      "type": "vec2"
+    },
+    {
+      "id": "velocity_magnitude",
+      "name": "Velocity Magnitude",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "grid",
+      "name": "Simulation Resolution",
+      "type": "float",
+      "default": 128,
+      "min": 64,
+      "max": 256
+    },
+    {
+      "id": "speed",
+      "name": "Flow Speed",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "viscosity",
+      "name": "Viscosity",
+      "type": "float",
+      "default": 0.045,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "turbulence",
+      "name": "Turbulence",
+      "type": "float",
+      "default": 0.75,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "dissipation",
+      "name": "Vorticity Dissipation",
+      "type": "float",
+      "default": 0.005,
+      "min": 0,
+      "max": 0.05
+    },
+    {
+      "id": "buoyancy",
+      "name": "Buoyancy",
+      "type": "float",
+      "default": 0.3,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "diffusion",
+      "name": "Scalar Diffusion",
+      "type": "float",
+      "default": 0.012,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "id": "sharpness",
+      "name": "Filament Sharpness",
+      "type": "float",
+      "default": 0.9,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "renewal",
+      "name": "Tracer Renewal",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1.5
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Periodic Plane",
+        "Spherical UV Strip"
+      ]
+    },
+    {
+      "id": "uv_mode",
+      "name": "Coordinate Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Centered Coordinates",
+        "Normalized UV"
+      ]
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 17,
+      "min": 0,
+      "max": 65535
+    },
+    {
+      "id": "contrast",
+      "name": "Color Contrast",
+      "type": "float",
+      "default": 1.35,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "dark",
+      "name": "Low Concentration Color",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.015,
+        0.1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "middle",
+      "name": "Middle Concentration Color",
+      "type": "color3",
+      "default": [
+        0.17,
+        0.68,
+        0.78
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "bright",
+      "name": "High Concentration Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.61,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Sample the rectangular simulation independently of the presentation resolution.\nivec2 maker_vsf_index(ivec2 p,int n,float boundary){\n    p.x=(p.x%n+n)%n;\n    p.y=boundary<0.5?(p.y%n+n)%n:clamp(p.y,0,n-1);return p;\n}\nvec4 maker_vsf_read(ivec2 p,int n,float boundary){\n    return texelFetch(iChannel0,maker_vsf_index(p,n,boundary),0);\n}\nvec4 maker_vsf_sample(vec2 position,float grid,float boundary,float uvMode){\n    ivec2 t=textureSize(iChannel0,0);\n    int n=max(1,min(int(floor(grid+0.5)),min(t.x,t.y)));\n    vec2 uv=position+(uvMode<0.5?vec2(.5):vec2(0.0));\n    uv.x=fract(uv.x);uv.y=boundary<.5?fract(uv.y):clamp(uv.y,0.0,1.0);\n    vec2 g=uv*float(n)-.5;ivec2 p=ivec2(floor(g));vec2 f=fract(g);\n    vec4 c=mix(mix(maker_vsf_read(p,n,boundary),maker_vsf_read(p+ivec2(1,0),n,boundary),f.x),\n               mix(maker_vsf_read(p+ivec2(0,1),n,boundary),maker_vsf_read(p+ivec2(1,1),n,boundary),f.x),f.y);\n    return c.a<.5?vec4(0.0,0.0,.5,0.0):c;\n}\nvec2 maker_vsf_velocity(vec2 p,float grid,float boundary,float uvMode){\n    float h=1.0/max(1.0,grid);\n    float dy=maker_vsf_sample(p+vec2(0,h),grid,boundary,uvMode).g-maker_vsf_sample(p-vec2(0,h),grid,boundary,uvMode).g;\n    float dx=maker_vsf_sample(p+vec2(h,0),grid,boundary,uvMode).g-maker_vsf_sample(p-vec2(h,0),grid,boundary,uvMode).g;\n    vec2 v=.5*vec2(dy,-dx);\n    if(boundary>.5){\n        float y=clamp(p.y+(uvMode<.5?.5:0.0),0.0,1.0);\n        v*=smoothstep(0.0,.075,min(y,1.0-y));\n    }\n    return v*min(1.0,2.5/max(length(v),1e-5));\n}\nvec3 maker_vsf_color(vec4 state,float contrast,vec3 dark,vec3 middle,vec3 bright){\n    float v=clamp(.5+(state.b-.5)*contrast,0.0,1.0);\n    return v<.5?mix(dark,middle,smoothstep(0.0,.5,v)):mix(middle,bright,smoothstep(.5,1.0,v));\n}\n",
+  "glsl_outputs": {
+    "color": "maker_vsf_color(maker_vsf_sample({position},{grid},{boundary},{uv_mode}),{contrast},{dark},{middle},{bright})",
+    "concentration": "maker_vsf_sample({position},{grid},{boundary},{uv_mode}).b",
+    "vorticity": "maker_vsf_sample({position},{grid},{boundary},{uv_mode}).r",
+    "streamfunction": "maker_vsf_sample({position},{grid},{boundary},{uv_mode}).g",
+    "velocity": "maker_vsf_velocity({position},{grid},{boundary},{uv_mode})",
+    "velocity_magnitude": "length(maker_vsf_velocity({position},{grid},{boundary},{uv_mode}))"
+  }
+}

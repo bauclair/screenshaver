@@ -1,0 +1,277 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d",
+  "name": "Adaptive Chromatic Proximity Ray Integrator 3D",
+  "category": "Volumetrics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#624FA3",
+  "terminal": false,
+  "description": "Integrates luminous proximity to a spatial distance field using bounded adaptive ray steps and independently sampled emission color.",
+  "uses": "Connect a scalar Distance output to Distance Field, optionally connect a spatial Surface Color output to Emission Field, then connect Color to Output Color.",
+  "notes": "Additive mode accumulates linear emission; opacity-weighted mode attenuates emission and background. Each segment is distance weighted. The maximum step and response width determine thin-feature fidelity; the step budget can terminate the ray early. Travelled Distance and Sample Count report coverage. Nearest Proximity is the minimum absolute guide value sampled, or 1000000 when no valid sample exists.",
+  "inputs": [
+    {
+      "id": "distance",
+      "name": "Distance Field",
+      "type": "float",
+      "semantic_role": "distance",
+      "default": ""
+    },
+    {
+      "id": "emission",
+      "name": "Emission Field",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(1.0)"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,0.0,-4.0)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(maker_uv,1.0))"
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "stop_distance",
+      "name": "Stop Distance",
+      "type": "float",
+      "semantic_role": "",
+      "default": "-1.0"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "emission",
+      "name": "Integrated Emission",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "transmittance",
+      "name": "Transmittance",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "opacity",
+      "name": "Opacity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "nearest",
+      "name": "Nearest Proximity",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "travelled",
+      "name": "Travelled Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "count",
+      "name": "Sample Count",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "final_position",
+      "name": "Final Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Integration Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Additive",
+        "Opacity Weighted"
+      ]
+    },
+    {
+      "id": "extent",
+      "name": "Integration Distance",
+      "type": "float",
+      "default": 8,
+      "min": 0.05,
+      "max": 64
+    },
+    {
+      "id": "samples",
+      "name": "Maximum Samples",
+      "type": "float",
+      "default": 96,
+      "min": 8,
+      "max": 128
+    },
+    {
+      "id": "min_step",
+      "name": "Minimum Step",
+      "type": "float",
+      "default": 0.055,
+      "min": 0.002,
+      "max": 1
+    },
+    {
+      "id": "max_step",
+      "name": "Maximum Step",
+      "type": "float",
+      "default": 0.2,
+      "min": 0.002,
+      "max": 2
+    },
+    {
+      "id": "step_scale",
+      "name": "Step Scale",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.05,
+      "max": 1
+    },
+    {
+      "id": "width",
+      "name": "Proximity Width",
+      "type": "float",
+      "default": 0.009,
+      "min": 0.001,
+      "max": 0.5
+    },
+    {
+      "id": "extinction",
+      "name": "Extinction Coefficient",
+      "type": "float",
+      "default": 2.0,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "gain",
+      "name": "Emission Gain",
+      "type": "float",
+      "default": 3.2,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "cycles",
+      "name": "Palette Cycles",
+      "type": "float",
+      "default": 1.0,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "palette_speed",
+      "name": "Palette Speed",
+      "type": "float",
+      "default": 0.04,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "palette_mix",
+      "name": "Palette Influence",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "c0",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.18,
+        0.72,
+        0.92
+      ]
+    },
+    {
+      "id": "c1",
+      "name": "Second Color",
+      "type": "color3",
+      "default": [
+        0.91,
+        0.47,
+        0.16
+      ]
+    },
+    {
+      "id": "c2",
+      "name": "Third Color",
+      "type": "color3",
+      "default": [
+        0.49,
+        0.24,
+        0.75
+      ]
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "tone",
+      "name": "Tone Mapping",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Linear",
+        "Exponential"
+      ]
+    }
+  ],
+  "helpers": "struct maker_acp_Result {\n    vec3 color; vec3 emission; float transmittance; float opacity;\n    float nearest; float travelled; float count; vec3 final_position;\n};\nfloat maker_acp_distanceAt(vec3 p){return MAKER_ACP_DISTANCE;}\nvec3 maker_acp_emissionAt(vec3 p){return MAKER_ACP_EMISSION;}\nvec3 maker_acp_palette(float x,vec3 a,vec3 b,vec3 c) {\n    float f=fract(x)*3.0;\n    float u=0.5-0.5*cos(3.141592654*fract(f));\n    if(f<1.0)return mix(a,b,u);\n    if(f<2.0)return mix(b,c,u);\n    return mix(c,a,u);\n}\nmaker_acp_Result maker_acp_integrate(vec3 origin,vec3 direction,vec3 bg,float stopDistance,float time,\n    float extent,float samples,float minStep,float maxStep,float stepScale,float width,float mode,\n    float extinction,float gain,float cycles,float paletteSpeed,float paletteMix,vec3 a,vec3 b,vec3 c,float exposure,float tone) {\n    float endDistance=clamp(extent,0.0,64.0);\n    if(stopDistance>=0.0)endDistance=min(endDistance,stopDistance);\n    float t=0.0,T=1.0,nearest=1e6,count=0.0;\n    vec3 accum=vec3(0.0),ray=vec3(0.0);\n    float len=length(direction);\n    if(len>1e-8 && len<1e19 && endDistance>0.0) {\n        ray=direction/len;\n        float lo=clamp(minStep,0.002,1.0),hi=clamp(maxStep,lo,2.0);\n        float scale=clamp(stepScale,0.05,1.0),w=max(width,0.0001);\n        int n=int(clamp(floor(samples+0.5),8.0,128.0));\n        for(int k=0;k<128;++k) {\n            if(k>=n||t>=endDistance||(mode>=0.5&&T<0.0005))break;\n            float d=maker_acp_distanceAt(origin+ray*t);\n            if(!(abs(d)<1e19))break;\n            nearest=min(nearest,abs(d));\n            float ds=min(endDistance-t,clamp(abs(d)*scale,lo,hi));\n            vec3 p=origin+ray*(t+0.5*ds);\n            float mid=maker_acp_distanceAt(p);\n            if(!(abs(mid)<1e19))break;\n            nearest=min(nearest,abs(mid));\n            float rel=min(abs(mid)/w,16.0),response=exp(-0.5*rel*rel);\n            if(response>1e-7) {\n                vec3 source=maker_acp_emissionAt(p);\n                if(!all(lessThan(abs(source),vec3(1e19))))source=vec3(0.0);\n                float depth=(t+0.5*ds)/max(extent,0.0001);\n                vec3 palette=maker_acp_palette(depth*cycles+fract(time*paletteSpeed),a,b,c);\n                vec3 j=response*max(gain,0.0)*clamp(source,vec3(0.0),vec3(64.0))*\n                    mix(vec3(1.0),max(palette,vec3(0.0)),clamp(paletteMix,0.0,1.0));\n                float tau=mode>=0.5?max(extinction,0.0)*response*ds:0.0;\n                float tr=exp(-min(tau,80.0));\n                float weight=tau<0.001?1.0-tau*0.5+tau*tau/6.0:(1.0-tr)/tau;\n                accum+=T*j*ds*weight;T*=tr;\n            }\n            t+=ds;count+=1.0;\n        }\n    }\n    vec3 color=max(exposure,0.0)*(accum+T*max(bg,vec3(0.0)));\n    if(tone>=0.5)color=1.0-exp(-color);\n    return maker_acp_Result(color,accum,T,1.0-T,nearest,t,count,origin+ray*t);\n}\n",
+  "glsl_outputs": {
+    "color": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).color",
+    "emission": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).emission",
+    "transmittance": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).transmittance",
+    "opacity": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).opacity",
+    "nearest": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).nearest",
+    "travelled": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).travelled",
+    "count": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).count",
+    "final_position": "{acp_prefix}integrate({ray_origin},{ray_direction},{background},{stop_distance},{time},{extent},{samples},{min_step},{max_step},{step_scale},{width},{mode},{extinction},{gain},{cycles},{palette_speed},{palette_mix},{c0},{c1},{c2},{exposure},{tone}).final_position"
+  }
+}

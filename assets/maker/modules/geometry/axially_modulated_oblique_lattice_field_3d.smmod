@@ -1,0 +1,349 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.axially_modulated_oblique_lattice_field_3d",
+  "name": "Axially Modulated Oblique Lattice Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4E83A3",
+  "terminal": false,
+  "description": "Creates a finite bundle of repeating tubular cells with depth-dependent shear, twist and scale.",
+  "uses": "Use Color directly for an animated oblique lattice, or wire Distance and Surface Color to spatial field renderers.",
+  "notes": "Distance is a conservative signed estimate, not an exact SDF. Local Cell Coordinates and Cell Index follow the warped lattice. Signed XYZ RPM rotates the entire bundle; Flow Speed translates the axial modulation. Smaller cells and thinner tubes may require more view samples.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "local",
+      "name": "Local Cell Coordinates",
+      "type": "vec2",
+      "semantic_role": ""
+    },
+    {
+      "id": "cell",
+      "name": "Cell Index",
+      "type": "vec2",
+      "semantic_role": ""
+    },
+    {
+      "id": "mask",
+      "name": "Tube Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "proximity",
+      "name": "Proximity Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "surface",
+      "name": "Surface Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "axial",
+      "name": "Axial Coordinate",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "axis",
+      "name": "Lattice Axis",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "X Axis",
+        "Y Axis",
+        "Z Axis"
+      ]
+    },
+    {
+      "id": "shape",
+      "name": "Tube Profile",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Circular",
+        "Square",
+        "Diamond"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Bundle Radius",
+      "type": "float",
+      "default": 1.08,
+      "min": 0.2,
+      "max": 3
+    },
+    {
+      "id": "height",
+      "name": "Axial Half Length",
+      "type": "float",
+      "default": 1.6,
+      "min": 0.2,
+      "max": 4
+    },
+    {
+      "id": "spacing_x",
+      "name": "Cell Spacing X",
+      "type": "float",
+      "default": 0.44,
+      "min": 0.12,
+      "max": 1.5
+    },
+    {
+      "id": "spacing_y",
+      "name": "Cell Spacing Y",
+      "type": "float",
+      "default": 0.52,
+      "min": 0.12,
+      "max": 1.5
+    },
+    {
+      "id": "tube",
+      "name": "Tube Radius Fraction",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.42
+    },
+    {
+      "id": "shear_x",
+      "name": "Axial Shear X",
+      "type": "float",
+      "default": 0.52,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "shear_y",
+      "name": "Axial Shear Y",
+      "type": "float",
+      "default": 0.34,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "twist",
+      "name": "Twist Amplitude (Degrees)",
+      "type": "float",
+      "default": 38,
+      "min": -90,
+      "max": 90
+    },
+    {
+      "id": "pulse",
+      "name": "Scale Modulation",
+      "type": "float",
+      "default": 0.18,
+      "min": 0,
+      "max": 0.4
+    },
+    {
+      "id": "frequency",
+      "name": "Axial Frequency",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "phase",
+      "name": "Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "speed",
+      "name": "Flow Speed",
+      "type": "float",
+      "default": 0.24,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Y (RPM)",
+      "type": "float",
+      "default": 2,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Z (RPM)",
+      "type": "float",
+      "default": 3,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "width",
+      "name": "Glow Width",
+      "type": "float",
+      "default": 0.02,
+      "min": 0.005,
+      "max": 0.25
+    },
+    {
+      "id": "samples",
+      "name": "View Samples",
+      "type": "float",
+      "default": 96,
+      "min": 16,
+      "max": 128
+    },
+    {
+      "id": "density",
+      "name": "Tube Density",
+      "type": "float",
+      "default": 5.0,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.36,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.2,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "c0",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.35,
+        0.12
+      ]
+    },
+    {
+      "id": "c1",
+      "name": "Second Color",
+      "type": "color3",
+      "default": [
+        0.065,
+        0.62,
+        0.69
+      ]
+    },
+    {
+      "id": "halo",
+      "name": "Glow Color",
+      "type": "color3",
+      "default": [
+        0.38,
+        0.64,
+        0.86
+      ]
+    },
+    {
+      "id": "bg",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.009,
+        0.015,
+        0.028
+      ]
+    }
+  ],
+  "helpers": "struct MakerAolConfig {\n    float radius; float height; vec2 spacing; float tube; float shape;\n    float ax; float by; float twist; float pulse; float frequency; float phase;\n    float axis; vec3 angle; float bound; float slope; float glowWidth;\n};\nstruct MakerAolSample {\n    float distance; vec2 local; vec2 cell; float mask; float proximity;\n    float axial; float phase;\n};\nvec2 maker_aol_rotate(vec2 p,float a) {\n    float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);\n}\nMakerAolConfig maker_aol_config(float time,float radius,float height,vec2 spacing,float tube,float shape,\n    float axis,float shearX,float shearY,float twist,float pulse,float frequency,float phase,float speed,\n    vec3 angle,vec3 rpm,float glowWidth) {\n    vec2 grid=max(spacing,vec2(0.08));\n    float a=clamp(shearX,-1.0,1.0),b=clamp(shearY,-1.0,1.0);\n    float w=radians(clamp(twist,-90.0,90.0)),v=clamp(pulse,0.0,0.4);\n    float f=clamp(frequency,0.0,2.0);\n    float B=(1.0+abs(a))*(1.0+abs(b)),s=1.0-v;\n    float slope=6.283185307*f*((abs(a)*(1.0+abs(b))+abs(b)*(1.0+abs(a))+B*abs(w))/s+B*v/(s*s));\n    return MakerAolConfig(max(radius,0.1),max(height,0.1),grid,clamp(tube,0.02,0.42)*min(grid.x,grid.y),shape,\n        a,b,w,v,f,radians(phase)-6.283185307*fract(f*speed*time),axis,\n        radians(angle)+6.283185307*fract(time*rpm/60.0),B/s,slope,max(glowWidth,0.001));\n}\nMakerAolSample maker_aol_sample(vec3 p,MakerAolConfig c) {\n    // Inverse of Rz * Ry * Rx, followed by a cyclic axis permutation.\n    p.xy=maker_aol_rotate(p.xy,-c.angle.z);\n    p.zx=maker_aol_rotate(p.zx,-c.angle.y);\n    p.yz=maker_aol_rotate(p.yz,-c.angle.x);\n    if(c.axis<0.5)p=p.yzx;else if(c.axis<1.5)p=p.zxy;\n    float t=6.283185307*fract(c.frequency*p.z)+c.phase;\n    float a=c.ax*sin(t), b=c.by*cos(t);\n    vec2 q=maker_aol_rotate(p.xy,-c.twist*sin(t+0.7));\n    q.y-=b*q.x;q.x-=a*q.y;\n    q/=vec2(1.0+c.pulse*sin(t),1.0+c.pulse*cos(t));\n    vec2 cell=floor(q/c.spacing+0.5),local=q-cell*c.spacing;\n    float crossRadius=length(local);\n    if(c.shape>1.5)crossRadius=(abs(local.x)+abs(local.y))*0.7071067812;\n    else if(c.shape>0.5)crossRadius=max(abs(local.x),abs(local.y));\n    float tube=crossRadius-c.tube;\n    float clip=max(length(p.xy)-c.radius,abs(p.z)-c.height);\n    // An upper Jacobian bound over the cylinder and the query point makes\n    // the warped profile a conservative signed distance estimate, not an exact SDF.\n    float L=max(1.0,c.bound+c.slope*max(c.radius,length(p.xy)));\n    float d=max(tube/L,clip);\n    float feather=max(0.002,c.tube*0.12);\n    float envelope=1.0-smoothstep(-feather,feather,clip);\n    return MakerAolSample(d,local,cell,(1.0-smoothstep(-feather,feather,tube))*envelope,\n        exp(-abs(tube)/c.glowWidth)*envelope,p.z,t);\n}\nvec3 maker_aol_surface_color(MakerAolSample s,vec3 a,vec3 b) {\n    float k=0.5+0.5*cos(1.570796327*(s.cell.x-s.cell.y)+0.9*sin(s.phase));\n    return mix(a,b,k)*(0.75+0.25*cos(s.phase+0.8*s.cell.y));\n}\nvec3 maker_aol_render(vec2 view,MakerAolConfig c,vec3 a,vec3 b,vec3 halo,vec3 bg,\n    float samples,float density,float glow,float exposure) {\n    float extent=sqrt(c.radius*c.radius+c.height*c.height)+0.04;\n    vec3 dir=normalize(vec3(-0.8,-0.45,-1.0));\n    vec3 right=normalize(cross(dir,vec3(0.0,1.0,0.0)));\n    vec3 up=cross(right,dir);\n    vec3 offset=(right*view.x+up*view.y)*extent*2.32;\n    float span2=extent*extent-dot(offset,offset);\n    if(span2<=0.0)return 1.0-exp(-max(exposure,0.0)*max(bg,vec3(0.0)));\n    float span=sqrt(span2),T=1.0;\n    int n=int(clamp(floor(samples+0.5),16.0,128.0));\n    float ds=2.0*span/float(n);\n    vec3 accum=vec3(0.0);\n    for(int k=0;k<128;++k) {\n        if(k>=n||T<0.002)break;\n        vec3 p=offset+dir*((float(k)+0.5)*ds-span);\n        MakerAolSample s=maker_aol_sample(p,c);\n        float tau=max(density,0.0)*s.mask*ds;\n        float tr=exp(-tau);\n        float weight=(tau<0.001)?1.0-tau*0.5:(1.0-tr)/tau;\n        vec3 j=maker_aol_surface_color(s,a,b)*max(density,0.0)*s.mask+\n            halo*max(glow,0.0)*s.proximity;\n        accum+=T*j*ds*weight;T*=tr;\n    }\n    return 1.0-exp(-max(exposure,0.0)*(accum+T*max(bg,vec3(0.0))));\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})).distance",
+    "local": "maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})).local",
+    "cell": "maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})).cell",
+    "mask": "maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})).mask",
+    "proximity": "maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})).proximity",
+    "axial": "maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})).axial",
+    "surface": "maker_aol_surface_color(maker_aol_sample({position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width})),{c0},{c1})",
+    "color": "maker_aol_render({view_position},maker_aol_config({time},{radius},{height},vec2({spacing_x},{spacing_y}),{tube},{shape},{axis},{shear_x},{shear_y},{twist},{pulse},{frequency},{phase},{speed},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{width}),{c0},{c1},{halo},{bg},{samples},{density},{glow},{exposure})"
+  }
+}
