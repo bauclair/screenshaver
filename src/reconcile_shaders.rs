@@ -291,7 +291,13 @@ pub fn reconcile(
     let shader_directory =
         crate::locate_paths::shader_dir();
 
+    reconcile_directory(connection, &shader_directory)
+}
 
+fn reconcile_directory(
+    connection: &mut Connection,
+    shader_directory: &Path,
+) -> Result<ReconciliationOutcome, String> {
     let source_path =
         shader_directory
             .to_string_lossy()
@@ -307,7 +313,7 @@ pub fn reconcile(
 
     let physical =
         scan_shader_directory(
-            &shader_directory
+            shader_directory
         )?;
 
 
@@ -403,7 +409,8 @@ pub fn reconcile(
                     source_hash.as_str()
                 )
                 && existing_record_can_be_reused(
-                    existing_shader
+                    existing_shader,
+                    &source_bytes,
                 )
             {
                 if existing_shader.file_status
@@ -893,6 +900,7 @@ fn scan_shader_directory(
 
 fn existing_record_can_be_reused(
     existing: &ExistingShader,
+    source_bytes: &[u8],
 ) -> bool {
 
     match existing.validation_status
@@ -937,9 +945,42 @@ fn existing_record_can_be_reused(
                     && existing.channel_usage_present
                     && existing.shader_inputs_present
             } else {
-                // Static/preprocessing rejection remains reusable while the
-                // source hash is unchanged.
-                true
+                // Earlier delimiter analysis concatenated every #if/#else
+                // branch, which falsely rejected valid exported GLSL. Retry
+                // only these cached structural failures on conditional
+                // native/ShaderToy sources. If the corrected analyzer still
+                // rejects one, rejected_record_matches avoids a DB write.
+                let old_conditional_delimiter_failure =
+                    matches!(existing.shader_type.as_str(), "native" | "shadertoy")
+                    && matches!(existing.validation_reason.as_deref(),
+                        Some("static_analysis_failed" | "preprocessing_rejected"))
+                    && existing.validation_message.as_deref().is_some_and(|message| {
+                        message.split("; ").any(|reason| matches!(reason,
+                            "Unbalanced braces detected"
+                            | "Unbalanced closing brace detected"
+                            | "Unbalanced parentheses detected"
+                            | "Unbalanced closing parenthesis detected"
+                            | "Unbalanced brackets detected"
+                            | "Unbalanced closing bracket detected"))
+                    })
+                    && std::str::from_utf8(source_bytes).ok().is_some_and(
+                        crate::preprocess_shader::has_conditional_directives);
+                // Retry cached loop-bound rejections against the refined
+                // literal-stride and unreferenced-helper checks. A genuinely
+                // excessive loop stays rejected without a database write.
+                let old_constant_loop_failure =
+                    matches!(existing.shader_type.as_str(), "native" | "shadertoy")
+                    && matches!(existing.validation_reason.as_deref(),
+                        Some("static_analysis_failed" | "preprocessing_rejected"))
+                    && existing.validation_message.as_deref().is_some_and(|message| {
+                        message.split("; ").any(|reason| {
+                            reason.strip_prefix("Constant loop bound ")
+                                .and_then(|rest| rest.strip_suffix(" exceeds safety limit 2048"))
+                                .and_then(|bound| bound.parse::<u64>().ok())
+                                .is_some_and(|bound| bound > 2048)
+                        })
+                    });
+                !(old_conditional_delimiter_failure || old_constant_loop_failure)
             }
         }
 
@@ -1680,4 +1721,172 @@ fn apply_mutations(
 
 
     Ok(())
+}
+
+#[cfg(test)]
+mod conditional_reconciliation_tests {
+    use super::*;
+
+    struct TestDirectory(PathBuf);
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn cached_conditional_rejections_are_revalidated_in_place() {
+        // Use the real scanner, preparation and mutation pipeline on a
+        // dedicated test directory and in-memory database. No user paths.
+        let dir = TestDirectory(std::env::temp_dir().join(format!(
+            "screenshaver-conditional-reconcile-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        )));
+        fs::create_dir(&dir.0).unwrap();
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE shaders (
+                shader_id INTEGER PRIMARY KEY, shader_added_at TEXT, filename TEXT,
+                source_path TEXT, shader_type TEXT, source_hash TEXT, file_status TEXT,
+                validation_status TEXT, validation_reason TEXT, validation_message TEXT,
+                preprocessed_source BLOB, preprocessor_version INTEGER,
+                channel_usage_mask INTEGER, shader_inputs_json TEXT
+            );
+            CREATE TABLE policies (id INTEGER PRIMARY KEY, shader_id INTEGER NOT NULL REFERENCES shaders(shader_id));
+        ").unwrap();
+
+        let mut cases = vec![
+            ("conditional.glsl".to_owned(), b"#version 330 core\nout vec4 fragColor;\nvoid main(){\n#if __VERSION__ < 130\nfor(int i=0;i<10;++i){\n#else\nfor(int i=0;i<5;++i){\n#endif\n}\nfragColor=vec4(1.0);\n}".to_vec(), true),
+            ("really_broken.glsl".to_owned(), b"#version 330 core\n#if __VERSION__ < 130\nvoid main(){}\n#else\nvoid main(){\n#endif".to_vec(), false),
+        ];
+        // Optional local-only corpus, to exercise exact supplied exports
+        // without adding users' private shader files to the repository.
+        if let Some(path) = std::env::var_os("SCREENSHAVER_CONDITIONAL_SHADER_TEST_DIR") {
+            for entry in fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|s| s.to_str()) != Some("glsl") { continue; }
+                cases.push((path.file_name().unwrap().to_str().unwrap().to_owned(), fs::read(path).unwrap(), true));
+            }
+        }
+        let root = dir.0.to_str().unwrap();
+        for (index, (name, bytes, _)) in cases.iter().enumerate() {
+            let id = index as i64 + 1;
+            fs::write(dir.0.join(name), bytes).unwrap();
+            let hash = crate::hash_shader::hash_source(bytes);
+            db.execute("INSERT INTO shaders (shader_id, filename, source_path, shader_type, source_hash, file_status, validation_status, validation_reason, validation_message) VALUES (?1,?2,?3,'native',?4,'present','rejected','static_analysis_failed','Unbalanced braces detected')", params![id,name,root,hash]).unwrap();
+            db.execute("INSERT INTO policies (id,shader_id) VALUES (?1,?1)",[id]).unwrap();
+        }
+
+        // A genuine cached compiler failure (even for a conditional source)
+        // must survive ordinary reconciliation.
+        let compiler_source = b"#version 330 core\n#if 1\nvoid main(){bad_function();}\n#endif";
+        fs::write(dir.0.join("compiler_failure.glsl"),compiler_source).unwrap();
+        db.execute("INSERT INTO shaders (shader_id, filename, source_path, shader_type, source_hash, file_status, validation_status, validation_reason, validation_message, preprocessed_source, preprocessor_version, channel_usage_mask, shader_inputs_json) VALUES (99,'compiler_failure.glsl',?1,'native',?2,'present','rejected','compile_error','GLSL compile error',?3,?4,0,'[]')", params![root,crate::hash_shader::hash_source(compiler_source),compiler_source.as_slice(),crate::runtime_source_version::RUNTIME_SOURCE_PREPARATION_VERSION]).unwrap();
+
+        let out = reconcile_directory(&mut db, &dir.0).unwrap();
+        assert_eq!(out.updated, cases.iter().filter(|(_,_,ok)| *ok).count());
+        assert_eq!(out.inserted, 0);
+        assert_eq!(out.rejected, 2);
+        for (index, (name, bytes, accepted)) in cases.iter().enumerate() {
+            let (id, status, reason, runtime):(i64,String,Option<String>,Option<Vec<u8>>) =
+                db.query_row("SELECT s.shader_id,s.validation_status,s.validation_reason,s.preprocessed_source FROM shaders s JOIN policies p ON p.shader_id=s.shader_id WHERE s.filename=?1", [name], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+            assert_eq!(id, index as i64+1);
+            if *accepted {
+                assert_eq!(status,"valid", "{name}");
+                assert!(reason.is_none());
+                assert_eq!(runtime.as_deref(),Some(bytes.as_slice()), "{name}: native shader must remain byte-identical");
+                match crate::load_shader::load_shader_for_preview(&dir.0.join(name)) {
+                    crate::load_shader::ShaderLoadResult::Ready {source,..} => assert_eq!(source.as_bytes(),bytes),
+                    result => panic!("Preview load failed: {result:?}"),
+                }
+                println!("PASS unchanged native export, cached DB recovery, preview loader: {name}");
+            } else {
+                assert_eq!(status,"rejected");
+                assert_eq!(reason.as_deref(), Some("static_analysis_failed"));
+                assert!(runtime.is_none());
+            }
+        }
+        let status:String = db.query_row("SELECT validation_reason FROM shaders WHERE shader_id=99",[],|r|r.get(0)).unwrap();
+        assert_eq!(status, "compile_error");
+        let again = reconcile_directory(&mut db, &dir.0).unwrap();
+        assert_eq!(again.updated,0);
+        assert_eq!(again.rejected,2);
+    }
+    #[test]
+    fn cached_loop_rejections_are_revalidated_in_place() {
+        let dir = TestDirectory(std::env::temp_dir().join(format!(
+            "screenshaver-loop-reconcile-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        )));
+        fs::create_dir(&dir.0).unwrap();
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch("
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE shaders (
+                shader_id INTEGER PRIMARY KEY, shader_added_at TEXT, filename TEXT,
+                source_path TEXT, shader_type TEXT, source_hash TEXT, file_status TEXT,
+                validation_status TEXT, validation_reason TEXT, validation_message TEXT,
+                preprocessed_source BLOB, preprocessor_version INTEGER,
+                channel_usage_mask INTEGER, shader_inputs_json TEXT
+            );
+            CREATE TABLE policies (id INTEGER PRIMARY KEY, shader_id INTEGER NOT NULL REFERENCES shaders(shader_id));
+        ").unwrap();
+        let mut cases = vec![
+            ("strided.glsl".to_owned(), b"#version 330 core\nout vec4 fragColor;\nvoid main(){int sum=0;for(int i=0;i<4096;i+=64){sum+=i;}fragColor=vec4(float(sum));}".to_vec(),4096u64,true),
+            ("uncalled.glsl".to_owned(), b"#version 330 core\nout vec4 fragColor;\nfloat unused(){float a=0.0;for(int i=0;i<4681;++i){a+=float(i);}return a;}\nvoid main(){fragColor=vec4(1.0);}".to_vec(),4681,true),
+            ("active.glsl".to_owned(), b"#version 330 core\nout vec4 fragColor;\nfloat used(){float a=0.0;for(int i=0;i<4681;++i){a+=float(i);}return a;}\nvoid main(){fragColor=vec4(used());}".to_vec(),4681,false),
+            ("mutating.glsl".to_owned(), b"#version 330 core\nout vec4 fragColor;\nvoid main(){for(int i=0;i<4096;i+=64){i--;}fragColor=vec4(1.0);}".to_vec(),4096,false),
+        ];
+        // User-provided exact exports remain local and are not embedded in
+        // tests distributed with the project.
+        if let Some(path) = std::env::var_os("SCREENSHAVER_LOOP_SHADER_TEST_DIR") {
+            let re = regex::Regex::new(r"\bfor\s*\([^;]*;[^;]*<\s*(\d+)\s*;").unwrap();
+            for entry in fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().and_then(|s| s.to_str()) != Some("glsl") { continue; }
+                let bytes=fs::read(&path).unwrap();
+                let bound=re.captures_iter(std::str::from_utf8(&bytes).unwrap())
+                    .filter_map(|c|c.get(1)?.as_str().parse::<u64>().ok()).find(|v|*v>2048).unwrap();
+                cases.push((path.file_name().unwrap().to_str().unwrap().to_owned(),bytes,bound,true));
+            }
+        }
+        let root=dir.0.to_str().unwrap();
+        for (index,(name,bytes,bound,_)) in cases.iter().enumerate() {
+            let id=index as i64+1;
+            fs::write(dir.0.join(name),bytes).unwrap();
+            let hash=crate::hash_shader::hash_source(bytes);
+            let message=format!("Constant loop bound {bound} exceeds safety limit 2048");
+            db.execute("INSERT INTO shaders (shader_id,filename,source_path,shader_type,source_hash,file_status,validation_status,validation_reason,validation_message) VALUES (?1,?2,?3,'native',?4,'present','rejected','static_analysis_failed',?5)",params![id,name,root,hash,message]).unwrap();
+            db.execute("INSERT INTO policies (id,shader_id) VALUES (?1,?1)",[id]).unwrap();
+        }
+        let out=reconcile_directory(&mut db,&dir.0).unwrap();
+        assert_eq!(out.updated,cases.iter().filter(|(_,_,_,ok)|*ok).count());
+        assert_eq!(out.inserted,0);
+        assert_eq!(out.rejected,2);
+        for (index,(name,bytes,_,accepted)) in cases.iter().enumerate() {
+            let (id,status,reason,runtime):(i64,String,Option<String>,Option<Vec<u8>>)=db.query_row(
+                "SELECT s.shader_id,s.validation_status,s.validation_reason,s.preprocessed_source FROM shaders s JOIN policies p ON p.shader_id=s.shader_id WHERE s.filename=?1",[name],
+                |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+            assert_eq!(id,index as i64+1);
+            if *accepted {
+                assert_eq!(status,"valid","{name}");assert!(reason.is_none());
+                assert_eq!(runtime.as_deref(),Some(bytes.as_slice()));
+                match crate::load_shader::load_shader_for_preview(&dir.0.join(name)) {
+                    crate::load_shader::ShaderLoadResult::Ready {source,..}=>assert_eq!(source.as_bytes(),bytes),
+                    result=>panic!("Preview load failed: {result:?}"),
+                }
+                println!("PASS unchanged shader, cached loop rejection recovered: {name}");
+            } else {
+                assert_eq!(status,"rejected");
+                assert_eq!(reason.as_deref(),Some("static_analysis_failed"));
+                assert!(runtime.is_none());
+            }
+        }
+        let again=reconcile_directory(&mut db,&dir.0).unwrap();
+        assert_eq!(again.updated,0);assert_eq!(again.rejected,2);
+    }
+
 }

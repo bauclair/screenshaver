@@ -9,6 +9,12 @@ impl Library {
  fn load()->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("geometry/axially_modulated_oblique_lattice_field_3d.smmod",include_str!("../assets/maker/modules/geometry/axially_modulated_oblique_lattice_field_3d.smmod")),
+        ("volumetrics/adaptive_chromatic_proximity_ray_integrator_3d.smmod",include_str!("../assets/maker/modules/volumetrics/adaptive_chromatic_proximity_ray_integrator_3d.smmod")),
+        ("dynamics/geodesic_surface_wave_field_3d.smmod",include_str!("../assets/maker/modules/dynamics/geodesic_surface_wave_field_3d.smmod")),
+        ("optics/spectral_thin_film_interference_response.smmod",include_str!("../assets/maker/modules/optics/spectral_thin_film_interference_response.smmod")),
+        ("lighting/procedural_enclosure_environment_3d.smmod",include_str!("../assets/maker/modules/lighting/procedural_enclosure_environment_3d.smmod")),
+        ("fields/vorticity_streamfunction_fluid_simulation_field_2d.smmod",include_str!("../assets/maker/modules/fields/vorticity_streamfunction_fluid_simulation_field_2d.smmod")),
         ("optics/refractive_ray_bundle_caustic_projector_3d.smmod",include_str!("../assets/maker/modules/optics/refractive_ray_bundle_caustic_projector_3d.smmod")),
         ("compositing/anisotropic_edge_preserving_filter_2d.smmod",include_str!("../assets/maker/modules/compositing/anisotropic_edge_preserving_filter_2d.smmod")),
         ("coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod",include_str!("../assets/maker/modules/coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod")),

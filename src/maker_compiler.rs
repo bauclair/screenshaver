@@ -206,6 +206,7 @@ fn aesthetic_callable_spec(module:&str)->Option<(&'static str,&'static str)> {
  }
 }
 const LOCAL_VOLUME_ID: &str = "screenshaver.volumetrics.volumetric_local_light_integrator_3d";
+const ADAPTIVE_CHROMATIC_ID: &str = "screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d";
 const CHROMATIC_VOLUME_ID: &str = "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d";
 const ADAPTIVE_VOXEL_ID: &str = "screenshaver.geometry.adaptive_sdf_voxelization_field_3d";
 const FIBER_OPTIC_ID: &str = "screenshaver.fields.fiber_optic_splay_2d";
@@ -216,6 +217,7 @@ fn deferred_input(module: &str, port: usize) -> bool {
   || (module == feedback_export::VORTEX_ID && port == 1)
   || (module == FIBER_OPTIC_ID && port == FIBER_TIP_PORT)
   || (module == ADAPTIVE_VOXEL_ID && port == 0)
+  || (module == ADAPTIVE_CHROMATIC_ID && port < 2)
   || (module == CHROMATIC_VOLUME_ID && port < 3)
   || (module == LOCAL_VOLUME_ID && port < 2)
   || (aesthetic_callable_spec(module).is_some() && (port==0 || (module==AESTHETIC_SPECTRAL && port==1)))
@@ -567,7 +569,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     continue;
    }
    if m.id == ADAPTIVE_VOXEL_ID { continue; } // emitted per node after source prototypes
-   if m.id == CHROMATIC_VOLUME_ID { continue; } // emitted per node after source prototypes
+   if m.id == CHROMATIC_VOLUME_ID || m.id == ADAPTIVE_CHROMATIC_ID { continue; } // emitted per node after source prototypes
    if m.id == LOCAL_VOLUME_ID { continue; } // emitted per node after source prototypes
    if aesthetic_callable_spec(&m.id).is_some() { continue; } // emitted per node after source prototypes
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
@@ -641,6 +643,13 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
         &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
      if let Some(c)=graph.input_connection(n.id,1) { callable.require(c.from,c.from_port,"float")?; }
+    }
+    ADAPTIVE_CHROMATIC_ID => {
+     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
+       &runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"),
+       &[("module", &n.definition().name)]))?;
+     callable.require(c.from,c.from_port,"float")?;
+     if let Some(c)=graph.input_connection(n.id,1) { callable.require(c.from,c.from_port,"vec3")?; }
     }
     CHROMATIC_VOLUME_ID => {
      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
@@ -755,6 +764,21 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     src.push_str(&n.definition().helpers
       .replace("MAKER_VOXEL_SOURCE", &sample)
       .replace("maker_avox_", &format!("maker_avox_{}_",n.id)));
+    src.push('\n');
+   }
+   // Adaptive proximity integration evaluates both distance and color in ray space.
+   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == ADAPTIVE_CHROMATIC_ID) {
+    let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
+      &runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"),
+      &[("module", &n.definition().name)]))?;
+    let distance=callable.reference(c.from,c.from_port,"p","float")?;
+    let emission=if let Some(c)=graph.input_connection(n.id,1) {
+      callable.reference(c.from,c.from_port,"p","vec3")?
+    }else{"vec3(1.0)".to_owned()};
+    src.push_str(&n.definition().helpers
+      .replace("MAKER_ACP_DISTANCE",&distance)
+      .replace("MAKER_ACP_EMISSION",&emission)
+      .replace("maker_acp_",&format!("maker_acp_{}_",n.id)));
     src.push('\n');
    }
    // Each chromatic integrator has independent callable fields. The helpers
@@ -1567,6 +1591,7 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
  if m.id == ADAPTIVE_VOXEL_ID { vars.insert("voxel_prefix".into(), format!("maker_avox_{id}_")); }
+ if m.id == ADAPTIVE_CHROMATIC_ID { vars.insert("acp_prefix".into(), format!("maker_acp_{id}_")); }
  if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
  if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
  if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}
@@ -1629,6 +1654,13 @@ fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<N
   let temporary=format!("maker_shared_{id}");
   if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+  }
+ }
+ if m.id == ADAPTIVE_CHROMATIC_ID {
+  let function=format!("maker_acp_{id}_integrate");
+  let temporary=format!("maker_proximity_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary) {
+   src.push_str(&format!("  maker_acp_{id}_Result {temporary}={call};\n"));
   }
  }
  if m.id == CHROMATIC_VOLUME_ID {
@@ -1919,6 +1951,7 @@ impl<'a> CallableGenerator<'a> {
  if m.id == text_block::CRAWL_ID { vars.insert("crawl_ink".into(), format!("maker_crawl_ink_{id}")); }
  if m.id == FIBER_OPTIC_ID { vars.insert("fiber_art".into(), format!("maker_fiber_{id}_art")); }
  if m.id == ADAPTIVE_VOXEL_ID { vars.insert("voxel_prefix".into(), format!("maker_avox_{id}_")); }
+ if m.id == ADAPTIVE_CHROMATIC_ID { vars.insert("acp_prefix".into(), format!("maker_acp_{id}_")); }
  if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
  if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
  if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}

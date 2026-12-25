@@ -613,10 +613,21 @@ fn analyze_rejection_risks(
     let constant_loop_bound = Regex::new(r"\bfor\s*\([^;]*;[^;]*<\s*(\d+)\s*;")
         .expect("constant loop-bound regex");
 
+    let mut large_loop_context = None;
+    // Keep the additional proof work bounded independently of shader size
+    // and number of flagged loops. Fall back to the original rejection when
+    // the proof budget is exhausted; oversized source already fails above.
+    let mut remaining_loop_proofs = 64usize;
     for captures in constant_loop_bound.captures_iter(&mask) {
         let bound_text = captures.get(1).expect("constant loop bound").as_str();
         if let Ok(bound) = bound_text.parse::<u64>() {
-            if bound > MAX_CONSTANT_LOOP_BOUND {
+            if bound <= MAX_CONSTANT_LOOP_BOUND { continue; }
+            let permitted = if source.len() <= MAX_SHADER_SOURCE_BYTES && remaining_loop_proofs > 0 {
+                remaining_loop_proofs -= 1;
+                large_loop_context.get_or_insert_with(|| LargeLoopContext::new(source))
+                    .permits(&mask, captures.get(0).expect("constant loop header").start(), bound)
+            } else { false };
+            if !permitted {
                 reasons.push(format!(
                     "Constant loop bound {bound} exceeds safety limit {MAX_CONSTANT_LOOP_BOUND}"
                 ));
@@ -632,12 +643,417 @@ fn analyze_rejection_risks(
         reasons.push("ShaderToy source does not define mainImage()".into());
     }
 
-    if let Some(reason) = structural_error(&mask) {
+    if let Some(reason) = conditional_structural_error(source, &mask, require_main_image) {
         reasons.push(reason);
     }
 
     reasons.sort();
     reasons.dedup();
+}
+
+// This is a conservative supplement to, not a replacement for, the existing
+// constant-bound heuristic. Only prove exceptions for simple lexical GLSL.
+// Do not infer trust from Maker metadata, arbitrary comments or helper names.
+const MAX_UNUSED_HELPER_LOOP_BOUND: u64 = 8192;
+
+struct LargeLoopContext {
+    lexical: String,
+    // None means we cannot safely reason about macro expansion / entrypoints.
+    macro_names: Option<Vec<String>>,
+}
+
+impl LargeLoopContext {
+    fn new(source: &str) -> Self {
+        let lexical = mask_comments_and_strings(source);
+        let macro_names = simple_loop_macro_names(&lexical);
+        Self { lexical, macro_names }
+    }
+
+    fn permits(&self, mask: &str, start: usize, bound: u64) -> bool {
+        let Some(macros) = &self.macro_names else { return false; };
+        if proven_literal_loop_iterations(mask, &self.lexical, start, macros)
+            .is_some_and(|iterations| iterations <= MAX_CONSTANT_LOOP_BOUND)
+        {
+            return true;
+        }
+        // Keep an independent, small ceiling even for unused code: a driver
+        // still has to parse/compile it. Never relax a called helper's limit.
+        bound <= MAX_UNUSED_HELPER_LOOP_BOUND
+            && inside_proven_unused_helper(mask, &self.lexical, start)
+    }
+}
+
+fn simple_loop_macro_names(lexical: &str) -> Option<Vec<String>> {
+    // GLSL subroutines may be selected by the host without a literal call.
+    // Includes, extension-defined dispatch and token pasting defeat this
+    // lexical proof. Only accept ordinary version/conditional directives
+    // and simple object-like aliases; leave everything else conservative.
+    if lexical.contains("##") || contains_identifier(lexical, "subroutine") {
+        return None;
+    }
+    static SIMPLE_DEFINE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let alias = SIMPLE_DEFINE.get_or_init(|| Regex::new(
+        r"^([A-Za-z_]\w*)[ \t]+(?:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*|\([ \t]*[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*[ \t]*\)|[0-9]+(?:\.[0-9]*)?)$"
+    ).expect("simple object alias regex"));
+    let mut macros = Vec::new();
+    for line in lexical.lines() {
+        if let Some((name, rest)) = preprocessor_directive(line) {
+            if line.trim_end().ends_with('\\') { return None; }
+            match name {
+                "version" | "if" | "ifdef" | "ifndef" | "elif" | "else" | "endif" | "line" => {}
+                "define" => macros.push(alias.captures(rest)?.get(1)?.as_str().to_owned()),
+                _ => return None,
+            }
+        }
+    }
+    Some(macros)
+}
+
+fn balanced_body_end(mask: &str, opening: usize) -> Option<usize> {
+    if mask.as_bytes().get(opening) != Some(&b'{') { return None; }
+    let mut depth = 0usize;
+    for (offset, byte) in mask.as_bytes()[opening..].iter().enumerate() {
+        if *byte == b'{' { depth += 1; }
+        if *byte == b'}' {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 { return Some(opening + offset + 1); }
+        }
+    }
+    None
+}
+
+fn has_directive(text: &str) -> bool {
+    text.lines().any(|line| preprocessor_directive(line).is_some())
+}
+
+fn token_occurrences(source: &str, name: &str) -> Vec<(usize, usize)> {
+    // Word boundaries without regex compilation for each token.
+    // GLSL identifiers are ASCII; non-identifier bytes are delimiters.
+    let mut result = Vec::new();
+    let bytes = source.as_bytes();
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut i = 0;
+    while i < bytes.len() {
+        if !ident(bytes[i]) { i += 1; continue; }
+        let start = i;
+        while i < bytes.len() && ident(bytes[i]) { i += 1; }
+        if &bytes[start..i] == name.as_bytes() { result.push((start, i)); }
+    }
+    result
+}
+
+fn counter_may_be_written(body: &str, counter: &str) -> bool {
+    for (start, end) in token_occurrences(body, counter) {
+        // Include parenthesized lvalues as well as ordinary assignments.
+        let before = body[..start].trim_end_matches(|c: char| c.is_whitespace() || c == '(');
+        let after = body[end..].trim_start_matches(|c: char| c.is_whitespace() || c == ')');
+        if before.ends_with("++") || before.ends_with("--") ||
+            ["++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
+                .iter().any(|prefix| after.starts_with(prefix)) ||
+            (after.starts_with('=') && !after.starts_with("=="))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn proven_literal_loop_iterations(
+    mask: &str, lexical: &str, start: usize, macros: &[String],
+) -> Option<u64> {
+    // Deliberately limited to a braced loop, a local signed int initialized
+    // with a nonnegative literal, a matching < literal comparison, and a
+    // positive literal increment (including ++). Otherwise keep old check.
+    static HEADER: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let header = HEADER.get_or_init(|| Regex::new(
+        r"\Afor\s*\(\s*int\s+([A-Za-z_]\w*)\s*=\s*([0-9]+)\s*;\s*([A-Za-z_]\w*)\s*<\s*([0-9]+)\s*;\s*([^)]*)\)\s*\{"
+    ).expect("literal loop header regex"));
+    let c = header.captures(&mask[start..])?;
+    let counter = c.get(1)?.as_str();
+    if c.get(3)?.as_str() != counter { return None; }
+    let first = c.get(2)?.as_str().parse::<u64>().ok()?;
+    let limit = c.get(4)?.as_str().parse::<u64>().ok()?;
+    let update: String = c.get(5)?.as_str().chars().filter(|c| !c.is_whitespace()).collect();
+    let step = if update == format!("++{counter}") || update == format!("{counter}++") { 1 }
+        else { update.strip_prefix(&format!("{counter}+="))?.parse::<u64>().ok()? };
+    let int_max = i32::MAX as u64;
+    if step == 0 || first > int_max || limit > int_max || step > int_max { return None; }
+    let iterations = if first >= limit { 0 } else { (limit - first).div_ceil(step) };
+    // Reject arithmetic overflow on the final counter update.
+    if first.checked_add(iterations.checked_mul(step)?)? > int_max { return None; }
+    let opening = start + c.get(0)?.end() - 1;
+    let end = balanced_body_end(mask, opening)?;
+    let whole_loop = &mask[start..end];
+    if has_directive(&lexical[start..end]) ||
+        macros.iter().any(|name| !token_occurrences(whole_loop, name).is_empty()) ||
+        counter_may_be_written(&mask[opening+1..end-1], counter)
+    {
+        return None;
+    }
+
+    // An in/out parameter or a builtin with a mutable argument could write
+    // the counter indirectly. Use a deliberately conservative proof: no
+    // such user function qualifiers anywhere (ordinary fragment output
+    // declarations are harmless), and no relevant mutable builtin in this
+    // body. The old upper-bound check remains when proof is unavailable.
+    static OUTPUT: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let output = OUTPUT.get_or_init(|| Regex::new(
+        r"(?m)^[ \t]*out[ \t]+[A-Za-z_]\w*[ \t]+[A-Za-z_]\w*[ \t]*;"
+    ).expect("plain fragment output regex"));
+    let without_outputs = output.replace_all(lexical, "");
+    if contains_identifier(&without_outputs, "out") || contains_identifier(&without_outputs, "inout") {
+        return None;
+    }
+    static MUTABLE_BUILTIN: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let mutable_builtin = MUTABLE_BUILTIN.get_or_init(|| Regex::new(
+        r"\b(?:modf|frexp|uaddCarry|usubBorrow|umulExtended|imulExtended|atomic\w*|imageAtomic\w*)\b"
+    ).expect("mutable GLSL builtin regex"));
+    if mutable_builtin.is_match(whole_loop) { return None; }
+    Some(iterations)
+}
+
+fn inside_proven_unused_helper(mask: &str, lexical: &str, loop_start: usize) -> bool {
+    // Prove only the simplest dead-code case: the helper's identifier
+    // appears exactly once in lexical source (its own definition). Count
+    // references in directives too, so macro aliases cannot hide calls.
+    // A prototype, overload, call from another helper or any ambiguity
+    // prevents exemption. This is not general call-graph elimination.
+    static FUNCTION: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let function = FUNCTION.get_or_init(|| Regex::new(
+        r"(?m)^[ \t]*[A-Za-z_]\w*\s+([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{"
+    ).expect("simple GLSL function definition regex"));
+    for c in function.captures_iter(&mask[..]) {
+        let Some(header) = c.get(0) else { continue; };
+        if header.end() > loop_start { break; }
+        let Some(name) = c.get(1) else { continue; };
+        if matches!(name.as_str(), "main" | "mainImage" | "if" | "for" | "while" | "switch") {
+            continue;
+        }
+        let opening = header.end() - 1;
+        let Some(end) = balanced_body_end(mask, opening) else { continue; };
+        if loop_start >= end { continue; }
+        if has_directive(&lexical[header.start()..end]) { continue; }
+        // An ordinary function must be at file scope. Flat brace counting
+        // is intentionally conservative around conditional definitions.
+        let mut depth = 0i32;
+        for b in mask[..header.start()].bytes() {
+            if b == b'{' { depth += 1; }
+            if b == b'}' { depth -= 1; }
+        }
+        if depth == 0 && token_occurrences(lexical, name.as_str()).len() == 1 {
+            return true;
+        }
+    }
+    false
+}
+
+// Delimiter validation is a preflight heuristic, not a GLSL preprocessor.
+// A conditional block contributes one branch, never the concatenation of
+// all of its mutually exclusive alternatives. Evaluate simple version and
+// integer tests exactly; keep other macro conditions indeterminate.
+//
+// The real driver still validates syntax after macro expansion. If we
+// cannot resolve a condition, do not reject a shader when any possible
+// branch path has balanced delimiters. Source/loop safety scans above
+// continue to inspect the original comment-masked source, independently.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct DelimiterDepth {
+    braces: i32,
+    parentheses: i32,
+    brackets: i32,
+}
+
+impl DelimiterDepth {
+    fn feed(&mut self, line: &str) -> Result<(), &'static str> {
+        for byte in line.bytes() {
+            match byte {
+                b'{' => self.braces += 1,
+                b'}' => {
+                    self.braces -= 1;
+                    if self.braces < 0 { return Err("Unbalanced closing brace detected"); }
+                }
+                b'(' => self.parentheses += 1,
+                b')' => {
+                    self.parentheses -= 1;
+                    if self.parentheses < 0 { return Err("Unbalanced closing parenthesis detected"); }
+                }
+                b'[' => self.brackets += 1,
+                b']' => {
+                    self.brackets -= 1;
+                    if self.brackets < 0 { return Err("Unbalanced closing bracket detected"); }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn end_error(self) -> Option<&'static str> {
+        if self.braces != 0 { Some("Unbalanced braces detected") }
+        else if self.parentheses != 0 { Some("Unbalanced parentheses detected") }
+        else if self.brackets != 0 { Some("Unbalanced brackets detected") }
+        else { None }
+    }
+}
+
+fn preprocessor_directive(line: &str) -> Option<(&str, &str)> {
+    let directive = line.trim_start().strip_prefix('#')?.trim_start();
+    let end = directive.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(directive.len());
+    Some((&directive[..end], directive[end..].trim()))
+}
+
+pub(crate) fn has_conditional_directives(source: &str) -> bool {
+    mask_comments_and_strings(source).lines().any(|line| {
+        preprocessor_directive(line).is_some_and(|(name, _)| {
+            matches!(name, "if" | "ifdef" | "ifndef")
+        })
+    })
+}
+
+fn known_condition(name: &str, expression: &str, version: u32) -> Option<bool> {
+    if name == "ifdef" || name == "ifndef" {
+        // __VERSION__ is predefined in GLSL. Other symbols depend on the
+        // actual driver and source-defined macros, so leave them unknown.
+        return (expression == "__VERSION__").then_some(name == "ifdef");
+    }
+    let mut text = expression.trim();
+    while let Some(inner) = text.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
+        text = inner.trim();
+    }
+    if let Ok(value) = text.parse::<i64>() {
+        return Some(value != 0);
+    }
+    static COMPARE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let regex = COMPARE.get_or_init(|| {
+        Regex::new(r"^(__VERSION__|[0-9]+)\s*(<=|>=|==|!=|<|>)\s*(__VERSION__|[0-9]+)$")
+            .expect("GLSL version-condition regex")
+    });
+    let captures = regex.captures(text)?;
+    let operand = |s: &str| if s == "__VERSION__" { Some(i64::from(version)) } else { s.parse().ok() };
+    let left = operand(captures.get(1)?.as_str())?;
+    let right = operand(captures.get(3)?.as_str())?;
+    Some(match captures.get(2)?.as_str() {
+        "<" => left < right,
+        "<=" => left <= right,
+        ">" => left > right,
+        ">=" => left >= right,
+        "==" => left == right,
+        "!=" => left != right,
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+struct ConditionalDepth {
+    remaining: Vec<DelimiterDepth>,
+    completed: Vec<DelimiterDepth>,
+    saw_else: bool,
+}
+
+fn partition_branch(active: &mut Vec<DelimiterDepth>, condition: Option<bool>) -> Vec<DelimiterDepth> {
+    match condition {
+        Some(true) => Vec::new(),
+        Some(false) => std::mem::take(active),
+        None => active.clone(),
+    }
+}
+
+fn merge_depths(into: &mut Vec<DelimiterDepth>, from: &mut Vec<DelimiterDepth>) {
+    into.append(from);
+    into.sort_unstable();
+    into.dedup();
+}
+
+fn conditional_structural_error(source: &str, ordinary_mask: &str, require_main_image: bool) -> Option<String> {
+    let lexical = mask_comments_and_strings(source);
+    if !lexical.lines().any(|line| {
+        preprocessor_directive(line).is_some_and(|(name, _)| matches!(name, "if" | "ifdef" | "ifndef"))
+    }) {
+        return structural_error(ordinary_mask);
+    }
+
+    // ShaderToy is wrapped in GLSL 330 by this module. A native shader keeps
+    // its own #version; GLSL's default in the absence of one is 110.
+    let version = if require_main_image { 330 } else {
+        lexical.lines().find_map(|line| {
+            let (name, rest) = preprocessor_directive(line)?;
+            if name == "version" { rest.split_whitespace().next()?.parse::<u32>().ok() }
+            else { None }
+        }).unwrap_or(110)
+    };
+    let mut active = vec![DelimiterDepth::default()];
+    let mut stack: Vec<ConditionalDepth> = Vec::new();
+    let mut closing_error = None;
+    let mut in_continuation = false;
+
+    // Bound the heuristic on adversarial or unusually complex source.
+    // Limit exhaustion defers delimiter validation to actual GL compilation;
+    // it does not bypass the independent source-size or loop safety checks.
+    const MAX_DEPTHS: usize = 64;
+    const MAX_NESTING: usize = 128;
+
+    for line in lexical.lines() {
+        let continuation = line.trim_end().ends_with('\\');
+        if in_continuation {
+            in_continuation = continuation;
+            continue;
+        }
+        if let Some((name, expression)) = preprocessor_directive(line) {
+            in_continuation = continuation;
+            match name {
+                "if" | "ifdef" | "ifndef" => {
+                    if stack.len() >= MAX_NESTING { return None; }
+                    let condition = if continuation { None } else { known_condition(name, expression, version) };
+                    let remaining = partition_branch(&mut active, condition);
+                    stack.push(ConditionalDepth { remaining, ..Default::default() });
+                }
+                "elif" => {
+                    let frame = stack.last_mut()?;
+                    if frame.saw_else { return None; }
+                    merge_depths(&mut frame.completed, &mut active);
+                    active = std::mem::take(&mut frame.remaining);
+                    let condition = if continuation { None } else { known_condition(name, expression, version) };
+                    frame.remaining = partition_branch(&mut active, condition);
+                }
+                "else" => {
+                    let frame = stack.last_mut()?;
+                    if frame.saw_else { return None; }
+                    frame.saw_else = true;
+                    merge_depths(&mut frame.completed, &mut active);
+                    active = std::mem::take(&mut frame.remaining);
+                }
+                "endif" => {
+                    let mut frame = stack.pop()?;
+                    merge_depths(&mut active, &mut frame.completed);
+                    merge_depths(&mut active, &mut frame.remaining);
+                }
+                _ => {}
+            }
+            if active.len() > MAX_DEPTHS || stack.last().is_some_and(|f| f.completed.len() > MAX_DEPTHS) {
+                return None;
+            }
+        } else {
+            active.retain_mut(|depth| match depth.feed(line) {
+                Ok(()) => true,
+                Err(reason) => {
+                    closing_error.get_or_insert(reason);
+                    false
+                }
+            });
+        }
+    }
+    if !stack.is_empty() {
+        // Malformed preprocessor nesting is diagnosed by the GL compiler.
+        return None;
+    }
+    if active.iter().any(|depth| depth.end_error().is_none()) {
+        None
+    } else if let Some(depth) = active.first() {
+        depth.end_error().map(str::to_owned)
+    } else {
+        closing_error.map(str::to_owned)
+    }
 }
 
 fn structural_error(source: &str) -> Option<String> {
@@ -913,6 +1329,12 @@ fn first_plain_assignment(source: &str, variable_name: &str) -> Option<usize> {
 }
 
 fn code_mask(source: &str) -> String {
+    let mut output = mask_comments_and_strings(source).into_bytes();
+    mask_preprocessor_lines(&mut output);
+    String::from_utf8(output).expect("GLSL mask remains UTF-8")
+}
+
+fn mask_comments_and_strings(source: &str) -> String {
     #[derive(Clone, Copy)]
     enum State {
         Code,
@@ -998,7 +1420,6 @@ fn code_mask(source: &str) -> String {
         }
     }
 
-    mask_preprocessor_lines(&mut output);
     String::from_utf8(output).expect("GLSL mask remains UTF-8")
 }
 
@@ -1029,3 +1450,149 @@ fn mask_preprocessor_lines(bytes: &mut [u8]) {
     }
 }
 
+
+#[cfg(test)]
+mod conditional_validation_tests {
+    use super::*;
+
+    fn native(source: &str) -> Vec<String> {
+        analyze_native_shader(source).1
+    }
+
+    #[test]
+    fn version_specific_loop_headers_share_body() {
+        let body = "#if __VERSION__ < 130\nfor(int i=0;i<10;++i){\n#else\nfor(int i=0;i<5;++i){\n#endif\n}\n";
+        for version in [120, 330] {
+            let source = format!("#version {version}\nvoid main(){{\n{body}}}\n");
+            assert_eq!(structural_error(&code_mask(&source)).as_deref(), Some("Unbalanced braces detected"));
+            assert!(native(&source).is_empty());
+        }
+    }
+
+    #[test]
+    fn real_polyomino_helper_passes_both_versions() {
+        let module: serde_json::Value = serde_json::from_str(include_str!(
+            "../assets/maker/modules/patterns/polyomino_tiling_field_2d.smmod"
+        )).unwrap();
+        let helper = module["helpers"].as_str().unwrap();
+        for version in [120, 330] {
+            let source = format!("#version {version}\nuniform vec2 u_resolution;\n{helper}\nvoid main(){{}}");
+            assert!(native(&source).is_empty());
+        }
+    }
+
+    #[test]
+    fn selected_branch_still_rejects_real_unbalanced_delimiters() {
+        let body = "#if __VERSION__ < 130\nvoid main(){}\n#else\nvoid main(){\n#endif";
+        assert!(native(&format!("#version 120\n{body}")).is_empty());
+        assert_eq!(native(&format!("#version 330 core\n{body}")), ["Unbalanced braces detected"]);
+        for (source, expected) in [
+            ("void main(){", "Unbalanced braces detected"),
+            ("void main(){}}", "Unbalanced closing brace detected"),
+            ("void main(){f(}", "Unbalanced parentheses detected"),
+            ("void main(){f);}", "Unbalanced closing parenthesis detected"),
+            ("void main(){a[;}", "Unbalanced brackets detected"),
+            ("void main(){a];}", "Unbalanced closing bracket detected"),
+        ] {
+            assert_eq!(native(source), [expected]);
+        }
+    }
+
+    #[test]
+    fn nested_unknown_and_elif_alternatives_preserve_possible_depths() {
+        let source = "#version 330 core\nvoid main(){\n#if FEATURE\n{\n#if OTHER\n(\n#else\n(\n#endif\n#elif __VERSION__ >= 330\n{(\n#else\nignored\n#endif\n);}\n}";
+        assert!(native(source).is_empty());
+        let unknown = "void main(){\n#ifdef FEATURE\n{\n#else\n{\n#endif\n}\n}";
+        assert!(native(unknown).is_empty());
+        let all_broken = "void main(){\n#ifdef FEATURE\n{\n#else\n{\n#endif\n}";
+        assert_eq!(native(all_broken), ["Unbalanced braces detected"]);
+        let implicit_else = "void main(){\n#if 0\n{{\n#endif\n}";
+        assert!(native(implicit_else).is_empty());
+    }
+
+    #[test]
+    fn comments_strings_continuations_and_version_are_handled() {
+        let source = "#version 330 core\n// #if 0\n/* #else { */\n#define NOTE \\\n   { ( [\n#if (__VERSION__ >= 130)\nvoid main(){}\n#else\nvoid main(){\n#endif";
+        assert!(native(source).is_empty());
+        let source = "#version 330 core\n# if __VERSION__ < 130\nvoid main(){\n# elif 330 == __VERSION__\nvoid main(){}\n# else\nvoid main(){\n# endif";
+        assert!(native(source).is_empty());
+    }
+
+    #[test]
+    fn shadertoy_uses_wrapper_version_and_safety_checks_are_unchanged() {
+        let source = "void mainImage(out vec4 c, vec2 p){\n#if __VERSION__ < 130\n{\n#else\n{\n#endif\nc=vec4(1.0);\n}\n}";
+        assert!(preprocess_shader_with_report(source).rejection_reasons.is_empty());
+        let source = "#version 330 core\nvoid main(){\n#if FEATURE\n{\n#else\n{\n#endif\nwhile(true){}\nfor(int i=0;i<5000;++i){}\n}\n}";
+        let reasons = native(source);
+        assert!(reasons.iter().any(|r| r.contains("Potentially nonterminating while loop")));
+        assert!(reasons.iter().any(|r| r.contains("exceeds safety limit")));
+        assert!(!reasons.iter().any(|r| r.contains("Unbalanced")));
+    }
+}
+
+#[cfg(test)]
+mod large_loop_validation_tests {
+    use super::*;
+
+    fn reasons(source: &str) -> Vec<String> { analyze_native_shader(source).1 }
+    fn rejects_bound(source: &str, bound: u64) -> bool {
+        reasons(source).iter().any(|r| r == &format!("Constant loop bound {bound} exceeds safety limit {MAX_CONSTANT_LOOP_BOUND}"))
+    }
+
+    #[test]
+    fn literal_stride_counts_iterations_without_increasing_active_limit() {
+        let source = "#version 330 core\nout vec4 fragColor;\nvoid main(){int sum=0;for(int block=0;block<4096;block+=64){sum+=block;}fragColor=vec4(float(sum));}";
+        assert!(reasons(source).is_empty());
+        assert!(reasons("void main(){for(int i=4096;i<4100;++i){}}").is_empty());
+        assert!(reasons("void main(){for(int i=0;i<4096;i+=2){}}").is_empty());
+        assert!(rejects_bound("void main(){for(int i=0;i<4097;i+=2){}}",4097));
+        assert!(rejects_bound("void main(){for(int i=0;i<2049;++i){}}",2049));
+        // Counter updates after the last accepted iteration cannot overflow.
+        assert!(rejects_bound("void main(){for(int i=2147483645;i<2147483647;i+=4){}}",2147483647));
+    }
+
+    #[test]
+    fn ambiguous_or_mutable_loop_counters_keep_old_rejection() {
+        for source in [
+            "void main(){for(int i=0;i<4096;i+=0){}}",
+            "void main(){for(int i=0;i<4096;i+=64){i--;}}",
+            "void main(){for(int i=0;i<4096;i+=64){(i)=0;}}",
+            "void main(){for(int i=0;i<4096;i+=64){--(i);}}",
+            "void main(){int j=0;for(int i=0;j<4096;i+=64){}}",
+            "void f(inout int a){a=0;}\nvoid main(){for(int i=0;i<4096;i+=64){f(i);}}",
+            "void main(){for(int i=0;i<4096;i+=64){float f=frexp(2.0,i);}}",
+            "#define RESET i\nvoid main(){for(int i=0;i<4096;i+=64){RESET=0;}}",
+            "void main(){for(int i=0;i<4096;i+=64){\n#if FEATURE\ni=0;\n#endif\n}}",
+        ] {
+            assert!(rejects_bound(source,4096), "{source}: {:?}", reasons(source));
+        }
+    }
+
+    #[test]
+    fn only_proven_unreferenced_helpers_get_the_bounded_exception() {
+        let helper = "float expensive(){float a=0.0;for(int i=0;i<4681;++i){a+=float(i);}return a;}\n";
+        assert!(reasons(&format!("{helper}void main(){{}}")).is_empty());
+        assert!(rejects_bound(&format!("{helper}void main(){{float z=expensive();}}"),4681));
+        assert!(rejects_bound(&format!("{helper}float f(){{return expensive();}}\nvoid main(){{float z=f();}}"),4681));
+        assert!(rejects_bound(&format!("#define CALL expensive\n{helper}void main(){{float z=CALL();}}"),4681));
+        assert!(rejects_bound(&format!("float expensive();\n{helper}void main(){{}}"),4681));
+        assert!(rejects_bound(&format!("#extension GL_ARB_shader_subroutine : enable\n{helper}void main(){{}}"),4681));
+        assert!(rejects_bound(&format!("subroutine float Func();\n{helper}void main(){{}}"),4681));
+        assert!(rejects_bound("float expensive(){for(int i=0;i<8193;++i){}return 0.0;}\nvoid main(){}",8193));
+        assert!(rejects_bound("void mainImage(out vec4 c,vec2 p){for(int i=0;i<4681;++i){}c=vec4(1.0);}",4681));
+    }
+
+    #[test]
+    fn independent_safety_checks_and_previous_conditional_fix_remain() {
+        let r = reasons("float unused(){while(true){} return 0.0;}\nvoid main(){for(;;){}}");
+        assert!(r.iter().any(|x| x.contains("nonterminating while")));
+        assert!(r.iter().any(|x| x.contains("nonterminating for")));
+        let r = reasons("void main(){\n#if __VERSION__ < 130\nfor(int i=0;i<5;++i){\n#else\nfor(int i=0;i<2;++i){\n#endif\n}\n}");
+        assert!(r.is_empty());
+        let many = format!("void main(){{{}}}", "for(int i=0;i<4096;i+=64){}".repeat(65));
+        assert!(rejects_bound(&many,4096));
+        let oversized = format!("void main(){{for(int i=0;i<4096;i+=64){{}}}}//{}", "x".repeat(MAX_SHADER_SOURCE_BYTES));
+        let r = reasons(&oversized);
+        assert!(r.iter().any(|reason| reason.contains("Shader source is too large")));
+    }
+}
