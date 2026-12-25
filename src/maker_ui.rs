@@ -410,6 +410,25 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
 
 // Each chromatic view step samples up to three independent spatial fields.
 // Charge consumed outputs separately even when GLSL can reuse an identical call.
+fn axial_lattice_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.geometry.axially_modulated_oblique_lattice_field_3d" {return None;}
+    let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
+        .unwrap_or(128.0).round().clamp(16.0,128.0) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut ports=std::collections::HashSet::new();
+    let work=graph.connections.iter().filter(|e|e.from==n.id&&reachable.contains(&e.to)&&ports.insert(e.from_port))
+        .map(|e|if e.from_port==1 {256+160*samples}else{128}).sum::<u64>();
+    Some((work.max(128),1))
+}
+fn adaptive_proximity_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64,u64)> {
+    if n.module_id!="screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d" {return None;}
+    let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
+        .unwrap_or(128.0).round().clamp(8.0,128.0) as u64;
+    let mut ports=std::collections::HashSet::new();
+    let outputs=graph.connections.iter().filter(|e|e.from==n.id&&ports.insert(e.from_port)).count().max(1) as u64;
+    let calls=samples*outputs;
+    Some((128*calls,2*calls,calls))
+}
 fn chromatic_volume_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64)> {
     if node.module_id != "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" { return None; }
     let n = node.parameters.get("samples").and_then(|v| v.as_f64())
@@ -554,6 +573,13 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
             "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => {
                 let (work,_)=atmosphere_work_profile(graph,node).unwrap_or((22336,1));
                 work.saturating_add(inputs.iter().copied().fold(0u64,u64::saturating_add))
+            },
+            "screenshaver.geometry.axially_modulated_oblique_lattice_field_3d" => axial_lattice_work_profile(graph,node).map_or(20736,|(work,_)|work).saturating_add(total),
+            "screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d" => {
+                let (work,guide,emission)=adaptive_proximity_work_profile(graph,node).unwrap_or((16384,256,128));
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(guide))
+                    .saturating_add(inputs.get(1).copied().unwrap_or(0).saturating_mul(emission))
+                    .saturating_add(inputs.iter().skip(2).copied().fold(0u64,u64::saturating_add))
             },
             "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" => {
                 let (work, calls) = chromatic_volume_work_profile(graph, node).unwrap_or((8192,64));
@@ -741,6 +767,12 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" => (262144, 1),
         "screenshaver.geometry.generalized_enneper_surface_field_3d" => (360000, 1),
         "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d" => (1024, 1),
+        "screenshaver.optics.spectral_thin_film_interference_response" => (12288, 1),
+        "screenshaver.lighting.procedural_enclosure_environment_3d" => (1024, 1),
+        "screenshaver.fields.vorticity_streamfunction_fluid_simulation_field_2d" => (2048, 1),
+        "screenshaver.geometry.axially_modulated_oblique_lattice_field_3d" => (20736, 1),
+        "screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d" => (16384, 256),
+        "screenshaver.dynamics.geodesic_surface_wave_field_3d" => (16384, 1),
         "screenshaver.geometry.pursuit_polygon_color_accumulation_2d" => (1536, 1),
         "screenshaver.patterns.moire_grating_accumulation_2d" => (192, 1),
         "screenshaver.geometry.cassini_oval_accumulation_2d" => (1536, 1),
@@ -1418,6 +1450,17 @@ fn generalized_enneper_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->O
     let sample=1400+200*order;
     Some(((if direct{steps*sample}else{0})+(if field||!direct{sample}else{0}),1))
 }
+fn geodesic_surface_wave_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.dynamics.geodesic_surface_wave_field_3d" {return None;}
+    let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(2.0).round().clamp(1.0,4.0) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut direct=false;let mut field=false;
+    for edge in graph.connections.iter().filter(|e|e.from==n.id&&reachable.contains(&e.to)) {
+        if edge.from_port==1 {direct=true;} else {field=true;}
+    }
+    let sample=32+24*count;
+    Some(((if direct {256+128*sample} else {0})+(if field||!direct{sample}else{0}),1))
+}
 fn spirographic_3d_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     if n.module_id!="screenshaver.geometry.spirographic_gear_curve_field_3d" { return None; }
     let value=|key:&str,fallback:f64| n.parameters.get(key).and_then(|v|v.as_f64())
@@ -1654,7 +1697,7 @@ fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(No
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g))).or_else(||multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g))).or_else(||multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -1691,6 +1734,10 @@ fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(No
                         1 if graph.node(id).is_some_and(|n|n.module_id=="screenshaver.optics.spectral_dispersion_dielectric_tracer_3d")=>background,
                         _=>1,
                     }
+                },
+                Some("screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d") => {
+                    let (_,guide,emission)=graph.node(id).and_then(|n|adaptive_proximity_work_profile(graph,n)).unwrap_or((16384,256,128));
+                    match c.to_port {0=>guide,1=>emission,_=>1}
                 },
                 Some("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d") if c.to_port >= 3 => 1,
                 Some("screenshaver.volumetrics.volumetric_local_light_integrator_3d") => {
@@ -6967,6 +7014,8 @@ fn edit_parameters(ui:&mut egui::Ui,node:&mut crate::maker_graph::Node,explorati
                 ui.painter().circle_filled(knob,7.0,visuals.fg_stroke.color);
                 if (module.id=="screenshaver.geometry.spirographic_gear_curve_field_3d"
                     && matches!(p.id.as_str(),"rpm_x"|"rpm_y"|"rpm_z"|"pen_rpm"))
+                    || (matches!(module.id.as_str(),"screenshaver.dynamics.geodesic_surface_wave_field_3d"|"screenshaver.geometry.axially_modulated_oblique_lattice_field_3d")
+                    && matches!(p.id.as_str(),"rpm_x"|"rpm_y"|"rpm_z"))
                     || (module.id=="screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
                     && matches!(p.id.as_str(),"rx"|"ry"|"rz"|"pulsar_rpm"|"wobble_rpm")) {
                     let mut rpm=next;
@@ -7463,6 +7512,12 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             crate::maker_compiler::INSTANCE_LATTICE_ID => "maker.coordinates.neighbor_aware_animated_instance_lattice_field_3d",
             "screenshaver.geometry.generalized_enneper_surface_field_3d" => "maker.geometry.generalized_enneper_surface_field_3d",
             "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d" => "maker.fields.nonlinear_reaction_advection_feedback_field_2d",
+            "screenshaver.optics.spectral_thin_film_interference_response" => "maker.optics.spectral_thin_film_interference_response",
+            "screenshaver.lighting.procedural_enclosure_environment_3d" => "maker.lighting.procedural_enclosure_environment_3d",
+            "screenshaver.fields.vorticity_streamfunction_fluid_simulation_field_2d" => "maker.fields.vorticity_streamfunction_fluid_simulation_field_2d",
+            "screenshaver.geometry.axially_modulated_oblique_lattice_field_3d" => "maker.geometry.axially_modulated_oblique_lattice_field_3d",
+            "screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d" => "maker.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d",
+            "screenshaver.dynamics.geodesic_surface_wave_field_3d" => "maker.dynamics.geodesic_surface_wave_field_3d",
             "screenshaver.geometry.curve_stitching_field_3d" => "maker.geometry.curve_stitching_field_3d",
             "screenshaver.geometry.projected_curve_stitching_field_4d" => "maker.geometry.projected_curve_stitching_field_4d",
             "screenshaver.geometry.projected_pursuit_polygon_field_4d" => "maker.geometry.projected_pursuit_polygon_field_4d",
@@ -7643,7 +7698,7 @@ mod callable_quality_regression {
     fn caustic_batch_callable_filter_and_lattice_export(){
         use crate::maker_compiler::{EDGE_FILTER_ID,INSTANCE_LATTICE_ID,fragment_source,fragment_source_for_export,ExportFormat};
         let _=crate::maker_library::initialize();
-        assert_eq!(crate::maker_library::get().modules.len(),759);
+        assert_eq!(crate::maker_library::get().modules.len(),765);
         let mut graph=Graph::blank();let out=graph.nodes[0].id;
         let source=graph.add("screenshaver.noise.rotating_gradient_noise_2d",[0.0;2]).unwrap();
         graph.node_mut(source).unwrap().parameters.insert("frequency".into(),serde_json::json!(8.0));
@@ -7782,6 +7837,187 @@ mod callable_quality_regression {
         assert!(src.contains(&format!("maker_callable_{enn}_0(")));
         assert!(safety_work(&graph).is_ok());
         dump("enneper_callable",ExportFormat::Native,fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap());
+    }
+
+    #[test]
+    fn oblique_lattice_and_proximity_integrator_callable_exports_and_budget() {
+        use crate::maker_compiler::{fragment_source_for_export,ExportFormat,fragment_source};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let lattice=graph.add("screenshaver.geometry.axially_modulated_oblique_lattice_field_3d",[0.0;2]).unwrap();
+        let n=graph.node(lattice).unwrap();
+        assert_eq!(n.callable_spec(),Some((0,"field3d")));
+        assert_eq!(NodeControlIndicators::for_module(n.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        for axis in ["x","y","z"] {
+            let p=n.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+            assert_eq!((p.min,p.max),(-120.0,120.0));
+        }
+        let dump=|label:&str,format:ExportFormat,source:String|{
+            if format==ExportFormat::Native {
+                let (_,rejections)=crate::preprocess_shader::analyze_native_shader(&source);
+                assert!(rejections.is_empty(),"{label}: {rejections:?}");
+            }
+            if let Some(path)=std::env::var_os("MAKER_LATTICE_TEST_DIR"){
+                let suffix=match format{ExportFormat::Native=>"native",ExportFormat::Shadertoy=>"shadertoy",ExportFormat::Sandbox=>"sandbox",ExportFormat::Isf=>"isf"};
+                std::fs::write(std::path::Path::new(&path).join(format!("{label}_{suffix}.glsl")),source).unwrap();
+            }
+        };
+        let formats=[ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf];
+        graph.connect(lattice,1,out,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains("maker_aol_render("));
+        assert!(adaptive_preview_work(&graph).is_ok());
+        for format in formats {dump("lattice",format,fragment_source_for_export(&graph,"",format).unwrap());}
+        let volume=graph.add("screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d",[0.0;2]).unwrap();
+        assert_eq!(NodeControlIndicators::for_module(graph.node(volume).unwrap().definition()),NodeControlIndicators{colors:true,speed:true,rotation:false});
+        graph.connect(volume,0,out,0).unwrap();
+        assert!(fragment_source(&graph).is_err());
+        graph.connect(lattice,0,volume,0).unwrap();
+        graph.connect(lattice,6,volume,1).unwrap();
+        let live=fragment_source(&graph).unwrap();
+        assert!(live.contains(&format!("maker_callable_{lattice}_0(p)")));
+        assert!(live.contains(&format!("maker_callable_{lattice}_6(p)")));
+        assert!(!live.contains("MAKER_ACP_"));
+        assert!(!live.contains(&format!("float v{lattice}_p0=")));
+        let (_,samples,color)=adaptive_proximity_work_profile(&graph,graph.node(volume).unwrap()).unwrap();
+        let (_,details)=safety_work(&graph).unwrap();
+        assert!(details.iter().any(|(id,count,_)|*id==lattice&&*count>=samples+color));
+        assert!(adaptive_preview_work(&graph).is_ok());
+        for format in formats {dump("adaptive",format,fragment_source_for_export(&graph,"",format).unwrap());}
+        graph.node_mut(volume).unwrap().parameters.insert("mode".into(),serde_json::json!(1));
+        dump("opacity",ExportFormat::Native,fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap());
+        let second=graph.add("screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d",[0.0;2]).unwrap();
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        graph.connect(sphere,0,second,0).unwrap();
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(volume,0,blend,0).unwrap();graph.connect(second,0,blend,1).unwrap();
+        graph.connect(volume,3,blend,2).unwrap();graph.connect(blend,0,out,0).unwrap();
+        let src=fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap();
+        assert!(src.contains(&format!("maker_acp_{volume}_integrate")));
+        assert!(src.contains(&format!("maker_acp_{second}_integrate")));
+        assert!(src.contains(&format!("maker_proximity_shared_{volume}")));
+        dump("two_integrators",ExportFormat::Native,src);
+    }
+
+
+    #[test]
+    fn geodesic_surface_wave_registered_callable_and_exportable() {
+        use crate::maker_compiler::{fragment_source_for_export,ExportFormat,fragment_source};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let wave=graph.add("screenshaver.dynamics.geodesic_surface_wave_field_3d",[0.0;2]).unwrap();
+        let node=graph.node(wave).unwrap();let m=node.definition();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(m.outputs.len(),8);
+        assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        for axis in ["x","y","z"] {
+            let key=format!("rpm_{axis}");
+            let p=m.parameters.iter().find(|p|p.id==key).unwrap();
+            assert_eq!(p.min,-120.0);assert_eq!(p.max,120.0);
+        }
+        assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+        let dump=|label:&str,format:ExportFormat,source:String|{
+            if let Some(path)=std::env::var_os("MAKER_GEODESIC_GLSL_TEST_DIR"){
+                let suffix=match format{ExportFormat::Native=>"native",ExportFormat::Shadertoy=>"shadertoy",ExportFormat::Sandbox=>"sandbox",ExportFormat::Isf=>"isf"};
+                std::fs::write(std::path::Path::new(&path).join(format!("{label}_{suffix}.glsl")),source).unwrap();
+            }
+        };
+        graph.connect(wave,1,out,0).unwrap();
+        candidate_admission(&graph).unwrap();
+        assert!(adaptive_preview_work(&graph).is_ok());
+        let live=fragment_source(&graph).unwrap();
+        assert!(live.contains("maker_gsw_render("));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            dump("direct",format,fragment_source_for_export(&graph,"",format).unwrap());
+        }
+        for mode in [1,2] {
+            graph.node_mut(wave).unwrap().parameters.insert("mode".into(),serde_json::json!(mode));
+            dump(&format!("mode{mode}"),ExportFormat::Native,fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap());
+        }
+        graph.node_mut(wave).unwrap().parameters.insert("mode".into(),serde_json::json!(0));
+        let march=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+        let camera=graph.add("screenshaver.camera.orthographic_camera_ray_generator",[0.0;2]).unwrap();
+        graph.node_mut(camera).unwrap().parameters.insert("vertical_size".into(),serde_json::json!(2.65));
+        graph.node_mut(camera).unwrap().parameters.insert("aspect".into(),serde_json::json!(1.0));
+        graph.node_mut(march).unwrap().parameters.insert("camera_source".into(),serde_json::json!(1));
+        graph.node_mut(march).unwrap().parameters.insert("epsilon".into(),serde_json::json!(0.001));
+        graph.connect(camera,0,march,2).unwrap();graph.connect(camera,1,march,3).unwrap();
+        graph.connect(wave,0,march,0).unwrap();graph.connect(march,0,out,0).unwrap();
+        let src=fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap();
+        assert!(src.contains(&format!("maker_callable_{wave}_0(sample_position)")));
+        assert!(src.contains("maker_gsw_distance(maker_position,"));
+        assert!(safety_work(&graph).is_ok());
+        dump("callable",ExportFormat::Native,src);
+        // Sample color on the hit positions of a separate (identical) wave
+        // node; this is acyclic and can be used for custom materials.
+        let surface=graph.add("screenshaver.dynamics.geodesic_surface_wave_field_3d",[0.0;2]).unwrap();
+        graph.connect(march,5,surface,0).unwrap();
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(march,0,blend,0).unwrap();graph.connect(surface,2,blend,1).unwrap();
+        graph.connect(march,7,blend,2).unwrap();graph.connect(blend,0,out,0).unwrap();
+        let src=fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap();
+        assert!(src.contains("maker_gsw_surface_color(maker_gsw_sample("));
+        dump("surface",ExportFormat::Native,src);
+    }
+
+    #[test]
+    fn spectral_enclosure_and_streamfunction_fluid_registered_and_exportable() {
+        use crate::maker_compiler::{fragment_source_for_export,export_file,ExportFormat};
+        let _=crate::maker_library::initialize();
+        for (module, expected, indicators) in [
+            ("screenshaver.optics.spectral_thin_film_interference_response", "maker_stfi_eval", NodeControlIndicators{colors:false,speed:false,rotation:false}),
+            ("screenshaver.lighting.procedural_enclosure_environment_3d", "maker_pec_eval", NodeControlIndicators{colors:true,speed:true,rotation:true}),
+            ("screenshaver.fields.vorticity_streamfunction_fluid_simulation_field_2d", "maker_vsf_sample", NodeControlIndicators{colors:true,speed:true,rotation:false}),
+        ] {
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let id=graph.add(module,[0.0;2]).unwrap();
+            assert_eq!(NodeControlIndicators::for_module(graph.node(id).unwrap().definition()),indicators);
+            graph.connect(id,0,out,0).unwrap();
+            let native=fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap();
+            assert!(native.contains(expected));
+            let dump=|suffix:&str,data:&[u8]|{
+                if let Some(path)=std::env::var_os("MAKER_GK_GLSL_TEST_DIR"){
+                    let file=std::path::Path::new(&path).join(format!("{}_{}",module.rsplit('.').next().unwrap(),suffix));
+                    std::fs::write(file,data).unwrap();
+                }
+            };
+            dump("native.glsl",native.as_bytes());
+            if crate::maker_compiler::is_feedback_module(module) {
+                graph.node_mut(id).unwrap().parameters.insert("grid".into(),serde_json::json!(96));
+                let source=fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap();
+                let manifest_line=source.lines().last().unwrap();
+                let start=manifest_line.find('{').unwrap();
+                let manifest:serde_json::Value=serde_json::from_str(&manifest_line[start..]).unwrap();
+                assert_eq!(manifest["buffers"].as_array().unwrap().len(),2);
+                for i in 0..2 {
+                    assert_eq!(manifest["buffers"][i]["size"],serde_json::json!([96,96]));
+                }
+                assert_eq!(manifest["buffers"][0]["channels"][0],serde_json::json!({"buffer":1,"previous":true}));
+                assert_eq!(manifest["buffers"][1]["channels"][0],serde_json::json!({"buffer":0,"previous":false}));
+                assert_eq!(manifest["image"][0]["buffer"],1);
+                assert!(manifest["buffers"][0]["source"].as_str().unwrap().contains("vsfLinearVelocity"));
+                assert!(manifest["buffers"][1]["source"].as_str().unwrap().contains("vsfJacobi"));
+                let archive=export_file(&graph,"",ExportFormat::Shadertoy).unwrap();
+                assert!(archive.starts_with(b"PK"));
+                dump("shadertoy.zip",&archive);
+                assert!(fragment_source_for_export(&graph,"",ExportFormat::Sandbox).is_err());
+                assert!(fragment_source_for_export(&graph,"",ExportFormat::Isf).is_err());
+                let film=graph.add("screenshaver.optics.spectral_thin_film_interference_response",[0.0;2]).unwrap();
+                graph.connect(id,1,film,2).unwrap();
+                graph.connect(film,0,out,0).unwrap();
+                let combined=fragment_source_for_export(&graph,"",ExportFormat::Native).unwrap();
+                assert!(combined.contains("maker_vsf_sample"));
+                assert!(combined.contains("maker_stfi_eval"));
+                assert!(combined.contains("Screenshaver-Multipass-v1"));
+                dump("combined.glsl",combined.as_bytes());
+            } else {
+                for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+                    let source=fragment_source_for_export(&graph,"",format).unwrap();
+                    assert!(source.contains(expected));
+                    let suffix=match format{ExportFormat::Shadertoy=>"shadertoy.glsl",ExportFormat::Sandbox=>"sandbox.glsl",ExportFormat::Isf=>"isf.glsl",ExportFormat::Native=>"native.glsl"};
+                    dump(suffix,source.as_bytes());
+                }
+            }
+        }
     }
 
     #[test]
