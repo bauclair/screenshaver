@@ -62,9 +62,16 @@ pub(super) fn emit_helpers<'a>(source: &mut String, graph: &Graph, isf: bool, no
         } else {
             source.push_str(&format!("\nconst uint {mask}[{len}] = uint[{len}]({packed});\n"));
         }
-        let sample = |port, fallback: &str| graph.input_connection(id, port)
-            .map_or_else(|| fallback.to_owned(), |wire|
-                format!("{}(p)", super::CallableGenerator::name(wire.from, wire.from_port)));
+        let sample = |port, fallback: &str| {
+            if super::resources::buffered_input(graph,id,port).is_some(){
+                // The capture is a finite planar image, explicitly projected
+                // along local model Z. The existing pattern scale applies.
+                format!("{}(p.xy)",super::resources::value_sampler_name(id,port))
+            }else{
+                graph.input_connection(id, port).map_or_else(|| fallback.to_owned(), |wire|
+                    format!("{}(p)", super::CallableGenerator::name(wire.from, wire.from_port)))
+            }
+        };
         let color = sample(1, "base");
         let mask_sample = sample(2, "1.0");
         let distance = sample(3, "-1.0");

@@ -651,10 +651,15 @@ impl Preview {
                 if let Some(feedback) = feedback.as_mut() {
                     // Every candidate starts at frame zero and receives the same bounded warm-up.
                     draw_result = (|| {
-                        for frame in 0..11 {
-                            feedback.advance_feedback((W, H), time + frame as f32 / 30.0)?;
+                        if crate::maker_compiler::resources::active(graph) {
+                            // Current-frame native resources need no simulation warm-up.
+                            feedback.draw(program, (W, H), time)
+                        } else {
+                            for frame in 0..11 {
+                                feedback.advance_feedback((W, H), time + frame as f32 / 30.0)?;
+                            }
+                            feedback.draw(program, (W, H), time + 11.0 / 30.0)
                         }
-                        feedback.draw(program, (W, H), time + 11.0 / 30.0)
                     })();
                 } else {
                     masks.render(program, || gl::DrawArrays(gl::TRIANGLES,0,3));

@@ -1,8 +1,7 @@
 //! Shared Maker resource contracts and native v1 pass planning.
 //!
-//! Native current-frame scalar and height buffers. Other resource families remain
-//! reserved until their contracts and runtime are implemented.
-//! Discovery intentionally enumerates the legacy layout only.
+//! Native spatial buffers, explicit delayed feedback and inline opaque materials.
+//! Discovery currently explores only current-frame spatial buffers.
 #![allow(dead_code)] // Reserved contracts and explicit delayed planning are not activated yet.
 
 use crate::compile_shader::multipass::{
@@ -15,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Logical resource families, deliberately separate from GLSL value and
 /// callable-field type strings. Temporal feedback is an edge timing, not a
-/// seventh data format. Only RenderBuffer2D has a concrete contract today.
+/// seventh data format. Material3D is an inline typed surface record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ResourceKind {
     RenderBuffer2D,
@@ -50,6 +49,7 @@ impl ResourceKind {
 pub(crate) enum BufferPayload {
     /// Dimensionless scalar; no implicit conversion to other meanings.
     Scalar,
+    VolumeDensity,
     /// Height in the agreed spatial units of the domain.
     Height,
     /// Coverage/selection scalar (nominally 0..1).
@@ -60,22 +60,27 @@ pub(crate) enum BufferPayload {
     Offset2D,
     /// Spatial velocity in domain units per second.
     Velocity2D,
-    /// Signed normal components in the agreed frame of reference.
+    /// Signed partial derivatives of a scalar relief along planar X/Y.
+    SurfaceGradient2D,
+    /// Signed +Z-facing normal of a planar relief, not a world-space hit normal.
     SignedNormal3D,
     /// Linear-light RGB, including HDR values.
     LinearRgb,
     /// Linear distance along the agreed ray. Camera and miss convention
     /// must be verified by a paired producer/consumer implementation.
     LinearDepth,
+    /// Internal physical capture only: unclamped RGB with positive distance in A.
+    PackedSceneRgbDepth,
 }
 
 impl BufferPayload {
     pub(crate) const fn value_type(self) -> &'static str {
         match self {
             Self::Scalar | Self::Height | Self::Mask | Self::SignedDistance2D |
-            Self::LinearDepth => "float",
-            Self::Offset2D | Self::Velocity2D => "vec2",
+            Self::LinearDepth | Self::VolumeDensity => "float",
+            Self::Offset2D | Self::Velocity2D | Self::SurfaceGradient2D => "vec2",
             Self::SignedNormal3D | Self::LinearRgb => "vec3",
+            Self::PackedSceneRgbDepth => "vec4",
         }
     }
 }
@@ -88,6 +93,7 @@ impl BufferPayload {
 pub(crate) enum BufferDomain {
     NormalizedUv,
     MakerUv,
+    VolumeAtlas,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -132,15 +138,30 @@ impl BufferContract {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResourceContract {
     RenderBuffer2D(BufferContract),
+    /// Opaque linear RGB, perceptual roughness and metallic fraction.
+    Material3D,
+    /// One ordered 2D polyline, at most 129 points, with explicit closure.
+    CurveStream2D,
+    /// One ordered 3D polyline, at most 129 points.
+    CurveStream3D,
+    /// Up to 256 deterministic planar particle records, with explicit lifetime and periodic span.
+    ParticleStream2D,
+    /// Up to 64 explicit spatial records with local velocity and lifetime.
+    ParticleStream3D,
+    Volume3D,
 }
 
 impl ResourceContract {
     pub(crate) const fn kind(self) -> ResourceKind {
-        match self { Self::RenderBuffer2D(_) => ResourceKind::RenderBuffer2D }
+        match self { Self::RenderBuffer2D(_) => ResourceKind::RenderBuffer2D, Self::Material3D=>ResourceKind::Material3D, Self::CurveStream2D|Self::CurveStream3D=>ResourceKind::CurveStream,Self::ParticleStream2D|Self::ParticleStream3D=>ResourceKind::ParticleStream,Self::Volume3D=>ResourceKind::Volume3D }
+    }
+
+    pub(crate) const fn type_identifier(self)->&'static str {
+        match self{Self::CurveStream3D=>super::curves3d::PORT_TYPE,Self::ParticleStream2D=>super::particles2d::PORT_TYPE,Self::ParticleStream3D=>super::particles3d::PORT_TYPE,_=>self.kind().identifier()}
     }
 
     fn buffer(self) -> BufferContract {
-        match self { Self::RenderBuffer2D(buffer) => buffer }
+        match self { Self::RenderBuffer2D(buffer) => buffer, Self::Volume3D=>super::volumes::PHYSICAL, Self::Material3D|Self::CurveStream2D|Self::CurveStream3D|Self::ParticleStream2D|Self::ParticleStream3D=>unreachable!("inline records are not captured textures") }
     }
 }
 
@@ -164,13 +185,25 @@ pub(crate) enum Direction {
 pub(crate) enum Binding {
     Capture { value_output: &'static str },
     Sample { legacy_input: &'static str, timing: FrameRead },
+    /// Dedicated RGB image input consumed only by a WarpedRgb capture.
+    ImageSource { timing: FrameRead },
+    /// Store RGB sampled at an existing planar coordinate output.
+    WarpedRgb { coordinate_output: &'static str },
+    MaterialInput,
+    MaterialOutput,
+    CurveInput,
+    CurveOutput,
+    ParticleInput,
+    ParticleOutput,
+    VolumeCapture{value_output:&'static str},
+    VolumeSample{legacy_input:&'static str},
 }
 
 impl Binding {
     pub(crate) const fn direction(self) -> Direction {
         match self {
-            Self::Capture { .. } => Direction::Output,
-            Self::Sample { .. } => Direction::Input,
+            Self::Capture { .. } | Self::WarpedRgb { .. } | Self::MaterialOutput | Self::CurveOutput | Self::ParticleOutput | Self::VolumeCapture{..} => Direction::Output,
+            Self::Sample { .. } | Self::ImageSource { .. } | Self::MaterialInput | Self::CurveInput | Self::ParticleInput | Self::VolumeSample{..} => Direction::Input,
         }
     }
 }
@@ -216,7 +249,7 @@ impl ResourceRegistry {
     pub(crate) fn register(
         &mut self, module: &Module, declaration: PortDeclaration,
     ) -> Result<RegisteredPort, RegistryError> {
-        if module.trust != Trust::Official || module.terminal
+        if module.trust != Trust::Official || (module.terminal && !(module.id==OUTPUT_ID && declaration==OUTPUT_RGB))
             || module.id == "screenshaver.test.universal_test"
         {
             return Err(RegistryError::IneligibleModule);
@@ -230,8 +263,18 @@ impl ResourceRegistry {
         {
             return Err(RegistryError::InvalidId);
         }
-        let contract = declaration.contract.buffer();
-        contract.dimensions((1, 1)).map_err(|_| RegistryError::InvalidContract)?;
+        let is_volume=matches!(declaration.binding,Binding::VolumeCapture{..}|Binding::VolumeSample{..});
+        if is_volume!=(declaration.contract==ResourceContract::Volume3D){return Err(RegistryError::InvalidContract)}
+        let is_material=matches!(declaration.binding,Binding::MaterialInput|Binding::MaterialOutput);
+        if is_material!=(declaration.contract==ResourceContract::Material3D){return Err(RegistryError::InvalidContract)}
+        let is_particle=matches!(declaration.binding,Binding::ParticleInput|Binding::ParticleOutput);
+        if is_particle!=matches!(declaration.contract,ResourceContract::ParticleStream2D|ResourceContract::ParticleStream3D){return Err(RegistryError::InvalidContract)}
+        let is_curve=matches!(declaration.binding,Binding::CurveInput|Binding::CurveOutput);
+        if is_curve!=matches!(declaration.contract,ResourceContract::CurveStream2D|ResourceContract::CurveStream3D){return Err(RegistryError::InvalidContract)}
+        if let ResourceContract::RenderBuffer2D(contract)=declaration.contract{
+            if contract.payload==BufferPayload::VolumeDensity||contract.domain==BufferDomain::VolumeAtlas{return Err(RegistryError::InvalidContract)}
+            contract.dimensions((1, 1)).map_err(|_| RegistryError::InvalidContract)?;
+        }
         let direction = declaration.binding.direction();
         let legacy = match direction {
             Direction::Input => &module.inputs,
@@ -244,18 +287,53 @@ impl ResourceRegistry {
         {
             return Err(RegistryError::DuplicateId);
         }
-        let legacy_id = match declaration.binding {
-            Binding::Capture { value_output } => value_output,
-            Binding::Sample { legacy_input, .. } => legacy_input,
-        };
-        let port = legacy.iter().find(|p| p.id == legacy_id)
-            .ok_or(RegistryError::UnknownLegacyPort)?;
-        let value_type = contract.payload.value_type();
-        // A field2d fallback is a scalar callable, never a stored 3D field.
-        if port.ty != value_type
-            && !(direction == Direction::Input && port.ty == "field2d" && value_type == "float")
-        {
-            return Err(RegistryError::IncompatibleLegacyType);
+        match declaration.binding {
+            Binding::VolumeCapture{value_output:legacy_id}|Binding::VolumeSample{legacy_input:legacy_id}=>{
+                if !pilot_declarations(module).contains(&declaration){return Err(RegistryError::InvalidContract)}
+                if !legacy.iter().any(|p|p.id==legacy_id&&p.ty=="float"){return Err(RegistryError::IncompatibleLegacyType)}
+            },
+            Binding::ParticleInput|Binding::ParticleOutput=>{
+                if !super::particles2d::declarations(module).contains(&declaration)&&!super::particles3d::declarations(module).contains(&declaration){return Err(RegistryError::InvalidContract)}
+            },
+            Binding::CurveInput|Binding::CurveOutput=>{
+                if !super::curves::declarations(module).contains(&declaration)&&!super::curves3d::declarations(module).contains(&declaration){return Err(RegistryError::InvalidContract)}
+            },
+            Binding::MaterialInput|Binding::MaterialOutput=>{
+                if !super::materials::declarations(module).contains(&declaration){return Err(RegistryError::InvalidContract)}
+            },
+            Binding::ImageSource{timing}=>{
+                if declaration.contract!=RGB || (timing==FrameRead::Previous && declaration.id!=PREVIOUS_SOURCE_PORT)
+                    || !pilot_declarations(module).contains(&declaration){
+                    return Err(RegistryError::InvalidContract);
+                }
+            },
+            Binding::WarpedRgb{coordinate_output}=>{
+                if declaration.contract!=RGB || !pilot_declarations(module).contains(&declaration)
+                    || self.by_id(&module.id,Direction::Input,WARP_SOURCE_PORT).is_none(){
+                    return Err(RegistryError::InvalidContract);
+                }
+                let port=legacy.iter().find(|p|p.id==coordinate_output).ok_or(RegistryError::UnknownLegacyPort)?;
+                if port.ty!="vec2"{return Err(RegistryError::IncompatibleLegacyType)}
+            },
+            Binding::Sample{legacy_input,timing:FrameRead::Previous}=>{
+                // Delayed ordinary-input substitutes are explicit audited
+                // alternatives to a current resource binding of the same
+                // logical input and contract, never based on GLSL type alone.
+                if !pilot_declarations(module).contains(&declaration)
+                    || !existing.is_some_and(|ports|ports.iter().any(|p|
+                        p.declaration.contract==declaration.contract &&
+                        p.declaration.binding==(Binding::Sample{legacy_input,timing:FrameRead::Current}))) {
+                    return Err(RegistryError::InvalidContract);
+                }
+            },
+            Binding::Capture { value_output:legacy_id } | Binding::Sample { legacy_input:legacy_id, .. }=>{
+                let port=legacy.iter().find(|p|p.id==legacy_id).ok_or(RegistryError::UnknownLegacyPort)?;
+                let value_type=declaration.contract.buffer().payload.value_type();
+                // A field2d fallback is a scalar callable, never a stored 3D field.
+                if port.ty!=value_type && !(direction==Direction::Input && port.ty=="field2d" && value_type=="float"){
+                    return Err(RegistryError::IncompatibleLegacyType);
+                }
+            },
         }
         let base = legacy.len() + usize::from(direction == Direction::Output
             && Node::module_callable_output_index(module).is_some());
@@ -294,8 +372,11 @@ impl ResourceRegistry {
         if source.declaration.contract != target.declaration.contract {
             return Err(RegistryError::ContractMismatch);
         }
-        let Binding::Sample { timing: expected, .. } = target.declaration.binding
-            else { return Err(RegistryError::UnknownResourcePort) };
+        let expected=match target.declaration.binding{
+            Binding::Sample{timing,..}|Binding::ImageSource{timing}=>timing,
+            Binding::VolumeSample{..}=>FrameRead::Current,
+            _=>return Err(RegistryError::UnknownResourcePort),
+        };
         if timing != expected { return Err(RegistryError::TimingMismatch); }
         Ok(source.declaration.contract.buffer())
     }
@@ -358,8 +439,7 @@ pub(crate) struct CaptureRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TimingPolicy {
     CurrentOnly,
-    /// Allows explicit previous-frame dependencies in the CPU planner only.
-    /// No general simulation/reset/undo/replay runtime is enabled by this.
+    /// Allows explicit previous-tick dependencies in bounded native graphs.
     ExplicitPrevious,
 }
 
@@ -559,12 +639,14 @@ impl NativePassPlan {
                 "channels": channels_json(&pass.channels),
             }));
         }
-        let json = serde_json::json!({
+        let mut manifest = serde_json::json!({
             "buffers": buffers,
             "image": channels_json(&self.image_channels),
             "spatial": self.passes.iter().flat_map(|pass|pass.channels.iter()).chain(self.image_channels.iter())
                 .flatten().all(|binding|binding.read.timing==FrameRead::Current),
-        }).to_string();
+        });
+        if manifest["spatial"]==false {manifest["temporal"]=serde_json::json!(true);}
+        let json=manifest.to_string();
         if json.len() > MAX_MANIFEST_BYTES { return Err(ManifestError::HeaderTooLarge); }
         let header = format!("{MARKER}{json}\n");
         validate_manifest_header(&header).map_err(ManifestError::NativeValidation)?;
@@ -896,6 +978,19 @@ pub(crate) const PILOT_CONTRACT: BufferContract = BufferContract {
     payload: BufferPayload::Scalar, domain: BufferDomain::MakerUv, size: BufferSize::Scene,
 };
 const CONTRACT: ResourceContract = ResourceContract::RenderBuffer2D(PILOT_CONTRACT);
+const fn previous_sample(id:&'static str,legacy_input:&'static str,contract:ResourceContract)->PortDeclaration{
+    PortDeclaration{id,contract,binding:Binding::Sample{legacy_input,timing:FrameRead::Previous}}
+}
+const fn scalar_sample(id:&'static str,legacy_input:&'static str)->PortDeclaration{
+    PortDeclaration{id,contract:CONTRACT,binding:Binding::Sample{legacy_input,timing:FrameRead::Current}}
+}
+pub(super) const SCALAR_COMP_ID:&str="screenshaver.compositing.scalar_field_compositor";
+const SCALAR_COMP_PORTS:&[PortDeclaration]=&[
+    scalar_sample("scalar_a_buffer","field_a"),scalar_sample("scalar_b_buffer","field_b"),
+    scalar_capture("field"),
+    previous_sample("previous_scalar_a_buffer","field_a",CONTRACT),
+    previous_sample("previous_scalar_b_buffer","field_b",CONTRACT),
+];
 const FBM_PORTS: &[PortDeclaration] = &[
     PortDeclaration { id:"scalar_buffer", contract:CONTRACT, binding:Binding::Capture{value_output:"field"} },
 ];
@@ -906,6 +1001,8 @@ const FILTER_PORTS: &[PortDeclaration] = &[
     PortDeclaration { id:"source_buffer", contract:CONTRACT, binding:Binding::Sample{legacy_input:"source",timing:FrameRead::Current} },
     PortDeclaration { id:"guide_buffer", contract:CONTRACT, binding:Binding::Sample{legacy_input:"guide",timing:FrameRead::Current} },
     PortDeclaration { id:"filtered_buffer", contract:CONTRACT, binding:Binding::Capture{value_output:"filtered"} },
+    previous_sample("previous_source_buffer","source",CONTRACT),
+    previous_sample("previous_guide_buffer","guide",CONTRACT),
 ];
 /// Explicitly audited scene-space producers. Store the ordinary rendered
 /// output, never infer eligibility from its type alone. A height map is
@@ -946,17 +1043,227 @@ const HEIGHT_PRODUCERS: &[&str] = &[
     "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d",
     "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",
 ];
+const RGB_CONTRACT: BufferContract = BufferContract {payload:BufferPayload::LinearRgb,..PILOT_CONTRACT};
+const DEPTH_CONTRACT: BufferContract = BufferContract {payload:BufferPayload::LinearDepth,..PILOT_CONTRACT};
+const PACKED_CONTRACT: BufferContract = BufferContract {payload:BufferPayload::PackedSceneRgbDepth,..PILOT_CONTRACT};
+const RGB: ResourceContract = ResourceContract::RenderBuffer2D(RGB_CONTRACT);
+const DEPTH: ResourceContract = ResourceContract::RenderBuffer2D(DEPTH_CONTRACT);
+const RGB_CAPTURE: PortDeclaration = PortDeclaration {id:"rgb_buffer",contract:RGB,binding:Binding::Capture{value_output:"color"}};
+const fn depth_capture(output:&'static str)->PortDeclaration {
+    PortDeclaration {id:"depth_buffer",contract:DEPTH,binding:Binding::Capture{value_output:output}}
+}
+const fn rgb_sample(id:&'static str,legacy_input:&'static str)->PortDeclaration {
+    PortDeclaration {id,contract:RGB,binding:Binding::Sample{legacy_input,timing:FrameRead::Current}}
+}
+const STOP_DEPTH: PortDeclaration = PortDeclaration {id:"stop_depth_buffer",contract:DEPTH,binding:Binding::Sample{legacy_input:"stop_distance",timing:FrameRead::Current}};
+const RGB_PRODUCERS:&[&str]=&[
+    "screenshaver.fields.sequential_pigment_drop_field_2d",
+    "screenshaver.geometry.modular_cardioid_web_2d",
+    "screenshaver.geometry.spirographic_gear_curve_field_2d",
+    "screenshaver.geometry.axially_modulated_oblique_lattice_field_3d",
+    "screenshaver.dynamics.geodesic_surface_wave_field_3d",
+];
+const ENCLOSURE_ID:&str="screenshaver.lighting.procedural_enclosure_environment_3d";
+const PLANE_ID:&str="screenshaver.lighting.directional_environment_plane_response_3d";
+pub(super) const TONAL_ID:&str="screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d";
+// Batch 6 introduces two distinct planar semantics, not a generic vec2
+// buffer or arbitrary float buffer. Offsets are in MakerUv spatial units;
+// masks are authored coverage values, stored without display normalization.
+const MASK:ResourceContract=ResourceContract::RenderBuffer2D(BufferContract{payload:BufferPayload::Mask,..PILOT_CONTRACT});
+const OFFSET:ResourceContract=ResourceContract::RenderBuffer2D(BufferContract{payload:BufferPayload::Offset2D,..PILOT_CONTRACT});
+const fn mask_capture(output:&'static str)->PortDeclaration{
+    PortDeclaration{id:"mask_buffer",contract:MASK,binding:Binding::Capture{value_output:output}}
+}
+const fn mask_sample(id:&'static str,input:&'static str)->PortDeclaration{
+    PortDeclaration{id,contract:MASK,binding:Binding::Sample{legacy_input:input,timing:FrameRead::Current}}
+}
+const OFFSET_CAPTURE:PortDeclaration=PortDeclaration{id:"offset_buffer",contract:OFFSET,binding:Binding::Capture{value_output:"displacement"}};
+const OFFSET_PORTS:&[PortDeclaration]=&[OFFSET_CAPTURE];
+const OFFSET_PRODUCERS:&[&str]=&[
+    "screenshaver.coordinates.axially_modulated_coordinate_warp_2d",
+    "screenshaver.coordinates.iterative_polar_feedback_warp_2d",
+    "screenshaver.coordinates.iterative_vector_reflection_field_2d",
+    "screenshaver.coordinates.marbling_tine_and_comb_warp_2d",
+    "screenshaver.coordinates.product_harmonic_coordinate_warp_2d",
+    "screenshaver.coordinates.vortex_street_advection_2d",
+];
+const CARDIOID_ID:&str="screenshaver.geometry.modular_cardioid_web_2d";
+const SPIRO_ID:&str="screenshaver.geometry.spirographic_gear_curve_field_2d";
+const BRANCH_ID:&str="screenshaver.geometry.branching_nested_contour_accumulation_2d";
+const TANGENT_ID:&str="screenshaver.geometry.tangent_normal_envelope_accumulation_2d";
+const SECTOR_ID:&str="screenshaver.geometry.animated_polygon_sector_mask";
+pub(super) const RGB_VECTOR_ID:&str="screenshaver.coordinates.rgb_to_vector_transformation_2d";
+pub(super) const VECTOR_DISPLACE_ID:&str="screenshaver.coordinates.vector_coordinate_displacement_2d";
+pub(super) const MASK_BLEND_ID:&str="screenshaver.compositing.masked_color_blend";
+pub(super) const MASK_EDGE_ID:&str="screenshaver.lighting.luminous_edge_extraction";
+const RGB_VECTOR_PORTS:&[PortDeclaration]=&[rgb_sample("source_rgb_buffer","color"),OFFSET_CAPTURE,
+    previous_sample("previous_source_rgb_buffer","color",RGB)];
+const VECTOR_DISPLACE_PORTS:&[PortDeclaration]=&[PortDeclaration{id:"offset_buffer",contract:OFFSET,binding:Binding::Sample{legacy_input:"displacement",timing:FrameRead::Current}},IMAGE_SOURCE,warped_rgb_capture("warped_position"),PREVIOUS_IMAGE_SOURCE,
+    previous_sample("previous_offset_buffer","displacement",OFFSET)];
+const MASK_BLEND_PORTS:&[PortDeclaration]=&[
+    rgb_sample("rgb_a_buffer","color_a"),rgb_sample("rgb_b_buffer","color_b"),
+    mask_sample("mask_buffer","mask"),RGB_CAPTURE,
+    previous_sample("previous_rgb_a_buffer","color_a",RGB),
+    previous_sample("previous_rgb_b_buffer","color_b",RGB),
+];
+const COSINE_PALETTE_ID:&str="screenshaver.color.cosine_palette";
+const COSINE_PALETTE_PORTS:&[PortDeclaration]=&[scalar_sample("scalar_buffer","value"),RGB_CAPTURE];
+const MASK_EDGE_PORTS:&[PortDeclaration]=&[mask_sample("mask_buffer","mask"),mask_capture("edge")];
+const TEXT_PORTS:&[PortDeclaration]=&[
+    rgb_sample("surface_rgb_buffer","surface_color"),mask_sample("surface_mask_buffer","surface_mask"),
+    RGB_CAPTURE,mask_capture("mask")
+];
+const CARDIOID_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("line_mask")];
+const SPIRO_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("mask")];
+const CONTOUR_MASK_PORTS:&[PortDeclaration]=&[mask_capture("line_mask")];
+const SECTOR_MASK_PORTS:&[PortDeclaration]=&[mask_capture("mask")];
+// Batch 7: signed derivatives of a scalar surface in planar position
+// units and +Z-facing surface normals, both captured in the centered MakerUv
+// image. No conversion between gradients, offsets, RGB or world-space normals.
+const GRADIENT:ResourceContract=ResourceContract::RenderBuffer2D(BufferContract{payload:BufferPayload::SurfaceGradient2D,..PILOT_CONTRACT});
+const NORMAL:ResourceContract=ResourceContract::RenderBuffer2D(BufferContract{payload:BufferPayload::SignedNormal3D,..PILOT_CONTRACT});
+const fn gradient_capture(output:&'static str)->PortDeclaration{
+    PortDeclaration{id:"gradient_buffer",contract:GRADIENT,binding:Binding::Capture{value_output:output}}
+}
+const fn normal_capture(output:&'static str)->PortDeclaration{
+    PortDeclaration{id:"normal_buffer",contract:NORMAL,binding:Binding::Capture{value_output:output}}
+}
+const fn normal_sample(input:&'static str)->PortDeclaration{
+    PortDeclaration{id:"normal_buffer",contract:NORMAL,binding:Binding::Sample{legacy_input:input,timing:FrameRead::Current}}
+}
+const fn rgb_capture(output:&'static str)->PortDeclaration{
+    PortDeclaration{id:"rgb_buffer",contract:RGB,binding:Binding::Capture{value_output:output}}
+}
+pub(super) const OPTICAL_GRADIENT_ID:&str="screenshaver.fields.surface_gradient_optical_response_2d";
+const METABALL_ID:&str="screenshaver.fields.animated_metaball_field_2d";
+const RADIAL_GRADIENT_ID:&str="screenshaver.fields.radial_wave_interference_field_2d";
+const HEIGHT_NORMAL_PORTS:&[PortDeclaration]=&[HEIGHT_INPUTS[0],gradient_capture("gradient"),normal_capture("normal")];
+const CAPILLARY_PORTS:&[PortDeclaration]=&[HEIGHT_PORTS[0],gradient_capture("gradient")];
+const METABALL_PORTS:&[PortDeclaration]=&[gradient_capture("gradient"),normal_capture("normal")];
+const RADIAL_GRADIENT_PORTS:&[PortDeclaration]=&[gradient_capture("wave_gradient")];
+const OPTICAL_GRADIENT_PORTS:&[PortDeclaration]=&[
+    PortDeclaration{id:"gradient_buffer",contract:GRADIENT,binding:Binding::Sample{legacy_input:"surface_gradient",timing:FrameRead::Current}},
+    OFFSET_CAPTURE,normal_capture("surface_normal"),mask_capture("highlight_mask"),IMAGE_SOURCE,warped_rgb_capture("displaced_coordinates")
+];
+const DIRECTIONAL_ID:&str="screenshaver.lighting.directional_light";
+const DIRECTIONAL_ID_PORTS:&[PortDeclaration]=&[normal_sample("normal"),rgb_sample("source_rgb_buffer","albedo"),rgb_capture("color")];
+const FRESNEL_ID:&str="screenshaver.lighting.fresnel_rim";
+const FRESNEL_ID_PORTS:&[PortDeclaration]=&[normal_sample("normal"),rgb_sample("source_rgb_buffer","base"),rgb_capture("color")];
+const FILM_ID:&str="screenshaver.lighting.thin_film_interference_rgb_response";
+const FILM_ID_PORTS:&[PortDeclaration]=&[normal_sample("surface_normal"),rgb_sample("source_rgb_buffer","base_color"),rgb_capture("modulated_color")];
+const SPECTRAL_ID:&str="screenshaver.optics.spectral_thin_film_interference_response";
+const SPECTRAL_ID_PORTS:&[PortDeclaration]=&[normal_sample("normal"),rgb_capture("color")];
+const HARMONIC_LIGHT_ID:&str="screenshaver.lighting.spherical_harmonic_environment_lighting";
+const HARMONIC_LIGHT_ID_PORTS:&[PortDeclaration]=&[normal_sample("surface_normal"),rgb_capture("color")];
+// Batch 8: current-frame image resampling. Source is a dedicated image
+// input, not an alternative to any legacy coordinate/vector input.
+// The output captures the source RGB evaluated at the authored transformed
+// planar coordinates. No synthetic ordinary value or callable slot moves.
+const IMAGE_SOURCE:PortDeclaration=PortDeclaration{id:"source_rgb_buffer",contract:RGB,binding:Binding::ImageSource{timing:FrameRead::Current}};
+const fn warped_rgb_capture(coordinate_output:&'static str)->PortDeclaration{
+    PortDeclaration{id:"warped_rgb_buffer",contract:RGB,binding:Binding::WarpedRgb{coordinate_output}}
+}
+const OUTPUT_ID:&str="screenshaver.output.color";
+const OUTPUT_RGB:PortDeclaration=rgb_sample("rgb_buffer","color");
+const WARP_SOURCE_PORT:&str="source_rgb_buffer";
+const PREVIOUS_SOURCE_PORT:&str="previous_rgb_buffer";
+const PREVIOUS_IMAGE_SOURCE:PortDeclaration=PortDeclaration{id:PREVIOUS_SOURCE_PORT,contract:RGB,binding:Binding::ImageSource{timing:FrameRead::Previous}};
+const WARP_OUTPUT_PORT:&str="warped_rgb_buffer";
+const IMAGE_WARP_PORTS:&[(&str,&[PortDeclaration])]=&[
+    ("screenshaver.coordinates.axially_modulated_coordinate_warp_2d",&[OFFSET_CAPTURE,IMAGE_SOURCE,warped_rgb_capture("warped")]),
+    ("screenshaver.coordinates.iterative_polar_feedback_warp_2d",&[OFFSET_CAPTURE,IMAGE_SOURCE,warped_rgb_capture("warped_coordinates")]),
+    ("screenshaver.coordinates.iterative_vector_reflection_field_2d",&[OFFSET_CAPTURE,IMAGE_SOURCE,warped_rgb_capture("final_coordinates")]),
+    ("screenshaver.coordinates.marbling_tine_and_comb_warp_2d",&[OFFSET_CAPTURE,IMAGE_SOURCE,warped_rgb_capture("warped")]),
+    ("screenshaver.coordinates.product_harmonic_coordinate_warp_2d",&[OFFSET_CAPTURE,IMAGE_SOURCE,warped_rgb_capture("warped_position"),PREVIOUS_IMAGE_SOURCE]),
+    ("screenshaver.coordinates.vortex_street_advection_2d",&[OFFSET_CAPTURE,IMAGE_SOURCE,warped_rgb_capture("advected_coordinates"),PREVIOUS_IMAGE_SOURCE]),
+    ("screenshaver.coordinates.radially_modulated_angular_warp_2d",&[IMAGE_SOURCE,warped_rgb_capture("warped_position")]),
+    ("screenshaver.coordinates.radial_vortex_warp",&[IMAGE_SOURCE,warped_rgb_capture("warped"),PREVIOUS_IMAGE_SOURCE]),
+    ("screenshaver.coordinates.cross_axis_sine_warp",&[IMAGE_SOURCE,warped_rgb_capture("position"),PREVIOUS_IMAGE_SOURCE]),
+    ("screenshaver.coordinates.radially_modulated_affine_warp_2d",&[IMAGE_SOURCE,warped_rgb_capture("warped_coordinates")]),
+];
+const B8_RGB_PRODUCERS:&[&str]=&[
+    "screenshaver.color.procedural_sine_rgb",
+    "screenshaver.dynamics.cymatic_resonance_mandala_2d",
+    "screenshaver.patterns.moire_grating_accumulation_2d",
+    "screenshaver.patterns.mosaic_tiling_field_2d",
+];
+const PACKED_PORT:&str="packed_scene_capture"; // never serialized as a graph port
+
+/// All pair members share the same normalized-ray evaluation. The hit flag
+/// is necessary: a miss may return zero, not a positive ray distance.
+fn scene_pair(id:&str)->Option<(&'static str,&'static str,&'static str,&'static str)>{
+    match id {
+        super::MULTI_SURFACE_ID=>Some(("first_distance","hit","ray_origin","ray_direction")),
+        ENCLOSURE_ID=>Some(("distance","hit","origin","direction")),
+        PLANE_ID=>Some(("distance","valid","origin","direction")),
+        _=>None,
+    }
+}
+const GRID_PORTS:&[PortDeclaration]=&[HEIGHT_INPUTS[0],RGB_CAPTURE];
+const HEIGHT_RGB_PORTS:&[PortDeclaration]=&[HEIGHT_PORTS[0],RGB_CAPTURE,normal_capture("normal")];
+const MULTI_SURFACE_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,depth_capture("first_distance")];
+const ENV_PAIR_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,depth_capture("distance")];
+const DEFOCUS_PORTS:&[PortDeclaration]=&[rgb_sample("rgb_buffer","color"),PortDeclaration{id:"depth_buffer",contract:DEPTH,binding:Binding::Sample{legacy_input:"depth",timing:FrameRead::Current}}];
+const FIBER_PORTS:&[PortDeclaration]=&[rgb_sample("tip_buffer","tip_shape"),RGB_CAPTURE,mask_capture("mask")];
+const TONAL_PORTS:&[PortDeclaration]=&[rgb_sample("source_rgb_buffer","source"),RGB_CAPTURE,mask_capture("ink")];
+const CHROMATIC_VOLUME_PORTS:&[PortDeclaration]=&[rgb_sample("background_buffer","background"),STOP_DEPTH,RGB_CAPTURE,super::volumes::INPUT];
+const LOCAL_VOLUME_PORTS:&[PortDeclaration]=&[STOP_DEPTH,RGB_CAPTURE,super::volumes::INPUT];
 fn pilot_declarations(m:&Module)->&'static [PortDeclaration] {
     if m.trust != Trust::Official { return &[]; }
+    let volume=super::volumes::declarations(m);
+    if !volume.is_empty(){return volume}
+    let particles3=super::particles3d::declarations(m);
+    if !particles3.is_empty(){return particles3}
+    let material=super::materials::declarations(m);
+    if !material.is_empty(){return material}
+    let curve=super::curves::declarations(m);
+    if !curve.is_empty(){return curve}
+    let curve3=super::curves3d::declarations(m);
+    if !curve3.is_empty(){return curve3}
+    let particles=super::particles2d::declarations(m);
+    if !particles.is_empty(){return particles}
     let ports: &'static [PortDeclaration]=match m.id.as_str() {
         FBM_ID=>FBM_PORTS, FLOW_ID=>FLOW_PORTS, FILTER_ID=>FILTER_PORTS,
-        HEIGHT_NORMAL_ID|GRID_ID=>HEIGHT_INPUTS,
+        SCALAR_COMP_ID=>SCALAR_COMP_PORTS,COSINE_PALETTE_ID=>COSINE_PALETTE_PORTS,
+        HEIGHT_NORMAL_ID=>HEIGHT_NORMAL_PORTS,
+        "screenshaver.fields.capillary_gravity_wave_field_2d"=>CAPILLARY_PORTS,
+        OPTICAL_GRADIENT_ID=>OPTICAL_GRADIENT_PORTS,
+        METABALL_ID=>METABALL_PORTS,
+        RADIAL_GRADIENT_ID=>RADIAL_GRADIENT_PORTS,
+        DIRECTIONAL_ID=>DIRECTIONAL_ID_PORTS,
+        FRESNEL_ID=>FRESNEL_ID_PORTS,
+        FILM_ID=>FILM_ID_PORTS,
+        SPECTRAL_ID=>SPECTRAL_ID_PORTS,
+        HARMONIC_LIGHT_ID=>HARMONIC_LIGHT_ID_PORTS,
+        GRID_ID=>GRID_PORTS,
+        "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d"|
+        "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d"=>HEIGHT_RGB_PORTS,
+        super::MULTI_SURFACE_ID=>MULTI_SURFACE_PORTS,
+        ENCLOSURE_ID|PLANE_ID=>ENV_PAIR_PORTS,
+        super::DEFOCUS_ID=>DEFOCUS_PORTS,
+        super::FIBER_OPTIC_ID=>FIBER_PORTS,
+        TONAL_ID=>TONAL_PORTS,
+        super::CHROMATIC_VOLUME_ID=>CHROMATIC_VOLUME_PORTS,
+        super::LOCAL_VOLUME_ID=>LOCAL_VOLUME_PORTS,
+        CARDIOID_ID=>CARDIOID_PORTS,
+        SPIRO_ID=>SPIRO_PORTS,
+        BRANCH_ID|TANGENT_ID=>CONTOUR_MASK_PORTS,
+        SECTOR_ID=>SECTOR_MASK_PORTS,
+        OUTPUT_ID=>&[OUTPUT_RGB],
+        RGB_VECTOR_ID=>RGB_VECTOR_PORTS,
+        VECTOR_DISPLACE_ID=>VECTOR_DISPLACE_PORTS,
+        MASK_BLEND_ID=>MASK_BLEND_PORTS,
+        MASK_EDGE_ID=>MASK_EDGE_PORTS,
+        super::text_block::ID=>TEXT_PORTS,
         id=> {
-            if HEIGHT_PRODUCERS.contains(&id) { HEIGHT_PORTS }
+            if let Some((_,ports))=IMAGE_WARP_PORTS.iter().find(|(name,_)|*name==id) { ports }
+            else if B8_RGB_PRODUCERS.contains(&id) { &[RGB_CAPTURE] }
+            else if RGB_PRODUCERS.contains(&id) { &[RGB_CAPTURE] }
+            else if HEIGHT_PRODUCERS.contains(&id) { HEIGHT_PORTS }
             else { SCALAR_PRODUCERS.iter().find(|(name,_)|*name==id).map_or(&[] as &[PortDeclaration],|(_,ports)|*ports) }
         }
     };
-    if !ports.is_empty() && (super::is_multipass_module(&m.id) || m.helpers.contains("iChannel")
+    if !ports.is_empty() && ((super::is_multipass_module(&m.id) && m.id!=super::DEFOCUS_ID) || m.helpers.contains("iChannel")
         || m.glsl_outputs.iter().any(|s|s.contains("iChannel"))
         || m.inputs.iter().any(|p|p.default.contains("iChannel"))) {
         return &[];
@@ -967,9 +1274,22 @@ fn active_registry()->&'static ResourceRegistry {
     static REGISTRY:std::sync::OnceLock<ResourceRegistry>=std::sync::OnceLock::new();
     REGISTRY.get_or_init(||{
         let mut registry=ResourceRegistry::default();
-        for id in [FBM_ID,FLOW_ID,FILTER_ID,HEIGHT_NORMAL_ID,GRID_ID].into_iter()
+        for id in [FBM_ID,FLOW_ID,FILTER_ID,HEIGHT_NORMAL_ID,GRID_ID,SCALAR_COMP_ID,COSINE_PALETTE_ID].into_iter()
             .chain(SCALAR_PRODUCERS.iter().map(|(id,_)|*id))
-            .chain(HEIGHT_PRODUCERS.iter().copied()) {
+            .chain(HEIGHT_PRODUCERS.iter().copied())
+            .chain(RGB_PRODUCERS.iter().copied())
+            .chain(IMAGE_WARP_PORTS.iter().map(|(id,_)|*id))
+            .chain(B8_RGB_PRODUCERS.iter().copied())
+            .chain(super::materials::MODULES)
+            .chain(super::curves::MODULES)
+            .chain(super::curves3d::MODULES)
+            .chain(super::particles2d::MODULES)
+            .chain(super::particles3d::MODULES)
+            .chain(super::volumes::MODULES)
+            .chain([OUTPUT_ID])
+            .chain([OPTICAL_GRADIENT_ID,METABALL_ID,RADIAL_GRADIENT_ID,DIRECTIONAL_ID,FRESNEL_ID,FILM_ID,SPECTRAL_ID,HARMONIC_LIGHT_ID])
+            .chain([BRANCH_ID,TANGENT_ID,SECTOR_ID,RGB_VECTOR_ID,VECTOR_DISPLACE_ID,MASK_BLEND_ID,MASK_EDGE_ID,super::text_block::ID])
+            .chain([super::MULTI_SURFACE_ID,ENCLOSURE_ID,PLANE_ID,super::DEFOCUS_ID,super::FIBER_OPTIC_ID,TONAL_ID,super::CHROMATIC_VOLUME_ID,super::LOCAL_VOLUME_ID]) {
             let Some(m)=crate::maker_library::get().module(id) else {continue};
             for &declaration in pilot_declarations(m) {
                 registry.register(m,declaration).expect("audited resource port declaration");
@@ -992,32 +1312,149 @@ pub(crate) fn port_id(m:&Module,direction:Direction,id:&str)->Option<RegisteredP
 pub(crate) fn descriptor(port:RegisteredPort)->crate::maker_module::Port{
     let id=port.declaration.id;
     let name=match id{
+        "particles_in2d"|"particles_out2d"=>"Particle Stream 2D",
+        "density_volume3d"=>"Density Volume 3D",
+        "particles_in3d"|"particles_out3d"=>"Particle Stream 3D",
+        "curve_stream2d"=>"Curve Stream 2D",
+        "curve_a2d"=>"Curve Rail A 2D",
+        "curve_b2d"=>"Curve Rail B 2D",
+        "curve_stream3d"=>"Curve Stream 3D",
+        "curve_path3d"=>"Curve Path 3D",
+        "curve_a3d"=>"Curve Rail A 3D",
+        "curve_b3d"=>"Curve Rail B 3D",
+        "material3d"=>"Material 3D",
+        "material_a3d"=>"Material A 3D",
+        "material_b3d"=>"Material B 3D",
         "scalar_buffer"=>"Scalar Buffer",
         "source_buffer"=>"Source Buffer",
         "guide_buffer"=>"Guide Buffer",
         "filtered_buffer"=>"Filtered Buffer",
         "height_buffer"=>"Height Buffer",
+        "rgb_buffer"=>"RGB Buffer",
+        "depth_buffer"=>"Linear Depth Buffer",
+        "tip_buffer"=>"Tip RGB Buffer",
+        "source_rgb_buffer"=>"Source RGB Buffer",
+        "previous_rgb_buffer"=>"Previous RGB Buffer",
+        "scalar_a_buffer"=>"Scalar A Buffer",
+        "scalar_b_buffer"=>"Scalar B Buffer",
+        "previous_scalar_a_buffer"=>"Previous Scalar A Buffer",
+        "previous_scalar_b_buffer"=>"Previous Scalar B Buffer",
+        "previous_source_buffer"=>"Previous Source Buffer",
+        "previous_guide_buffer"=>"Previous Guide Buffer",
+        "previous_rgb_a_buffer"=>"Previous RGB A Buffer",
+        "previous_rgb_b_buffer"=>"Previous RGB B Buffer",
+        "previous_source_rgb_buffer"=>"Previous Source RGB Buffer",
+        "previous_offset_buffer"=>"Previous Offset Buffer",
+        "warped_rgb_buffer"=>"Warped RGB Buffer",
+        "background_buffer"=>"Background RGB Buffer",
+        "stop_depth_buffer"=>"Stop Depth Buffer",
+        "offset_buffer"=>"Offset Buffer",
+        "gradient_buffer"=>"Gradient Buffer",
+        "normal_buffer"=>"Normal Buffer",
+        "mask_buffer"=>"Mask Buffer",
+        "rgb_a_buffer"=>"RGB A Buffer",
+        "rgb_b_buffer"=>"RGB B Buffer",
+        "surface_rgb_buffer"=>"Surface RGB Buffer",
+        "surface_mask_buffer"=>"Surface Mask Buffer",
         _=>id,
     };
-    crate::maker_module::Port{id:id.into(),name:name.into(),ty:PORT_TYPE.into(),default:String::new(),semantic_role:String::new()}
+    crate::maker_module::Port{id:id.into(),name:name.into(),ty:port.declaration.contract.type_identifier().into(),default:String::new(),semantic_role:String::new()}
 }
 pub(crate) fn legacy_input_for(m:&Module,slot:usize)->Option<usize>{
     let Binding::Sample{legacy_input,..}=port_at(m,Direction::Input,slot)?.declaration.binding else{return None};
     m.inputs.iter().position(|p|p.id==legacy_input)
 }
+/// Slots for the current and previous resource alternatives to a legacy
+/// input. Index order is timing, not port order; older port IDs never move.
+fn resource_input_slots(m:&Module,legacy:usize)->[Option<usize>;2]{
+    let Some(input)=m.inputs.get(legacy) else{return [None;2]};
+    let mut slots=[None;2];
+    for decl in pilot_declarations(m){
+        if let Binding::Sample{legacy_input,timing}=decl.binding{
+            if legacy_input==input.id.as_str(){
+                slots[usize::from(timing==FrameRead::Previous)]=port_id(m,Direction::Input,decl.id).map(|r|r.slot);
+            }
+        }
+    }
+    slots
+}
+/// Spatial enumeration deliberately uses only the current counterpart.
 pub(crate) fn resource_input_for(m:&Module,legacy:usize)->Option<usize>{
-    let id=m.inputs.get(legacy)?.id.as_str();
-    pilot_declarations(m).iter().find_map(|decl|{
-        match decl.binding { Binding::Sample{legacy_input,..} if legacy_input==id =>port_id(m,Direction::Input,decl.id).map(|r|r.slot),_=>None }
-    })
+    resource_input_slots(m,legacy)[0]
 }
-pub(crate) fn paired_input(m:&Module,slot:usize)->Option<usize>{
-    if slot<m.inputs.len(){resource_input_for(m,slot)}else{legacy_input_for(m,slot)}
+/// Return all mutually exclusive slots. A spatial curve can replace up to
+/// four ordinary controls; preserve the legacy two-slot alternatives.
+pub(crate) fn alternative_inputs(m:&Module,slot:usize)->[Option<usize>;6]{
+    if let Some(others)=super::volumes::alternative_inputs(m,slot){return others}
+    if let Some(others)=super::particles3d::alternative_inputs(m,slot){return others}
+    if let Some([a,b,c,d])=super::particles2d::alternative_inputs(m,slot){return [a,b,c,d,None,None]}
+    if let Some([a,b,c,d])=super::curves3d::alternative_inputs(m,slot){return [a,b,c,d,None,None]}
+    if let Some(other)=super::materials::alternative_input(m,slot){return [Some(other),None,None,None,None,None]}
+    if let Some([a,b])=super::curves::alternative_inputs(m,slot){return [a,b,None,None,None,None]}
+    if slot<m.inputs.len(){let [a,b]=resource_input_slots(m,slot);return [a,b,None,None,None,None]}
+    if image_source_slot(m)==Some(slot){return [previous_source_slot(m),None,None,None,None,None]}
+    if previous_source_slot(m)==Some(slot){return [image_source_slot(m),None,None,None,None,None]}
+    if let Some(legacy)=legacy_input_for(m,slot){
+        let slots=resource_input_slots(m,legacy);
+        return [Some(legacy),slots.into_iter().flatten().find(|&s|s!=slot),None,None,None,None]
+    }
+    [None;6]
 }
-/// Return the resource wire taking the place of this ordinary/callable input.
-pub(super) fn buffered_input(graph:&crate::maker_graph::Graph,id:NodeId,legacy:usize)->Option<crate::maker_graph::Connection>{
+#[cfg(test)]
+fn paired_input(m:&Module,slot:usize)->Option<usize>{
+    alternative_inputs(m,slot).into_iter().flatten().next()
+}
+/// Resolve the actually connected alternative, not just the current slot.
+/// Graph validation prohibits any simultaneous alternatives.
+pub(crate) fn buffered_input(graph:&crate::maker_graph::Graph,id:NodeId,legacy:usize)->Option<crate::maker_graph::Connection>{
     let node=graph.node(id)?;
-    graph.input_connection(id,resource_input_for(node.definition(),legacy)?)
+    resource_input_slots(node.definition(),legacy).into_iter().flatten()
+        .find_map(|slot|graph.input_connection(id,slot))
+}
+/// A dedicated source is not paired with an existing ordinary input.
+pub(crate) fn image_source_slot(m:&Module)->Option<usize>{
+    let p=port_id(m,Direction::Input,WARP_SOURCE_PORT)?;
+    matches!(p.declaration.binding,Binding::ImageSource{..}).then_some(p.slot)
+}
+fn previous_source_slot(m:&Module)->Option<usize>{
+    let p=port_id(m,Direction::Input,PREVIOUS_SOURCE_PORT)?;
+    matches!(p.declaration.binding,Binding::ImageSource{timing:FrameRead::Previous}).then_some(p.slot)
+}
+fn is_image_source(m:&Module,slot:usize)->bool{
+    image_source_slot(m)==Some(slot)||previous_source_slot(m)==Some(slot)
+}
+fn image_source_wire(graph:&crate::maker_graph::Graph,id:NodeId)->Option<crate::maker_graph::Connection>{
+    let m=graph.node(id)?.resolved_definition()?;
+    image_source_slot(m).and_then(|s|graph.input_connection(id,s))
+        .or_else(||previous_source_slot(m).and_then(|s|graph.input_connection(id,s)))
+}
+pub(crate) fn image_source_connected(graph:&crate::maker_graph::Graph,id:NodeId)->bool{
+    image_source_wire(graph,id).is_some()
+}
+/// Only a registered previous-frame resource input is a delay boundary.
+/// Never infer timing from wire order, graph direction or a saved label.
+pub(crate) fn is_previous_edge(graph:&crate::maker_graph::Graph,c:&crate::maker_graph::Connection)->bool{
+    graph.node(c.to).and_then(Node::resolved_definition)
+        .and_then(|m|if c.to_port<m.inputs.len(){None}else{port_at(m,Direction::Input,c.to_port)})
+        .is_some_and(|p|matches!(p.declaration.binding,Binding::ImageSource{timing:FrameRead::Previous}|Binding::Sample{timing:FrameRead::Previous,..}))
+        && connection_read(graph,*c).is_ok()
+}
+/// A connected dedicated source is meaningful only when its warped result
+/// is used. Reject incomplete reachable paths rather than silently blacking
+/// out or allocating an unused capture. Ordinary disconnected ports remain
+/// optional, including when using the module's old coordinate outputs.
+pub(crate) fn validate_image_source_use(graph:&crate::maker_graph::Graph,reachable:&std::collections::HashSet<NodeId>)->Result<(),String>{
+    if !has_resource_edges(graph){return Ok(())}
+    for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
+        let Some(_)=image_source_slot(n.definition()) else{continue};
+        let output=port_id(n.definition(),Direction::Output,WARP_OUTPUT_PORT)
+            .ok_or_else(||diagnostic("maker.resource.plan"))?;
+        let source=image_source_connected(graph,n.id);
+        let used=graph.connections.iter().any(|c|c.from==n.id&&c.from_port==output.slot&&reachable.contains(&c.to));
+        if used && !source{return Err(diagnostic("maker.resource.warp_source_required"))}
+        if source && !used{return Err(diagnostic("maker.resource.warp_output_required"))}
+    }
+    Ok(())
 }
 pub(super) fn field_sampler_name(id:NodeId,legacy:usize)->String{
     format!("maker_buffer_field2d_{id}_{legacy}")
@@ -1029,12 +1466,31 @@ pub(crate) fn connection_read(graph:&crate::maker_graph::Graph,c:crate::maker_gr
     let output=port_at(source,Direction::Output,c.from_port).ok_or(RegistryError::UnknownResourcePort)?;
     let input=port_at(target,Direction::Input,c.to_port).ok_or(RegistryError::UnknownResourcePort)?;
     let producer=CaptureKey{node:c.from,port:output.declaration.id,context:0};
-    active_registry().read_for_wire(&source.id,producer,&target.id,input.declaration.id,FrameRead::Current)
+    let timing=match input.declaration.binding{
+        Binding::ImageSource{timing}|Binding::Sample{timing,..}=>timing,
+        Binding::VolumeSample{..}=>FrameRead::Current,
+        _=>return Err(RegistryError::UnknownResourcePort),
+    };
+    let mut read=active_registry().read_for_wire(&source.id,producer,&target.id,input.declaration.id,timing)?;
+    // Validate the logical contracts first. Deduplicate only the audited
+    // paired producer's two logical outputs, not arbitrary RGB/depth nodes.
+    if scene_pair(&source.id).is_some() && matches!(output.declaration.id,"rgb_buffer"|"depth_buffer"){
+        read.key.producer.port=PACKED_PORT;
+        read.expected=PACKED_CONTRACT;
+    }
+    Ok(read)
 }
 pub(crate) fn is_resource_edge(graph:&crate::maker_graph::Graph,c:&crate::maker_graph::Connection)->bool{
     graph.node(c.to).and_then(Node::resolved_definition).is_some_and(|m|{
-        c.to_port>=m.inputs.len() && port_at(m,Direction::Input,c.to_port).is_some()
+        c.to_port>=m.inputs.len() && port_at(m,Direction::Input,c.to_port).is_some_and(|p|matches!(p.declaration.contract,ResourceContract::RenderBuffer2D(_)|ResourceContract::Volume3D))
     })
+}
+pub(crate) fn temporal_active(graph:&crate::maker_graph::Graph)->bool{
+    // Most graphs contain no previous ports, so only calculate reachability
+    // after finding an actual valid delayed connection.
+    if !graph.connections.iter().any(|c|is_previous_edge(graph,c)){return false}
+    let reachable=graph.output_reachable_ids();
+    graph.connections.iter().any(|c|reachable.contains(&c.to)&&is_previous_edge(graph,c))
 }
 pub(crate) fn has_resource_edges(graph:&crate::maker_graph::Graph)->bool{
     graph.connections.iter().any(|c|is_resource_edge(graph,c))
@@ -1054,13 +1510,81 @@ fn diagnostic(key:&str)->String{crate::manage_localization::runtime_text_or_fact
 pub(super) struct ResourceStage {
     pub(super) reachable:std::collections::HashSet<NodeId>,
     pub(super) channels:Channels,
-    pub(super) capture:Option<(NodeId,usize)>,
+    pub(super) capture:Option<CaptureOutput>,
+}
+#[derive(Clone,Copy)]
+pub(super) enum CaptureOutput {
+    Value{node:NodeId,port:usize,payload:BufferPayload},
+    WarpedRgb{node:NodeId,coordinate:usize},
+    VolumeDensity{node:NodeId,port:usize},
+    ScenePair{node:NodeId,color:usize,depth:usize,hit:usize},
+}
+pub(super) fn value_sampler_name(id:NodeId,legacy:usize)->String{
+    format!("maker_buffer_value_{id}_{legacy}")
+}
+/// Only audited value samplers get GLSL helpers. Vector displacement uses
+/// its explicitly supplied planar Position; text surface samples local XY.
+pub(super) fn planar_position_sampler(module:&str)->bool{
+    matches!(module,VECTOR_DISPLACE_ID|OPTICAL_GRADIENT_ID)
+}
+pub(super) fn value_buffer_consumer(module:&str)->bool{
+    matches!(module,OUTPUT_ID|TONAL_ID|super::CHROMATIC_VOLUME_ID|super::LOCAL_VOLUME_ID|
+        RGB_VECTOR_ID|VECTOR_DISPLACE_ID|MASK_BLEND_ID|MASK_EDGE_ID|super::text_block::ID|OPTICAL_GRADIENT_ID|DIRECTIONAL_ID|FRESNEL_ID|FILM_ID|SPECTRAL_ID|HARMONIC_LIGHT_ID|
+        SCALAR_COMP_ID|COSINE_PALETTE_ID)
+}
+/// These consumers sample the actual scene pixel, not a free world-space callable.
+pub(super) fn scene_sample_only(graph:&crate::maker_graph::Graph,id:NodeId)->bool{
+    if super::volumes::input_wire(graph,id).is_some(){return true}
+    graph.node(id).is_some_and(|n|matches!(n.module_id.as_str(),TONAL_ID|super::CHROMATIC_VOLUME_ID|super::LOCAL_VOLUME_ID|RGB_VECTOR_ID|MASK_BLEND_ID|MASK_EDGE_ID|DIRECTIONAL_ID|FRESNEL_ID|FILM_ID|SPECTRAL_ID|HARMONIC_LIGHT_ID|SCALAR_COMP_ID|COSINE_PALETTE_ID)
+        && n.definition().inputs.iter().enumerate().any(|(i,_)|buffered_input(graph,id,i).is_some()))
 }
 impl ResourceStage {
-    pub(super) fn sample(&self,graph:&crate::maker_graph::Graph,id:NodeId,legacy:usize)->Result<Option<String>,String>{
+    pub(super) fn volume_channel(&self,graph:&crate::maker_graph::Graph,id:NodeId)->Result<Option<usize>,String>{
+        let Some(c)=super::volumes::input_wire(graph,id) else{return Ok(None)};
+        let read=connection_read(graph,c).map_err(|_|diagnostic("maker.resource.incompatible"))?;
+        Ok(Some(NativePassPlan::channel_for(&self.channels,read.key).ok_or_else(||diagnostic("maker.resource.plan"))?))
+    }
+    pub(super) fn channel(&self,graph:&crate::maker_graph::Graph,id:NodeId,legacy:usize)->Result<Option<usize>,String>{
         let Some(c)=buffered_input(graph,id,legacy) else{return Ok(None)};
         let read=connection_read(graph,c).map_err(|_|diagnostic("maker.resource.incompatible"))?;
+        Ok(Some(NativePassPlan::channel_for(&self.channels,read.key).ok_or_else(||diagnostic("maker.resource.plan"))?))
+    }
+    pub(super) fn warped_rgb_sample(&self,graph:&crate::maker_graph::Graph,id:NodeId)->Result<String,String>{
+        let c=image_source_wire(graph,id).ok_or_else(||diagnostic("maker.resource.warp_source_required"))?;
+        let read=connection_read(graph,c).map_err(|_|diagnostic("maker.resource.incompatible"))?;
         let channel=NativePassPlan::channel_for(&self.channels,read.key).ok_or_else(||diagnostic("maker.resource.plan"))?;
+        // p is the finite authored source coordinate in centered MakerUv.
+        // Explicit clamp before lookup is deterministic even at huge coordinates.
+        Ok(format!("texture(iChannel{channel}, clamp(p * (float(textureSize(iChannel{channel},0).y) / vec2(textureSize(iChannel{channel},0))) + vec2(0.5),vec2(0.0),vec2(1.0))).rgb"))
+    }
+    pub(super) fn normal_input(graph:&crate::maker_graph::Graph,id:NodeId,legacy:usize)->bool{
+        graph.node(id).and_then(|n|resource_input_for(n.definition(),legacy).and_then(|s|port_at(n.definition(),Direction::Input,s)))
+            .is_some_and(|r|r.declaration.contract.buffer().payload==BufferPayload::SignedNormal3D)
+    }
+    pub(super) fn sample(&self,graph:&crate::maker_graph::Graph,id:NodeId,legacy:usize)->Result<Option<String>,String>{
+        let Some(c)=buffered_input(graph,id,legacy) else{return Ok(None)};
+        let channel=self.channel(graph,id,legacy)?.ok_or_else(||diagnostic("maker.resource.plan"))?;
+        let source=graph.node(c.from).and_then(Node::resolved_definition).ok_or_else(||diagnostic("maker.resource.plan"))?;
+        let payload=port_at(source,Direction::Output,c.from_port).ok_or_else(||diagnostic("maker.resource.plan"))?.declaration.contract.buffer().payload;
+        let uv=format!("p * (float(textureSize(iChannel{channel},0).y) / vec2(textureSize(iChannel{channel},0))) + vec2(0.5)");
+        if payload==BufferPayload::LinearDepth {
+            // Nearest pixel, never interpolate geometry across silhouettes.
+            return Ok(Some(format!("texelFetch(iChannel{channel}, clamp(ivec2(floor(({uv}) * vec2(textureSize(iChannel{channel},0)))), ivec2(0), textureSize(iChannel{channel},0)-ivec2(1)), 0).a")));
+        }
+        if payload==BufferPayload::LinearRgb {
+            if graph.node(id).is_some_and(|n|n.module_id==super::FIBER_OPTIC_ID) {
+                return Ok(Some(format!("texture(iChannel{channel}, p / 1.5 + vec2(0.5)).rgb")));
+            }
+            return Ok(Some(format!("texture(iChannel{channel}, {uv}).rgb")));
+        }
+        if payload==BufferPayload::SignedNormal3D {
+            return Ok(Some(format!("texture(iChannel{channel}, {uv}).rgb")));
+        }
+        if matches!(payload,BufferPayload::Offset2D|BufferPayload::SurfaceGradient2D) {
+            return Ok(Some(format!("texture(iChannel{channel}, {uv}).rg")));
+        }
+        // Mask is kept in R, exactly as authored; no thresholding or
+        // normalization at the capture/sample boundary.
         // p is Maker's centered height-normalized coordinate. Use actual
         // source dimensions, so even textures of another aspect cannot
         // accidentally be sampled with consumer dimensions.
@@ -1080,7 +1604,47 @@ pub(super) struct GraphPlan {
     pub(super) stages:BTreeMap<CaptureKey,ResourceStage>,
     pub(super) image:ResourceStage,
 }
-fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId)->Result<(std::collections::HashSet<NodeId>,PassInputs),String>{
+fn input_index(m:&Module,id:&str)->Result<usize,String>{
+    m.inputs.iter().position(|p|p.id==id).ok_or_else(||diagnostic("maker.resource.plan"))
+}
+fn same_ray(graph:&crate::maker_graph::Graph,a:NodeId,a_port:&str,b:NodeId,b_port:&str)->Result<bool,String>{
+    let am=graph.node(a).ok_or_else(||diagnostic("maker.resource.plan"))?.definition();
+    let bm=graph.node(b).ok_or_else(||diagnostic("maker.resource.plan"))?.definition();
+    let ai=input_index(am,a_port)?;let bi=input_index(bm,b_port)?;
+    Ok(match (graph.input_connection(a,ai),graph.input_connection(b,bi)){
+        (Some(x),Some(y))=>x.from==y.from && x.from_port==y.from_port,
+        (None,None)=>am.inputs[ai].default==bm.inputs[bi].default,
+        _=>false,
+    })
+}
+fn validate_scene_inputs(graph:&crate::maker_graph::Graph,id:NodeId,m:&Module)->Result<(),String>{
+    if m.id==super::DEFOCUS_ID {
+        let (rgb,depth)=(buffered_input(graph,id,0),buffered_input(graph,id,1));
+        if rgb.is_none() && depth.is_none(){return Err(diagnostic("maker.resource.specialized_conflict"))}
+        let (Some(rgb),Some(depth))=(rgb,depth) else{return Err(diagnostic("maker.resource.scene_pair_required"))};
+        if rgb.from!=depth.from || graph.node(rgb.from).is_none_or(|n|scene_pair(&n.module_id).is_none()){
+            return Err(diagnostic("maker.resource.scene_pair_required"))
+        }
+        return super::validate_defocus_graph(graph);
+    }
+    if matches!(m.id.as_str(),super::CHROMATIC_VOLUME_ID|super::LOCAL_VOLUME_ID) {
+        let Some(depth)=buffered_input(graph,id,input_index(m,"stop_distance")?) else{return Ok(())};
+        let producer=graph.node(depth.from).ok_or_else(||diagnostic("maker.resource.plan"))?;
+        let Some((_,_,origin,direction))=scene_pair(&producer.module_id) else{return Err(diagnostic("maker.resource.scene_pair_required"))};
+        // A mathematical light plane is not an opaque occluder; likewise
+        // a transmissive multisurface hit intentionally terminates a volume
+        // at the first interface, not at an arbitrary farther intersection.
+        if producer.module_id==PLANE_ID{return Err(diagnostic("maker.resource.depth_occluder"))}
+        if m.id==super::CHROMATIC_VOLUME_ID && buffered_input(graph,id,input_index(m,"background")?).is_some_and(|rgb|rgb.from!=depth.from) {
+            return Err(diagnostic("maker.resource.scene_pair_required"))
+        }
+        if !same_ray(graph,depth.from,origin,id,"ray_origin")? || !same_ray(graph,depth.from,direction,id,"ray_direction")? {
+            return Err(diagnostic("maker.resource.camera_mismatch"))
+        }
+    }
+    Ok(())
+}
+fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId,warped_rgb:bool)->Result<(std::collections::HashSet<NodeId>,PassInputs),String>{
     let mut reachable=std::collections::HashSet::new();
     let mut reads=Vec::new();
     let mut pending=vec![root];
@@ -1091,13 +1655,17 @@ fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId)->Result<(std
         // Existing private multipass layouts own their channel assignments.
         // Reserve the pilot for purely spatial, official stage graphs until
         // external resource/channel and stateful integration is implemented.
-        if super::is_multipass_module(&m.id) || m.trust!=Trust::Official
+        if (super::is_multipass_module(&m.id) && m.id!=super::DEFOCUS_ID) || m.trust!=Trust::Official
             || m.helpers.contains("iChannel") || m.glsl_outputs.iter().any(|s|s.contains("iChannel"))
             || m.inputs.iter().any(|p|p.default.contains("iChannel")){
             return Err(diagnostic("maker.resource.specialized_conflict"))
         }
+        validate_scene_inputs(graph,id,m)?;
         for c in graph.connections.iter().filter(|c|c.to==id){
             if is_resource_edge(graph,c){
+                // The image source belongs only to the spatial color capture,
+                // never to legacy coordinate/offset/normal/mask evaluations.
+                if is_image_source(m,c.to_port) && !(warped_rgb&&id==root){continue}
                 reads.push(connection_read(graph,*c).map_err(|_|diagnostic("maker.resource.incompatible"))?);
             }else{pending.push(c.from);}
         }
@@ -1106,7 +1674,7 @@ fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId)->Result<(std
 }
 fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPlan,String>{
     let output=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(||diagnostic("maker.resource.plan"))?.id;
-    let (image_reachable,image_inputs)=stage_dependencies(graph,output)?;
+    let (image_reachable,image_inputs)=stage_dependencies(graph,output,false)?;
     let mut pending=image_inputs.reads.clone();
     let mut requests=BTreeMap::new();
     let mut stage_info=BTreeMap::new();
@@ -1115,15 +1683,27 @@ fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPla
         if requests.contains_key(&key){continue}
         if requests.len()>=MAX_BUFFERS{return Err(diagnostic("maker.resource.pass_limit"))}
         let m=graph.node(key.node).and_then(Node::resolved_definition).ok_or_else(||diagnostic("maker.resource.plan"))?;
-        let port=port_id(m,Direction::Output,key.port).ok_or_else(||diagnostic("maker.resource.plan"))?;
-        let Binding::Capture{value_output}=port.declaration.binding else{return Err(diagnostic("maker.resource.plan"))};
-        let backing=m.outputs.iter().position(|p|p.id==value_output).ok_or_else(||diagnostic("maker.resource.plan"))?;
-        let (reachable,inputs)=stage_dependencies(graph,key.node)?;
+        let output_index=|id:&str|m.outputs.iter().position(|p|p.id==id).ok_or_else(||diagnostic("maker.resource.plan"));
+        let (capture,contract)=if key.port==PACKED_PORT {
+            let (depth,hit,_,_)=scene_pair(&m.id).ok_or_else(||diagnostic("maker.resource.plan"))?;
+            (CaptureOutput::ScenePair{node:key.node,color:output_index("color")?,depth:output_index(depth)?,hit:output_index(hit)?},PACKED_CONTRACT)
+        }else{
+            let port=port_id(m,Direction::Output,key.port).ok_or_else(||diagnostic("maker.resource.plan"))?;
+            let contract=port.declaration.contract.buffer();
+            let capture=match port.declaration.binding{
+                Binding::VolumeCapture{value_output}=>CaptureOutput::VolumeDensity{node:key.node,port:output_index(value_output)?},
+                Binding::Capture{value_output}=>CaptureOutput::Value{node:key.node,port:output_index(value_output)?,payload:contract.payload},
+                Binding::WarpedRgb{coordinate_output}=>CaptureOutput::WarpedRgb{node:key.node,coordinate:output_index(coordinate_output)?},
+                _=>return Err(diagnostic("maker.resource.plan")),
+            };
+            (capture,contract)
+        };
+        let (reachable,inputs)=stage_dependencies(graph,key.node,matches!(capture,CaptureOutput::WarpedRgb{..}))?;
         pending.extend(inputs.reads.iter().copied());
-        stage_info.insert(key,(reachable,(key.node,backing)));
-        requests.insert(key,CaptureRequest{key,contract:port.declaration.contract.buffer(),inputs});
+        stage_info.insert(key,(reachable,capture));
+        requests.insert(key,CaptureRequest{key,contract,inputs});
     }
-    let plan=NativePassPlan::build(&requests.into_values().collect::<Vec<_>>(),&image_inputs,scene,TimingPolicy::CurrentOnly)
+    let plan=NativePassPlan::build(&requests.into_values().collect::<Vec<_>>(),&image_inputs,scene,TimingPolicy::ExplicitPrevious)
         .map_err(|err|match err{
             PlanError::TooManyBuffers|PlanError::TooManyChannels=>diagnostic("maker.resource.pass_limit"),
             PlanError::AllocationBudget|PlanError::InvalidDimensions=>diagnostic("maker.resource.memory"),
@@ -1141,12 +1721,22 @@ pub(crate) fn validate_size(graph:&crate::maker_graph::Graph,w:i32,h:i32)->Resul
     if w<=0||h<=0{return Err(diagnostic("maker.resource.memory"))}
     graph_plan(graph,(w as u32,h as u32)).map(|_|())
 }
+/// Actual candidate captures and auxiliary allocation, including both copies.
+pub(crate) fn discovery_plan_info(graph:&crate::maker_graph::Graph,w:u32,h:u32)->Result<(usize,u64),String>{
+    if !active(graph){return Ok((0,0))}
+    let p=graph_plan(graph,(w,h))?.plan;
+    Ok((p.passes().len(),p.auxiliary_bytes()))
+}
 pub(crate) fn capture_roots(graph:&crate::maker_graph::Graph)->Result<Vec<NodeId>,String>{
     if !active(graph){return Ok(Vec::new())}
     Ok(graph_plan(graph,(1,1))?.plan.passes().iter().map(|p|p.key.node).collect())
 }
+pub(crate) fn capture_sizes(graph:&crate::maker_graph::Graph,w:u32,h:u32)->Result<Vec<(NodeId,(u32,u32),bool)>,String>{
+    Ok(graph_plan(graph,(w,h))?.plan.passes().iter().map(|p|(p.key.node,p.size,p.contract.payload==BufferPayload::VolumeDensity)).collect())
+}
 pub(super) fn native_source(graph:&crate::maker_graph::Graph,curator:&str,watermark:bool)->Result<String,String>{
     graph.validate_renderable()?;
+    crate::maker_ui::validate_volume_capture_budget(graph)?;
     let planned=graph_plan(graph,(1,1))?;
     let mut sources=BTreeMap::new();
     for pass in planned.plan.passes(){
@@ -1202,7 +1792,9 @@ mod pilot_tests {
         assert_eq!(node.output_port(3).unwrap().id,"callable_field");
         assert_eq!(node.output_port(4).unwrap().id,"scalar_buffer");
         assert_eq!(node.legacy_output_count(),4);
-        assert_eq!(g.node(f).unwrap().input_count(),5);
+        assert_eq!(g.node(f).unwrap().input_count(),7);
+        assert_eq!(slot(&g,f,Direction::Input,"previous_source_buffer"),5);
+        assert_eq!(slot(&g,f,Direction::Input,"previous_guide_buffer"),6);
         assert_eq!(g.node(f).unwrap().input_port(3).unwrap().id,"source_buffer");
         assert_eq!(g.node(f).unwrap().input_port(4).unwrap().id,"guide_buffer");
         assert_eq!(g.node(f).unwrap().output_port(6).unwrap().id,"filtered_buffer");
@@ -1382,7 +1974,19 @@ mod pilot_tests {
         let output=n.definition().outputs.iter().position(|p|p.id==backing).unwrap();
         let resource=port_id(n.definition(),Direction::Output,port).unwrap();
         assert_eq!(resource.slot,n.legacy_output_count());
-        assert_eq!(n.output_count(),n.legacy_output_count()+1);
+        let extra=match n.module_id.as_str(){
+            "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d"|"screenshaver.procedural_textures.condensation_rivulet_lens_field_2d"=>{
+                assert_eq!(port_id(n.definition(),Direction::Output,"rgb_buffer").unwrap().slot,n.legacy_output_count()+1);
+                assert_eq!(port_id(n.definition(),Direction::Output,"normal_buffer").unwrap().slot,n.legacy_output_count()+2);
+                3
+            },
+            "screenshaver.fields.capillary_gravity_wave_field_2d"=>{
+                assert_eq!(port_id(n.definition(),Direction::Output,"gradient_buffer").unwrap().slot,n.legacy_output_count()+1);
+                2
+            },
+            _=>1,
+        };
+        assert_eq!(n.output_count(),n.legacy_output_count()+extra);
         let src=fragment_source(g).unwrap();
         let mp=manifest(&src);
         let buffers=mp["buffers"].as_array().unwrap();
@@ -1582,6 +2186,988 @@ mod pilot_tests {
         }
     }
 
+    fn scene_graph(id:&str)->(Graph,NodeId){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();
+        let scene=g.add(id,[240.,0.]).unwrap();
+        if id==super::super::MULTI_SURFACE_ID {
+            let sphere=g.add("screenshaver.geometry.sdf_sphere",[0.,-100.]).unwrap();
+            let material=g.add("screenshaver.color.cosine_palette",[0.,120.]).unwrap();
+            g.connect(sphere,0,scene,0).unwrap();
+            g.connect(sphere,0,material,0).unwrap();
+            g.connect(material,0,scene,1).unwrap();
+        }
+        (g,scene)
+    }
+    fn defocus_graph(id:&str)->Graph{
+        let (mut g,scene)=scene_graph(id);
+        let out=g.nodes[0].id;
+        let dof=g.add(super::super::DEFOCUS_ID,[500.,0.]).unwrap();
+        connect(&mut g,scene,"rgb_buffer",dof,"rgb_buffer");
+        connect(&mut g,scene,"depth_buffer",dof,"depth_buffer");
+        g.connect(dof,0,out,0).unwrap();
+        g
+    }
+    fn rgb_graph(id:&str)->Graph{
+        let (mut g,scene)=scene_graph(id);
+        let out=g.nodes[0].id;
+        let tonal=g.add(TONAL_ID,[500.,0.]).unwrap();
+        connect(&mut g,scene,"rgb_buffer",tonal,"source_rgb_buffer");
+        g.connect(tonal,0,out,0).unwrap();
+        g
+    }
+    fn volume_graph(id:&str)->Graph{
+        let (mut g,scene)=scene_graph(super::super::MULTI_SURFACE_ID);
+        let out=g.nodes[0].id;
+        let sphere=g.add("screenshaver.geometry.sdf_sphere",[0.,250.]).unwrap();
+        let density=g.add("screenshaver.volumetrics.sdf_to_volumetric_density_field_3d",[240.,250.]).unwrap();
+        // A larger glowing shell makes the volume visible in front of the
+        // smaller solid scene geometry rather than entirely behind its depth.
+        g.node_mut(sphere).unwrap().parameters.insert("radius".into(),serde_json::json!(1.35));
+        g.node_mut(density).unwrap().parameters.insert("gain".into(),serde_json::json!(2.8));
+        let volume=g.add(id,[520.,0.]).unwrap();
+        g.connect(sphere,0,density,0).unwrap();
+        g.connect(density,0,volume,0).unwrap();
+        connect(&mut g,scene,"depth_buffer",volume,"stop_depth_buffer");
+        if id==super::super::CHROMATIC_VOLUME_ID{
+            connect(&mut g,scene,"rgb_buffer",volume,"background_buffer");
+        }
+        g.connect(volume,0,out,0).unwrap();
+        g
+    }
+    fn fiber_graph()->Graph{
+        let (mut g,scene)=scene_graph("screenshaver.geometry.modular_cardioid_web_2d");
+        let out=g.nodes[0].id;
+        let fiber=g.add(super::super::FIBER_OPTIC_ID,[500.,0.]).unwrap();
+        connect(&mut g,scene,"rgb_buffer",fiber,"tip_buffer");
+        g.connect(fiber,0,out,0).unwrap();
+        g
+    }
+    fn check_batch5(g:&Graph)->String {
+        let src=fragment_source(g).unwrap();
+        let meta=manifest(&src);
+        for pass in meta["buffers"].as_array().unwrap(){
+            let raw=pass["source"].as_str().unwrap();
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(raw);
+            assert!(errors.is_empty(),"{errors:?}");
+            assert!(!raw.contains("fragColor=vec4(clamp"));
+        }
+        let (_,errors)=crate::preprocess_shader::analyze_native_shader(&src);
+        assert!(errors.is_empty(),"{errors:?}");
+        validate_manifest_header(&src).unwrap();
+        let reopened=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(g)).unwrap();
+        assert_eq!(reopened.connections,g.connections);
+        assert_eq!(fragment_source(&reopened).unwrap(),src);
+        crate::maker_ui::safety_work(g).unwrap_or_else(|e|panic!("safety for {:?}: {e}",g.nodes.iter().map(|n|n.module_id.as_str()).collect::<Vec<_>>()));
+        assert!(fragment_source_for_export(g,"",ExportFormat::Shadertoy).is_err());
+        src
+    }
+    fn write_batch5_example(g:&Graph,name:&str){
+        if let Some(dir)=std::env::var_os("MAKER_RESOURCE_TEST_DIR"){
+            let dir=std::path::Path::new(&dir);
+            std::fs::write(dir.join(format!("{name}.glsl")),fragment_source_for_file_export(g,"",ExportFormat::Native).unwrap()).unwrap();
+            std::fs::write(dir.join(format!("{name}.smprj")),serde_json::to_string_pretty(&serde_json::json!({
+                "format":"screenshaver-maker-project","version":1,"graph":crate::maker::project_graph_to_wire(g)
+            })).unwrap()).unwrap();
+        }
+    }
+    #[test]
+    fn batch5_paired_scene_ports_pack_and_reuse_single_capture(){
+        for id in [super::super::MULTI_SURFACE_ID,ENCLOSURE_ID,PLANE_ID]{
+            let g=defocus_graph(id);
+            let scene=&g.nodes[1];
+            let rgb=port_id(scene.definition(),Direction::Output,"rgb_buffer").unwrap();
+            let depth=port_id(scene.definition(),Direction::Output,"depth_buffer").unwrap();
+            assert_eq!(rgb.slot,scene.legacy_output_count());
+            assert_eq!(depth.slot,rgb.slot+1);
+            let src=check_batch5(&g);
+            let meta=manifest(&src);
+            assert_eq!(meta["buffers"].as_array().unwrap().len(),1);
+            assert!(meta["image"][1].is_null());
+            let raw=meta["buffers"][0]["source"].as_str().unwrap();
+            assert!(raw.contains("maker_scene_depth=1e6"));
+            assert!(raw.contains("clamp(maker_scene_depth,0.0001,1e6)"));
+            assert!(src.split_once(MARKER).unwrap().0.contains("maker_dof_resolve(iChannel0"));
+            let shared=if id==super::super::MULTI_SURFACE_ID{"maker_aesthetic_shared_"}else{"maker_scene_shared_"};
+            assert!(raw.contains(shared),"{id}");
+        }
+        write_batch5_example(&defocus_graph(ENCLOSURE_ID),"01_Enclosure_Depth_Bokeh");
+    }
+    #[test]
+    fn batch5_rgb_producers_and_chained_stylization(){
+        for id in RGB_PRODUCERS.iter().copied().chain([
+            "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",
+            "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d",GRID_ID,ENCLOSURE_ID,PLANE_ID]){
+            let g=rgb_graph(id);
+            let src=check_batch5(&g);
+            let meta=manifest(&src);
+            assert_eq!(meta["buffers"].as_array().unwrap().len(),1);
+            assert!(src.split_once(MARKER).unwrap().0.contains(").rgb"));
+        }
+        let g=fiber_graph();let src=check_batch5(&g);
+        assert!(src.contains("p / 1.5 + vec2(0.5)).rgb"));
+        // Reuse the same source in two successive image stages.
+        let mut g=rgb_graph("screenshaver.geometry.spirographic_gear_curve_field_2d");
+        let out=g.nodes[0].id;let tonal=g.nodes[2].id;
+        let fiber=g.add(super::super::FIBER_OPTIC_ID,[750.,0.]).unwrap();
+        connect(&mut g,tonal,"rgb_buffer",fiber,"tip_buffer");
+        g.connect(fiber,0,out,0).unwrap();
+        let src=check_batch5(&g);
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),2);
+        write_batch5_example(&g,"02_Spirograph_Hatching_Fibers");
+    }
+    #[test]
+    fn batch5_depth_volume_camera_and_contract_guards(){
+        for id in [super::super::CHROMATIC_VOLUME_ID,super::super::LOCAL_VOLUME_ID]{
+            let g=volume_graph(id);
+            let src=check_batch5(&g);
+            assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),1);
+            let image=src.split_once(MARKER).unwrap().0;
+            assert!(image.contains("texelFetch(iChannel0"));
+            assert!(image.contains(", 0).a"));
+            let mut wrong=g.clone();
+            let v=wrong.nodes.iter().find(|n|n.module_id==id).unwrap().id;
+            let cam=wrong.add("screenshaver.lighting.directional_environment_plane_response_3d",[0.,0.]).unwrap();
+            let ray=input_index(wrong.node(v).unwrap().definition(),"ray_origin").unwrap();
+            wrong.connect(cam,2,v,ray).unwrap();
+            assert!(fragment_source(&wrong).is_err());
+        }
+        write_batch5_example(&volume_graph(super::super::CHROMATIC_VOLUME_ID),"03_Depth_Limited_Chromatic_Volume");
+        let mut g=defocus_graph(ENCLOSURE_ID);
+        let dof=g.nodes[2].id;let scene=g.nodes[1].id;
+        let other=g.add(PLANE_ID,[0.,0.]).unwrap();
+        let depth=slot(&g,dof,Direction::Input,"depth_buffer");
+        g.disconnect_input(dof,depth);
+        connect(&mut g,other,"depth_buffer",dof,"depth_buffer");
+        assert!(fragment_source(&g).is_err());
+        g.disconnect_input(dof,depth);
+        assert!(fragment_source(&g).is_err());
+        let rgb=slot(&g,scene,Direction::Output,"rgb_buffer");
+        assert!(g.connect(scene,rgb,dof,depth).is_err());
+        let scalar=g.add(FBM_ID,[0.,0.]).unwrap();
+        assert!(g.connect(scalar,slot(&g,scalar,Direction::Output,"scalar_buffer"),dof,depth).is_err());
+        let invalid=g.add("screenshaver.fields.sdf_raymarch",[0.,0.]).unwrap();
+        assert!(port_id(g.node(invalid).unwrap().definition(),Direction::Output,"depth_buffer").is_none());
+    }
+    #[test]
+    #[ignore = "requires an OpenGL 3.3 context (SDL offscreen or desktop)"]
+    fn batch5_native_gl_scene_rgb_depth_and_volume(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Maker RGB/depth buffer test",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let mut cases=Vec::new();
+        for id in [super::super::MULTI_SURFACE_ID,ENCLOSURE_ID,PLANE_ID]{cases.push((id,defocus_graph(id)));}
+        for id in RGB_PRODUCERS.iter().copied().chain([
+            "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",
+            "screenshaver.procedural_textures.condensation_rivulet_lens_field_2d",GRID_ID]){cases.push((id,rgb_graph(id)));}
+        cases.push(("fiber",fiber_graph()));
+        let mut chain=rgb_graph("screenshaver.geometry.spirographic_gear_curve_field_2d");
+        let out=chain.nodes[0].id;let tonal=chain.nodes[2].id;
+        let fiber=chain.add(super::super::FIBER_OPTIC_ID,[750.,0.]).unwrap();
+        connect(&mut chain,tonal,"rgb_buffer",fiber,"tip_buffer");
+        chain.connect(fiber,0,out,0).unwrap();
+        cases.push(("two_stage_rgb",chain));
+        for id in [super::super::CHROMATIC_VOLUME_ID,super::super::LOCAL_VOLUME_ID]{cases.push((id,volume_graph(id)));}
+        for (id,g) in cases {
+            crate::maker_preview::render_mp4_frames(&g,96,72,1,30,|_,pixels|{
+                assert_eq!(pixels.len(),96*72*4);
+                assert!(pixels.chunks_exact(4).all(|c|c[3]==255));
+                Ok(())
+            }).unwrap_or_else(|e|panic!("{id}: {e}"));
+            eprintln!("BATCH5_NATIVE_GL {id}: rendered");
+        }
+        let render=|g:&Graph|{
+            let mut pixels=Vec::new();
+            crate::maker_preview::render_mp4_frames(g,96,72,1,30,|_,p|{
+                pixels.extend_from_slice(p);Ok(())
+            }).unwrap();
+            pixels
+        };
+        // A zero-aperture resolve must visually agree with direct rendering,
+        // including HDR pixels clamped only at final scene output.
+        let (mut direct,scene)=scene_graph(ENCLOSURE_ID);
+        let out=direct.nodes[0].id;direct.connect(scene,0,out,0).unwrap();
+        let mut bypass=defocus_graph(ENCLOSURE_ID);
+        let id=bypass.nodes[2].id;
+        bypass.node_mut(id).unwrap().parameters.insert("aperture".into(),serde_json::json!(0.0));
+        let base=render(&direct);let result=render(&bypass);
+        assert!(base.iter().zip(&result).all(|(a,b)|a.abs_diff(*b)<=1),"bypass differs from direct scene");
+        assert!(base.chunks_exact(4).map(|p|p[0]).max().unwrap().saturating_sub(base.chunks_exact(4).map(|p|p[0]).min().unwrap())>8);
+        let blurred=render(&defocus_graph(ENCLOSURE_ID));
+        assert!(blurred.iter().zip(&base).any(|(a,b)|a.abs_diff(*b)>5),"defocus did not visibly affect the scene");
+        eprintln!("BATCH5_NATIVE_GL direct/bypass pixel agreement and visible nonzero defocus verified");
+    }
+
+    // Batch 6 uses real ordinary modules as consumers, not test-only
+    // shader adapters or reinterpretations of velocity as displacement.
+    const B6_MASKS:&[&str]=&[CARDIOID_ID,SPIRO_ID,BRANCH_ID,TANGENT_ID,SECTOR_ID,
+        super::super::FIBER_OPTIC_ID,TONAL_ID];
+    fn offset_graph(id:&str)->Graph{
+        let (mut g,source)=scene_graph(id);
+        let out=g.nodes[0].id;
+        let warp=g.add(VECTOR_DISPLACE_ID,[400.,0.]).unwrap();
+        connect(&mut g,source,"offset_buffer",warp,"offset_buffer");
+        let color=g.add("screenshaver.color.procedural_sine_rgb",[620.,0.]).unwrap();
+        g.connect(warp,0,color,0).unwrap();
+        g.connect(color,0,out,0).unwrap();
+        g
+    }
+    fn mask_graph(id:&str)->Graph{
+        let (mut g,source)=scene_graph(id);
+        let out=g.nodes[0].id;
+        let blend=g.add(MASK_BLEND_ID,[400.,0.]).unwrap();
+        connect(&mut g,source,"mask_buffer",blend,"mask_buffer");
+        g.connect(blend,0,out,0).unwrap();
+        g
+    }
+    fn rgb_displacement_graph()->Graph{
+        let mut g=offset_graph(RGB_VECTOR_ID);
+        let vector=g.nodes[1].id;
+        let source=g.add("screenshaver.geometry.spirographic_gear_curve_field_2d",[0.,0.]).unwrap();
+        connect(&mut g,source,"rgb_buffer",vector,"source_rgb_buffer");
+        let warp=g.nodes[2].id;
+        let pigment=g.add("screenshaver.fields.sequential_pigment_drop_field_2d",[640.,-140.]).unwrap();
+        g.connect(warp,0,pigment,0).unwrap();
+        let out=g.nodes[0].id;g.connect(pigment,0,out,0).unwrap();
+        let orphan=g.nodes[3].id;g.remove(orphan).unwrap();
+        for (id,pos) in [(source,[0.,40.]),(vector,[270.,40.]),(warp,[540.,40.]),(pigment,[810.,40.]),(out,[1080.,40.])] {
+            g.node_mut(id).unwrap().pos=pos;
+        }
+        g.node_mut(vector).unwrap().parameters.insert("strength".into(),serde_json::json!(0.46));
+        g
+    }
+    fn layer_graph()->Graph{
+        let mut g=mask_graph(BRANCH_ID);
+        let blend=g.nodes[2].id;let mask=g.nodes[1].id;
+        let edge=g.add(MASK_EDGE_ID,[390.,180.]).unwrap();
+        let a=g.add("screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",[0.,-180.]).unwrap();
+        let b=g.add("screenshaver.fields.sequential_pigment_drop_field_2d",[0.,0.]).unwrap();
+        let slot=slot(&g,blend,Direction::Input,"mask_buffer");
+        g.disconnect_input(blend,slot);
+        connect(&mut g,mask,"mask_buffer",edge,"mask_buffer");
+        connect(&mut g,edge,"mask_buffer",blend,"mask_buffer");
+        connect(&mut g,a,"rgb_buffer",blend,"rgb_a_buffer");
+        connect(&mut g,b,"rgb_buffer",blend,"rgb_b_buffer");
+        let out=g.nodes[0].id;
+        for (id,pos) in [(a,[0.,0.]),(b,[0.,220.]),(mask,[0.,440.]),(edge,[270.,440.]),(blend,[540.,220.]),(out,[810.,220.])] {
+            g.node_mut(id).unwrap().pos=pos;
+        }
+        g
+    }
+    fn text_graph()->Graph{
+        let (mut g,source)=scene_graph(SPIRO_ID);
+        let out=g.nodes[0].id;
+        let text=g.add(super::super::text_block::ID,[480.,0.]).unwrap();
+        g.node_mut(text).unwrap().parameters.insert("text".into(),serde_json::json!("MAKER"));
+        g.node_mut(text).unwrap().parameters.insert("pattern_scale".into(),serde_json::json!(0.25));
+        let pattern=g.add("screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d",[0.,-200.]).unwrap();
+        connect(&mut g,pattern,"rgb_buffer",text,"surface_rgb_buffer");
+        connect(&mut g,source,"mask_buffer",text,"surface_mask_buffer");
+        g.connect(text,0,out,0).unwrap();
+        for (id,pos) in [(pattern,[0.,0.]),(source,[0.,240.]),(text,[300.,120.]),(out,[600.,120.])] {
+            g.node_mut(id).unwrap().pos=pos;
+        }
+        g
+    }
+    fn offset_diagnostic_graph()->Graph{
+        let mut g=offset_graph(RGB_VECTOR_ID);
+        let vector=g.nodes[1].id;
+        // Ordinary sine color supplies a predictable range on both axes.
+        // This deliberately tests non-display values and both signs in RG.
+        let sine=g.add("screenshaver.color.procedural_sine_rgb",[0.,120.]).unwrap();
+        let p=&mut g.node_mut(sine).unwrap().parameters;
+        p.insert("channel_mode".into(),serde_json::json!(1));
+        p.insert("wave_response".into(),serde_json::json!(0));
+        p.insert("frequency".into(),serde_json::json!(9.0));
+        p.insert("brightness".into(),serde_json::json!(1.0));
+        let p=&mut g.node_mut(vector).unwrap().parameters;
+        p.insert("x_bias".into(),serde_json::json!(0.0));
+        p.insert("y_bias".into(),serde_json::json!(0.0));
+        p.insert("strength".into(),serde_json::json!(3.0));
+        g.connect(sine,0,vector,0).unwrap();
+        g
+    }
+    #[test]
+    fn batch6_offset_producers_native_units_slots_and_persistence(){
+        for id in OFFSET_PRODUCERS.iter().copied().chain([RGB_VECTOR_ID]){
+            let g=offset_graph(id);
+            let source=&g.nodes[1];
+            let decl=port_id(source.definition(),Direction::Output,"offset_buffer").unwrap();
+            assert_eq!(decl.slot,source.legacy_output_count());
+            assert_eq!(decl.declaration.contract.buffer().payload,BufferPayload::Offset2D);
+            assert!(matches!(decl.declaration.binding,Binding::Capture{value_output:"displacement"}));
+            let src=check_batch5(&g);
+            let mp=manifest(&src);let raw=mp["buffers"][0]["source"].as_str().unwrap();
+            let p=source.definition().outputs.iter().position(|p|p.id=="displacement").unwrap();
+            assert!(raw.contains(&format!("fragColor=vec4(v{}_p{p},0.0,1.0);",source.id)));
+            assert!(src.split_once(MARKER).unwrap().0.contains(").rg"));
+        }
+        let g=rgb_displacement_graph();let src=check_batch5(&g);
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),2);
+        write_batch5_example(&g,"04_RGB_Driven_Pigment_Warp");
+    }
+    #[test]
+    fn batch6_offsets_share_capture_and_sample_explicit_position(){
+        let mut g=offset_graph("screenshaver.coordinates.iterative_polar_feedback_warp_2d");
+        let (source,w1,color)=(g.nodes[1].id,g.nodes[2].id,g.nodes[3].id);
+        let w2=g.add(VECTOR_DISPLACE_ID,[500.,220.]).unwrap();
+        connect(&mut g,source,"offset_buffer",w2,"offset_buffer");
+        g.connect(w1,0,w2,0).unwrap();g.connect(w2,0,color,0).unwrap();
+        let src=check_batch5(&g);
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),1);
+        assert!(src.contains(&format!("maker_buffer_value_{w2}_1(v{w1}_p0)")));
+        // A repeated callable projection must use its own requested XY
+        // coordinate, not the terminal fragment's maker_uv.
+        let fiber=g.add(super::super::FIBER_OPTIC_ID,[800.,0.]).unwrap();
+        g.connect(color,0,fiber,3).unwrap();
+        let out=g.nodes[0].id;g.connect(fiber,0,out,0).unwrap();
+        let src=check_batch5(&g);
+        assert!(src.contains(&format!("maker_buffer_value_{w1}_1(maker_position.xy)")) ||
+                src.contains(&format!("maker_buffer_value_{w1}_1((maker_position).xy)")));
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),1);
+    }
+    #[test]
+    fn batch6_mask_producers_layers_edge_and_text_export(){
+        for &id in B6_MASKS {
+            let g=mask_graph(id);let n=&g.nodes[1];
+            let src=check_batch5(&g);
+            let d=port_id(n.definition(),Direction::Output,"mask_buffer").unwrap();
+            assert_eq!(d.declaration.contract.buffer().payload,BufferPayload::Mask);
+            if [CARDIOID_ID,SPIRO_ID,super::super::FIBER_OPTIC_ID,TONAL_ID].contains(&id){
+                assert_eq!(d.slot,n.legacy_output_count()+1);
+            }
+            let Binding::Capture{value_output}=d.declaration.binding else{panic!("mask output")};
+            let i=n.definition().outputs.iter().position(|p|p.id==value_output).unwrap();
+            assert!(manifest(&src)["buffers"][0]["source"].as_str().unwrap().contains(&format!("fragColor=vec4(v{}_p{i},0.0,0.0,1.0);",n.id)));
+        }
+        let g=layer_graph();let src=check_batch5(&g);
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),4);
+        assert!(manifest(&src)["buffers"].as_array().unwrap().iter().any(|b|b["source"].as_str().unwrap().contains("fwidth(v)")));
+        write_batch5_example(&g,"05_Buffered_Contour_Inlay");
+        let mut text=text_graph();let src=check_batch5(&text);
+        let node=text.nodes[2].id;
+        assert!(src.contains(&format!("maker_buffer_value_{node}_1(p.xy)")));
+        assert!(src.contains(&format!("maker_buffer_value_{node}_2(p.xy)")));
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),2);
+        write_batch5_example(&text,"06_Patterned_3D_Text");
+        // Text result also supports native layer composition.
+        let out=text.nodes[0].id;
+        let blend=text.add(MASK_BLEND_ID,[720.,0.]).unwrap();
+        connect(&mut text,node,"rgb_buffer",blend,"rgb_b_buffer");
+        connect(&mut text,node,"mask_buffer",blend,"mask_buffer");
+        text.connect(blend,0,out,0).unwrap();
+        let src=check_batch5(&text);
+        assert_eq!(manifest(&src)["buffers"].as_array().unwrap().len(),4);
+        let extra=text.add(MASK_EDGE_ID,[530.,240.]).unwrap();
+        connect(&mut text,node,"mask_buffer",extra,"mask_buffer");
+        let old_slot=slot(&text,blend,Direction::Input,"mask_buffer");
+        text.disconnect_input(blend,old_slot);connect(&mut text,extra,"mask_buffer",blend,"mask_buffer");
+        assert!(fragment_source(&text).is_err(),"fifth pass must not be admitted");
+    }
+    #[test]
+    fn batch6_contracts_and_legacy_paths_are_distinct(){
+        let mut g=mask_graph(SPIRO_ID);
+        let (src,blend)=(g.nodes[1].id,g.nodes[2].id);
+        let mask_slot=slot(&g,blend,Direction::Input,"mask_buffer");
+        assert!(g.connect(src,1,blend,2).is_err(),"ordinary mask and buffer are mutually exclusive");
+        g.disconnect_input(blend,mask_slot);
+        let old=fragment_source(&g).unwrap();
+        let noise=g.add(FBM_ID,[0.,0.]).unwrap();
+        let scalar=slot(&g,noise,Direction::Output,"scalar_buffer");
+        assert!(g.connect(noise,scalar,blend,mask_slot).is_err());
+        let rgb=slot(&g,src,Direction::Output,"rgb_buffer");
+        assert!(g.connect(src,rgb,blend,mask_slot).is_err());
+        let d=g.add("screenshaver.coordinates.vortex_street_advection_2d",[0.,0.]).unwrap();
+        let offset=slot(&g,d,Direction::Output,"offset_buffer");
+        assert!(g.connect(d,offset,blend,mask_slot).is_err());
+        assert!(port_id(g.node(d).unwrap().definition(),Direction::Output,"velocity_buffer").is_none());
+        connect(&mut g,src,"mask_buffer",blend,"mask_buffer");
+        g.disconnect_input(blend,mask_slot);
+        // Orphan nodes may alter attribution/project metadata, so compare
+        // the executable fragment rather than its comment prefix.
+        let now=fragment_source(&g).unwrap();
+        assert_eq!(old.split_once("void main()").unwrap().1,now.split_once("void main()").unwrap().1);
+        // An RGB image stored in a mask blend is a pixel-space layer; it
+        // cannot be silently evaluated as a free world-space callable.
+        connect(&mut g,src,"mask_buffer",blend,"mask_buffer");
+        let fiber=g.add(super::super::FIBER_OPTIC_ID,[650.,0.]).unwrap();
+        g.connect(blend,0,fiber,3).unwrap();
+        let out=g.nodes[0].id;g.connect(fiber,0,out,0).unwrap();
+        assert!(fragment_source(&g).is_err());
+    }
+    #[test]
+    #[ignore = "requires an OpenGL 3.3 context (SDL offscreen or desktop)"]
+    fn batch6_native_gl_offsets_masks_and_layering(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Maker offset/mask buffer test",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let render=|g:&Graph,frames:u32|{
+            let mut pixels=Vec::new();
+            crate::maker_preview::render_mp4_frames(g,96,72,frames,30,|_,p|{
+                assert_eq!(p.len(),96*72*4);assert!(p.chunks_exact(4).all(|c|c[3]==255));
+                pixels.push(p.to_vec());Ok(())
+            }).unwrap_or_else(|e|panic!("{}: {e}",g.nodes[1].module_id));
+            pixels
+        };
+        for id in OFFSET_PRODUCERS.iter().copied().chain([RGB_VECTOR_ID]){
+            let g=offset_graph(id);let frames=if id=="screenshaver.coordinates.iterative_polar_feedback_warp_2d"{3}else{1};
+            let p=render(&g,frames);
+            if frames==3{assert!(p[0]!=p[1] && p[1]!=p[2],"stale offset buffer");}
+            eprintln!("BATCH6_NATIVE_GL offset {id}: {frames} frame(s)");
+        }
+        for &id in B6_MASKS{
+            render(&mask_graph(id),1);
+            eprintln!("BATCH6_NATIVE_GL mask {id}: rendered");
+        }
+        for (label,g) in [("RGB driven displacement",rgb_displacement_graph()),("four pass masked composition",layer_graph()),("text surface projection",text_graph())]{
+            let frames=render(&g,1);
+            let range=frames[0].chunks_exact(4).map(|p|p[0]).fold((255u8,0u8),|(a,b),v|(a.min(v),b.max(v)));
+            assert!(range.1.saturating_sub(range.0)>5,"{label} unexpectedly uniform {range:?}");
+            eprintln!("BATCH6_NATIVE_GL {label}: nonuniform rendered image");
+        }
+        // Verify mask coverage and its interpolation against the equivalent
+        // direct mask wire, with no postprocessing or UI color conversion.
+        let mask=mask_graph(SECTOR_ID);
+        let mut direct_mask=mask.clone();
+        let (source,blend)=(direct_mask.nodes[1].id,direct_mask.nodes[2].id);
+        let target=slot(&direct_mask,blend,Direction::Input,"mask_buffer");
+        direct_mask.disconnect_input(blend,target);
+        direct_mask.connect(source,0,blend,2).unwrap();
+        let a=render(&mask,1);let b=render(&direct_mask,1);
+        let error=a[0].iter().zip(&b[0]).map(|(x,y)|x.abs_diff(*y) as f64).sum::<f64>()/a[0].len() as f64;
+        assert!(error<0.5,"mask ordinary vs stored mean byte difference {error}");
+        eprintln!("BATCH6_NATIVE_GL mask ordinary vs stored mean byte difference {error:.6}");
+        // Actually render the repeated planar callable and the reusable
+        // text and layer outputs, not just their generated sources.
+        let mut repeated=offset_graph("screenshaver.coordinates.iterative_polar_feedback_warp_2d");
+        let color=repeated.nodes[3].id;let out=repeated.nodes[0].id;
+        let fiber=repeated.add(super::super::FIBER_OPTIC_ID,[800.,0.]).unwrap();
+        repeated.connect(color,0,fiber,3).unwrap();repeated.connect(fiber,0,out,0).unwrap();
+        render(&repeated,1);
+        eprintln!("BATCH6_NATIVE_GL repeated planar callable: rendered");
+        let mut text=text_graph();
+        let node=text.nodes[2].id;let out=text.nodes[0].id;
+        let blend=text.add(MASK_BLEND_ID,[800.,0.]).unwrap();
+        connect(&mut text,node,"rgb_buffer",blend,"rgb_b_buffer");
+        connect(&mut text,node,"mask_buffer",blend,"mask_buffer");
+        text.connect(blend,0,out,0).unwrap();render(&text,1);
+        eprintln!("BATCH6_NATIVE_GL text RGB and mask outputs: rendered");
+        let mut chain=mask_graph(SPIRO_ID);
+        let blend=chain.nodes[2].id;let out=chain.nodes[0].id;
+        let fiber=chain.add(super::super::FIBER_OPTIC_ID,[800.,0.]).unwrap();
+        connect(&mut chain,blend,"rgb_buffer",fiber,"tip_buffer");
+        chain.connect(fiber,0,out,0).unwrap();render(&chain,1);
+        eprintln!("BATCH6_NATIVE_GL masked blend RGB output: rendered");
+        let g=offset_diagnostic_graph();
+        let mut direct=g.clone();
+        let (v,w)=(direct.nodes[1].id,direct.nodes[2].id);
+        let slot=slot(&direct,w,Direction::Input,"offset_buffer");
+        direct.disconnect_input(w,slot);direct.connect(v,0,w,1).unwrap();
+        let buffered=render(&g,1);let ordinary=render(&direct,1);
+        let mean=buffered[0].iter().zip(&ordinary[0]).map(|(a,b)|a.abs_diff(*b) as f64).sum::<f64>()/buffered[0].len() as f64;
+        assert!(mean<0.5,"signed XY buffered/ordinary pixel mean difference {mean}");
+        eprintln!("BATCH6_NATIVE_GL offset ordinary vs stored mean byte difference {mean:.6}");
+        // Read the actual planned RGBA32F buffer through the production
+        // runtime, proving both signed components and >1.0 are preserved.
+        let meta=manifest(&fragment_source(&g).unwrap());
+        let diagnostic=format!("#version 330 core\nout vec4 fragColor;\nuniform sampler2D iChannel0;\nvoid main(){{fragColor=texelFetch(iChannel0,ivec2(gl_FragCoord.xy),0);}}\n{MARKER}{meta}\n");
+        const VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        let (image,mut runtime)=crate::compile_shader::multipass::build(VERTEX,&diagnostic).unwrap();
+        unsafe{
+            let (mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+            gl::BindTexture(gl::TEXTURE_2D,tex);
+            gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA32F as i32,96,72,0,gl::RGBA,gl::FLOAT,std::ptr::null());
+            gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+            assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+            gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,96,72);
+            gl::UseProgram(image);
+            runtime.as_mut().unwrap().draw_with_speed(image,(96,72),0.0,1.0).unwrap();
+            let mut pixels=vec![0f32;96*72*4];
+            gl::ReadPixels(0,0,96,72,gl::RGBA,gl::FLOAT,pixels.as_mut_ptr().cast());
+            for i in 0..2{
+                let (lo,hi)=pixels.chunks_exact(4).map(|p|p[i]).fold((f32::INFINITY,f32::NEG_INFINITY),|(a,b),v|(a.min(v),b.max(v)));
+                assert!(lo< -1.0 && hi>1.0,"offset channel {i} range {lo}..{hi}");
+                eprintln!("BATCH6_NATIVE_GL offset raw channel {i}: {lo:.4}..{hi:.4}");
+            }
+            assert!(pixels.chunks_exact(4).all(|p|p.iter().all(|v|v.is_finite()) && p[2].abs()<1e-6 && (p[3]-1.0).abs()<1e-6));
+            gl::DeleteProgram(image);gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+        }
+        drop(runtime);
+    }
+
+    const B7_WOVEN:&str="screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d";
+    const B7_CONDENSATION:&str="screenshaver.procedural_textures.condensation_rivulet_lens_field_2d";
+    const B7_CAPILLARY:&str="screenshaver.fields.capillary_gravity_wave_field_2d";
+    const B7_LIGHTS:&[(&str,&str)]=&[
+        (DIRECTIONAL_ID,"color"),(FRESNEL_ID,"color"),(FILM_ID,"modulated_color"),
+        (SPECTRAL_ID,"color"),(HARMONIC_LIGHT_ID,"color")
+    ];
+    fn b7_out(g:&Graph,n:NodeId,name:&str)->usize{
+        g.node(n).unwrap().definition().outputs.iter().position(|p|p.id==name).unwrap()
+    }
+    fn b7_in(g:&Graph,n:NodeId,name:&str)->usize{
+        g.node(n).unwrap().definition().inputs.iter().position(|p|p.id==name).unwrap()
+    }
+    fn b7_normal_graph(producer:&str,light:&str,output:&str)->Graph{
+        let (mut g,src)=scene_graph(producer);let out=g.nodes[0].id;
+        if producer==HEIGHT_NORMAL_ID{
+            let h=g.add(B7_CAPILLARY,[0.,-160.]).unwrap();
+            connect(&mut g,h,"height_buffer",src,"height_buffer");
+            g.node_mut(src).unwrap().parameters.insert("strength".into(),serde_json::json!(0.12));
+        }
+        if producer==OPTICAL_GRADIENT_ID{
+            let wave=g.add(B7_CAPILLARY,[0.,-160.]).unwrap();
+            connect(&mut g,wave,"gradient_buffer",src,"gradient_buffer");
+            g.node_mut(src).unwrap().parameters.insert("surface_strength".into(),serde_json::json!(0.12));
+        }
+        let n=g.add(light,[540.,0.]).unwrap();
+        connect(&mut g,src,"normal_buffer",n,"normal_buffer");
+        g.connect(n,b7_out(&g,n,output),out,0).unwrap();
+        g
+    }
+    fn b7_gradient_graph(producer:&str)->Graph{
+        let (mut g,src)=scene_graph(producer);let out=g.nodes[0].id;
+        if producer==HEIGHT_NORMAL_ID{
+            let wave=g.add(B7_CAPILLARY,[0.,-160.]).unwrap();
+            connect(&mut g,wave,"height_buffer",src,"height_buffer");
+        }
+        let optical=g.add(OPTICAL_GRADIENT_ID,[500.,0.]).unwrap();
+        connect(&mut g,src,"gradient_buffer",optical,"gradient_buffer");
+        g.node_mut(optical).unwrap().parameters.insert("displacement_strength".into(),serde_json::json!(0.018));
+        g.node_mut(optical).unwrap().parameters.insert("surface_strength".into(),serde_json::json!(0.25));
+        let warp=g.add(VECTOR_DISPLACE_ID,[780.,0.]).unwrap();
+        connect(&mut g,optical,"offset_buffer",warp,"offset_buffer");
+        let color=g.add("screenshaver.color.procedural_sine_rgb",[1040.,0.]).unwrap();
+        g.connect(warp,0,color,0).unwrap();g.connect(color,0,out,0).unwrap();
+        g.node_mut(out).unwrap().pos=[1300.,0.];
+        g
+    }
+    fn b7_relight_graph()->Graph{
+        let mut g=b7_normal_graph(B7_WOVEN,DIRECTIONAL_ID,"color");
+        let light=g.nodes[2].id;
+        let pigment=g.add("screenshaver.fields.sequential_pigment_drop_field_2d",[240.,220.]).unwrap();
+        connect(&mut g,pigment,"rgb_buffer",light,"source_rgb_buffer");
+        g.node_mut(g.nodes[0].id).unwrap().pos=[820.,0.];
+        g
+    }
+    fn b7_iridescent_graph()->Graph{
+        let mut g=b7_relight_graph();let out=g.nodes[0].id;let normal=g.nodes[1].id;let light=g.nodes[2].id;
+        let film=g.add(FILM_ID,[820.,0.]).unwrap();
+        connect(&mut g,normal,"normal_buffer",film,"normal_buffer");
+        connect(&mut g,light,"rgb_buffer",film,"source_rgb_buffer");
+        g.connect(film,b7_out(&g,film,"modulated_color"),out,0).unwrap();
+        g.node_mut(out).unwrap().pos=[1100.,0.];
+        g
+    }
+    #[test]
+    fn batch7_normal_producers_and_material_consumers_export(){
+        for producer in [B7_WOVEN,B7_CONDENSATION,METABALL_ID,HEIGHT_NORMAL_ID,OPTICAL_GRADIENT_ID]{
+            let g=b7_normal_graph(producer,DIRECTIONAL_ID,"color");
+            let s=check_batch5(&g);let n=&g.nodes[1];
+            let port=port_id(n.definition(),Direction::Output,"normal_buffer").unwrap();
+            assert_eq!(port.declaration.contract.buffer().payload,BufferPayload::SignedNormal3D);
+            let Binding::Capture{value_output}=port.declaration.binding else{panic!("capture")};
+            let p=b7_out(&g,n.id,value_output);
+            assert!(manifest(&s)["buffers"].as_array().unwrap().iter().any(|b|b["source"].as_str().unwrap().contains(&format!("fragColor=vec4(v{}_p{p},1.0);",n.id))));
+            assert!(s.split_once(MARKER).unwrap().0.contains("n*inversesqrt(q):vec3(0.0,0.0,1.0)"));
+        }
+        for &(light,output) in B7_LIGHTS{
+            check_batch5(&b7_normal_graph(B7_WOVEN,light,output));
+        }
+        let g=b7_relight_graph();
+        assert_eq!(manifest(&check_batch5(&g))["buffers"].as_array().unwrap().len(),2);
+        write_batch5_example(&g,"08_Buffered_Woven_Pigment_Relief");
+        let g=b7_iridescent_graph();
+        assert_eq!(manifest(&check_batch5(&g))["buffers"].as_array().unwrap().len(),3);
+        // Reuse of the same normal capture across two material stages.
+        write_batch5_example(&g,"09_Layered_Iridescent_Woven_Relief");
+    }
+    #[test]
+    fn batch7_gradient_optical_chain_and_position(){
+        for source in [HEIGHT_NORMAL_ID,B7_CAPILLARY,RADIAL_GRADIENT_ID,METABALL_ID]{
+            let g=b7_gradient_graph(source);let s=check_batch5(&g);let n=&g.nodes[1];
+            let d=port_id(n.definition(),Direction::Output,"gradient_buffer").unwrap();
+            assert_eq!(d.declaration.contract.buffer().payload,BufferPayload::SurfaceGradient2D);
+            let Binding::Capture{value_output}=d.declaration.binding else{panic!("capture")};
+            let p=b7_out(&g,n.id,value_output);
+            assert!(manifest(&s)["buffers"].as_array().unwrap().iter().any(|b|b["source"].as_str().unwrap().contains(&format!("fragColor=vec4(v{}_p{p},0.0,1.0);",n.id))));
+        }
+        let mut g=b7_gradient_graph(HEIGHT_NORMAL_ID);
+        write_batch5_example(&g,"07_Gradient_Driven_Wave_Refraction");
+        let optical=g.nodes.iter().find(|n|n.module_id==OPTICAL_GRADIENT_ID).unwrap().id;
+        let offset=g.add(VECTOR_DISPLACE_ID,[300.,-180.]).unwrap();
+        g.connect(offset,0,optical,0).unwrap();
+        let s=check_batch5(&g);
+        assert!(s.contains(&format!("maker_buffer_value_{optical}_1(v{offset}_p0)")));
+        // The optical response's mask is also available for a separate image layer.
+        let blend=g.add(MASK_BLEND_ID,[800.,200.]).unwrap();let out=g.nodes[0].id;
+        connect(&mut g,optical,"mask_buffer",blend,"mask_buffer");
+        g.connect(blend,0,out,0).unwrap();
+        check_batch5(&g);
+    }
+    #[test]
+    fn batch7_payload_guards_and_ordinary_fallback(){
+        let mut g=b7_normal_graph(B7_WOVEN,DIRECTIONAL_ID,"color");
+        let (n,light)=(g.nodes[1].id,g.nodes[2].id);
+        let normal=slot(&g,n,Direction::Output,"normal_buffer");
+        let rgb=slot(&g,n,Direction::Output,"rgb_buffer");
+        let target=slot(&g,light,Direction::Input,"normal_buffer");
+        let target_rgb=slot(&g,light,Direction::Input,"source_rgb_buffer");
+        assert!(g.connect(n,rgb,light,target).is_err());
+        assert!(g.connect(n,normal,light,target_rgb).is_err());
+        assert!(g.connect(n,b7_out(&g,n,"normal"),light,b7_in(&g,light,"normal")).is_err());
+        let mut direct=g.clone();
+        direct.disconnect_input(light,target);
+        direct.connect(n,b7_out(&direct,n,"normal"),light,b7_in(&direct,light,"normal")).unwrap();
+        let s=fragment_source(&direct).unwrap();assert!(!s.contains(MARKER));
+        assert!(!s.contains("maker_buffer_value_"));
+        let fiber=g.add(super::super::FIBER_OPTIC_ID,[840.,0.]).unwrap();
+        g.connect(light,0,fiber,3).unwrap();
+        let out=g.nodes[0].id;g.connect(fiber,0,out,0).unwrap();
+        assert!(fragment_source(&g).is_err(),"scene sampled normal cannot be a free 3D callable");
+        let mut g=b7_gradient_graph(B7_CAPILLARY);
+        let (source,optical,warp)=(g.nodes[1].id,g.nodes[2].id,g.nodes[3].id);
+        assert!(g.connect(source,slot(&g,source,Direction::Output,"gradient_buffer"),warp,slot(&g,warp,Direction::Input,"offset_buffer")).is_err());
+        let o=g.add("screenshaver.coordinates.axially_modulated_coordinate_warp_2d",[0.,0.]).unwrap();
+        assert!(g.connect(o,slot(&g,o,Direction::Output,"offset_buffer"),optical,slot(&g,optical,Direction::Input,"gradient_buffer")).is_err());
+        for id in ["screenshaver.fields.sdf_raymarch","screenshaver.fields.gerstner_wave_surface_mapping_3d","screenshaver.fields.multioctave_directional_wave_height_field_2d","screenshaver.fields.damped_ripple_field_2d"]{
+            assert!(port_id(crate::maker_library::get().module(id).unwrap(),Direction::Output,"normal_buffer").is_none());
+        }
+    }
+    #[test]
+    #[ignore = "requires an OpenGL 3.3 context (SDL offscreen or desktop)"]
+    fn batch7_native_gl_gradients_and_normals(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Maker normal/gradient test",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let render=|g:&Graph,frames:u32|{
+            let mut v=Vec::new();
+            crate::maker_preview::render_mp4_frames(g,96,72,frames,30,|_,p|{
+                assert_eq!(p.len(),96*72*4);
+                assert!(p.chunks_exact(4).all(|c|c[3]==255));
+                v.push(p.to_vec());Ok(())
+            }).unwrap_or_else(|e|panic!("{}: {e}",g.nodes[1].module_id));
+            v
+        };
+        for n in [B7_WOVEN,B7_CONDENSATION,METABALL_ID,HEIGHT_NORMAL_ID,OPTICAL_GRADIENT_ID]{
+            render(&b7_normal_graph(n,DIRECTIONAL_ID,"color"),1);
+            eprintln!("BATCH7_NATIVE_GL normal {n}: rendered");
+        }
+        for &(id,output) in B7_LIGHTS{
+            render(&b7_normal_graph(B7_WOVEN,id,output),1);
+            eprintln!("BATCH7_NATIVE_GL material {id}: rendered");
+        }
+        for id in [HEIGHT_NORMAL_ID,B7_CAPILLARY,RADIAL_GRADIENT_ID,METABALL_ID]{
+            let frames=render(&b7_gradient_graph(id),3);
+            assert_ne!(frames[0],frames[1],"stale gradient {id}");
+            assert_ne!(frames[1],frames[2],"stale gradient {id}");
+            eprintln!("BATCH7_NATIVE_GL animated gradient {id}: 3 frames");
+        }
+        for (label,g) in [("relief",b7_relight_graph()),("iridescent",b7_iridescent_graph())]{
+            let v=render(&g,1);let (lo,hi)=v[0].chunks_exact(4).map(|p|p[0]).fold((255u8,0u8),|(a,b),x|(a.min(x),b.max(x)));
+            assert!(hi.saturating_sub(lo)>5,"uniform {label}");
+            eprintln!("BATCH7_NATIVE_GL {label}: nonuniform");
+        }
+        let g=b7_normal_graph(B7_WOVEN,DIRECTIONAL_ID,"color");
+        let mut d=g.clone();let (n,l)=(d.nodes[1].id,d.nodes[2].id);
+        let port=slot(&d,l,Direction::Input,"normal_buffer");d.disconnect_input(l,port);
+        d.connect(n,b7_out(&d,n,"normal"),l,b7_in(&d,l,"normal")).unwrap();
+        let a=render(&g,1);let b=render(&d,1);
+        let diff=a[0].iter().zip(&b[0]).map(|(a,b)|a.abs_diff(*b) as f64).sum::<f64>()/a[0].len() as f64;
+        assert!(diff<0.5,"normal pixel mean {diff}");
+        eprintln!("BATCH7_NATIVE_GL ordinary vs stored mean byte difference {diff:.6}");
+        // Read raw physical capture using production native runtime. Use a
+        // single gradient sampler (not the offset output) for the gradient case.
+        let mut grad=b7_gradient_graph(B7_CAPILLARY);
+        let optical=grad.nodes[2].id;let out=grad.nodes[0].id;
+        let color=grad.add("screenshaver.color.cosine_palette",[800.,0.]).unwrap();
+        grad.connect(optical,b7_out(&grad,optical,"slope_magnitude"),color,0).unwrap();grad.connect(color,0,out,0).unwrap();
+        const VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        for (graph,normal) in [(&g,true),(&grad,false)]{
+            let meta=manifest(&fragment_source(graph).unwrap());
+            assert_eq!(meta["buffers"].as_array().unwrap().len(),1);
+            let diagnostic=format!("#version 330 core\nout vec4 fragColor;\nuniform sampler2D iChannel0;\nvoid main(){{fragColor=texelFetch(iChannel0,ivec2(gl_FragCoord.xy),0);}}\n{MARKER}{meta}\n");
+            let mut diagnostics=vec![(false,diagnostic)];
+            if normal {
+                // Sample between pixels using the actual compiler-emitted
+                // normal reader. Alpha records the unnormalized sample length
+                // so the test proves interpolation actually changed it.
+                let src=fragment_source(graph).unwrap();
+                let reader=value_sampler_name(l,b7_in(graph,l,"normal"));
+                let wrapper=src.lines().find(|line|line.starts_with(&format!("vec3 {reader}("))).unwrap();
+                diagnostics.push((true,format!("#version 330 core\nout vec4 fragColor;\nuniform sampler2D iChannel0;\n{wrapper}\nvoid main(){{vec2 size=vec2(textureSize(iChannel0,0));vec2 xy=gl_FragCoord.xy+vec2(0.5);vec2 p=(xy-0.5*size)/size.y;fragColor=vec4({reader}(p),length(texture(iChannel0,xy/size).rgb));}}\n{MARKER}{meta}\n")));
+            }
+            for (interpolated,diagnostic) in diagnostics {
+            let (image,mut runtime)=crate::compile_shader::multipass::build(VERTEX,&diagnostic).unwrap();
+            unsafe{
+                let (mut vao,mut fbo,mut tex)=(0,0,0);
+                gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+                gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);gl::BindTexture(gl::TEXTURE_2D,tex);
+                gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA32F as i32,96,72,0,gl::RGBA,gl::FLOAT,std::ptr::null());
+                gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+                assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+                gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,96,72);gl::UseProgram(image);
+                runtime.as_mut().unwrap().draw_with_speed(image,(96,72),0.0,1.0).unwrap();
+                let mut p=vec![0f32;96*72*4];gl::ReadPixels(0,0,96,72,gl::RGBA,gl::FLOAT,p.as_mut_ptr().cast());
+                if interpolated {
+                    assert!(p.chunks_exact(4).any(|p|p[3]<0.99),"test did not exercise shortened interpolated normals");
+                    assert!(p.chunks_exact(4).all(|p|p.iter().all(|v|v.is_finite()) && p[2]>0.0 &&
+                        (p[0]*p[0]+p[1]*p[1]+p[2]*p[2]-1.0).abs()<1e-5));
+                    eprintln!("BATCH7_NATIVE_GL half-texel signed normal samples renormalized");
+                }else{
+                for i in 0..2{
+                    let (lo,hi)=p.chunks_exact(4).map(|p|p[i]).fold((f32::INFINITY,f32::NEG_INFINITY),|(a,b),x|(a.min(x),b.max(x)));
+                    let threshold=if normal{0.01}else{1.0};assert!(lo< -threshold&&hi>threshold,"signed normal={normal}, channel {i}: {lo}..{hi}");
+                    eprintln!("BATCH7_NATIVE_GL normal={normal} raw channel {i}: {lo:.5}..{hi:.5}");
+                }
+                assert!(p.chunks_exact(4).all(|p|p.iter().all(|v|v.is_finite())&&(p[3]-1.0).abs()<1e-6&&
+                    if normal{p[2]>0.0 && (p[0]*p[0]+p[1]*p[1]+p[2]*p[2]-1.0).abs()<1e-5}else{p[2].abs()<1e-6}));
+                }
+                gl::DeleteProgram(image);gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+            }
+            drop(runtime);
+            }
+        }
+    }
+
+    const B8_SINE:&str="screenshaver.color.procedural_sine_rgb";
+    const B8_CYMATIC:&str="screenshaver.dynamics.cymatic_resonance_mandala_2d";
+    const B8_MOSAIC:&str="screenshaver.patterns.mosaic_tiling_field_2d";
+    const B8_PIGMENT:&str="screenshaver.fields.sequential_pigment_drop_field_2d";
+    const B8_MARBLE:&str="screenshaver.coordinates.marbling_tine_and_comb_warp_2d";
+    const B8_VORTEX:&str="screenshaver.coordinates.vortex_street_advection_2d";
+    const B8_ANGULAR:&str="screenshaver.coordinates.radially_modulated_angular_warp_2d";
+
+    fn b8_direct_rgb(id:&str)->Graph{
+        let (mut g,source)=scene_graph(id);let out=g.nodes[0].id;
+        connect(&mut g,source,"rgb_buffer",out,"rgb_buffer");
+        g
+    }
+    fn b8_warp_graph(producer:&str,warp:&str)->Graph{
+        let (mut g,source)=scene_graph(producer);let out=g.nodes[0].id;
+        let w=g.add(warp,[320.,0.]).unwrap();
+        connect(&mut g,source,"rgb_buffer",w,WARP_SOURCE_PORT);
+        connect(&mut g,w,WARP_OUTPUT_PORT,out,"rgb_buffer");
+        g.node_mut(source).unwrap().pos=[0.,0.];
+        g.node_mut(out).unwrap().pos=[640.,0.];
+        g
+    }
+    fn b8_optical_graph()->Graph{
+        let mut g=b8_warp_graph(B8_MOSAIC,OPTICAL_GRADIENT_ID);
+        let optical=g.nodes[2].id;let wave=g.add(B7_CAPILLARY,[0.,250.]).unwrap();
+        connect(&mut g,wave,"gradient_buffer",optical,"gradient_buffer");
+        let p=&mut g.node_mut(optical).unwrap().parameters;
+        p.insert("displacement_strength".into(),serde_json::json!(0.012));
+        p.insert("surface_strength".into(),serde_json::json!(0.25));
+        g
+    }
+    fn b8_pigment_graph()->Graph{
+        let mut g=b8_warp_graph(B8_PIGMENT,B8_MARBLE);let out=g.nodes[0].id;let w=g.nodes[2].id;
+        let v=g.add(B8_VORTEX,[640.,0.]).unwrap();
+        connect(&mut g,w,WARP_OUTPUT_PORT,v,WARP_SOURCE_PORT);
+        connect(&mut g,v,WARP_OUTPUT_PORT,out,"rgb_buffer");
+        g.node_mut(w).unwrap().parameters.insert("speed".into(),serde_json::json!(0.15));
+        g.node_mut(out).unwrap().pos=[960.,0.];g
+    }
+    fn b8_shift_graph(dx:f64)->Graph{
+        let mut g=b8_warp_graph(B8_SINE,VECTOR_DISPLACE_ID);let w=g.nodes[2].id;
+        let vector=g.add(RGB_VECTOR_ID,[0.,220.]).unwrap();
+        // Default color .5 and x coefficient 1 make this a constant planar shift.
+        g.node_mut(vector).unwrap().parameters.insert("x_bias".into(),serde_json::json!(-0.5+dx));
+        g.connect(vector,0,w,1).unwrap();
+        g
+    }
+    fn b8_shared_offset_graph()->Graph{
+        let mut g=b8_warp_graph(B8_PIGMENT,B8_MARBLE);let out=g.nodes[0].id;let w=g.nodes[2].id;
+        let v=g.add(VECTOR_DISPLACE_ID,[640.,0.]).unwrap();
+        connect(&mut g,w,WARP_OUTPUT_PORT,v,WARP_SOURCE_PORT);
+        connect(&mut g,w,"offset_buffer",v,"offset_buffer");
+        connect(&mut g,v,WARP_OUTPUT_PORT,out,"rgb_buffer");
+        g
+    }
+    #[test]
+    fn batch8_audited_spatial_rgb_producers_and_warps(){
+        for &id in B8_RGB_PRODUCERS{
+            let g=b8_direct_rgb(id);let s=check_batch5(&g);
+            assert_eq!(manifest(&s)["buffers"].as_array().unwrap().len(),1);
+            assert!(s.split_once(MARKER).unwrap().0.contains("fragColor=vec4(clamp(maker_buffer_value_"));
+        }
+        for (id,ports) in IMAGE_WARP_PORTS.iter().map(|(id,p)|(*id,*p)).chain([(VECTOR_DISPLACE_ID,VECTOR_DISPLACE_PORTS),(OPTICAL_GRADIENT_ID,OPTICAL_GRADIENT_PORTS)]){
+            let g=b8_warp_graph(B8_SINE,id);let n=&g.nodes[2];
+            let input=port_id(n.definition(),Direction::Input,WARP_SOURCE_PORT).unwrap();
+            let output=port_id(n.definition(),Direction::Output,WARP_OUTPUT_PORT).unwrap();
+            assert_eq!(output.slot,n.legacy_output_count()+ports.iter().filter(|p|matches!(p.binding,Binding::Capture{..})).count());
+            assert_eq!(input.slot,n.legacy_input_count()+ports.iter().filter(|p|matches!(p.binding,Binding::Sample{timing:FrameRead::Current,..})).count());
+            if port_id(n.definition(),Direction::Output,"offset_buffer").is_some(){
+                assert_eq!(port_id(n.definition(),Direction::Output,"offset_buffer").unwrap().slot,n.legacy_output_count());
+            }
+            let Binding::WarpedRgb{coordinate_output}=output.declaration.binding else{panic!("warped RGB binding")};
+            let coord=b7_out(&g,n.id,coordinate_output);
+            let s=check_batch5(&g);let mp=manifest(&s);let passes=mp["buffers"].as_array().unwrap();
+            assert_eq!(passes.len(),2);
+            let raw=passes[1]["source"].as_str().unwrap();
+            assert!(raw.contains(&format!("vec2 p=v{}_p{coord};",n.id)));
+            assert!(raw.contains("texture(iChannel0, clamp(p * (float(textureSize(iChannel0,0).y)"));
+            assert!(raw.contains("any(isnan(p))||any(isinf(p))"));
+            assert!(raw.contains("vec2(1.0))).rgb,1.0)"));
+            assert_eq!(passes[1]["channels"][0]["buffer"],0);
+            assert_eq!(mp["image"][0]["buffer"],1);
+        }
+        let g=b8_warp_graph(B8_CYMATIC,B8_ANGULAR);
+        write_batch5_example(&g,"10_Buffered_Cymatic_Angular_Warp");
+        let g=b8_optical_graph();
+        assert_eq!(manifest(&check_batch5(&g))["buffers"].as_array().unwrap().len(),3);
+        write_batch5_example(&g,"11_Gradient_Refracted_Mosaic_Image");
+        let g=b8_pigment_graph();
+        assert_eq!(manifest(&check_batch5(&g))["buffers"].as_array().unwrap().len(),3);
+        write_batch5_example(&g,"12_Sequential_Marbled_Vortex_Image");
+    }
+    #[test]
+    fn batch8_buffer_reuse_independent_offset_capture_and_budget(){
+        let g=b8_shared_offset_graph();let s=check_batch5(&g);let mp=manifest(&s);
+        let passes=mp["buffers"].as_array().unwrap();
+        assert_eq!(passes.len(),4);
+        let offset=passes.iter().find(|p|p["source"].as_str().unwrap().contains("fragColor=vec4(v3_p1,0.0,1.0);")).unwrap();
+        assert!(offset["channels"].as_array().unwrap().iter().all(|c|c.is_null()),"legacy offset capture must not read the image");
+        let mut g=b8_warp_graph(B8_SINE,B8_MARBLE);
+        let (source,first,out)=(g.nodes[1].id,g.nodes[2].id,g.nodes[0].id);
+        let second=g.add(B8_ANGULAR,[320.,220.]).unwrap();
+        let blend=g.add(MASK_BLEND_ID,[640.,0.]).unwrap();
+        connect(&mut g,source,"rgb_buffer",second,WARP_SOURCE_PORT);
+        connect(&mut g,first,WARP_OUTPUT_PORT,blend,"rgb_a_buffer");
+        connect(&mut g,second,WARP_OUTPUT_PORT,blend,"rgb_b_buffer");
+        g.disconnect_input(out,slot(&g,out,Direction::Input,"rgb_buffer"));
+        g.connect(blend,0,out,0).unwrap();
+        let mp=manifest(&check_batch5(&g));let passes=mp["buffers"].as_array().unwrap();
+        assert_eq!(passes.len(),3,"one capture reused by two warped images");
+        assert_eq!(passes[1]["channels"][0]["buffer"],0);
+        assert_eq!(passes[2]["channels"][0]["buffer"],0);
+        let mut g=b8_pigment_graph();let out=g.nodes[0].id;let v=g.nodes[3].id;
+        let a=g.add(B8_ANGULAR,[900.,0.]).unwrap();
+        connect(&mut g,v,WARP_OUTPUT_PORT,a,WARP_SOURCE_PORT);connect(&mut g,a,WARP_OUTPUT_PORT,out,"rgb_buffer");
+        assert_eq!(manifest(&check_batch5(&g))["buffers"].as_array().unwrap().len(),4);
+        let b=g.add(VECTOR_DISPLACE_ID,[1200.,0.]).unwrap();
+        connect(&mut g,a,WARP_OUTPUT_PORT,b,WARP_SOURCE_PORT);connect(&mut g,b,WARP_OUTPUT_PORT,out,"rgb_buffer");
+        assert!(fragment_source(&g).is_err(),"fifth capture must be rejected");
+    }
+    #[test]
+    fn batch8_incomplete_paths_exact_types_and_terminal_fallback(){
+        let mut g=b8_warp_graph(B8_SINE,VECTOR_DISPLACE_ID);let (src,w,out)=(g.nodes[1].id,g.nodes[2].id,g.nodes[0].id);
+        let offset=g.add(RGB_VECTOR_ID,[0.,180.]).unwrap();
+        let source=slot(&g,w,Direction::Input,WARP_SOURCE_PORT);
+        let target=slot(&g,out,Direction::Input,"rgb_buffer");
+        assert_eq!(target,1);
+        assert!(g.connect(offset,slot(&g,offset,Direction::Output,"offset_buffer"),w,source).is_err());
+        assert!(g.connect(src,0,out,0).is_err(),"ordinary Color is mutually exclusive with RGB Buffer");
+        g.disconnect_input(w,source);
+        assert!(g.validate_renderable().is_err());
+        assert!(fragment_source(&g).is_err());
+        connect(&mut g,src,"rgb_buffer",w,WARP_SOURCE_PORT);
+        g.disconnect_input(out,target);
+        let sine=g.add(B8_SINE,[640.,0.]).unwrap();
+        g.connect(w,0,sine,0).unwrap();g.connect(sine,0,out,0).unwrap();
+        assert!(g.validate_renderable().is_err(),"source without a reachable warped result must be explicit");
+        g.disconnect_input(w,source);
+        let ordinary=fragment_source(&g).unwrap();
+        assert!(!ordinary.contains(MARKER));
+        assert!(!ordinary.contains("Warped RGB Buffer"));
+        assert!(g.connect(src,slot(&g,src,Direction::Output,"rgb_buffer"),out,target).is_err());
+        // Scene-pair capture RGB can be presented directly; alpha remains
+        // packed depth, not transparency.
+        let s=check_batch5(&b8_direct_rgb(ENCLOSURE_ID));
+        assert!(s.split_once(MARKER).unwrap().0.contains(").rgb"));
+    }
+    #[test]
+    #[ignore = "requires an OpenGL 3.3 context (SDL offscreen or desktop)"]
+    fn batch8_native_gl_spatial_image_sampling(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Maker spatial image sampling",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let render=|g:&Graph,frames:u32|{
+            let mut v=Vec::new();
+            crate::maker_preview::render_mp4_frames(g,96,72,frames,30,|_,p|{
+                assert_eq!(p.len(),96*72*4);assert!(p.chunks_exact(4).all(|c|c[3]==255));v.push(p.to_vec());Ok(())
+            }).unwrap_or_else(|e|panic!("{:?}: {e}",g.nodes.iter().map(|n|n.module_id.as_str()).collect::<Vec<_>>()));
+            v
+        };
+        for &id in B8_RGB_PRODUCERS{render(&b8_direct_rgb(id),1);eprintln!("BATCH8_NATIVE_GL RGB {id}: rendered");}
+        for id in IMAGE_WARP_PORTS.iter().map(|(id,_)|*id).chain([VECTOR_DISPLACE_ID,OPTICAL_GRADIENT_ID]){
+            render(&b8_warp_graph(B8_SINE,id),1);eprintln!("BATCH8_NATIVE_GL warp {id}: rendered");
+        }
+        for (label,g) in [("cymatic angular warp",b8_warp_graph(B8_CYMATIC,B8_ANGULAR)),("gradient-refraction mosaic",b8_optical_graph()),("marble and vortex chain",b8_pigment_graph()),("independent offset and RGB",b8_shared_offset_graph())]{
+            let f=render(&g,3);
+            let (lo,hi)=f[0].chunks_exact(4).map(|p|p[0]).fold((255u8,0u8),|(a,b),x|(a.min(x),b.max(x)));
+            assert!(hi.saturating_sub(lo)>5,"uniform {label}");
+            if label!="independent offset and RGB"{assert_ne!(f[0],f[1],"stale {label}");assert_ne!(f[1],f[2],"stale {label}");}
+            eprintln!("BATCH8_NATIVE_GL {label}: 3 nonuniform frames");
+        }
+        // Actual native image pixels: compare direct, identity stored, and
+        // exact +/-5-pixel translations. Verify clamp at both image edges.
+        let mut ordinary=b8_direct_rgb(B8_SINE);let (source,out)=(ordinary.nodes[1].id,ordinary.nodes[0].id);
+        ordinary.disconnect_input(out,slot(&ordinary,out,Direction::Input,"rgb_buffer"));ordinary.connect(source,0,out,0).unwrap();
+        let original=render(&ordinary,1);
+        let direct=render(&b8_direct_rgb(B8_SINE),1);
+        let identity=render(&b8_warp_graph(B8_SINE,VECTOR_DISPLACE_ID),1);
+        for (name,pixels) in [("direct RGB",direct),("identity warp",identity)]{
+            let mean=original[0].iter().zip(&pixels[0]).map(|(x,y)|x.abs_diff(*y) as f64).sum::<f64>()/original[0].len() as f64;
+            assert!(mean<0.5,"{name} mean byte difference {mean}");
+            eprintln!("BATCH8_NATIVE_GL {name} mean byte difference {mean:.6}");
+        }
+        for shift in [-5i32,5]{
+            let shifted=render(&b8_shift_graph(shift as f64/72.0),1);
+            let mut sum=0f64;
+            for y in 0..72usize{for x in 0..96usize{
+                let src=(96*y+(x as i32+shift).clamp(0,95) as usize)*4;
+                let dst=(96*y+x)*4;
+                for ch in 0..4{sum+=original[0][src+ch].abs_diff(shifted[0][dst+ch]) as f64;}
+            }}
+            let mean=sum/(96.*72.*4.);
+            assert!(mean<0.5,"signed pixel shift {shift}, mean error {mean}");
+            eprintln!("BATCH8_NATIVE_GL {shift:+} pixel X shift with edge clamp mean error {mean:.6}");
+        }
+        // Prove RGB values are not converted or clamped between the two
+        // captures. Substitute a raw texture diagnostic only for Image.
+        let mut g=b8_shift_graph(5.0/72.0);
+        let p=&mut g.nodes[1].parameters;
+        p.insert("channel_mode".into(),serde_json::json!(1));
+        p.insert("wave_response".into(),serde_json::json!(0));
+        p.insert("frequency".into(),serde_json::json!(9.0));
+        p.insert("brightness".into(),serde_json::json!(2.0));
+        let meta=manifest(&fragment_source(&g).unwrap());
+        let diagnostic=format!("#version 330 core\nout vec4 fragColor;\nuniform sampler2D iChannel0;\nvoid main(){{fragColor=texelFetch(iChannel0,ivec2(gl_FragCoord.xy),0);}}\n{MARKER}{meta}\n");
+        const VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        let (image,mut runtime)=crate::compile_shader::multipass::build(VERTEX,&diagnostic).unwrap();
+        unsafe{
+            let (mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);gl::BindTexture(gl::TEXTURE_2D,tex);
+            gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA32F as i32,96,72,0,gl::RGBA,gl::FLOAT,std::ptr::null());
+            gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+            assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+            gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,96,72);gl::UseProgram(image);
+            runtime.as_mut().unwrap().draw_with_speed(image,(96,72),0.0,1.0).unwrap();
+            let mut p=vec![0f32;96*72*4];gl::ReadPixels(0,0,96,72,gl::RGBA,gl::FLOAT,p.as_mut_ptr().cast());
+            assert!(p.chunks_exact(4).all(|p|p.iter().all(|x|x.is_finite())&&(p[3]-1.0).abs()<1e-6));
+            for ch in 0..3{
+                let (lo,hi)=p.chunks_exact(4).map(|p|p[ch]).fold((f32::INFINITY,f32::NEG_INFINITY),|(a,b),v|(a.min(v),b.max(v)));
+                assert!(lo< -1.0&&hi>1.0,"raw warped RGB {ch} {lo}..{hi}");
+                eprintln!("BATCH8_NATIVE_GL raw warped RGB channel {ch}: {lo:.5}..{hi:.5}");
+            }
+            gl::DeleteProgram(image);gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+        }
+        drop(runtime);
+    }
+
     // Opt-in native OpenGL integration test (SDL offscreen/Mesa is sufficient).
     // Test actual multipass runtime, not a second implementation of its renderer.
     #[test]
@@ -1683,4 +3269,413 @@ mod pilot_tests {
         assert!(frames[0]!=frames[1]&&frames[1]!=frames[2],"current-frame buffer did not update in MP4 frame path");
         eprintln!("PILOT_MP4_FRAME_PATH three buffers, three nonuniform animated RGBA8 frames");
     }
+    // Inject current color into a persistent image, resampling the completed
+    // preceding tick through an existing coordinate transform. No private
+    // emitter buffers or extra adapter modules are needed.
+    fn b10_loop(warp:&str,source:&str,retention:f64)->Graph{
+        let (mut g,emitter)=scene_graph(source);let out=g.nodes[0].id;
+        let w=g.add(warp,[330.,200.]).unwrap();
+        let blend=g.add(MASK_BLEND_ID,[640.,0.]).unwrap();
+        let mask=g.add("screenshaver.math.scalar_response_shaping",[0.,240.]).unwrap();
+        let n=g.node_mut(mask).unwrap();
+        n.parameters.insert("gain".into(),serde_json::json!(0.0));
+        n.parameters.insert("bias".into(),serde_json::json!(retention));
+        g.connect(mask,0,blend,2).unwrap();
+        g.connect(emitter,0,blend,0).unwrap();
+        connect(&mut g,w,WARP_OUTPUT_PORT,blend,"rgb_b_buffer");
+        connect(&mut g,blend,"rgb_buffer",w,PREVIOUS_SOURCE_PORT);
+        connect(&mut g,blend,"rgb_buffer",out,"rgb_buffer");
+        g.node_mut(out).unwrap().pos=[980.,0.];
+        g
+    }
+    #[test]
+    fn batch10_explicit_previous_ports_cycles_and_replayable_projects(){
+        for warp in [VECTOR_DISPLACE_ID,B8_VORTEX,"screenshaver.coordinates.product_harmonic_coordinate_warp_2d",
+            "screenshaver.coordinates.radial_vortex_warp","screenshaver.coordinates.cross_axis_sine_warp"]{
+            let g=b10_loop(warp,B8_SINE,0.8);
+            let w=g.nodes[2].id;let blend=g.nodes[3].id;
+            let current=slot(&g,w,Direction::Input,WARP_SOURCE_PORT);
+            let delayed=slot(&g,w,Direction::Input,PREVIOUS_SOURCE_PORT);
+            assert_eq!(delayed,current+1);
+            assert_eq!(paired_input(g.node(w).unwrap().definition(),current),Some(delayed));
+            let previous=g.input_connection(w,delayed).unwrap();
+            assert!(is_previous_edge(&g,&previous));
+            assert_eq!(connection_read(&g,previous).unwrap().key.timing,FrameRead::Previous);
+            let mut bad=g.clone();
+            assert!(bad.connect(blend,previous.from_port,w,current).is_err()); // both inputs occupied
+            bad.disconnect_input(w,delayed);
+            assert!(bad.connect(blend,previous.from_port,w,current).is_err()); // current-only cycle
+            assert!(fragment_source(&bad).is_err()); // incomplete image source
+            let output=slot(&g,w,Direction::Output,WARP_OUTPUT_PORT);
+            assert!(bad.connect(w,output,w,current).is_err());
+            bad.connect(w,output,w,delayed).unwrap(); // valid delayed self-edge
+            assert!(fragment_source(&bad).is_ok());
+            assert!(g.orphan_ids().is_empty());
+            let s=check_batch5(&g);let mp=manifest(&s);
+            assert_eq!(mp["spatial"],false);
+            assert_eq!(mp["temporal"],true);
+            let passes=mp["buffers"].as_array().unwrap();
+            assert_eq!(passes.len(),2);
+            assert_eq!(passes[0]["channels"][0]["previous"],true);
+            assert_eq!(passes[0]["channels"][0]["buffer"],1);
+            assert_eq!(passes[1]["channels"][0]["previous"],false);
+            assert_eq!(passes[1]["channels"][0]["buffer"],0);
+            assert!(validate_size(&g,3840,2160).is_err());
+            assert!(crate::maker::candidate_complexity_gate(&s).is_ok());
+            assert!(crate::maker_ui::candidate_admission(&g).is_err()); // stateful discovery deferred
+            assert!(fragment_source_for_export(&g,"",ExportFormat::Isf).is_err());
+            assert!(fragment_source_for_export(&g,"",ExportFormat::Sandbox).is_err());
+            let mut reverse=g.clone();reverse.connections.reverse();
+            assert_eq!(manifest(&fragment_source(&reverse).unwrap()),mp); // attribution records retain connection order
+            let saved=crate::maker::graph_to_wire(&g);
+            assert_eq!(crate::maker::graph_from_wire(&saved).unwrap().connections,g.connections);
+        }
+        let mut g=b10_loop("screenshaver.coordinates.radial_vortex_warp",B8_CYMATIC,0.90);
+        g.node_mut(g.nodes[2].id).unwrap().parameters.insert("strength".into(),serde_json::json!(0.15));
+        write_batch5_example(&g,"13_Cymatic_Vortex_Feedback");
+        let mut g=b10_loop("screenshaver.coordinates.cross_axis_sine_warp",B8_PIGMENT,0.86);
+        let w=g.nodes[2].id;
+        for p in &mut g.node_mut(w).unwrap().parameters { if p.0.contains("amplitude"){*p.1=serde_json::json!(0.018);} }
+        write_batch5_example(&g,"14_Pigment_Echo_Feedback");
+    }
+
+    #[test]
+    #[ignore="requires an offscreen OpenGL context"]
+    fn batch10_native_gl_temporal_fixed_tick_and_mp4(){
+        let _=crate::maker_library::initialize();
+        let g=b10_loop(VECTOR_DISPLACE_ID,B8_SINE,0.8);
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);}
+        let win=video.window("Maker temporal test",96,72).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let render=|fps:u32,count:u32|{
+            let mut result=Vec::new();
+            crate::maker_preview::render_mp4_frames(&g,96,72,count,fps,|_,p|{result.push(p.to_vec());Ok(())}).unwrap();
+            result
+        };
+        let a=render(30,31);let b=render(60,61);let again=render(30,31);
+        assert_eq!(a,again,"fresh state must replay exactly");
+        assert_eq!(a[0],b[0]);assert_eq!(a[1],b[2]);assert_eq!(a[30],b[60]);
+        assert_eq!(b[0],b[1],"same completed tick must not advance");
+        assert_ne!(a[0],a[1],"feedback must evolve");
+        let mut count=0;
+        for (x,y) in a[0].chunks_exact(4).zip(a[1].chunks_exact(4)){
+            if x[0]>10 && x[0]<130 {assert!((f32::from(y[0])-1.8*f32::from(x[0])).abs()<3.0);count+=1;}
+        }
+        assert!(count>100,"test must cover actual recurrent pixels");
+        eprintln!("BATCH10_NATIVE_GL deterministic 30/60 fps replay; exact preceding-tick recurrence; {count} pixels");
+        for warp in [B8_VORTEX,"screenshaver.coordinates.product_harmonic_coordinate_warp_2d",
+            "screenshaver.coordinates.radial_vortex_warp","screenshaver.coordinates.cross_axis_sine_warp"] {
+            let graph=b10_loop(warp,B8_CYMATIC,0.8);
+            let mut frames=Vec::new();
+            crate::maker_preview::render_mp4_frames(&graph,96,72,4,30,|_,p|{frames.push(p.to_vec());Ok(())}).unwrap();
+            assert_ne!(frames[0],frames[3]);assert!(frames[3].chunks_exact(4).any(|p|p[..3].iter().any(|&v|v>10)));
+            eprintln!("BATCH10_NATIVE_GL {warp}: four frames");
+        }
+        // Direct renderer validates pause, rewind, resize, clean fork and
+        // exact preceding-frame versions using the same exported manifest.
+        const VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        let src=fragment_source(&g).unwrap();
+        let (image,mut rt)=crate::compile_shader::multipass::build(VERTEX,&src).unwrap();
+        let rt=rt.as_mut().unwrap();
+        unsafe{
+            let(mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+            let setup=|w,h|{
+                gl::ActiveTexture(gl::TEXTURE0);gl::BindTexture(gl::TEXTURE_2D,tex);
+                gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,w,h,0,gl::RGBA,gl::UNSIGNED_BYTE,std::ptr::null());
+                gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);
+                gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+                assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+                gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,w,h);
+            };
+            let pixels=|w:i32,h:i32|{
+                let mut p=vec![0u8;(w*h*4) as usize];gl::ReadPixels(0,0,w,h,gl::RGBA,gl::UNSIGNED_BYTE,p.as_mut_ptr().cast());p
+            };
+            setup(96,72);rt.draw(image,(96,72),0.0).unwrap();let first=pixels(96,72);
+            rt.draw(image,(96,72),1.0/30.0).unwrap();let second=pixels(96,72);assert_ne!(first,second);
+            rt.draw_with_speed(image,(96,72),1.0/30.0,0.0).unwrap();assert_eq!(pixels(96,72),second);
+            let mut fork=rt.fork().unwrap();fork.draw(image,(96,72),0.0).unwrap();assert_eq!(pixels(96,72),first);
+            rt.draw(image,(96,72),0.0).unwrap();assert_eq!(pixels(96,72),first);
+            rt.draw(image,(96,72),1.0/30.0).unwrap();assert_eq!(pixels(96,72),second);
+            setup(64,48);rt.draw(image,(64,48),0.2).unwrap();let resized=pixels(64,48);
+            let mut clean=rt.fork().unwrap();clean.draw(image,(64,48),0.2).unwrap();assert_eq!(pixels(64,48),resized);
+            gl::DeleteProgram(image);gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+        }
+        eprintln!("BATCH10_NATIVE_GL pause, rewind, fork, resize match fresh state");
+    }
+    // One-pass recurrent RGB composition without a resampling/adapter node.
+    fn b11_rgb_self(source:&str,retention:f64)->Graph{
+        let (mut g,emitter)=scene_graph(source);let out=g.nodes[0].id;
+        let blend=g.add(MASK_BLEND_ID,[540.,0.]).unwrap();
+        let mask=g.add("screenshaver.math.scalar_response_shaping",[200.,210.]).unwrap();
+        let n=g.node_mut(mask).unwrap();
+        n.parameters.insert("gain".into(),serde_json::json!(0.0));
+        n.parameters.insert("bias".into(),serde_json::json!(retention));
+        g.connect(mask,0,blend,2).unwrap();
+        g.connect(emitter,0,blend,0).unwrap();
+        connect(&mut g,blend,"rgb_buffer",blend,"previous_rgb_b_buffer");
+        connect(&mut g,blend,"rgb_buffer",out,"rgb_buffer");
+        g.node_mut(out).unwrap().pos=[880.,0.];g
+    }
+    fn b11_scalar_diffusion()->Graph{
+        let (mut g,noise)=scene_graph("screenshaver.noise.rotating_gradient_noise_2d");
+        let out=g.nodes[0].id;
+        let filter=g.add(FILTER_ID,[330.,210.]).unwrap();
+        let comp=g.add(SCALAR_COMP_ID,[620.,0.]).unwrap();
+        let palette=g.add(COSINE_PALETTE_ID,[900.,0.]).unwrap();
+        // Signed animated injection, absolute difference with diffused prior
+        // state. The clamp avoids unbounded recurrence; the palette maps the
+        // actual stored scalar, no repeated evaluation in Image.
+        g.node_mut(noise).unwrap().parameters.insert("frequency".into(),serde_json::json!(7.0));
+        g.node_mut(noise).unwrap().parameters.insert("speed".into(),serde_json::json!(28.0));
+        g.node_mut(filter).unwrap().parameters.insert("radius".into(),serde_json::json!(2.0));
+        g.node_mut(filter).unwrap().parameters.insert("sample_step".into(),serde_json::json!(0.022));
+        g.node_mut(filter).unwrap().parameters.insert("range".into(),serde_json::json!(0.42));
+        g.node_mut(comp).unwrap().parameters.insert("mode".into(),serde_json::json!(5));
+        g.node_mut(comp).unwrap().parameters.insert("clamp_output".into(),serde_json::json!(1));
+        g.node_mut(palette).unwrap().parameters.insert("frequency".into(),serde_json::json!(3.0));
+        g.node_mut(palette).unwrap().parameters.insert("speed".into(),serde_json::json!(0.0));
+        g.connect(noise,0,comp,0).unwrap();
+        connect(&mut g,comp,"scalar_buffer",filter,"previous_source_buffer");
+        connect(&mut g,filter,"filtered_buffer",comp,"scalar_b_buffer");
+        connect(&mut g,comp,"scalar_buffer",palette,"scalar_buffer");
+        g.connect(palette,0,out,0).unwrap();
+        g.node_mut(out).unwrap().pos=[1230.,0.];g
+    }
+    fn b11_scalar_self(value:f64)->Graph{
+        let (mut g,seed)=scene_graph("screenshaver.math.scalar_response_shaping");
+        let out=g.nodes[0].id;
+        let comp=g.add(SCALAR_COMP_ID,[480.,0.]).unwrap();
+        let palette=g.add(COSINE_PALETTE_ID,[800.,0.]).unwrap();
+        let n=g.node_mut(seed).unwrap();
+        n.parameters.insert("gain".into(),serde_json::json!(0.0));
+        n.parameters.insert("bias".into(),serde_json::json!(value));
+        g.connect(seed,0,comp,0).unwrap();
+        connect(&mut g,comp,"scalar_buffer",comp,"previous_scalar_b_buffer");
+        connect(&mut g,comp,"scalar_buffer",palette,"scalar_buffer");
+        g.connect(palette,0,out,0).unwrap();g
+    }
+    // Four captures: prior blended RGB drives a vector displacement; the
+    // new source is independently resampled with that field and injected
+    // back into the composite. No current-frame feedback cycle exists.
+    fn b11_vector_feedback()->Graph{
+        let (mut g,source)=scene_graph(B8_PIGMENT);let out=g.nodes[0].id;
+        let vector=g.add(RGB_VECTOR_ID,[300.,230.]).unwrap();
+        let warp=g.add(VECTOR_DISPLACE_ID,[610.,230.]).unwrap();
+        let blend=g.add(MASK_BLEND_ID,[920.,0.]).unwrap();
+        let mask=g.add("screenshaver.math.scalar_response_shaping",[600.,-150.]).unwrap();
+        let n=g.node_mut(mask).unwrap();
+        n.parameters.insert("gain".into(),serde_json::json!(0.0));
+        n.parameters.insert("bias".into(),serde_json::json!(0.84));
+        g.node_mut(warp).unwrap().parameters.insert("strength".into(),serde_json::json!(0.25));
+        connect(&mut g,blend,"rgb_buffer",vector,"previous_source_rgb_buffer");
+        connect(&mut g,vector,"offset_buffer",warp,"offset_buffer");
+        connect(&mut g,source,"rgb_buffer",warp,WARP_SOURCE_PORT);
+        connect(&mut g,warp,WARP_OUTPUT_PORT,blend,"rgb_a_buffer");
+        connect(&mut g,blend,"rgb_buffer",blend,"previous_rgb_b_buffer");
+        g.connect(mask,0,blend,2).unwrap();
+        connect(&mut g,blend,"rgb_buffer",out,"rgb_buffer");
+        g.node_mut(out).unwrap().pos=[1230.,0.];g
+    }
+    #[test]
+    fn batch11_alternative_groups_are_symmetric_and_persistent(){
+        let _=crate::maker_library::initialize();
+        let mut base=Graph::blank();
+        let src=base.add(FBM_ID,[0.;2]).unwrap();
+        let comp=base.add(SCALAR_COMP_ID,[0.;2]).unwrap();
+        let current=slot(&base,comp,Direction::Input,"scalar_a_buffer");
+        let previous=slot(&base,comp,Direction::Input,"previous_scalar_a_buffer");
+        let port=slot(&base,src,Direction::Output,"scalar_buffer");
+        let options=[(0,0),(port,current),(port,previous)];
+        for (i,&(from_port,to_port)) in options.iter().enumerate(){
+            let mut first=base.clone();first.connect(src,from_port,comp,to_port).unwrap();
+            assert_eq!(alternative_inputs(first.node(comp).unwrap().definition(),to_port).into_iter().flatten().count(),2);
+            for (j,&(p,q)) in options.iter().enumerate(){
+                if i==j{continue}
+                let mut g=first.clone();
+                assert!(g.connect(src,p,comp,q).is_err());
+                let invalid=crate::maker_graph::Connection{from:src,from_port:p,to:comp,to_port:q};
+                g.connections.push(invalid);
+                assert!(g.validate().is_err());
+                let saved=crate::maker::project_graph_to_wire(&g);
+                let recovered=crate::maker::project_graph_from_wire(&saved).unwrap();
+                assert_eq!(recovered.connections,first.connections);
+                assert_eq!(recovered.unresolved_connections.len(),1);
+                g=first.clone();g.disconnect_input(comp,to_port);g.connect(src,p,comp,q).unwrap();
+            }
+        }
+        // Exact same scalar capture read at two distinct times in the same
+        // stage. The planner shares one producer, not a texture version.
+        let out=base.nodes[0].id;
+        let palette=base.add(COSINE_PALETTE_ID,[0.;2]).unwrap();
+        base.connect(src,port,comp,current).unwrap();
+        connect(&mut base,src,"scalar_buffer",comp,"previous_scalar_b_buffer");
+        connect(&mut base,comp,"scalar_buffer",palette,"scalar_buffer");
+        base.connect(palette,0,out,0).unwrap();
+        let s=check_batch5(&base);let mp=manifest(&s);
+        assert_eq!(mp["buffers"].as_array().unwrap().len(),2);
+        let channels=&mp["buffers"][1]["channels"];
+        assert_eq!(channels[0]["buffer"],channels[1]["buffer"]);
+        assert_eq!(channels[0]["previous"],false);
+        assert_eq!(channels[1]["previous"],true);
+        assert!(channels[2].is_null());
+        // The previous guide is an independent input, not an alternative to
+        // the source. Reject wrong quantity even when it is also a float.
+        let mut g=b11_scalar_diffusion();let filter=g.nodes[2].id;let comp=g.nodes[3].id;
+        let height=g.add("screenshaver.fields.capillary_gravity_wave_field_2d",[0.;2]).unwrap();
+        let h=slot(&g,height,Direction::Output,"height_buffer");
+        let prev=slot(&g,filter,Direction::Input,"previous_guide_buffer");
+        assert!(g.connect(height,h,filter,prev).is_err());
+        connect(&mut g,comp,"scalar_buffer",filter,"previous_guide_buffer");
+        let s=check_batch5(&g);
+        assert_eq!(manifest(&s)["buffers"][0]["channels"][0]["previous"],true);
+        assert!(manifest(&s)["buffers"][0]["channels"][1].is_null(),"same previous read reused");
+        // With no actual new buffer wire, the conventional palette and
+        // compositor still use their ordinary inputs.
+        assert_eq!(current,2);
+    }
+
+    #[test]
+    fn batch11_temporal_pilots_and_existing_spatial_path(){
+        let g=b11_rgb_self(B8_CYMATIC,0.92);let s=check_batch5(&g);let m=manifest(&s);
+        assert_eq!(m["buffers"].as_array().unwrap().len(),1);
+        assert_eq!(m["buffers"][0]["channels"][0]["buffer"],0);
+        assert_eq!(m["buffers"][0]["channels"][0]["previous"],true);
+        assert_eq!(m["image"][0]["previous"],false);
+        write_batch5_example(&g,"15_Direct_Cymatic_Persistence");
+        let g=b11_scalar_diffusion();let s=check_batch5(&g);let m=manifest(&s);
+        assert_eq!(m["buffers"].as_array().unwrap().len(),2);
+        assert_eq!(m["buffers"][0]["channels"][0]["previous"],true);
+        assert_eq!(m["buffers"][0]["channels"][0]["buffer"],1);
+        assert_eq!(m["buffers"][1]["channels"][0]["buffer"],0);
+        assert_eq!(m["buffers"][1]["channels"][0]["previous"],false);
+        assert!(m["buffers"][1]["source"].as_str().unwrap().contains("maker_scalar_state"));
+        write_batch5_example(&g,"16_Scalar_Diffusion_Feedback");
+        let g=b11_vector_feedback();let s=check_batch5(&g);let m=manifest(&s);
+        assert_eq!(m["buffers"].as_array().unwrap().len(),4);
+        write_batch5_example(&g,"17_Pigment_Driven_Vector_Feedback");
+        let mut alternate=g.clone();let vector=alternate.nodes[2].id;let warp=alternate.nodes[3].id;
+        let cur=slot(&alternate,warp,Direction::Input,"offset_buffer");
+        alternate.disconnect_input(warp,cur);
+        connect(&mut alternate,vector,"offset_buffer",warp,"previous_offset_buffer");
+        let s=check_batch5(&alternate);
+        assert!(manifest(&s)["buffers"].as_array().unwrap().iter().any(|b|
+            b["channels"].as_array().unwrap().iter().any(|c|c["previous"]==true)));
+        let g=b11_scalar_self(-0.25);let s=check_batch5(&g);
+        assert_eq!(manifest(&s)["buffers"].as_array().unwrap().len(),1);
+        let comp=g.nodes[2].id;let v=slot(&g,comp,Direction::Output,"scalar_buffer");
+        let mut cycle=g.clone();
+        let b=slot(&cycle,comp,Direction::Input,"previous_scalar_b_buffer");
+        cycle.disconnect_input(comp,b);
+        let c=slot(&cycle,comp,Direction::Input,"scalar_b_buffer");
+        assert!(cycle.connect(comp,v,comp,c).is_err());
+        for graph in [&g,&alternate]{
+            assert!(crate::maker_ui::candidate_admission(graph).is_err());
+            assert!(fragment_source_for_export(graph,"",ExportFormat::Isf).is_err());
+            assert!(fragment_source_for_export(graph,"",ExportFormat::Sandbox).is_err());
+        }
+        // A legitimate current-only scalar chain enters resource Discovery
+        // through the spatial filter and the new scalar palette endpoint.
+        let mut spatial=Graph::blank();let out=spatial.nodes[0].id;
+        let fbm=spatial.add(FBM_ID,[0.;2]).unwrap();
+        let comp=spatial.add(SCALAR_COMP_ID,[0.;2]).unwrap();
+        let filter=spatial.add(FILTER_ID,[0.;2]).unwrap();
+        let pal=spatial.add(COSINE_PALETTE_ID,[0.;2]).unwrap();
+        connect(&mut spatial,fbm,"scalar_buffer",comp,"scalar_a_buffer");
+        connect(&mut spatial,comp,"scalar_buffer",filter,"source_buffer");
+        connect(&mut spatial,filter,"filtered_buffer",pal,"scalar_buffer");
+        spatial.connect(pal,0,out,0).unwrap();
+        assert_eq!(manifest(&check_batch5(&spatial))["spatial"],true);
+        assert!(crate::maker_ui::candidate_admission(&spatial).is_ok());
+    }
+
+    #[test]
+    #[ignore="requires an offscreen OpenGL context"]
+    fn batch11_native_gl_recurrent_scalar_and_rgb(){
+        let _=crate::maker_library::initialize();
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);}
+        let win=video.window("Maker temporal scalar test",96,72).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let render=|g:&Graph,fps:u32,count:u32|{
+            let mut result=Vec::new();
+            crate::maker_preview::render_mp4_frames(g,96,72,count,fps,|_,p|{result.push(p.to_vec());Ok(())}).unwrap();result
+        };
+        for (g,label) in [(b11_rgb_self(B8_SINE,0.8),"one-pass RGB"),(b11_scalar_diffusion(),"scalar diffusion"),(b11_vector_feedback(),"vector feedback")]{
+            let a=render(&g,30,13);let b=render(&g,60,25);
+            assert_eq!(a[0],b[0]);assert_eq!(a[1],b[2]);assert_eq!(a[12],b[24]);
+            assert_eq!(a[0],b[1]);assert_ne!(a[0],a[12]);
+            assert!(a[12].chunks_exact(4).any(|p|p[..3].iter().any(|&v|v>10)));
+            eprintln!("BATCH11_NATIVE_GL {label}: exact 30/60 FPS replay, evolved state");
+        }
+        // Exercise every new delayed port on the actual GPU, including the
+        // A-side alternatives, delayed guidance, and delayed displacement.
+        let mut rgb_a=b11_rgb_self(B8_SINE,0.8);
+        let (emitter,blend,mask)=(rgb_a.nodes[1].id,rgb_a.nodes[2].id,rgb_a.nodes[3].id);
+        let b=slot(&rgb_a,blend,Direction::Input,"previous_rgb_b_buffer");
+        rgb_a.disconnect_input(blend,b);rgb_a.disconnect_input(blend,0);
+        rgb_a.connect(emitter,0,blend,1).unwrap();
+        connect(&mut rgb_a,blend,"rgb_buffer",blend,"previous_rgb_a_buffer");
+        rgb_a.node_mut(mask).unwrap().parameters.insert("bias".into(),serde_json::json!(0.2));
+        let a=render(&rgb_a,30,7);let b=render(&b11_rgb_self(B8_SINE,0.8),30,7);
+        let max_delta=a[6].iter().zip(&b[6]).map(|(x,y)|x.abs_diff(*y)).max().unwrap();
+        assert!(max_delta<=1,"equivalent A/B recurrence differs by {max_delta}");
+        let mut scalar_a=b11_scalar_self(0.14);
+        let (seed,comp)=(scalar_a.nodes[1].id,scalar_a.nodes[2].id);
+        let prev=slot(&scalar_a,comp,Direction::Input,"previous_scalar_b_buffer");
+        scalar_a.disconnect_input(comp,prev);scalar_a.disconnect_input(comp,0);
+        scalar_a.connect(seed,0,comp,1).unwrap();
+        connect(&mut scalar_a,comp,"scalar_buffer",comp,"previous_scalar_a_buffer");
+        assert_eq!(render(&scalar_a,30,6),render(&b11_scalar_self(0.14),30,6));
+        let mut guide=b11_scalar_diffusion();
+        let (noise,filter,comp)=(guide.nodes[1].id,guide.nodes[2].id,guide.nodes[3].id);
+        let prev=slot(&guide,filter,Direction::Input,"previous_source_buffer");
+        guide.disconnect_input(filter,prev);
+        connect(&mut guide,noise,"scalar_buffer",filter,"source_buffer");
+        connect(&mut guide,comp,"scalar_buffer",filter,"previous_guide_buffer");
+        let frames=render(&guide,30,7);assert_ne!(frames[0],frames[6]);
+        let mut offset=b11_vector_feedback();
+        let (vector,warp)=(offset.nodes[2].id,offset.nodes[3].id);
+        let now=slot(&offset,warp,Direction::Input,"offset_buffer");
+        offset.disconnect_input(warp,now);
+        connect(&mut offset,vector,"offset_buffer",warp,"previous_offset_buffer");
+        let frames=render(&offset,30,7);assert_ne!(frames[0],frames[6]);
+        eprintln!("BATCH11_NATIVE_GL all delayed alternatives exercised (A/B scalar and RGB, guide, offset)");
+        // Inspect the *actual compiled scalar capture* with a test-only
+        // floating-point Image readback rather than assuming palette output.
+        const VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        let g=b11_scalar_self(-0.25);
+        let src=fragment_source(&g).unwrap();
+        let (_,manifest_text)=src.split_once(MARKER).unwrap();
+        let raw=format!("#version 330 core\nuniform sampler2D iChannel0;out vec4 fragColor;\nvoid main(){{fragColor=texelFetch(iChannel0,ivec2(gl_FragCoord.xy),0);}}\n{MARKER}{manifest_text}");
+        let (image,mut rt)=crate::compile_shader::multipass::build(VERTEX,&raw).unwrap();
+        let rt=rt.as_mut().unwrap();
+        unsafe{
+            let(mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+            gl::ActiveTexture(gl::TEXTURE0);gl::BindTexture(gl::TEXTURE_2D,tex);
+            gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA32F as i32,96,72,0,gl::RGBA,gl::FLOAT,std::ptr::null());
+            gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);
+            gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+            assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+            gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,96,72);
+            let pixels=||{let mut p=vec![0f32;96*72*4];gl::ReadPixels(0,0,96,72,gl::RGBA,gl::FLOAT,p.as_mut_ptr().cast());p};
+            for tick in 0..8{
+                rt.draw(image,(96,72),tick as f32/30.0).unwrap();
+                let v=pixels();let expected=-0.25*(tick+1) as f32;
+                assert!(v.chunks_exact(4).all(|p|(p[0]-expected).abs()<1e-5 && p[1]==0.0 && p[2]==0.0 && p[3]==1.0),
+                    "tick {tick}: expected {expected}, got {:?}",&v[..4]);
+            }
+            rt.draw(image,(96,72),0.0).unwrap();
+            assert!((pixels()[0]+0.25).abs()<1e-5);
+            gl::DeleteProgram(image);gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+        }
+        eprintln!("BATCH11_NATIVE_GL exact signed, unclamped scalar recurrence -0.25 to -2.0; rewind reset");
+    }
+
 }

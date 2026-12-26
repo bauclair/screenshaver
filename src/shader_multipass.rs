@@ -72,6 +72,10 @@ struct Manifest {
     /// their existing feedback clock and playback behavior.
     #[serde(default)]
     spatial: bool,
+    /// Generalized Maker previous-tick graphs use a fixed simulation rate.
+    /// Legacy feedback manifests omit this member and remain unchanged.
+    #[serde(default)]
+    temporal: bool,
 }
 
 pub(crate) fn has_marker(source: &str) -> bool {
@@ -87,6 +91,9 @@ fn parse(source: &str) -> Result<Option<Manifest>, String> {
     }
     let manifest: Manifest = serde_json::from_str(json)
         .map_err(|error| format!("Invalid Screenshaver multipass manifest: {error}"))?;
+    if manifest.temporal && (manifest.spatial || !manifest.buffers.iter().flat_map(|b|b.channels.iter()).chain(manifest.image.iter()).flatten().any(|c|c.previous)) {
+        return Err("Temporal multipass requires an explicit previous-frame buffer read".into());
+    }
     let count = manifest.buffers.len();
     if manifest.buffers.iter().filter_map(|pass| pass.size)
         .any(|(width, height)| !(1..=MAX_FIXED_DIMENSION).contains(&width) || !(1..=MAX_FIXED_DIMENSION).contains(&height))
@@ -166,6 +173,40 @@ impl PlaybackClock {
     }
 }
 
+// A tick is 1/30 second of shader time, not one presentation. The first
+// sample starts a zero-initialized epoch at the caller's requested time.
+// Catch up at most ten ticks per submission; re-seed after a discontinuity
+// beyond four seconds rather than replaying unlimited history.
+const TEMPORAL_HZ: f64 = 30.0;
+const TEMPORAL_BACKLOG: i64 = 120;
+#[derive(Clone, Copy)]
+struct TemporalClock {
+    origin: f64,
+    direction: f64,
+}
+impl TemporalClock {
+    fn new(time: f32, speed: f32) -> Self {
+        Self { origin: f64::from(time), direction: if speed < 0.0 {-1.0} else {1.0} }
+    }
+    fn target(self, time:f32)->i64 {
+        (((f64::from(time)-self.origin)*self.direction*TEMPORAL_HZ)+0.0001).floor() as i64
+    }
+    fn time(self,tick:i32)->f32 {
+        (self.origin+self.direction*f64::from(tick)/TEMPORAL_HZ) as f32
+    }
+    fn discontinuity(self,time:f32,speed:f32,completed:i32)->bool {
+        if speed==0.0 {return false}
+        let target=self.target(time);
+        self.direction!=(if speed<0.0 {-1.0}else{1.0}) ||
+            target<i64::from(completed) || target.saturating_sub(i64::from(completed))>TEMPORAL_BACKLOG
+    }
+    fn steps(self,time:f32,speed:f32,frame:i32)->u32 {
+        if frame==0{return 1}
+        if speed==0.0{return 0}
+        (self.target(time).saturating_sub(i64::from(frame)-1)).clamp(0,i64::from(MAX_PLAYBACK_STEPS)) as u32
+    }
+}
+
 pub(crate) struct Runtime {
     vertex: String,
     manifest: Manifest,
@@ -179,6 +220,7 @@ pub(crate) struct Runtime {
     playback: PlaybackClock,
     fractional_feedback: bool,
     feedback_ticks: f64,
+    temporal_clock: Option<TemporalClock>,
 }
 
 struct ScaledImage {
@@ -302,6 +344,7 @@ impl Runtime {
             playback: PlaybackClock::default(),
             fractional_feedback: true,
             feedback_ticks: 0.0,
+            temporal_clock: None,
         };
         let mut has_feedback = false;
         for (index, buffer) in manifest.buffers.iter().enumerate() {
@@ -315,7 +358,7 @@ impl Runtime {
             }
             runtime.passes.push(Pass { program, size: buffer.size, channels: buffer.channels.clone(), textures: [0; 2], fbos: [0; 2] });
         }
-        runtime.fractional_feedback &= has_feedback;
+        runtime.fractional_feedback &= has_feedback && !manifest.temporal;
         Ok(runtime)
     }
 
@@ -367,6 +410,7 @@ impl Runtime {
         self.last_presentation = None;
         self.playback = PlaybackClock::default();
         self.feedback_ticks = 0.0;
+        self.temporal_clock = None;
         Ok(())
     }
 
@@ -419,9 +463,13 @@ impl Runtime {
         let fixed_bytes = self.passes.iter().filter_map(|pass| pass.size)
             .map(|(width, height)| width as u64 * height as u64 * BYTES_PER_PASS_PIXEL).sum();
         let size = playback_size(target_size, dynamic_passes, fixed_bytes)?;
-        if self.manifest.spatial && size!=target_size {
+        if (self.manifest.spatial || self.manifest.temporal) && size!=target_size {
             return Err("Screenshaver spatial buffers exceed the 256 MiB allocation budget at this resolution".into());
         }
+        if self.manifest.temporal && !time.is_finite() {
+            return Err("Invalid Screenshaver temporal simulation time".into());
+        }
+        let speed=if self.manifest.temporal && !speed.is_finite(){1.0}else{speed};
         let state = DrawState::capture();
         let restore_program = image.unwrap_or_else(|| integer(gl::CURRENT_PROGRAM) as u32);
         let mut external = [0; 4];
@@ -437,18 +485,24 @@ impl Runtime {
             gl::Viewport(0, 0, size.0, size.1);
         }
         let result = (|| {
-            if dynamic_passes == 0 && self.size != (0, 0) {
+            if dynamic_passes == 0 && self.size != (0, 0) && !self.manifest.temporal {
                 self.size = size;
             }
             if self.size != size || self.frame >= i32::MAX - MAX_PLAYBACK_STEPS as i32
-                || (reset_on_rewind && self.last_presentation.is_some_and(|last| time < last)) {
+                || (reset_on_rewind && self.last_presentation.is_some_and(|last| time < last))
+                || self.temporal_clock.is_some_and(|clock|clock.discontinuity(time,speed,self.frame-1)) {
                 self.reset(size)?;
+            }
+            if self.manifest.temporal && self.temporal_clock.is_none() {
+                self.temporal_clock=Some(TemporalClock::new(time,speed));
             }
             let initialize = self.frame == 0;
             let speed_magnitude = if speed.is_finite() {
                 speed.abs().min(MAX_PLAYBACK_STEPS as f32)
             } else { 1.0 };
-            let steps = if self.manifest.spatial {
+            let steps = if let Some(clock)=self.temporal_clock {
+                clock.steps(time,speed,self.frame)
+            } else if self.manifest.spatial {
                 // Pure spatial passes must correspond to this Image time,
                 // even at zero, fractional, or negative policy speed.
                 1
@@ -463,7 +517,9 @@ impl Runtime {
             let start = self.last_time.unwrap_or(time);
             for step in 0..steps {
                 let fraction = (step + 1) as f32 / steps as f32;
-                let step_time = if step + 1 == steps { time } else { start + (time - start) * fraction };
+                let step_time = if let Some(clock)=self.temporal_clock {
+                    clock.time(self.frame)
+                } else if step + 1 == steps { time } else { start + (time - start) * fraction };
                 let delta = self.last_time.map_or(0.0, |previous| (step_time - previous).abs());
                 let previous_tick = (self.feedback_ticks + 0.000001).floor() as i32;
                 if self.fractional_feedback && !initialize {
@@ -494,9 +550,11 @@ impl Runtime {
             }
             // On a skipped update, Image still reads the most recent completed buffers.
             let image_frame = self.frame - 1;
+            // All resource stages and Image depict the same completed tick.
+            let image_time=if self.manifest.temporal {self.last_time.unwrap_or(time)}else{time};
             // Opt-in Image shaders can blend previous and current continuous data.
             // Buffers still bind their exact, unblended feedback state.
-            let feedback_blend = if !self.manifest.spatial && !self.fractional_feedback && image_frame > 0 && speed.abs() < 1.0 {
+            let feedback_blend = if !self.manifest.spatial && !self.manifest.temporal && !self.fractional_feedback && image_frame > 0 && speed.abs() < 1.0 {
                 self.playback.credit.clamp(0.0, 1.0) as f32
             } else {
                 1.0
@@ -506,7 +564,7 @@ impl Runtime {
                 if size == target_size {
                     self.scaled_image = None;
                     state.restore_target();
-                    self.bind(image, &self.image, &external, time, image_delta, image_frame);
+                    self.bind(image, &self.image, &external, image_time, image_delta, image_frame);
                     unsafe {
                         gl::Uniform1f(location(image, "screenshaverFeedbackBlend"), feedback_blend);
                     }
@@ -523,7 +581,7 @@ impl Runtime {
                         gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, fbo);
                         gl::ClearBufferfv(gl::COLOR, 0, state.clear_color.as_ptr());
                     }
-                    self.bind(image, &self.image, &external, time, image_delta, image_frame);
+                    self.bind(image, &self.image, &external, image_time, image_delta, image_frame);
                     unsafe {
                         gl::Uniform1f(location(image, "screenshaverFeedbackBlend"), feedback_blend);
                     }
@@ -558,7 +616,23 @@ impl Runtime {
 
 #[cfg(test)]
 mod tests {
-    use super::PlaybackClock;
+    use super::{PlaybackClock,TemporalClock,MAX_PLAYBACK_STEPS};
+    #[test]
+    fn temporal_clock_is_fixed_rate_bounded_and_causal(){
+        let c=TemporalClock::new(0.0,1.0);
+        assert_eq!(c.steps(0.0,1.0,0),1);
+        assert_eq!(c.steps(1.0/60.0,1.0,1),0);
+        assert_eq!(c.steps(1.0/30.0,1.0,1),1);
+        assert_eq!(c.steps(1.0,1.0,1),MAX_PLAYBACK_STEPS);
+        assert_eq!(c.steps(1.0,0.0,1),0);
+        assert!(!c.discontinuity(1.0,1.0,0));
+        assert!(c.discontinuity(4.1,1.0,0));
+        assert!(c.discontinuity(0.0,1.0,1));
+        assert!(c.discontinuity(0.0,-1.0,0));
+        let reverse=TemporalClock::new(3.0,-1.0);
+        assert_eq!(reverse.steps(3.0-1.0/30.0,-1.0,1),1);
+        assert!((reverse.time(3)-2.9).abs()<1e-6);
+    }
 
     #[test]
     fn feedback_uses_policy_speed_after_seeding() {

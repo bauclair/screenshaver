@@ -45,10 +45,10 @@ impl Node {
    if Self::module_callable_output_index(m)==Some(index){
     return Self::module_callable_spec(m).map(|(_,ty)|ty);
    }
-   resources::port_at(m,Direction::Output,index).map(|_|resources::PORT_TYPE)
+   resources::port_at(m,Direction::Output,index).map(|p|p.declaration.contract.type_identifier())
   }
   pub(crate) fn module_input_type(m:&crate::maker_module::Module,index:usize)->Option<&str>{
-   m.inputs.get(index).map(|p|p.ty.as_str()).or_else(||resources::port_at(m,Direction::Input,index).map(|_|resources::PORT_TYPE))
+   m.inputs.get(index).map(|p|p.ty.as_str()).or_else(||resources::port_at(m,Direction::Input,index).map(|p|p.declaration.contract.type_identifier()))
   }
   pub(crate) fn module_output_count(m:&crate::maker_module::Module)->usize{
    m.outputs.len()+usize::from(Self::module_callable_output_index(m).is_some())+resources::port_count(m,Direction::Output)
@@ -177,11 +177,19 @@ impl Graph {
        .find(|wire| wire["to"].as_u64().is_some_and(|id| reachable.contains(&id))) {
     return Err(self.saved_wire_message("maker.graph.saved_wire_on_output_path", wire));
    }
-   if self.input_connection(output.id,0).is_none(){return Err(runtime_text_or_factory_english("maker.graph.output_unconnected"))}
+   if self.input_connection(output.id,0).is_none()
+       && resources::buffered_input(self,output.id,0).is_none(){
+       return Err(runtime_text_or_factory_english("maker.graph.output_unconnected"))
+   }
+   resources::validate_image_source_use(self,&reachable)?;
+   crate::maker_compiler::materials::validate_use(self,&reachable)?;
+   crate::maker_compiler::particles2d::validate_use(self,&reachable)?;
+   crate::maker_compiler::particles3d::validate_use(self,&reachable)?;
    for node in self.nodes.iter().filter(|n|reachable.contains(&n.id)){
     for (port,input) in node.definition().inputs.iter().enumerate(){
      if self.input_required(node.id,port) && self.input_connection(node.id,port).is_none()
-      && !resources::resource_input_for(node.definition(),port).is_some_and(|slot|self.input_connection(node.id,slot).is_some()){
+      && resources::buffered_input(self,node.id,port).is_none()
+      && !crate::maker_compiler::volumes::replaces(self,node.id,port){
       return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.required_input"), &[("module", &node.definition().name), ("input", &input.name)]));
      }
     }
@@ -216,22 +224,39 @@ impl Graph {
  pub fn input_connection(&self,id:NodeId,port:usize)->Option<Connection>{self.connections.iter().copied().find(|c|c.to==id&&c.to_port==port)}
  pub fn disconnect_input(&mut self,id:NodeId,port:usize){let n=self.connections.len();self.connections.retain(|c|!(c.to==id&&c.to_port==port));if n!=self.connections.len(){self.revision+=1}}
  pub fn check_connection(&self,from:NodeId,from_port:usize,to:NodeId,to_port:usize)->Result<(),String>{
-  if from==to{return Err(runtime_text_or_factory_english("maker.graph.self_connect"))}
+  let delayed=resources::is_previous_edge(self,&Connection{from,from_port,to,to_port});
+  if from==to&&!delayed{return Err(runtime_text_or_factory_english("maker.graph.self_connect"))}
   let source=self.node(from).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_node_missing"))?;let target=self.node(to).ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_node_missing"))?;
    if source.unresolved()||target.unresolved(){return Err(runtime_text_or_factory_english("maker.graph.unresolved_connection"))}
    let a=source.definition();let b=target.definition();
    let ap=source.output_port(from_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_port_missing"))?;let bp=target.input_port(to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_port_missing"))?;
   if a.id=="screenshaver.test.universal_test" && ap.id=="preview_color" && !b.terminal {return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
   if ap.ty!=bp.ty{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.incompatible_types"), &[("source", &a.name), ("output", &ap.name), ("source_type", &ap.ty), ("target", &b.name), ("input", &bp.name), ("target_type", &bp.ty)]))}
-  if ap.ty==resources::PORT_TYPE && resources::connection_read(self,Connection{from,from_port,to,to_port}).is_err(){
+  if matches!(ap.ty.as_str(),resources::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) && resources::connection_read(self,Connection{from,from_port,to,to_port}).is_err(){
    return Err(runtime_text_or_factory_english("maker.resource.incompatible"))
+  }
+  if ap.ty==crate::maker_compiler::particles3d::PORT_TYPE {
+   crate::maker_compiler::particles3d::validate_connection(self,Connection{from,from_port,to,to_port})?;
+  }
+  if ap.ty==crate::maker_compiler::particles2d::PORT_TYPE {
+   crate::maker_compiler::particles2d::validate_connection(self,Connection{from,from_port,to,to_port})?;
+  }
+  if ap.ty==crate::maker_compiler::curves3d::PORT_TYPE {
+   crate::maker_compiler::curves3d::validate_connection(self,Connection{from,from_port,to,to_port})?;
+  }
+  if crate::maker_compiler::curves3d::conflicting_input(self,to,to_port,b){return Err(runtime_text_or_factory_english("maker.curve3d.conflict"))}
+  if ap.ty==crate::maker_compiler::curves::PORT_TYPE {
+   crate::maker_compiler::curves::validate_connection(self,Connection{from,from_port,to,to_port})?;
+  }
+  if ap.ty==crate::maker_compiler::materials::PORT_TYPE || b.id==crate::maker_compiler::materials::GGX_ID {
+   crate::maker_compiler::materials::validate_connection(self,Connection{from,from_port,to,to_port})?;
   }
   // Resource and legacy counterparts are alternatives, never silently
   // overwrite an existing conventional wire at a different input slot.
-  if resources::paired_input(b,to_port).is_some_and(|slot|self.input_connection(to,slot).is_some()){
+  if resources::alternative_inputs(b,to_port).into_iter().flatten().any(|slot|self.input_connection(to,slot).is_some()){
    return Err(runtime_text_or_factory_english("maker.resource.alternative_input"))
   }
-  if self.connection_would_cycle(from,to){return Err(runtime_text_or_factory_english("maker.graph.circular_dependency"))}
+  if !delayed&&self.connection_would_cycle(from,to){return Err(runtime_text_or_factory_english("maker.graph.circular_dependency"))}
   Ok(())
  }
  pub fn connect(&mut self,from:NodeId,from_port:usize,to:NodeId,to_port:usize)->Result<(),String>{
@@ -251,7 +276,7 @@ impl Graph {
  }
  fn reaches(&self,at:NodeId,target:NodeId,visited:&mut HashSet<NodeId>)->bool{
   if at==target{return true}if !visited.insert(at){return false}
-  self.connections.iter().filter(|c|c.from==at).any(|c|self.reaches(c.to,target,visited))
+  self.connections.iter().filter(|c|c.from==at&&!resources::is_previous_edge(self,c)).any(|c|self.reaches(c.to,target,visited))
  }
  /// Loading validation preserves legacy wires involving unresolved modules.
  /// Normal connection creation remains strict, and the compiler checks the output path.
@@ -263,7 +288,7 @@ impl Graph {
   for c in &self.connections{
    let source=self.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.graph.dangling_source"))?;
    let target=self.node(c.to).ok_or_else(|| runtime_text_or_factory_english("maker.graph.dangling_target"))?;
-   if c.from==c.to{return Err(runtime_text_or_factory_english("maker.graph.self_connection"))}
+   if c.from==c.to&&!resources::is_previous_edge(self,c){return Err(runtime_text_or_factory_english("maker.graph.self_connection"))}
    if !dest.insert((c.to,c.to_port)){return Err(runtime_text_or_factory_english("maker.graph.multiple_sources"))}
    if source.unresolved()||target.unresolved(){continue}
    let a=source.definition();let b=target.definition();
@@ -271,10 +296,26 @@ impl Graph {
    let bt=target.input_port(c.to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.bad_input_port"))?;
    if a.id=="screenshaver.test.universal_test" && at.id=="preview_color" && !b.terminal{return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
    if at.ty!=bt.ty{return Err(runtime_text_or_factory_english("maker.graph.invalid_types"))}
-   if at.ty==resources::PORT_TYPE && resources::connection_read(self,*c).is_err(){return Err(runtime_text_or_factory_english("maker.resource.incompatible"))}
-   if resources::paired_input(b,c.to_port).is_some_and(|slot|self.input_connection(c.to,slot).is_some()){return Err(runtime_text_or_factory_english("maker.resource.alternative_input"))}
+   if matches!(at.ty.as_str(),resources::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) && resources::connection_read(self,*c).is_err(){return Err(runtime_text_or_factory_english("maker.resource.incompatible"))}
+   if at.ty==crate::maker_compiler::particles3d::PORT_TYPE {
+    crate::maker_compiler::particles3d::validate_connection(self,*c)?;
+   }
+   if at.ty==crate::maker_compiler::particles2d::PORT_TYPE {
+    crate::maker_compiler::particles2d::validate_connection(self,*c)?;
+   }
+   if at.ty==crate::maker_compiler::curves3d::PORT_TYPE {
+    crate::maker_compiler::curves3d::validate_connection(self,*c)?;
+   }
+   if crate::maker_compiler::curves3d::conflicting_input(self,c.to,c.to_port,b){return Err(runtime_text_or_factory_english("maker.curve3d.conflict"))}
+   if at.ty==crate::maker_compiler::curves::PORT_TYPE {
+    crate::maker_compiler::curves::validate_connection(self,*c)?;
+   }
+   if at.ty==crate::maker_compiler::materials::PORT_TYPE || b.id==crate::maker_compiler::materials::GGX_ID {
+    crate::maker_compiler::materials::validate_connection(self,*c)?;
+   }
+   if resources::alternative_inputs(b,c.to_port).into_iter().flatten().any(|slot|self.input_connection(c.to,slot).is_some()){return Err(runtime_text_or_factory_english("maker.resource.alternative_input"))}
   }
-  for n in &self.nodes{if self.connections.iter().filter(|c|c.from==n.id).any(|c|self.reaches(c.to,n.id,&mut HashSet::new())){return Err(runtime_text_or_factory_english("maker.graph.cycle"))}}
+  for n in &self.nodes{if self.connections.iter().filter(|c|c.from==n.id&&!resources::is_previous_edge(self,c)).any(|c|self.reaches(c.to,n.id,&mut HashSet::new())){return Err(runtime_text_or_factory_english("maker.graph.cycle"))}}
   Ok(())
  }
  /// Restore saved wiring without treating unresolved ports as new connections.
