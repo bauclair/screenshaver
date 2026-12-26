@@ -110,7 +110,7 @@ pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
             if let Some(source) = graph.node(connection.from) {
                 if let Some(port) = source.output_port(connection.from_port) {
                     record["from_port_id"] = serde_json::json!(port.id);
-                    if port.ty==crate::maker_compiler::resources::PORT_TYPE {
+                    if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) {
                         record["from_resource_type"]=serde_json::json!(port.ty);
                     }
                 }
@@ -123,7 +123,7 @@ pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
             }
             if let Some(port) = graph.node(connection.to).and_then(|node| node.input_port(connection.to_port)) {
                 record["to_port_id"] = serde_json::json!(port.id);
-                if port.ty==crate::maker_compiler::resources::PORT_TYPE {
+                if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) {
                     record["to_resource_type"]=serde_json::json!(port.ty);
                 }
             }
@@ -165,9 +165,8 @@ fn project_port_index(
     use crate::maker_compiler::resources::{self,Direction};
     let resource_key=if output {"from_resource_type"}else{"to_resource_type"};
     if let Some(kind)=record.get(resource_key) {
-        if kind.as_str()!=Some(resources::PORT_TYPE){return None}
         let port=resources::port_id(module,if output{Direction::Output}else{Direction::Input},explicit_id.as_deref()?)?;
-        return Some(port.slot);
+        return (kind.as_str()==Some(port.declaration.contract.type_identifier())).then_some(port.slot);
     }
     let live = if output { &module.outputs } else { &module.inputs };
     let callable = if output { Node::module_callable_spec(module) } else { None };
@@ -270,10 +269,10 @@ pub(crate) fn project_graph_from_wire(wire: &serde_json::Value) -> Result<Graph,
             crate::maker_graph::Node::module_output_type(module,index)
         });
         if let (Some(source_index), Some(target_index)) = (source_index, target_index) {
-            let alternative = crate::maker_library::get().module(to["module_id"].as_str().unwrap_or(""))
-                .and_then(|module| crate::maker_compiler::resources::paired_input(module,target_index));
+            let alternatives = crate::maker_library::get().module(to["module_id"].as_str().unwrap_or(""))
+                .map_or([None;6],|module| crate::maker_compiler::resources::alternative_inputs(module,target_index));
             if !matches!((source_type, target_type), (Some(source), Some(target)) if source != target)
-                && !alternative.is_some_and(|slot|destinations.contains(&(connection["to"].as_u64(),slot)))
+                && !alternatives.into_iter().flatten().any(|slot|destinations.contains(&(connection["to"].as_u64(),slot)))
                 && destinations.insert((connection["to"].as_u64(), target_index))
             {
                 record["from_port"] = serde_json::json!(source_index);
@@ -807,7 +806,12 @@ pub fn run_candidate_worker()->Result<(),String>{
                 if let Err(reason)=crate::maker_ui::candidate_admission(&graph) {
                     crate::maker::operational_log(format_args!("[MAKER GRAPH COMPLEXITY] {reason}"));
                     Ok(serde_json::json!({"glsl_error":reason}))
-                } else {match crate::maker_compiler::fragment_source(&graph){
+                } else {
+                    if crate::maker_compiler::resources::active(&graph){
+                        let (passes,bytes)=crate::maker_compiler::resources::discovery_plan_info(&graph,192,108)?;
+                        crate::maker::operational_log(format_args!("[MAKER RESOURCE CANDIDATE] captures={passes} auxiliary_bytes={bytes}"));
+                    }
+                    match crate::maker_compiler::fragment_source(&graph){
                     Err(e)=>Ok(serde_json::json!({"glsl_error":e})),
                     Ok(source)=>{
                         // Snapshot is mandatory: never submit unreproducible GLSL to GL.

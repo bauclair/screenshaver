@@ -6,6 +6,18 @@ use crate::maker_graph::{Graph,NodeId};
 // by this module until a native producer/consumer implementation is installed.
 #[path = "maker_resources.rs"]
 pub(crate) mod resources;
+#[path = "maker_materials.rs"]
+pub(crate) mod materials;
+#[path = "maker_curves.rs"]
+pub(crate) mod curves;
+#[path="maker_curves3d.rs"]
+pub(crate) mod curves3d;
+#[path="maker_particles2d.rs"]
+pub(crate) mod particles2d;
+#[path="maker_particles3d.rs"]
+pub(crate) mod particles3d;
+#[path="maker_volumes.rs"]
+pub(crate) mod volumes;
 
 #[path = "maker_multipass_export.rs"]
 mod multipass_export;
@@ -358,6 +370,10 @@ fn fragment_source_stage_impl(graph:&Graph, curator:&str, format:Option<ExportFo
  graph.validate_renderable()?;
  let reachable=resource_stage.map_or_else(||graph.output_reachable_ids(),|stage|stage.reachable.clone());
  let legacy_web_export = matches!(format, Some(ExportFormat::Sandbox | ExportFormat::Isf));
+ if !matches!(format,None|Some(ExportFormat::Native))&&particles3d::active_in(graph,&reachable){return Err(runtime_text_or_factory_english("maker.particle3.native_only"))}
+ if !matches!(format,None|Some(ExportFormat::Native))&&particles2d::active_in(graph,&reachable){return Err(runtime_text_or_factory_english("maker.particle2.native_only"))}
+ if !matches!(format,None|Some(ExportFormat::Native))&&curves3d::active_in(graph,&reachable){return Err(runtime_text_or_factory_english("maker.curve3d.native_only"))}
+ if !matches!(format,None|Some(ExportFormat::Native))&&curves::active_in(graph,&reachable){return Err(runtime_text_or_factory_english("maker.curve.native_only"))}
  if format == Some(ExportFormat::Sandbox) {
   if let Some(notice) = sandbox_export_notice(graph) { return Err(notice); }
  }
@@ -506,10 +522,40 @@ bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
    }
    src.push_str(include_str!("../assets/maker/runtime/isf/es100_builtins.glsl"));
  }
+ if materials::active_in(graph,&reachable){src.push_str(materials::GLSL);}
+ if curves::active_in(graph,&reachable){src.push_str(curves::GLSL);}
+ if curves3d::active_in(graph,&reachable){src.push_str(curves3d::GLSL);}
+ if particles2d::active_in(graph,&reachable){src.push_str(particles2d::GLSL);}
+ if particles3d::active_in(graph,&reachable){src.push_str(particles3d::GLSL);}
  if production {src.push_str("const vec2 u_viewport_origin=vec2(0.0);\n");}
  if let Some(stage)=resource_stage{
   for (channel,binding) in stage.channels.iter().enumerate(){
    if binding.is_some(){src.push_str(&format!("uniform sampler2D iChannel{channel};\n"));}
+  }
+  let mut volume_helpers=false;
+  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
+   if let Some(channel)=stage.volume_channel(graph,n.id)?{
+    if !volume_helpers{src.push_str(volumes::SAMPLE_GLSL);volume_helpers=true;}
+    src.push_str(&format!("float maker_volume3_density_{}(vec3 p){{return maker_volume3_sample(iChannel{channel},p);}}\n",n.id));
+   }
+  }
+  if matches!(stage.capture,Some(resources::CaptureOutput::VolumeDensity{..})){src.push_str(volumes::CAPTURE_GLSL);}
+  if graph.nodes.iter().any(|n|reachable.contains(&n.id)&&n.module_id==DEFOCUS_ID){
+   src.push_str(include_str!("../assets/maker/runtime/depth_aware_defocus/resolve.glsl"));
+  }
+  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&resources::value_buffer_consumer(&n.module_id)){
+   for (port,input) in n.definition().inputs.iter().enumerate(){
+    if let Some(sample)=stage.sample(graph,n.id,port)?{
+     let name=resources::value_sampler_name(n.id,port);
+     if resources::ResourceStage::normal_input(graph,n.id,port){
+      // Filtering signed normal components need not preserve unit length.
+      // Normalize after interpolation and use a stable +Z fallback.
+      src.push_str(&format!("vec3 {name}(vec2 p){{vec3 n={sample};float q=dot(n,n);return (q>1e-12&&!isnan(q)&&!isinf(q))?n*inversesqrt(q):vec3(0.0,0.0,1.0);}}\n"));
+     }else{
+      src.push_str(&format!("{} {name}(vec2 p){{return {sample};}}\n",input.ty));
+     }
+    }
+   }
   }
   // Node-specific scalar texture functions have the same signature as the
   // field2d callback. They are emitted only for audited buffered inputs.
@@ -591,7 +637,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    if isf_flock.is_some_and(|node| node.id == n.id) { continue; }
    if m.id == FIBER_OPTIC_ID {
     let id = n.id;
-    let custom = graph.input_connection(id, FIBER_TIP_PORT).is_some();
+    let custom = graph.input_connection(id, FIBER_TIP_PORT).is_some() || (resource_stage.is_some() && resources::buffered_input(graph,id,FIBER_TIP_PORT).is_some());
     src.push_str(&format!("vec3 maker_fiber_{id}_tip_sample(vec2 p);\n"));
     src.push_str(&m.helpers
      .replace("MAKER_FIBER_CUSTOM_TIP", if custom { "true" } else { "false" })
@@ -616,6 +662,12 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
         multipass_export::sampler_function(node.id), murmuration_sampler(node.id)));
    }
   }
+  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
+   if let Some(helper)=curves::helper(graph,n.id,n.definition())?{src.push_str(&helper);}
+   if let Some(helper)=curves3d::helper(graph,n.id,n.definition())?{src.push_str(&helper);}
+  }
+  if particles2d::active_in(graph,&reachable){src.push_str(&particles2d::helpers(graph,&reachable));}
+  if particles3d::active_in(graph,&reachable){src.push_str(&particles3d::helpers(graph,&reachable));}
   // Node-specific domain-fold functions: GLSL requires a compile-time bounded loop.
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
    if n.module_id=="screenshaver.geometry.domain_fold_3d" {
@@ -634,6 +686,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
   // Generate each callable node/port once, using a vec3 sampling position.
   // Function calls preserve distinct sample positions without recursive source duplication.
   let mut callable=CallableGenerator::new(graph);
+  if let Some(resources::CaptureOutput::VolumeDensity{node,port})=resource_stage.and_then(|stage|stage.capture){callable.require(node,port,"float")?;}
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
    match n.module_id.as_str() {
     FIBER_OPTIC_ID => {
@@ -673,10 +726,12 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      }
     }
     LOCAL_VOLUME_ID => {
+     if volumes::input_wire(graph,n.id).is_none(){
      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
         &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
         &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
+     }
      if let Some(c)=graph.input_connection(n.id,1) { callable.require(c.from,c.from_port,"float")?; }
     }
     ADAPTIVE_CHROMATIC_ID => {
@@ -687,10 +742,12 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      if let Some(c)=graph.input_connection(n.id,1) { callable.require(c.from,c.from_port,"vec3")?; }
     }
     CHROMATIC_VOLUME_ID => {
+     if volumes::input_wire(graph,n.id).is_none(){
      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
         &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
         &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
+     }
      for port in 1..=2 {
       if let Some(c)=graph.input_connection(n.id,port) { callable.require(c.from,c.from_port,"vec3")?; }
      }
@@ -718,8 +775,10 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       }
      }
     "screenshaver.fields.volume_density_ray_integrator" => {
+     if volumes::input_wire(graph,n.id).is_none(){
      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"), &[("module", &n.definition().name)]))?;
      callable.require(c.from,c.from_port,"float")?;
+     }
     }
     "screenshaver.fields.sdf_raymarch" => {
      let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"), &[("module", &n.definition().name)]))?;
@@ -820,10 +879,11 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    // Each chromatic integrator has independent callable fields. The helpers
    // follow all prototypes, so a density adapter can itself sample an SDF.
    for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == CHROMATIC_VOLUME_ID) {
+    let density=if volumes::input_wire(graph,n.id).is_some(){format!("maker_volume3_density_{}(p)",n.id)}else{
     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
       &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
       &[("module", &n.definition().name)]))?;
-    let density=callable.reference(c.from,c.from_port,"p","float")?;
+    callable.reference(c.from,c.from_port,"p","float")? };
     let emission=if let Some(c)=graph.input_connection(n.id,1) {
       callable.reference(c.from,c.from_port,"p","vec3")?
     }else{"vec3(1.0)".to_owned()};
@@ -839,10 +899,11 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    }
    // Local lights re-evaluate both density and optional occluder at shadow positions.
    for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == LOCAL_VOLUME_ID) {
+    let density=if volumes::input_wire(graph,n.id).is_some(){format!("maker_volume3_density_{}(p)",n.id)}else{
     let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(
       &runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"),
       &[("module", &n.definition().name)]))?;
-    let density=callable.reference(c.from,c.from_port,"p","float")?;
+    callable.reference(c.from,c.from_port,"p","float")? };
     let occluder=if let Some(c)=graph.input_connection(n.id,1) {
       callable.reference(c.from,c.from_port,"p","float")?
     }else{"1e6".to_owned()};
@@ -894,10 +955,11 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    }
    for definition in &callable.definitions { src.push_str(definition); }
    for node in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == FIBER_OPTIC_ID) {
-    let sample = match graph.input_connection(node.id, FIBER_TIP_PORT) {
+    let buffered=resource_stage.map(|stage|stage.sample(graph,node.id,FIBER_TIP_PORT)).transpose()?.flatten();
+    let sample = if let Some(sample)=buffered{sample}else{match graph.input_connection(node.id, FIBER_TIP_PORT) {
      Some(c) => callable.reference(c.from, c.from_port, "vec3(p, 0.0)", "vec3")?,
      None => "vec3(0.0)".into(),
-    };
+    }};
     src.push_str(&format!("vec3 maker_fiber_{}_tip_sample(vec2 p){{return {sample};}}\n", node.id));
    }
   for n in graph.nodes.iter().filter(|n| reachable.contains(&n.id) && n.module_id == DEFORMED_GRID) {
@@ -1143,8 +1205,9 @@ void maker_repeated_rings_{id}(vec2 uv,vec3 camera,out vec3 color,out float inte
  // Generate a bounded Beer-Lambert volume integrator for each connected density field.
  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
   if n.module_id=="screenshaver.fields.volume_density_ray_integrator" {
+   let field=if volumes::input_wire(graph,n.id).is_some(){format!("maker_volume3_density_{}(sample_position)",n.id)}else{
    let c=graph.input_connection(n.id,0).ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_density_field"), &[("module", &n.definition().name)]))?;
-   let field=callable.reference(c.from,c.from_port,"sample_position","float")?;
+   callable.reference(c.from,c.from_port,"sample_position","float")? };
    let id=n.id;
    src.push_str(&format!(r#"
 vec4 maker_volume_integrate_{id}(vec3 origin,vec3 direction,vec3 emission,float distance,float extinction,float gain,float samples,float altitudeBlend,float altitudeBase,float altitudeSpan,vec3 upperColor){{
@@ -1459,15 +1522,47 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
   src.push_str("  if (maker_pass_index == 0) { fragColor = maker_isf_feedback_update(gl_FragCoord.xy); return; }\n");
  }
  if stamp { src.push_str("  maker_uv *= 1.5 * u_resolution.y / max(min(u_resolution.x, u_resolution.y), 1.0);\n"); }
- if let Some((id,port))=resource_stage.and_then(|stage|stage.capture){
-  emit_requested(graph,id,&reachable,&mut emitted,&mut src,Some(port))?;
-  src.push_str(&format!("  fragColor=vec4(v{id}_p{port},0.0,0.0,1.0);\n"));
+ if let Some(capture)=resource_stage.and_then(|stage|stage.capture){
+  match capture {
+   resources::CaptureOutput::Value{node:id,port,payload}=>{
+    emit_requested(graph,id,&reachable,&mut emitted,&mut src,&[port])?;
+    match payload {
+     resources::BufferPayload::LinearRgb|resources::BufferPayload::SignedNormal3D=>src.push_str(&format!("  fragColor=vec4(v{id}_p{port},1.0);\n")),
+     resources::BufferPayload::Offset2D|resources::BufferPayload::SurfaceGradient2D=>src.push_str(&format!("  fragColor=vec4(v{id}_p{port},0.0,1.0);\n")),
+     resources::BufferPayload::Scalar if graph.node(id).is_some_and(|n|n.module_id==resources::SCALAR_COMP_ID)
+          && resources::temporal_active(graph) =>src.push_str(&format!("  float maker_scalar_state=v{id}_p{port};\n  fragColor=vec4((isnan(maker_scalar_state)||isinf(maker_scalar_state))?0.0:maker_scalar_state,0.0,0.0,1.0);\n")),
+     resources::BufferPayload::Scalar|resources::BufferPayload::Height|resources::BufferPayload::Mask=>src.push_str(&format!("  fragColor=vec4(v{id}_p{port},0.0,0.0,1.0);\n")),
+     _=>return Err(runtime_text_or_factory_english("maker.resource.plan")),
+    }
+   }
+   resources::CaptureOutput::VolumeDensity{node:id,port}=>{
+    let density=callable.reference(id,port,"maker_volume3_world(gl_FragCoord.xy)","float")?;
+    src.push_str(&format!("  float rho={density};\n  fragColor=vec4((isnan(rho)||isinf(rho))?0.0:max(rho,0.0),0.0,0.0,1.0);\n"));
+   }
+   resources::CaptureOutput::WarpedRgb{node:id,coordinate}=>{
+    emit_requested(graph,id,&reachable,&mut emitted,&mut src,&[coordinate])?;
+    let stage=resource_stage.ok_or_else(||runtime_text_or_factory_english("maker.resource.plan"))?;
+    let sample=stage.warped_rgb_sample(graph,id)?;
+    src.push_str(&format!("  vec2 p=v{id}_p{coordinate};\n  fragColor=vec4((any(isnan(p))||any(isinf(p)))?vec3(0.0):{sample},1.0);\n"));
+   }
+   resources::CaptureOutput::ScenePair{node:id,color,depth,hit}=>{
+    emit_requested(graph,id,&reachable,&mut emitted,&mut src,&[color,depth,hit])?;
+    src.push_str(&format!("  float maker_scene_depth=v{id}_p{depth};\n  if(v{id}_p{hit}<0.5||isnan(maker_scene_depth)||isinf(maker_scene_depth)||maker_scene_depth<=0.0) maker_scene_depth=1e6;\n  fragColor=vec4(v{id}_p{color},clamp(maker_scene_depth,0.0001,1e6));\n"));
+   }
+  }
+ }else if let Some((stage,node))=resource_stage.and_then(|stage|defocus_nodes(graph).next().map(|node|(stage,node))){
+  let id=node.id;
+  let channel=stage.channel(graph,id,0)?.ok_or_else(||runtime_text_or_factory_english("maker.resource.scene_pair_required"))?;
+  src.push_str(&format!("  fragColor=vec4(clamp(maker_dof_resolve(iChannel{channel},gl_FragCoord.xy/max(u_resolution,vec2(1.0)),u_n{id}_focus,u_n{id}_aperture,u_n{id}_radius,u_n{id}_blades,u_n{id}_rotation,u_n{id}_aspect,u_n{id}_samples,u_n{id}_chromatic,u_n{id}_tolerance),0.0,1.0),1.0);\n"));
  }else if let Some(id)=capture_depth{
   let color=graph.input_connection(id,0).ok_or_else(||runtime_text_or_factory_english("maker.compiler.validation.missing_default"))?;
   let depth=graph.input_connection(id,1).ok_or_else(||runtime_text_or_factory_english("maker.compiler.validation.missing_default"))?;
   emit(graph,color.from,&reachable,&mut emitted,&mut src)?;
   emit(graph,depth.from,&reachable,&mut emitted,&mut src)?;
   src.push_str(&format!("  float maker_scene_depth=v{}_p{};\n  if(isnan(maker_scene_depth)||isinf(maker_scene_depth)) maker_scene_depth=1e6;\n  fragColor=vec4(clamp(v{}_p{},0.0,1.0),clamp(maker_scene_depth,0.0001,1e6));\n",depth.from,depth.from_port,color.from,color.from_port));
+ }else if resource_stage.is_some() && resources::buffered_input(graph,out.id,0).is_some(){
+  let name=resources::value_sampler_name(out.id,0);
+  src.push_str(&format!("  fragColor=vec4(clamp({name}(maker_uv),0.0,1.0),1.0);\n"));
  }else if graph.input_connection(out.id,0).is_some(){
   let c=graph.input_connection(out.id,0).unwrap();emit(graph,c.from,&reachable,&mut emitted,&mut src)?;
   src.push_str(&format!("  fragColor=vec4(clamp(v{}_p{},0.0,1.0),1.0);\n",c.from,c.from_port));
@@ -1558,13 +1653,28 @@ fn disconnected_input(module: &str, port: &crate::maker_module::Port, id: NodeId
 }
 
 fn emit(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String)->Result<(),String>{
- emit_requested(graph,id,reachable,emitted,src,None)
+ emit_requested(graph,id,reachable,emitted,src,&[])
 }
-fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String,forced:Option<usize>)->Result<(),String>{
+fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut HashSet<NodeId>,src:&mut String,forced:&[usize])->Result<(),String>{
  if emitted.contains(&id){return Ok(())}
  let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
  if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_cannot_be_an_upstream_source"))}
  for port in 0..m.inputs.len(){if deferred_input(&m.id, port) || m.inputs[port].ty.starts_with("field") || (m.id=="screenshaver.fields.traversal" && port==0){continue}if let Some(c)=graph.input_connection(id,port){emit(graph,c.from,reachable,emitted,src)?}}
+ let particle3_output=particles3d::output_slot(m).filter(|&p|forced.contains(&p)||particles3d::output_used(graph,id,reachable));
+ if let Some(c)=particles3d::input_wire(graph,id){emit(graph,c.from,reachable,emitted,src)?;}
+ let particle_output=particles2d::output_slot(m).filter(|&p|forced.contains(&p)||particles2d::output_used(graph,id,reachable));
+ if let Some(c)=particles2d::input_wire(graph,id){emit(graph,c.from,reachable,emitted,src)?;}
+ let curve3_output=curves3d::output_slot(m).filter(|&p|forced.contains(&p)||curves3d::output_used(graph,id,reachable));
+ for c in curves3d::input_wires(graph,id).into_iter().flatten(){emit(graph,c.from,reachable,emitted,src)?;}
+ let curve_output=curves::output_slot(m).filter(|&p|forced.contains(&p)||curves::output_used(graph,id,reachable));
+ for c in curves::input_wires(graph,id).into_iter().flatten(){emit(graph,c.from,reachable,emitted,src)?;}
+ let material_output=materials::output_slot(m).filter(|&p|forced.contains(&p)||materials::output_used(graph,id,reachable));
+ // Traverse inline material dependencies in the same stage, never as buffer reads.
+ if m.id==materials::GGX_ID||material_output.is_some(){
+  for name in ["material3d","material_a3d","material_b3d"]{
+   if let Some(c)=materials::input_wire(graph,id,name){emit(graph,c.from,reachable,emitted,src)?;}
+  }
+ }
  if m.id == FRACTURED_DIELECTRIC {
   src.push_str(&format!("  vec3 v{id}_p0=maker_fracture_{id}_render(maker_uv);\n"));
   emitted.insert(id);
@@ -1575,11 +1685,18 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   emitted.insert(id);
   return Ok(());
  }
- let mut vars=std::collections::HashMap::new();
+ let mut vars=std::collections::HashMap::<String,String>::new();
  for (port,p) in m.inputs.iter().enumerate(){
   if deferred_input(&m.id, port) { continue; }
   let expression=if p.ty=="field2d" && resources::buffered_input(graph,id,port).is_some(){
     resources::field_sampler_name(id,port)
+   }else if resources::value_buffer_consumer(&m.id) && resources::buffered_input(graph,id,port).is_some(){
+    let sample_position=if resources::planar_position_sampler(&m.id) {
+     // Displacement is sampled at the module's own explicitly wired
+     // planar Position, not always at the original fragment.
+     vars.get("position").ok_or_else(||runtime_text_or_factory_english("maker.resource.plan"))?.as_str()
+    }else{"maker_uv"};
+    format!("{}({sample_position})",resources::value_sampler_name(id,port))
    }else if p.ty.starts_with("field") {
     let Some(c)=graph.input_connection(id,port) else {
      if m.id=="screenshaver.test.universal_test" || (m.id == LIT_VOLUMETRIC_FOG && port == 1) {
@@ -1595,6 +1712,37 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   vars.insert(p.id.clone(),expression);
  }
  for p in &m.parameters{vars.insert(p.id.clone(),format!("u_n{}_{}",id,p.id));}
+ if let Some(port)=curve_output{
+  let expression=curves::output_expression(m,&vars)?;
+  src.push_str(&format!("  MakerCurveStream2D v{id}_p{port}={expression};\n"));
+ }
+ let curve_result=curves::bind_consumer(graph,id,m,&vars,src,|c|Ok(format!("v{}_p{}",c.from,c.from_port)))?;
+ let paths3=curves3d::bind_inputs(graph,id,src,|c|Ok(format!("v{}_p{}",c.from,c.from_port)))?;
+ if let Some(port)=curve3_output{
+  let expression=curves3d::output_expression(m,&vars,paths3[0].as_deref())?;
+  src.push_str(&format!("  MakerCurveStream3D v{id}_p{port}={expression};\n"));
+ }
+ let ordinary3=forced.iter().any(|&p|p<m.outputs.len())||graph.connections.iter().any(|c|c.from==id&&c.from_port<m.outputs.len()&&reachable.contains(&c.to));
+ let curve3_result=if ordinary3{curves3d::bind_consumer(id,m,&vars,src,&paths3)?}else{None};
+ let particle_path=particles2d::bind_input(graph,id,src,|c|Ok(format!("v{}_p{}",c.from,c.from_port)))?;
+ if let Some(port)=particle_output{
+  let expression=particles2d::output_expression(m,&vars,particle_path.as_deref())?;
+  src.push_str(&format!("  MakerParticleStream2D v{id}_p{port}={expression};\n"));
+ }
+ let particle_result=if ordinary3{particles2d::bind_consumer(id,m,&vars,src,particle_path.as_deref())?}else{None};
+ let particle3_path=particles3d::bind_input(graph,id,src,|c|Ok(format!("v{}_p{}",c.from,c.from_port)))?;
+ if let Some(port)=particle3_output{
+  let expression=particles3d::output_expression(m,&vars,particle3_path.as_deref(),paths3[0].as_deref())?;
+  src.push_str(&format!("  MakerParticleStream3D v{id}_p{port}={expression};\n"));
+ }
+ let particle3_result=if ordinary3{particles3d::bind_consumer(id,m,&vars,src,particle3_path.as_deref())?}else{None};
+ if m.id==materials::GGX_ID||material_output.is_some(){
+  materials::bind_inputs(graph,id,&mut vars,src,material_output.is_some(),|c|Ok(format!("v{}_p{}",c.from,c.from_port)))?;
+ }
+ if let Some(port)=material_output{
+  let expression=materials::output_expression(m,id,&vars,src)?;
+  src.push_str(&format!("  MakerMaterial3D v{id}_p{port}={expression};\n"));
+ }
  if m.id == DEFORMED_GRID {
   let temporary = format!("maker_grid_result_{id}");
   src.push_str(&format!("  MakerGridResult {temporary}=maker_grid_render_{id}({},{});\n",vars["origin"],vars["direction"]));
@@ -1688,8 +1836,8 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   if output.ty.starts_with("field"){continue}
   // Keep every output consumed by a reachable node. This intentionally retains
   // conservative dependencies for specialized consumers and callable contexts.
-  if forced!=Some(port) && !graph.connections.iter().any(|c|c.from==id && c.from_port==port && reachable.contains(&c.to)){continue}
-  let expression=if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
+  if !forced.contains(&port) && !graph.connections.iter().any(|c|c.from==id && c.from_port==port && reachable.contains(&c.to)){continue}
+  let expression=if let Some(ref result)=curve_result.as_ref().or(curve3_result.as_ref()).or(particle_result.as_ref()).or(particle3_result.as_ref()){format!("{result}.{}",output.id)}else if m.id==materials::PATINA_ID && material_output.is_some(){format!("maker_material_patina_{id}.{}",output.id)}else if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
   expressions.push((port,output.ty.as_str(),expression));
  }
  // Only explicitly audited pure helpers are eligible for common-result reuse.
@@ -1741,6 +1889,19 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary){
    let ty=format!("{prefix}{id}_Result");
    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+  }
+ }
+ if forced.len()>1 {
+  let pair_helper=match m.id.as_str(){
+   "screenshaver.lighting.directional_environment_plane_response_3d"=>Some(("maker_env_plane","MakerEnvPlane")),
+   "screenshaver.lighting.procedural_enclosure_environment_3d"=>Some(("maker_pec_eval","maker_pec_Result")),
+   _=>None,
+  };
+  if let Some((function,ty))=pair_helper{
+   let temporary=format!("maker_scene_shared_{id}");
+   if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
+    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+   }
   }
  }
  let aesthetic_pure=match m.id.as_str() {
@@ -1921,6 +2082,9 @@ impl<'a> CallableGenerator<'a> {
  fn require(&mut self,id:NodeId,port:usize,expected:&str)->Result<(),String>{
   let n=self.graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_source_missing"))?;
   let m=n.definition();
+  if resources::scene_sample_only(self.graph,id){
+   return Err(runtime_text_or_factory_english("maker.resource.scene_sample_only"));
+  }
   if matches!(m.id.as_str(),DEFOCUS_ID|MULTI_SURFACE_ID){
    return Err(runtime_text_or_factory_english("maker.optics.simulation_batch2.not_callable"));
   }
@@ -1939,7 +2103,12 @@ impl<'a> CallableGenerator<'a> {
   if m.id == INTERNAL_REFLECTION {
    return Err(runtime_text_or_factory_english("maker.optics.internal_reflection.not_callable"));
   }
-  let ty=m.outputs.get(port).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_output_missing"))?.ty.clone();
+  let material=materials::output_slot(m)==Some(port);
+  let curve=curves::output_slot(m)==Some(port);
+  let curve3=curves3d::output_slot(m)==Some(port);
+  let particle=particles2d::output_slot(m)==Some(port);
+  let particle3=particles3d::output_slot(m)==Some(port);
+  let ty=if particle3{particles3d::PORT_TYPE.to_owned()}else if particle{particles2d::PORT_TYPE.to_owned()}else if curve3{curves3d::PORT_TYPE.to_owned()}else if curve{curves::PORT_TYPE.to_owned()}else if material{materials::PORT_TYPE.to_owned()}else{m.outputs.get(port).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.callable_output_missing"))?.ty.clone()};
   if m.id=="screenshaver.test.universal_test" && (ty=="field2d" || ty=="field3d") {
    if ty!=expected{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.expected_type"), &[("expected", expected), ("actual", &ty)]))}
    if self.generated.insert((id,port)) {
@@ -1954,7 +2123,7 @@ impl<'a> CallableGenerator<'a> {
   if ty!=expected{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.expected_type"), &[("expected", expected), ("actual", &ty)]))}
   if self.generated.contains(&(id,port)){return Ok(())}
   if !self.active.insert((id,port)){return Err(runtime_text_or_factory_english("maker.compiler.validation.callable_field_cycle"))}
-  let result=(||->Result<String,String>{
+  let result=(||->Result<(String,String),String>{
    if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_terminal_cannot_be_sampled"))}
    let mut vars=HashMap::new();
    let position="maker_position";
@@ -1970,6 +2139,11 @@ impl<'a> CallableGenerator<'a> {
     let is_domain=(m.id=="screenshaver.geometry.domain_repeat_3d" || m.id=="screenshaver.geometry.domain_fold_3d" || m.id=="screenshaver.geometry.rotation_3d") && input.id=="field";
     let value=if input.ty=="field2d" && resources::buffered_input(self.graph,id,index).is_some(){
      resources::field_sampler_name(id,index)
+    }else if resources::planar_position_sampler(&m.id) && resources::buffered_input(self.graph,id,index).is_some(){
+     // This is a genuinely planar offset sampler even when the outer
+     // callable uses vec3; use the existing vec2 Position substitution.
+     let sample_position=vars.get("position").ok_or_else(||runtime_text_or_factory_english("maker.resource.plan"))?;
+     format!("{}({sample_position})",resources::value_sampler_name(id,index))
     }else if is_domain {
      let c=self.graph.input_connection(id,index).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"), &[("module", &m.name)]))?;
      self.require(c.from,c.from_port,&input.ty)?;
@@ -1986,6 +2160,12 @@ impl<'a> CallableGenerator<'a> {
        (LOCAL_VOLUME_ID | AESTHETIC_SHADOW,"light_position")) {
      // Library inference marks origin/center as position3d, but these are fixed
      // world-space anchors, not another copy of the callable sampling position.
+     disconnected_input(&m.id,input,id)
+    }else if particle3&&particles3d::fixed_anchor(m,&input.id)&&self.graph.input_connection(id,index).is_none(){
+     disconnected_input(&m.id,input,id)
+    }else if particle&&particles2d::fixed_anchor(m,&input.id)&&self.graph.input_connection(id,index).is_none(){
+     disconnected_input(&m.id,input,id)
+    }else if (curve3||curves3d::input_wires(self.graph,id).iter().any(Option::is_some))&&curves3d::fixed_anchor(m,&input.id)&&self.graph.input_connection(id,index).is_none(){
      disconnected_input(&m.id,input,id)
     }else if input.semantic_role=="position3d" && input.ty=="vec3" && self.graph.input_connection(id,index).is_none(){position.to_owned()}
     else if (input.semantic_role=="position2d"||input.semantic_role=="uv") && input.ty=="vec2" && self.graph.input_connection(id,index).is_none(){format!("({position}).xy")}
@@ -2009,13 +2189,41 @@ impl<'a> CallableGenerator<'a> {
  if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
  if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
  if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}
-   substitute(&m.glsl_outputs[port],&vars)
+   let mut setup=String::new();
+   if material||m.id==materials::GGX_ID{
+    materials::bind_inputs(self.graph,id,&mut vars,&mut setup,material,|c|{
+     self.require(c.from,c.from_port,materials::PORT_TYPE)?;
+     Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
+    })?;
+   }
+   let curve_result=curves::bind_consumer(self.graph,id,m,&vars,&mut setup,|c|{
+    self.require(c.from,c.from_port,curves::PORT_TYPE)?;
+    Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
+   })?;
+   let paths3=curves3d::bind_inputs(self.graph,id,&mut setup,|c|{
+    self.require(c.from,c.from_port,curves3d::PORT_TYPE)?;
+    Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
+   })?;
+   let curve3_result=if curve3||particle3{None}else{curves3d::bind_consumer(id,m,&vars,&mut setup,&paths3)?};
+   let particle_path=particles2d::bind_input(self.graph,id,&mut setup,|c|{
+    self.require(c.from,c.from_port,particles2d::PORT_TYPE)?;
+    Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
+   })?;
+   let particle_result=if particle||particle3{None}else{particles2d::bind_consumer(id,m,&vars,&mut setup,particle_path.as_deref())?};
+   let particle3_path=particles3d::bind_input(self.graph,id,&mut setup,|c|{
+    self.require(c.from,c.from_port,particles3d::PORT_TYPE)?;
+    Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
+   })?;
+   let particle3_result=if particle3||particle{None}else{particles3d::bind_consumer(id,m,&vars,&mut setup,particle3_path.as_deref())?};
+   let expression=if particle3{particles3d::output_expression(m,&vars,particle3_path.as_deref(),paths3[0].as_deref())?}else if let Some(result)=particle3_result{format!("{result}.{}",m.outputs[port].id)}else if particle{particles2d::output_expression(m,&vars,particle_path.as_deref())?}else if let Some(result)=particle_result{format!("{result}.{}",m.outputs[port].id)}else if curve3{curves3d::output_expression(m,&vars,paths3[0].as_deref())?}else if let Some(result)=curve3_result{format!("{result}.{}",m.outputs[port].id)}else if curve{curves::output_expression(m,&vars)?}else if let Some(result)=curve_result{format!("{result}.{}",m.outputs[port].id)}else if material{materials::output_expression(m,id,&vars,&mut setup)?}else{substitute(&m.glsl_outputs[port],&vars)?};
+   Ok((setup,expression))
   })();
   self.active.remove(&(id,port));
-  let expression=result?;
+  let (setup,expression)=result?;
   let name=Self::name(id,port);
-  self.signatures.push(format!("{ty} {name}(vec3 maker_position);\n"));
-  self.definitions.push(format!("{ty} {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;return {expression};}}\n"));
+  let glsl_ty=if particle3{"MakerParticleStream3D"}else if particle{"MakerParticleStream2D"}else if curve3{"MakerCurveStream3D"}else if curve{"MakerCurveStream2D"}else if material{"MakerMaterial3D"}else{ty.as_str()};
+  self.signatures.push(format!("{glsl_ty} {name}(vec3 maker_position);\n"));
+  self.definitions.push(format!("{glsl_ty} {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;{setup}return {expression};}}\n"));
   self.generated.insert((id,port));
   if let Some(slot)=self.graph.node(id).filter(|n|n.callable_spec()==Some((port,"field2d"))).and_then(|n|n.callable_output_index()) {
    let wrapper=format!("maker_field2d_{id}_{slot}");
