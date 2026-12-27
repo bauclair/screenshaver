@@ -18,6 +18,8 @@ pub(crate) mod particles2d;
 pub(crate) mod particles3d;
 #[path="maker_volumes.rs"]
 pub(crate) mod volumes;
+#[path="maker_meshes.rs"]
+pub(crate) mod meshes;
 
 #[path = "maker_multipass_export.rs"]
 mod multipass_export;
@@ -66,6 +68,115 @@ pub(crate) const EDGE_FILTER_ID: &str = "screenshaver.compositing.anisotropic_ed
 pub(crate) const INSTANCE_LATTICE_ID: &str = "screenshaver.coordinates.neighbor_aware_animated_instance_lattice_field_3d";
 pub(crate) const DEFOCUS_ID: &str = "screenshaver.optics.depth_aware_aperture_defocus";
 pub(crate) const MULTI_SURFACE_ID: &str = "screenshaver.optics.multi_surface_material_integrator_3d";
+// Audited dependency contract for the official multi-surface integrator.
+// A first hit is determined before any shading/material or background work.
+// Stay conservative for feedback and other multi-pass stages. An entirely
+// unobserved spatial buffer chain may be removed, but only if no live resource
+// remains after projection (stored captures still need their full output).
+fn output_aware_base_scope(graph:&Graph, reachable:&HashSet<NodeId>)->bool {
+ !resources::temporal_active(graph)
+  && !volumes::active(graph) && !meshes::active(graph)
+  && !graph.nodes.iter().any(|n|reachable.contains(&n.id) &&
+      (n.unresolved() || is_multipass_module(&n.module_id)))
+  && !graph.unresolved_connections.iter().any(|w|w["to"].as_u64().is_some_and(|id|reachable.contains(&id)))
+}
+
+fn output_aware_scope(graph:&Graph, reachable:&HashSet<NodeId>)->bool {
+ output_aware_base_scope(graph,reachable) && !resources::active(graph)
+}
+
+fn first_hit_outputs(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>)->bool {
+ let Some(node)=graph.node(id) else{return false};
+ if node.module_id!=MULTI_SURFACE_ID || node.unresolved(){return false}
+ let mut used=false;
+ for c in graph.connections.iter().filter(|c|c.from==id && reachable.contains(&c.to)){
+  if !node.definition().outputs.get(c.from_port).is_some_and(|p|
+      matches!(p.id.as_str(),"first_distance"|"first_position"|"first_normal"|"hit")){return false}
+  used=true;
+ }
+ used
+}
+
+pub(crate) fn multi_surface_first_hit(graph:&Graph,id:NodeId)->bool {
+ let reachable=graph.output_reachable_ids();
+ first_hit_outputs(graph,id,&reachable) && output_aware_scope(graph,&reachable)
+}
+
+pub(crate) fn multi_surface_dead_input(graph:&Graph,c:&crate::maker_graph::Connection)->bool {
+ matches!(c.to_port,1..=4|7) && graph.node(c.to).is_some_and(|n|n.module_id==MULTI_SURFACE_ID)
+}
+
+/// Rendering-only projection. Leave the authored graph, revision, port layout
+/// and serialized wires untouched. Shared ancestors remain output-reachable.
+pub(crate) fn output_aware_graph(graph:&Graph)->std::borrow::Cow<'_,Graph>{
+ use std::borrow::Cow;
+ if !graph.connections.iter().any(|c|multi_surface_dead_input(graph,c)){return Cow::Borrowed(graph)}
+ let mut projected=Cow::Borrowed(graph);
+ loop {
+  let reachable=projected.output_reachable_ids();
+  let dead:HashSet<NodeId>=projected.connections.iter()
+   .filter(|c|multi_surface_dead_input(&projected,c) && reachable.contains(&c.to))
+   .map(|c|c.to).filter(|id|first_hit_outputs(&projected,*id,&reachable)).collect();
+  if dead.is_empty() || !output_aware_base_scope(&projected,&reachable){break}
+  projected.to_mut().connections.retain(|c|!dead.contains(&c.to) || !matches!(c.to_port,1..=4|7));
+ }
+ // Do not specialize any surviving stored capture or project away stateful
+ // resources. In particular a shared buffer that is still used is retained.
+ if matches!(projected,Cow::Owned(_)) && !output_aware_scope(&projected,&projected.output_reachable_ids()){
+  return Cow::Borrowed(graph)
+ }
+ projected
+}
+
+// Keep the result/signature and the first-intersection math identical to the
+// catalog helper. No later surfaces, material evaluations or background blend.
+pub(crate) const MSI_FIRST_HIT_HELPER:&str=r#"
+// Maker output-aware first-hit-only
+struct maker_msi_Result {
+    vec3 color;float first_distance;vec3 first_position;vec3 first_normal;
+    float hit_count;vec3 transmittance;float hit;
+};
+float maker_msi_sdf(vec3 p){return MAKER_MSI_FIELD;}
+vec3 maker_msi_normal(vec3 p,float e,vec3 fallback){
+    vec3 x=vec3(e,0,0),y=vec3(0,e,0),z=vec3(0,0,e);
+    vec3 g=vec3(maker_msi_sdf(p+x)-maker_msi_sdf(p-x),
+                maker_msi_sdf(p+y)-maker_msi_sdf(p-y),
+                maker_msi_sdf(p+z)-maker_msi_sdf(p-z));
+    float len=length(g);return len>1e-8&&len<1e15?g/len:fallback;
+}
+maker_msi_Result maker_msi_eval(vec3 origin,vec3 ray,vec3 background,vec3 base,vec3 tint,
+    float opacity,float transmission,float fresnel,float specular,float maxDistance,float epsilon,
+    float stepScale,float maxSteps,float maxSurfaces,float exposure) {
+    float len=length(ray);vec3 d=len>1e-8&&len<1e16?ray/len:vec3(0,0,1);
+    float eps=clamp(epsilon,0.0001,0.025),extent=clamp(maxDistance,0.1,60.0);
+    int steps=int(clamp(floor(maxSteps+0.5),16.0,160.0));
+    float t=0.0,prevT=0.0,prevD=0.0;bool previous=false;
+    for(int i=0;i<160;++i){
+        if(i>=steps||t>extent)break;
+        vec3 p=origin+d*t;float value=maker_msi_sdf(p);
+        if(!(abs(value)<1e18))break;
+        bool crossed=previous&&((value<0.0)!=(prevD<0.0));
+        if(abs(value)<=eps||crossed){
+            if(crossed){
+                float lo=prevT,hi=t,signLo=prevD;
+                for(int j=0;j<6;++j){
+                    float mid=0.5*(lo+hi),v=maker_msi_sdf(origin+d*mid);
+                    if(!(abs(v)<1e18))break;
+                    if((v<0.0)==(signLo<0.0))lo=mid;else hi=mid;
+                }
+                t=0.5*(lo+hi);p=origin+d*t;
+            }
+            vec3 rawN=maker_msi_normal(p,eps,-d);
+            return maker_msi_Result(vec3(0.0),t,p,rawN,1.0,vec3(1.0),1.0);
+        }else{
+            prevT=t;prevD=value;previous=true;
+            t+=max(abs(value)*clamp(stepScale,0.15,0.95),0.5*eps);
+        }
+    }
+    return maker_msi_Result(vec3(0.0),extent,origin+d*extent,vec3(0.0),0.0,vec3(1.0),0.0);
+}
+"#;
+
 pub(crate) fn is_multipass_module(id: &str) -> bool {
     id == DEFOCUS_ID || id == CAUSTIC_ID || is_feedback_module(id)
 }
@@ -334,6 +445,29 @@ fn defocus_sources(graph:&Graph,curator:&str,format:ExportFormat,watermark:bool)
 pub(crate) fn validate_caustic_graph(graph:&Graph)->Result<(),String>{caustic_export::validate(graph)}
 pub(crate) fn caustic_grid_and_bands(node:&crate::maker_graph::Node)->(u64,u64){caustic_export::grid_and_bands(node)}
 fn fragment_source_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool)->Result<String,String>{
+ let projected=output_aware_graph(graph);
+ if let std::borrow::Cow::Owned(ref render_graph)=projected {
+  // Validate every authored dependency before dropping any unused work.
+  graph.validate_renderable()?;
+  if resources::active(graph){
+   // Retain the authored graph's export contract and validate its topology,
+   // even when its render projection no longer requires a native buffer.
+   if stamp||!matches!(format,None|Some(ExportFormat::Native)){return Err(runtime_text_or_factory_english("maker.resource.native_only"))}
+   resources::validate_size(graph,1,1)?;
+  }
+  let mut source=fragment_source_render_impl(render_graph,curator,format,watermark,stamp)?;
+  if format.is_some(){
+   // Preserve the original graph reconstruction record, not the render projection.
+   let render_record=crate::deconstruct_shader::export_comment(render_graph)?;
+   let authored_record=crate::deconstruct_shader::export_comment(graph)?;
+   source=source.replacen(&render_record,&authored_record,1);
+  }
+  return Ok(source)
+ }
+ fragment_source_render_impl(graph,curator,format,watermark,stamp)
+}
+
+fn fragment_source_render_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool)->Result<String,String>{
  if resources::active(graph){
   if stamp||!matches!(format,None|Some(ExportFormat::Native)){return Err(runtime_text_or_factory_english("maker.resource.native_only"))}
   return resources::native_source(graph,curator,watermark);
@@ -532,6 +666,13 @@ bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
   for (channel,binding) in stage.channels.iter().enumerate(){
    if binding.is_some(){src.push_str(&format!("uniform sampler2D iChannel{channel};\n"));}
   }
+  if matches!(stage.capture,Some(resources::CaptureOutput::IndexedMesh{..})){src.push_str(meshes::CAPTURE_GLSL);}
+  let mut mesh_helpers=false;
+  for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&n.module_id==meshes::RASTER){
+   let channel=stage.mesh_channel(graph,n.id)?.ok_or_else(||runtime_text_or_factory_english("maker.mesh.required"))?;
+   if !mesh_helpers{src.push_str(meshes::RASTER_GLSL);mesh_helpers=true;}
+   src.push_str(&format!("#define maker_mesh_sampler_{} iChannel{channel}\n",n.id));
+  }
   let mut volume_helpers=false;
   for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
    if let Some(channel)=stage.volume_channel(graph,n.id)?{
@@ -650,7 +791,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    if m.id == LOCAL_VOLUME_ID { continue; } // emitted per node after source prototypes
    if aesthetic_callable_spec(&m.id).is_some() { continue; } // emitted per node after source prototypes
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
-    src.push_str(&m.helpers);
+    src.push_str(&particle_module_helpers(m));
     src.push('\n');
    }
   }
@@ -927,7 +1068,9 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       &[("module",&n.definition().name)]))?;
      callable.reference(c.from,c.from_port,position,"float")?
     };
-    let mut helper=n.definition().helpers.replace(token,&field);
+    let first_hit=n.module_id==MULTI_SURFACE_ID && multi_surface_first_hit(graph,n.id);
+    let template=if first_hit{MSI_FIRST_HIT_HELPER}else{n.definition().helpers.as_str()};
+    let mut helper=template.replace(token,&field);
     if n.module_id==EDGE_FILTER_ID {
      let buffered=resource_stage.map(|stage|stage.sample(graph,n.id,1)).transpose()?.flatten();
      let guide=if let Some(sample)=buffered{sample}else if let Some(c)=graph.input_connection(n.id,1){
@@ -941,7 +1084,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      }else{"maker_asp_default_env(p)".to_owned()};
      helper=helper.replace("MAKER_ASP_BACKGROUND",&background);
     }
-    if n.module_id==MULTI_SURFACE_ID{
+    if n.module_id==MULTI_SURFACE_ID && !first_hit{
      for (port,ty,token,fallback) in [
       (1,"vec3","MAKER_MSI_COLOR","base"),(2,"float","MAKER_MSI_OPACITY","1.0"),
       (3,"float","MAKER_MSI_TRANSMISSION","1.0"),(4,"vec3","MAKER_MSI_TINT","vec3(1.0)")
@@ -1535,6 +1678,10 @@ vec3 maker_reflection_trace_{id}(vec3 hitPosition,vec3 surfaceNormal,vec3 incomi
      _=>return Err(runtime_text_or_factory_english("maker.resource.plan")),
     }
    }
+   resources::CaptureOutput::IndexedMesh{node:id}=>{
+    let stage=resource_stage.ok_or_else(||runtime_text_or_factory_english("maker.resource.plan"))?;
+    src.push_str(&meshes::capture_source(graph,id,stage)?);
+   }
    resources::CaptureOutput::VolumeDensity{node:id,port}=>{
     let density=callable.reference(id,port,"maker_volume3_world(gl_FragCoord.xy)","float")?;
     src.push_str(&format!("  float rho={density};\n  fragColor=vec4((isnan(rho)||isinf(rho))?0.0:max(rho,0.0),0.0,0.0,1.0);\n"));
@@ -1637,6 +1784,13 @@ fn field3d_reference(
 fn disconnected_input(module: &str, port: &crate::maker_module::Port, id: NodeId) -> String {
  let key = port.id.as_str();
  match (module, key, port.default.as_str()) {
+  // Disabled motion is independent of the host clock. Keep explicit Time
+  // connections intact and check controls in GLSL (live preview parameters
+  // can be uniforms; native capture constants fold the unused clock away).
+  ("screenshaver.geometry.modular_cardioid_web_2d","time","u_time") =>
+    format!("((u_n{id}_sweep==0.0 && u_n{id}_offset_speed==0.0 && u_n{id}_spin==0.0)?0.0:u_time)"),
+  ("screenshaver.coordinates.marbling_tine_and_comb_warp_2d","time","u_time") =>
+    format!("(u_n{id}_speed==0.0?0.0:u_time)"),
   ("screenshaver.compositing.normalized_weighted_rgb_blend" |
    "screenshaver.compositing.dominant_weighted_color_selector",
    "color_a" | "color_b" | "color_c", "vec3(uintBitsToFloat(0x7fc00000u))") |
@@ -1659,6 +1813,7 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
  if emitted.contains(&id){return Ok(())}
  let node=graph.node(id).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_upstream_node"))?;let m=node.definition();
  if m.terminal{return Err(runtime_text_or_factory_english("maker.compiler.validation.output_cannot_be_an_upstream_source"))}
+ if m.id==meshes::RASTER{meshes::emit_raster(graph,id,src)?;emitted.insert(id);return Ok(())}
  for port in 0..m.inputs.len(){if deferred_input(&m.id, port) || m.inputs[port].ty.starts_with("field") || (m.id=="screenshaver.fields.traversal" && port==0){continue}if let Some(c)=graph.input_connection(id,port){emit(graph,c.from,reachable,emitted,src)?}}
  let particle3_output=particles3d::output_slot(m).filter(|&p|forced.contains(&p)||particles3d::output_used(graph,id,reachable));
  if let Some(c)=particles3d::input_wire(graph,id){emit(graph,c.from,reachable,emitted,src)?;}
@@ -1840,6 +1995,9 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   let expression=if let Some(ref result)=curve_result.as_ref().or(curve3_result.as_ref()).or(particle_result.as_ref()).or(particle3_result.as_ref()){format!("{result}.{}",output.id)}else if m.id==materials::PATINA_ID && material_output.is_some(){format!("maker_material_patina_{id}.{}",output.id)}else if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
   expressions.push((port,output.ty.as_str(),expression));
  }
+ // Particle output reuse is local to this evaluation and spatial capture.
+ // In particular do not share results across callable sampling positions.
+ reuse_particle_outputs(m,id,&mut expressions,src);
  // Only explicitly audited pure helpers are eligible for common-result reuse.
  // Never hoist arbitrary community expressions or cross sampling contexts.
  let helper=match m.id.as_str(){
@@ -1973,9 +2131,254 @@ fn reuse_audited_call(expressions:&mut [(usize,&str,String)],function:&str,tempo
  for (_,_,expression) in expressions.iter_mut(){*expression=expression.replace(&first,temporary);}
  Some(first)
 }
+// Specialize an exact audited helper only in generated GLSL. The catalog
+// stays byte-for-byte unchanged, including its discovery fingerprint.
+const BEZIER_ARC_LEGACY:&str=r#"float maker_bezier_arc_entry(float arc[25], int index) {
+    for(int i=0;i<25;++i){if(i==index)return arc[i];}
+    return 0.0;
+}"#;
+const BEZIER_ARC_FAST:&str=r#"float maker_bezier_arc_entry(float arc[25], int index) {
+#if __VERSION__ >= 130
+    if(index<0 || index>=25) return 0.0;
+    return arc[index];
+#else
+    // Preserve constant-loop-index access in legacy WebGL/GLSL.
+    for(int i=0;i<25;++i){if(i==index)return arc[i];}
+    return 0.0;
+#endif
+}"#;
+const BEZIER_FRACTION_LEGACY:&str="float f=clamp((target-maker_bezier_arc_entry(arc,lo))/max(maker_bezier_arc_entry(arc,hi)-maker_bezier_arc_entry(arc,lo),1e-6),0.0,1.0);";
+const BEZIER_FRACTION_FAST:&str="float arcLo=maker_bezier_arc_entry(arc,lo),arcHi=maker_bezier_arc_entry(arc,hi);\n        float f=clamp((target-arcLo)/max(arcHi-arcLo,1e-6),0.0,1.0);";
+fn particle_module_helpers(m:&crate::maker_module::Module)->std::borrow::Cow<'_,str>{
+ use std::borrow::Cow;
+ if m.trust==crate::maker_module::Trust::Official && m.id=="screenshaver.particles.bezier_curve_particle_system_3d"
+  && m.helpers.matches(BEZIER_ARC_LEGACY).count()==1 && m.helpers.matches(BEZIER_FRACTION_LEGACY).count()==1{
+  Cow::Owned(m.helpers.replacen(BEZIER_ARC_LEGACY,BEZIER_ARC_FAST,1).replacen(BEZIER_FRACTION_LEGACY,BEZIER_FRACTION_FAST,1))
+ }else{Cow::Borrowed(&m.helpers)}
+}
+
+// Several official particle fields expose components of one pure calculation.
+// Share identical calls in a single emission context. Preserve mode-specific
+// evaluation for an isolated Core or Glow output of the floating field.
+fn reuse_particle_outputs(m:&crate::maker_module::Module,id:NodeId,expressions:&mut [(usize,&str,String)],src:&mut String){
+ if m.trust!=crate::maker_module::Trust::Official{return}
+ let temporary=format!("maker_particle_shared_{id}");
+ if m.id=="screenshaver.fields.independent_floating_particle_field_2d" {
+  if expressions.len()<2{return}
+  let mut prefix:Option<String>=None;
+  let mut calls=Vec::new();
+  for (port,_,expression) in expressions.iter(){
+   let suffix=match *port {0=>",0)",1=>",1)",2=>",2)",_=>return};
+   let Some(call)=audited_call(expression,"maker_ifp_evaluate")else{return};
+   let Some(base)=call.strip_suffix(suffix)else{return};
+   // Check the entire surrounding expression as well: the three modes are
+   // equivalent to the same two accumulators, only the selected outputs differ.
+   let expected=match *port{0=>format!("{call}.x"),1=>format!("{call}.y"),2=>format!("dot({call},vec2(1.0))"),_=>return};
+   if *expression!=expected || prefix.as_ref().is_some_and(|p|p!=base){return}
+   if prefix.is_none(){prefix=Some(base.to_owned())}
+   calls.push(call);
+  }
+  let Some(prefix)=prefix else{return};
+  // With at least two distinct output slots, both core and halo are needed.
+  // Mode 2 accumulates each in exactly the same particle order as modes 0/1.
+  for ((_,_,expression),call) in expressions.iter_mut().zip(calls){
+   *expression=expression.replace(&call,&temporary);
+  }
+  src.push_str(&format!("  vec2 {temporary}={prefix},2);\n"));
+  return
+ }
+ let (function,ty)=match m.id.as_str(){
+  "screenshaver.particles.bezier_curve_particle_system_3d"=>("maker_bezier_particles","MakerBezierParticles"),
+  "screenshaver.patterns.perspective_streak_field_2d"=>("maker_perspective_streak_field","vec2"),
+  "screenshaver.fields.randomized_bokeh_disc_field"=>("maker_bokeh_disc_data","vec2"),
+  "screenshaver.geometry.animated_smooth_sphere_union_field_3d"=>("maker_b354_animated_smooth_sphere_union_field_3d","MakerB354AnimatedSmoothSphereUnionField3D"),
+  "screenshaver.procedural_textures.sparse_cellular_particle_field_3d"=>("maker_scpf3_eval","MakerScpf3"),
+  _=>return,
+ };
+ if let Some(call)=reuse_audited_call(expressions,function,&temporary){
+  src.push_str(&format!("  {ty} {temporary}={call};\n"));
+ }
+}
+
 #[cfg(test)]
 mod output_reuse_tests {
  use super::*;
+ const PARTICLE_REUSE_CASES:&[(&str,&str,&[usize])]=&[
+  ("screenshaver.fields.independent_floating_particle_field_2d","maker_ifp_evaluate",&[0,1,2]),
+  ("screenshaver.patterns.perspective_streak_field_2d","maker_perspective_streak_field",&[0,1]),
+  ("screenshaver.particles.bezier_curve_particle_system_3d","maker_bezier_particles",&[0,1]),
+  ("screenshaver.fields.randomized_bokeh_disc_field","maker_bokeh_disc_data",&[0,1,2]),
+  ("screenshaver.geometry.animated_smooth_sphere_union_field_3d","maker_b354_animated_smooth_sphere_union_field_3d",&[0,1,5]),
+  ("screenshaver.procedural_textures.sparse_cellular_particle_field_3d","maker_scpf3_eval",&[0,1,2]),
+ ];
+ fn particle_reuse_graph(module:&str,ports:&[usize])->(Graph,NodeId){
+  let _=crate::maker_library::initialize();
+  let mut graph=Graph::blank();let out=graph.nodes[0].id;
+  let node=graph.add(module,[0.0;2]).unwrap();
+  let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+  for (slot,&port) in ports.iter().enumerate(){
+   let ty=graph.node(node).unwrap().output_port(port).unwrap().ty;
+   if slot==2||(ty=="float" && module=="screenshaver.particles.bezier_curve_particle_system_3d" && ports.len()>1){
+    graph.connect(node,port,blend,2).unwrap();
+   }else if ty=="float"{
+    let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+    graph.connect(node,port,palette,0).unwrap();graph.connect(palette,0,blend,slot).unwrap();
+   }else{graph.connect(node,port,blend,slot).unwrap();}
+  }
+  graph.connect(blend,0,out,0).unwrap();
+  (graph,node)
+ }
+ #[test]
+ fn particle_batch1_multi_output_reuse_all_export_formats(){
+  for &(module,helper,ports) in PARTICLE_REUSE_CASES {
+   let (g,id)=particle_reuse_graph(module,ports);
+   let graph_record=crate::deconstruct_shader::export_comment(&g).unwrap();
+   let temporary=format!("maker_particle_shared_{id}");
+   assert!(fragment_source(&g).unwrap().contains(&format!("{temporary}={helper}(")));
+   for format in ExportFormat::ALL{
+    let s=fragment_source_for_file_export(&g,"",format).unwrap();
+    assert!(s.contains(&graph_record));
+    assert_eq!(s.matches(&format!("{temporary}={helper}(")).count(),1,"{module} {format:?}");
+    assert!(!s.contains("Screenshaver-Multipass-v1:"));
+    if module=="screenshaver.particles.bezier_curve_particle_system_3d" {
+     assert!(s.contains(BEZIER_ARC_FAST));
+     assert!(s.contains(BEZIER_FRACTION_FAST));
+    }
+   }
+   for &port in ports {
+    let (single,single_id)=particle_reuse_graph(module,&[port]);
+    let s=fragment_source(&single).unwrap();
+    assert!(!s.contains(&format!("maker_particle_shared_{single_id}=")));
+    if module=="screenshaver.fields.independent_floating_particle_field_2d" {
+     let line=s.lines().find(|l|l.contains(&format!("v{single_id}_p{port}="))).unwrap();
+     let ending=match port{0=>",0).x;",1=>",1).y;",_=>",2),vec2(1.0));"};
+     assert!(line.ends_with(ending),"{line}");
+    }
+   }
+  }
+ }
+ #[test]
+ fn particle_batch1_floating_modes_share_only_identical_arguments(){
+  let _=crate::maker_library::initialize();
+  let official=crate::maker_library::get().modules.get("screenshaver.fields.independent_floating_particle_field_2d").unwrap();
+  let make=|port|match port {
+   0=>(0,"float","maker_ifp_evaluate(p,t,args,0).x".to_owned()),
+   1=>(1,"float","maker_ifp_evaluate(p,t,args,1).y".to_owned()),
+   2=>(2,"float","dot(maker_ifp_evaluate(p,t,args,2),vec2(1.0))".to_owned()),
+   _=>panic!("unexpected mode"),
+  };
+  for ports in [&[0,1][..],&[0,2],&[1,2],&[0,1,2]]{
+   let mut expressions=ports.iter().map(|&p|make(p)).collect::<Vec<_>>();
+   let mut src=String::new();reuse_particle_outputs(official,7,&mut expressions,&mut src);
+   assert_eq!(src,"  vec2 maker_particle_shared_7=maker_ifp_evaluate(p,t,args,2);\n");
+   assert!(expressions.iter().all(|(_,_,e)|!e.contains("maker_ifp_evaluate")));
+  }
+  let mut different=vec![make(0),make(1)];
+  different[1].2=different[1].2.replace("(p,","(q,");
+  let old=different.clone();let mut src=String::new();reuse_particle_outputs(official,7,&mut different,&mut src);
+  assert!(src.is_empty());assert_eq!(different,old);
+  let mut untrusted=official.clone();untrusted.trust=crate::maker_module::Trust::Community;
+  let mut expressions=vec![make(0),make(1)];let old=expressions.clone();
+  reuse_particle_outputs(&untrusted,7,&mut expressions,&mut src);
+  assert!(src.is_empty());assert_eq!(expressions,old);
+ }
+ // Reconstruct the exact old per-output expressions and legacy arc-table
+ // implementation from the emitted audited common call, for independent
+ // before/after GL evaluation of the relevant source transformation.
+ fn particle_batch1_reference(source:&str,id:NodeId,module:&str)->String{
+  let temporary=format!("maker_particle_shared_{id}");
+  let line=source.lines().find(|l|l.contains(&format!("{temporary}="))).unwrap();
+  let call=line.split_once('=').unwrap().1.trim_end_matches(';');
+  let mut result=source.replacen(&format!("{line}\n"),"",1);
+  if module=="screenshaver.fields.independent_floating_particle_field_2d"{
+   let prefix=call.strip_suffix(",2)").unwrap();
+   result=result.replace(&format!("{temporary}.x"),&format!("{prefix},0).x"))
+       .replace(&format!("{temporary}.y"),&format!("{prefix},1).y"))
+       .replace(&temporary,call);
+  }else{result=result.replace(&temporary,call);}
+  if module=="screenshaver.particles.bezier_curve_particle_system_3d"{
+   result=result.replacen(BEZIER_ARC_FAST,BEZIER_ARC_LEGACY,1)
+         .replacen(BEZIER_FRACTION_FAST,BEZIER_FRACTION_LEGACY,1);
+  }
+  result
+ }
+ #[test]
+ #[ignore = "requires an offscreen or desktop OpenGL compatibility context"]
+ fn particle_batch1_gl_export_pixels(){
+  let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+  {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Compatibility);attr.set_context_version(3,3);}
+  let window=video.window("Particle optimization regression",16,16).hidden().opengl().build().unwrap();
+  let _context=window.gl_create_context().unwrap();gl::load_with(|s|video.gl_get_proc_address(s) as *const _);
+  let modern_vert="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+  let legacy_vert="#version 120\nattribute vec2 pos;void main(){gl_Position=vec4(pos,0,1);}";
+  let wrap=|src:&str,format:ExportFormat|match format{
+   ExportFormat::Native=>src.to_owned(),
+   ExportFormat::Shadertoy=>format!("#version 330 core\nuniform vec3 iResolution;uniform float iTime;out vec4 maker_test_frag;\n{src}\nvoid main(){{mainImage(maker_test_frag,gl_FragCoord.xy);}}"),
+   ExportFormat::Sandbox=>format!("#version 120\n{src}"),
+   ExportFormat::Isf=>format!("#version 120\nuniform vec2 RENDERSIZE;uniform float TIME;\n{src}"),
+  };
+  unsafe{
+   let (mut vao,mut vbo,mut fbo,mut tex)=(0,0,0,0);
+   gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+   gl::GenBuffers(1,&mut vbo);gl::BindBuffer(gl::ARRAY_BUFFER,vbo);
+   let vertices:[f32;6]=[-1.,-1.,3.,-1.,-1.,3.];
+   gl::BufferData(gl::ARRAY_BUFFER,std::mem::size_of_val(&vertices) as isize,vertices.as_ptr().cast(),gl::STATIC_DRAW);
+   gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+   gl::Disable(gl::BLEND);gl::Disable(gl::DEPTH_TEST);gl::Disable(gl::SCISSOR_TEST);
+   for &(module,_,ports) in PARTICLE_REUSE_CASES {
+    let (mut g,id)=particle_reuse_graph(module,ports);
+    // Representative dense settings; retain ordinary/default Time inputs.
+    for (key,value) in [("count",64.),("density",64.),("sphere_count",32.)]{
+     if g.node(id).unwrap().parameters.contains_key(key){
+      g.node_mut(id).unwrap().parameters.insert(key.into(),serde_json::json!(value));
+     }
+    }
+    if module=="screenshaver.fields.independent_floating_particle_field_2d"{
+     g.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(256));
+    }
+    for format in ExportFormat::ALL{
+     let s=fragment_source_for_export(&g,"",format).unwrap();
+     let reference=particle_batch1_reference(&s,id,module);
+     let is_legacy=matches!(format,ExportFormat::Sandbox|ExportFormat::Isf);
+     let vert=if is_legacy{legacy_vert}else{modern_vert};
+     let a=crate::compile_shader::build_program(vert,&wrap(&reference,format)).unwrap_or_else(|e|panic!("{module} {format:?} reference: {e}"));
+     let b=crate::compile_shader::build_program(vert,&wrap(&s,format)).unwrap_or_else(|e|panic!("{module} {format:?} optimized: {e}"));
+     for (w,h) in if format==ExportFormat::Native{vec![(192,108),(640,360)]}else{vec![(192,108)]}{
+      gl::BindTexture(gl::TEXTURE_2D,tex);
+      gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,w,h,0,gl::RGBA,gl::UNSIGNED_BYTE,std::ptr::null());
+      gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);
+      gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+      assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+      gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,w,h);
+      let draw=|program:u32,t:f32|{
+       gl::UseProgram(program);
+       for key in [b"iResolution\0".as_slice()]{gl::Uniform3f(gl::GetUniformLocation(program,key.as_ptr().cast()),w as f32,h as f32,1.);}
+       for key in [b"resolution\0".as_slice(),b"RENDERSIZE\0"]{gl::Uniform2f(gl::GetUniformLocation(program,key.as_ptr().cast()),w as f32,h as f32);}
+       for key in [b"iTime\0".as_slice(),b"time\0",b"TIME\0"]{gl::Uniform1f(gl::GetUniformLocation(program,key.as_ptr().cast()),t);}
+       let mut pos=-1;
+       if is_legacy{pos=gl::GetAttribLocation(program,b"pos\0".as_ptr().cast());assert!(pos>=0);gl::EnableVertexAttribArray(pos as u32);gl::VertexAttribPointer(pos as u32,2,gl::FLOAT,gl::FALSE,0,std::ptr::null());}
+       gl::Finish();let start=std::time::Instant::now();gl::DrawArrays(gl::TRIANGLES,0,3);gl::Finish();
+       let ms=start.elapsed().as_secs_f64()*1000.0;
+       if pos>=0{gl::DisableVertexAttribArray(pos as u32);}
+       let mut pixels=vec![0u8;(w*h*4)as usize];gl::ReadPixels(0,0,w,h,gl::RGBA,gl::UNSIGNED_BYTE,pixels.as_mut_ptr().cast());
+       (ms,pixels)
+      };
+      let mut before=Vec::new();let mut after=Vec::new();
+      for (i,t) in [0.0,0.5,2.0,5.0].into_iter().enumerate(){
+       let (ma,pa)=draw(a,t);let (mb,pb)=draw(b,t);
+       assert!(pa==pb,"{module} {format:?} {w}x{h} time {t}: differing bytes {}",pa.iter().zip(&pb).filter(|(x,y)|x!=y).count());
+       if i>0{before.push(ma);after.push(mb);}
+      }
+      before.sort_by(f64::total_cmp);after.sort_by(f64::total_cmp);
+      eprintln!("[PARTICLE BATCH1] {module} {format:?} {w}x{h} before={:.3}ms after={:.3}ms exact_pixels=yes",before[1],after[1]);
+     }
+     gl::DeleteProgram(a);gl::DeleteProgram(b);
+    }
+   }
+   gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteBuffers(1,&vbo);gl::DeleteVertexArrays(1,&vao);
+  }
+ }
+
  #[test] fn text_surface_resamples_connected_color_and_distance() {
   let _ = crate::maker_library::initialize();
   let mut graph = Graph::blank();

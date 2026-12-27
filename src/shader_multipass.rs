@@ -143,6 +143,9 @@ struct Pass {
     channels: Channels,
     textures: [u32; 2],
     fbos: [u32; 2],
+    // Only verified invariant, current-frame spatial buffers use slot zero.
+    cacheable: bool,
+    cache_valid: bool,
 }
 
 impl Drop for Pass {
@@ -221,6 +224,7 @@ pub(crate) struct Runtime {
     fractional_feedback: bool,
     feedback_ticks: f64,
     temporal_clock: Option<TemporalClock>,
+    populated_spatial_cache: bool,
 }
 
 struct ScaledImage {
@@ -281,6 +285,36 @@ fn integer(name: u32) -> i32 {
 
 fn location(program: u32, name: &str) -> i32 {
     unsafe { gl::GetUniformLocation(program, CString::new(name).unwrap().as_ptr()) }
+}
+
+// Query linked uniforms, rather than searching GLSL text for iTime: generated
+// helpers and uniforms may be unused or optimized away. Unknown uniforms,
+// externally bound samplers, or time/interaction/frame uniforms veto reuse.
+fn static_spatial_program(program: u32, channels: &Channels) -> bool {
+    if !gl::GetActiveUniform::is_loaded() || !gl::GetProgramiv::is_loaded() { return false; }
+    unsafe {
+        let (mut count, mut max_len) = (0, 0);
+        gl::GetProgramiv(program, gl::ACTIVE_UNIFORMS, &mut count);
+        gl::GetProgramiv(program, gl::ACTIVE_UNIFORM_MAX_LENGTH, &mut max_len);
+        if count == 0 { return true; }
+        if count < 0 || !(1..=4096).contains(&max_len) { return false; }
+        let mut name = vec![0u8; max_len as usize];
+        for index in 0..count as u32 {
+            let (mut len, mut size, mut ty) = (0, 0, 0);
+            gl::GetActiveUniform(program, index, max_len, &mut len, &mut size, &mut ty, name.as_mut_ptr().cast());
+            if len <= 0 || len >= max_len || size != 1 { return false; }
+            let name = &name[..len as usize];
+            if name == b"iResolution" && ty == gl::FLOAT_VEC3 { continue; }
+            let channel = match name {
+                b"iChannel0" => 0, b"iChannel1" => 1, b"iChannel2" => 2, b"iChannel3" => 3,
+                _ => return false,
+            };
+            if ty != gl::SAMPLER_2D || !channels[channel].as_ref().is_some_and(|c| !c.previous) {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 struct DrawState {
@@ -345,6 +379,7 @@ impl Runtime {
             fractional_feedback: true,
             feedback_ticks: 0.0,
             temporal_clock: None,
+            populated_spatial_cache: false,
         };
         let mut has_feedback = false;
         for (index, buffer) in manifest.buffers.iter().enumerate() {
@@ -356,7 +391,11 @@ impl Runtime {
                 has_feedback = true;
                 runtime.fractional_feedback &= location(program, "screenshaverFeedbackStep") >= 0;
             }
-            runtime.passes.push(Pass { program, size: buffer.size, channels: buffer.channels.clone(), textures: [0; 2], fbos: [0; 2] });
+            let cacheable = manifest.spatial
+                && buffer.channels.iter().flatten().all(|c| !c.previous
+                    && runtime.passes.get(c.buffer).is_some_and(|p| p.cacheable))
+                && static_spatial_program(program, &buffer.channels);
+            runtime.passes.push(Pass { program, size: buffer.size, channels: buffer.channels.clone(), textures: [0; 2], fbos: [0; 2], cacheable, cache_valid: false });
         }
         runtime.fractional_feedback &= has_feedback && !manifest.temporal;
         Ok(runtime)
@@ -377,6 +416,7 @@ impl Runtime {
         // A failed reallocation leaves no valid complete set of render targets.
         self.size = (0, 0);
         for pass in &mut self.passes {
+            pass.cache_valid = false;
             let (width, height) = pass.size.unwrap_or(size);
             unsafe {
                 if pass.textures[0] == 0 {
@@ -425,7 +465,8 @@ impl Runtime {
             for (index, channel) in channels.iter().enumerate() {
                 gl::ActiveTexture(gl::TEXTURE0 + index as u32);
                 let texture = channel.as_ref().map_or(external[index], |ch| {
-                    self.passes[ch.buffer].textures[parity ^ usize::from(ch.previous)]
+                    let pass = &self.passes[ch.buffer];
+                    pass.textures[if pass.cacheable { 0 } else { parity ^ usize::from(ch.previous) }]
                 });
                 gl::BindTexture(gl::TEXTURE_2D, texture);
                 gl::Uniform1i(location(program, &format!("iChannel{index}")), index as i32);
@@ -440,6 +481,10 @@ impl Runtime {
             }
         }
     }
+
+    // True only for the last successful submission that populated at least
+    // one invariant pass. The preview can distinguish cold and steady frames.
+    pub(crate) fn populated_spatial_cache(&self) -> bool { self.populated_spatial_cache }
 
     /// The caller binds its image framebuffer, VAO, and ordinary inputs first.
     pub(crate) fn draw(&mut self, image: u32, target_size: (i32, i32), time: f32) -> Result<(), String> {
@@ -459,6 +504,7 @@ impl Runtime {
     }
 
     fn render(&mut self, image: Option<u32>, target_size: (i32, i32), time: f32, speed: f32, reset_on_rewind: bool) -> Result<(), String> {
+        self.populated_spatial_cache = false;
         let dynamic_passes = self.passes.iter().filter(|pass| pass.size.is_none()).count();
         let fixed_bytes = self.passes.iter().filter_map(|pass| pass.size)
             .map(|(width, height)| width as u64 * height as u64 * BYTES_PER_PASS_PIXEL).sum();
@@ -486,6 +532,9 @@ impl Runtime {
         }
         let result = (|| {
             if dynamic_passes == 0 && self.size != (0, 0) && !self.manifest.temporal {
+                if self.size != size {
+                    for pass in &mut self.passes { pass.cache_valid = false; }
+                }
                 self.size = size;
             }
             if self.size != size || self.frame >= i32::MAX - MAX_PLAYBACK_STEPS as i32
@@ -526,11 +575,13 @@ impl Runtime {
                     self.feedback_ticks += f64::from(step_size);
                 }
                 let tick = (self.feedback_ticks + 0.000001).floor() as i32;
-                for pass in &self.passes {
+                for index in 0..self.passes.len() {
+                    let pass = &self.passes[index];
+                    if pass.cacheable && pass.cache_valid { continue; }
                     let (width, height) = pass.size.unwrap_or(size);
                     unsafe {
                         gl::Viewport(0, 0, width, height);
-                        gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, pass.fbos[self.frame as usize % 2]);
+                        gl::BindFramebuffer(gl::DRAW_FRAMEBUFFER, pass.fbos[if pass.cacheable { 0 } else { self.frame as usize % 2 }]);
                     }
                     self.bind(pass.program, &pass.channels, &external, step_time, delta, self.frame);
                     if pass.size.is_some() {
@@ -544,6 +595,10 @@ impl Runtime {
                         }
                     }
                     unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
+                    if pass.cacheable {
+                        self.passes[index].cache_valid = true;
+                        self.populated_spatial_cache = true;
+                    }
                 }
                 self.frame += 1;
                 self.last_time = Some(step_time);
@@ -617,6 +672,98 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::{PlaybackClock,TemporalClock,MAX_PLAYBACK_STEPS};
+    const STATIC_TEST_VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+
+    #[test]
+    #[ignore = "requires an OpenGL context; run with SDL offscreen or desktop"]
+    fn native_spatial_cache_matches_uncached_across_time_resize_and_rewind(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);}
+        let win=video.window("Spatial buffer reuse test",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let static_pass="#version 330 core\nuniform vec3 iResolution; uniform float iTime; out vec4 color; void main(){color=vec4(gl_FragCoord.xy/iResolution.xy,0.5,1.0);}";
+        let animated_pass="#version 330 core\nuniform sampler2D iChannel0; uniform float iTime; out vec4 color; void main(){color=texelFetch(iChannel0,ivec2(gl_FragCoord.xy),0)*vec4(1.0,1.0,fract(iTime*0.13),1.0);}";
+        let sample_pass="#version 330 core\nuniform sampler2D iChannel0; out vec4 color; void main(){color=texelFetch(iChannel0,ivec2(gl_FragCoord.xy),0);}";
+        let ch=|index|serde_json::json!([{"buffer":index},null,null,null]);
+        let manifest=serde_json::json!({"spatial":true,"buffers":[
+            {"source":static_pass},{"source":sample_pass,"channels":ch(0)},
+            {"source":animated_pass,"channels":ch(1)},{"source":sample_pass,"channels":ch(2)}
+        ],"image":ch(3)});
+        let synthetic=format!("{}{}\n{}",super::MARKER,manifest,sample_pass);
+        let mut cases=vec![("synthetic".to_owned(),synthetic)];
+        if let Some(dir)=std::env::var_os("MAKER_SPATIAL_PERFORMANCE_FIXTURES"){
+            for i in 5..=8 {
+                let name=format!("Performance{i:02}.glsl");
+                let path=std::path::Path::new(&dir).join(&name);
+                cases.push((name,std::fs::read_to_string(path).unwrap()));
+            }
+        }
+        unsafe{
+            let(mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+            let setup=|w,h|{
+                gl::ActiveTexture(gl::TEXTURE0);gl::BindTexture(gl::TEXTURE_2D,tex);
+                gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,w,h,0,gl::RGBA,gl::UNSIGNED_BYTE,std::ptr::null());
+                gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);
+                gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+                assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+                gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,w,h);
+            };
+            let draw=|rt:&mut super::Runtime,program,w:i32,h:i32,t:f32|{
+                gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::Viewport(0,0,w,h);
+                // No externally mutable inputs in these fixtures.
+                for i in 0..4 {gl::ActiveTexture(gl::TEXTURE0+i);gl::BindTexture(gl::TEXTURE_2D,0);}
+                gl::Finish();let start=std::time::Instant::now();
+                rt.draw(program,(w,h),t).unwrap();gl::Finish();
+                let ms=start.elapsed().as_secs_f64()*1000.0;
+                let mut pixels=vec![0u8;(w*h*4) as usize];
+                gl::ReadPixels(0,0,w,h,gl::RGBA,gl::UNSIGNED_BYTE,pixels.as_mut_ptr().cast());
+                (ms,pixels)
+            };
+            for (label,source) in cases {
+                let (program,mut cached)=super::build(STATIC_TEST_VERTEX,&source).unwrap();
+                let rt=cached.as_mut().unwrap();
+                let mut baseline=rt.fork().unwrap();
+                for p in &mut baseline.passes {p.cacheable=false;}
+                let flags=rt.passes.iter().map(|p|p.cacheable).collect::<Vec<_>>();
+                eprintln!("[SPATIAL CACHE] {label}: {flags:?}");
+                if label=="synthetic" {assert_eq!(flags,vec![true,true,false,false]);}
+                for (w,h) in [(192,108),(384,216),(640,360)] {
+                    setup(w,h);
+                    // Reset via an actual resize; warm frames traverse alternating
+                    // parity slots in the uncached baseline. Rewind invalidates cache.
+                    let mut warm_a=Vec::new();let mut warm_b=Vec::new();
+                    let mut cold=(0.0,0.0);let mut previous=None;
+                    for (i,t) in [0.0,2.0,5.0,6.0,1.0,3.0].into_iter().enumerate(){
+                        let (a,ref_pixels)=draw(&mut baseline,program,w,h,t);
+                        let (b,got_pixels)=draw(rt,program,w,h,t);
+                        assert!(ref_pixels==got_pixels,"{label} pixel mismatch {w}x{h} t={t}");
+                        if label=="synthetic" {
+                            assert_eq!(rt.populated_spatial_cache(),i==0 || i==4);
+                            if let Some(prev)=previous.as_ref(){assert!(prev!=&got_pixels);}
+                        }
+                        previous=Some(got_pixels);
+                        if i==0 {cold=(a,b);}
+                        if matches!(i,1|2|3|5){warm_a.push(a);warm_b.push(b);}
+                    }
+                    warm_a.sort_by(f64::total_cmp);warm_b.sort_by(f64::total_cmp);
+                    eprintln!("[SPATIAL CACHE] {label} {w}x{h} cold_baseline={:.3}ms cold_cached={:.3}ms warm_baseline={:.3}ms warm_cached={:.3}ms exact_pixels=yes",cold.0,cold.1,(warm_a[1]+warm_a[2])*0.5,(warm_b[1]+warm_b[2])*0.5);
+                }
+                gl::DeleteProgram(program);
+            }
+            // External samplers and unknown uniforms must not be cached, even
+            // though spatial manifests have no previous-frame reads.
+            for source in [sample_pass,"#version 330 core\nuniform float unknown;out vec4 color;void main(){color=vec4(unknown);}"]{
+                let p=crate::compile_shader::build_program(STATIC_TEST_VERTEX,source).unwrap();
+                assert!(!super::static_spatial_program(p,&[None,None,None,None]));
+                gl::DeleteProgram(p);
+            }
+            gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteVertexArrays(1,&vao);
+        }
+    }
+
     #[test]
     fn temporal_clock_is_fixed_rate_bounded_and_causal(){
         let c=TemporalClock::new(0.0,1.0);

@@ -110,7 +110,7 @@ pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
             if let Some(source) = graph.node(connection.from) {
                 if let Some(port) = source.output_port(connection.from_port) {
                     record["from_port_id"] = serde_json::json!(port.id);
-                    if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) {
+                    if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) {
                         record["from_resource_type"]=serde_json::json!(port.ty);
                     }
                 }
@@ -123,7 +123,7 @@ pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
             }
             if let Some(port) = graph.node(connection.to).and_then(|node| node.input_port(connection.to_port)) {
                 record["to_port_id"] = serde_json::json!(port.id);
-                if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) {
+                if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) {
                     record["to_resource_type"]=serde_json::json!(port.ty);
                 }
             }
@@ -576,7 +576,7 @@ mod project_port_tests {
 
 fn wire_request(request:&WorkerRequest)->serde_json::Value{
     match request {
-        WorkerRequest::Candidate{epoch,job}=>serde_json::json!({"kind":"candidate","epoch":epoch,"graph":graph_to_wire(&job.graph)}),
+        WorkerRequest::Candidate{epoch,job}=>serde_json::json!({"kind":"candidate","epoch":epoch,"connection_candidate":job.connection_candidate,"graph":graph_to_wire(&job.graph)}),
         WorkerRequest::Motion{epoch,graph,..}=>serde_json::json!({"kind":"motion","epoch":epoch,"graph":graph_to_wire(graph)}),
         WorkerRequest::Analysis{epoch,graph,name,size,time,..}=>serde_json::json!({"kind":"analysis","epoch":epoch,"graph":graph_to_wire(graph),"name":name,"width":size.0,"height":size.1,"time":time}),
     }
@@ -818,7 +818,11 @@ pub fn run_candidate_worker()->Result<(),String>{
                         preserve_candidate_source(&graph,&source)?;
                         match candidate_complexity_gate(&source){
                             Err(error)=>Ok(serde_json::json!({"glsl_error":error})),
-                            Ok(())=>match preview.candidate_thumbnail_with_source(&graph,&source)? {
+                            Ok(())=>match if request["connection_candidate"].as_bool()==Some(true)&&crate::maker_ui::graph_has_current_discovery_resource(&graph){
+                                preview.resource_candidate_thumbnail_with_source(&graph,&source)?
+                            }else{
+                                preview.candidate_thumbnail_with_source(&graph,&source)?
+                            } {
                         Some(pixels)=>Ok(serde_json::json!({"pixels":pixels})),
                         None=>Ok(serde_json::json!({"uniform":true}))
                             }

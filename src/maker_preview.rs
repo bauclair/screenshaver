@@ -286,7 +286,12 @@ impl Preview {
             // Keep the hard draw/fence limits and reduce the state pass first.
             let reduced_flock = ms > 8.0 && ms <= 33.333
                 && self.flock_live.reduce_live_work(self.submitted_flock_rows);
-            if !reduced_flock {
+            // A proven static buffer may be expensive to populate, but subsequent
+            // frames do not redraw it. Defer only soft downscaling until the next
+            // measured frame; retain all hard draw, fence and workload limits.
+            let warming_spatial_cache=ms>8.0 && ms<=33.333
+                && self.feedback.as_ref().is_some_and(|r|r.populated_spatial_cache());
+            if !reduced_flock && !warming_spatial_cache {
                 if let Some(a)=self.adaptive.as_mut(){
                     if let Err(e)=a.observe(ms){self.suspend_for_workload(&e);return}
                 }
@@ -562,6 +567,18 @@ impl Preview {
         }
         crate::maker::operational_log(format_args!("[MAKER CANDIDATE ACCEPT] TEMPORARY uniformity bypass: showing t=0 frame despite uniform t=0,2,5"));
         Ok(fallback)
+    }
+    /// Resource connection discovery uses the same usability gate as the
+    /// gallery, so a few nonuniform pixels cannot prevent trying later times.
+    pub fn resource_candidate_thumbnail_with_source(&mut self,graph:&Graph,source:&str)->Result<Option<Vec<u8>>,String>{
+        for time in [0.0f32,2.0,5.0] {
+            let pixels=self.candidate_thumbnail_at_source(graph,time,false,192,108,source)?
+                .ok_or_else(||"Candidate frame unavailable".to_owned())?;
+            if crate::maker_ui::candidate_thumbnail_usable(&pixels,192,108){
+                return Ok(Some(pixels))
+            }
+        }
+        Ok(None)
     }
     /// Offscreen frame sampling used only when Motion Activity sorting is selected.
     pub fn motion_activity(&mut self,graph:&Graph)->Result<f32,String>{

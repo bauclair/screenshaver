@@ -4,9 +4,13 @@ use std::{collections::BTreeMap,fs,path::Path,sync::OnceLock};
 static LIBRARY:OnceLock<Library>=OnceLock::new();
 pub struct Library { pub modules:BTreeMap<String,Module>, pub categories:BTreeMap<String,String>, pub sources:BTreeMap<String,String>, pub errors:Vec<String>, pub catalog_fingerprint:u64 }
 pub fn get()->&'static Library{LIBRARY.get().expect("Maker library must initialize before graph creation")}
-pub fn initialize()->Result<(),String>{LIBRARY.set(Library::load()).map_err(|_|"Maker library already initialized".into())}
+pub fn initialize()->Result<(),String>{LIBRARY.set(Library::load(true)).map_err(|_|"Maker library already initialized".into())}
+/// Developer catalog audit: exclude local community definitions and their errors.
+pub(crate) fn initialize_official()->Result<(),String>{
+    LIBRARY.set(Library::load(false)).map_err(|_|"Maker library already initialized".into())
+}
 impl Library {
- fn load()->Self{
+ fn load(include_community:bool)->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
         ("geometry/axially_modulated_oblique_lattice_field_3d.smmod",include_str!("../assets/maker/modules/geometry/axially_modulated_oblique_lattice_field_3d.smmod")),
@@ -19,6 +23,7 @@ impl Library {
         ("compositing/anisotropic_edge_preserving_filter_2d.smmod",include_str!("../assets/maker/modules/compositing/anisotropic_edge_preserving_filter_2d.smmod")),
         ("coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod",include_str!("../assets/maker/modules/coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod")),
         ("fractals/generalized_koch_fractal_boundary_field_2d.smmod",include_str!("../assets/maker/modules/fractals/generalized_koch_fractal_boundary_field_2d.smmod")),
+        ("geometry/indexed_mesh_rasterizer_3d.smmod",include_str!("../assets/maker/modules/geometry/indexed_mesh_rasterizer_3d.smmod")),
         ("geometry/generalized_enneper_surface_field_3d.smmod",include_str!("../assets/maker/modules/geometry/generalized_enneper_surface_field_3d.smmod")),
         ("fields/nonlinear_reaction_advection_feedback_field_2d.smmod",include_str!("../assets/maker/modules/fields/nonlinear_reaction_advection_feedback_field_2d.smmod")),
         ("geometry/beveled_polygon_stack_field_3d.smmod",include_str!("../assets/maker/modules/geometry/beveled_polygon_stack_field_3d.smmod")),
@@ -783,7 +788,7 @@ impl Library {
         ("particles/tapered_trail_field_2d.smmod",include_str!("../assets/maker/modules/particles/tapered_trail_field_2d.smmod")),
 ];
     for (path,src) in official {result.register(path,src,Trust::Official)}
-    if let Some(home)=std::env::var_os("HOME"){
+    if let Some(home)=std::env::var_os("HOME").filter(|_|include_community){
         let directory=Path::new(&home).join(".config/screenshaver/maker/modules");
         result.scan(&directory,0);
     }

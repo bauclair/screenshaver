@@ -2002,6 +2002,8 @@ fn reviewed_runtime_diagnostics(path: &Path) -> &'static [&'static str] {
             r#"invalid stat"#,
         ],
         Some("main.rs") => &[
+            // The port audit is a headless developer JSON/diagnostic command.
+            r#"[MAKER PORT AUDIT] {error}"#,
             // The localization command forwards the returned error with no additional text.
             r#"{error}"#,
             r#"MATE presentation failed: {error}"#,
@@ -2354,7 +2356,7 @@ fn scan_file(
     if [
         "test_kde_wallpaper.rs",
         "test_lyrics.rs", "test_render_benchmark.rs", "test_schema_reconstruction.rs",
-        "test_mate_lock.rs", "maker_palette.rs",
+        "test_mate_lock.rs", "maker_palette.rs", "maker_port_audit.rs",
     ].iter().any(|name| path.ends_with(*name))
         || path.ends_with("database_migration/read_schema_v004.rs")
     {
