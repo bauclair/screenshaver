@@ -127,7 +127,7 @@ mod tests {
             assert_eq!(crate::maker::project_graph_from_wire(&saved).unwrap().unresolved_connections.len(),1);
         }
         assert!(crate::maker_ui::rendering_admission_with_limit(&g,1,1,100_000_000).is_err());
-        assert!(crate::maker_ui::candidate_admission(&g).is_err());
+        crate::maker_ui::candidate_admission(&g).unwrap();
         let g=shared();check(&g);
         // Four costly independent fixed captures may fit texture memory but
         // still exceed the fixed generation budget, even at 1x1 output.

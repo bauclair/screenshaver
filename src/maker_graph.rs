@@ -185,6 +185,7 @@ impl Graph {
    crate::maker_compiler::materials::validate_use(self,&reachable)?;
    crate::maker_compiler::particles2d::validate_use(self,&reachable)?;
    crate::maker_compiler::particles3d::validate_use(self,&reachable)?;
+   crate::maker_compiler::meshes::validate_use(self,&reachable)?;
    for node in self.nodes.iter().filter(|n|reachable.contains(&n.id)){
     for (port,input) in node.definition().inputs.iter().enumerate(){
      if self.input_required(node.id,port) && self.input_connection(node.id,port).is_none()
@@ -232,7 +233,7 @@ impl Graph {
    let ap=source.output_port(from_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.source_port_missing"))?;let bp=target.input_port(to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.target_port_missing"))?;
   if a.id=="screenshaver.test.universal_test" && ap.id=="preview_color" && !b.terminal {return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
   if ap.ty!=bp.ty{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.graph.incompatible_types"), &[("source", &a.name), ("output", &ap.name), ("source_type", &ap.ty), ("target", &b.name), ("input", &bp.name), ("target_type", &bp.ty)]))}
-  if matches!(ap.ty.as_str(),resources::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) && resources::connection_read(self,Connection{from,from_port,to,to_port}).is_err(){
+  if matches!(ap.ty.as_str(),resources::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) && resources::connection_read(self,Connection{from,from_port,to,to_port}).is_err(){
    return Err(runtime_text_or_factory_english("maker.resource.incompatible"))
   }
   if ap.ty==crate::maker_compiler::particles3d::PORT_TYPE {
@@ -296,7 +297,7 @@ impl Graph {
    let bt=target.input_port(c.to_port).ok_or_else(|| runtime_text_or_factory_english("maker.graph.bad_input_port"))?;
    if a.id=="screenshaver.test.universal_test" && at.id=="preview_color" && !b.terminal{return Err(runtime_text_or_factory_english("maker.graph.preview_color_only"))}
    if at.ty!=bt.ty{return Err(runtime_text_or_factory_english("maker.graph.invalid_types"))}
-   if matches!(at.ty.as_str(),resources::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE) && resources::connection_read(self,*c).is_err(){return Err(runtime_text_or_factory_english("maker.resource.incompatible"))}
+   if matches!(at.ty.as_str(),resources::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) && resources::connection_read(self,*c).is_err(){return Err(runtime_text_or_factory_english("maker.resource.incompatible"))}
    if at.ty==crate::maker_compiler::particles3d::PORT_TYPE {
     crate::maker_compiler::particles3d::validate_connection(self,*c)?;
    }
@@ -384,6 +385,6 @@ mod legacy_port_layout_tests {
    assert!(node.output_port(node.output_count()).is_none());
    assert!(Node::module_output_type(m,node.output_count()).is_none());
   }
-  assert_eq!(official,765);
+  assert_eq!(official,766);
  }
 }

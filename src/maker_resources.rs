@@ -50,6 +50,7 @@ pub(crate) enum BufferPayload {
     /// Dimensionless scalar; no implicit conversion to other meanings.
     Scalar,
     VolumeDensity,
+    IndexedMesh,
     /// Height in the agreed spatial units of the domain.
     Height,
     /// Coverage/selection scalar (nominally 0..1).
@@ -80,7 +81,7 @@ impl BufferPayload {
             Self::LinearDepth | Self::VolumeDensity => "float",
             Self::Offset2D | Self::Velocity2D | Self::SurfaceGradient2D => "vec2",
             Self::SignedNormal3D | Self::LinearRgb => "vec3",
-            Self::PackedSceneRgbDepth => "vec4",
+            Self::PackedSceneRgbDepth|Self::IndexedMesh => "vec4",
         }
     }
 }
@@ -94,6 +95,7 @@ pub(crate) enum BufferDomain {
     NormalizedUv,
     MakerUv,
     VolumeAtlas,
+    MeshAtlas,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -149,11 +151,12 @@ pub(crate) enum ResourceContract {
     /// Up to 64 explicit spatial records with local velocity and lifetime.
     ParticleStream3D,
     Volume3D,
+    Mesh3D,
 }
 
 impl ResourceContract {
     pub(crate) const fn kind(self) -> ResourceKind {
-        match self { Self::RenderBuffer2D(_) => ResourceKind::RenderBuffer2D, Self::Material3D=>ResourceKind::Material3D, Self::CurveStream2D|Self::CurveStream3D=>ResourceKind::CurveStream,Self::ParticleStream2D|Self::ParticleStream3D=>ResourceKind::ParticleStream,Self::Volume3D=>ResourceKind::Volume3D }
+        match self { Self::RenderBuffer2D(_) => ResourceKind::RenderBuffer2D, Self::Material3D=>ResourceKind::Material3D, Self::CurveStream2D|Self::CurveStream3D=>ResourceKind::CurveStream,Self::ParticleStream2D|Self::ParticleStream3D=>ResourceKind::ParticleStream,Self::Volume3D=>ResourceKind::Volume3D,Self::Mesh3D=>ResourceKind::Mesh3D }
     }
 
     pub(crate) const fn type_identifier(self)->&'static str {
@@ -161,7 +164,7 @@ impl ResourceContract {
     }
 
     fn buffer(self) -> BufferContract {
-        match self { Self::RenderBuffer2D(buffer) => buffer, Self::Volume3D=>super::volumes::PHYSICAL, Self::Material3D|Self::CurveStream2D|Self::CurveStream3D|Self::ParticleStream2D|Self::ParticleStream3D=>unreachable!("inline records are not captured textures") }
+        match self { Self::RenderBuffer2D(buffer) => buffer, Self::Volume3D=>super::volumes::PHYSICAL,Self::Mesh3D=>super::meshes::PHYSICAL, Self::Material3D|Self::CurveStream2D|Self::CurveStream3D|Self::ParticleStream2D|Self::ParticleStream3D=>unreachable!("inline records are not captured textures") }
     }
 }
 
@@ -196,14 +199,16 @@ pub(crate) enum Binding {
     ParticleInput,
     ParticleOutput,
     VolumeCapture{value_output:&'static str},
+    MeshCapture,
+    MeshSample,
     VolumeSample{legacy_input:&'static str},
 }
 
 impl Binding {
     pub(crate) const fn direction(self) -> Direction {
         match self {
-            Self::Capture { .. } | Self::WarpedRgb { .. } | Self::MaterialOutput | Self::CurveOutput | Self::ParticleOutput | Self::VolumeCapture{..} => Direction::Output,
-            Self::Sample { .. } | Self::ImageSource { .. } | Self::MaterialInput | Self::CurveInput | Self::ParticleInput | Self::VolumeSample{..} => Direction::Input,
+            Self::Capture { .. } | Self::WarpedRgb { .. } | Self::MaterialOutput | Self::CurveOutput | Self::ParticleOutput | Self::VolumeCapture{..}|Self::MeshCapture => Direction::Output,
+            Self::Sample { .. } | Self::ImageSource { .. } | Self::MaterialInput | Self::CurveInput | Self::ParticleInput | Self::VolumeSample{..}|Self::MeshSample => Direction::Input,
         }
     }
 }
@@ -263,6 +268,7 @@ impl ResourceRegistry {
         {
             return Err(RegistryError::InvalidId);
         }
+        if matches!(declaration.binding,Binding::MeshCapture|Binding::MeshSample)!=(declaration.contract==ResourceContract::Mesh3D){return Err(RegistryError::InvalidContract)}
         let is_volume=matches!(declaration.binding,Binding::VolumeCapture{..}|Binding::VolumeSample{..});
         if is_volume!=(declaration.contract==ResourceContract::Volume3D){return Err(RegistryError::InvalidContract)}
         let is_material=matches!(declaration.binding,Binding::MaterialInput|Binding::MaterialOutput);
@@ -272,7 +278,7 @@ impl ResourceRegistry {
         let is_curve=matches!(declaration.binding,Binding::CurveInput|Binding::CurveOutput);
         if is_curve!=matches!(declaration.contract,ResourceContract::CurveStream2D|ResourceContract::CurveStream3D){return Err(RegistryError::InvalidContract)}
         if let ResourceContract::RenderBuffer2D(contract)=declaration.contract{
-            if contract.payload==BufferPayload::VolumeDensity||contract.domain==BufferDomain::VolumeAtlas{return Err(RegistryError::InvalidContract)}
+            if matches!(contract.payload,BufferPayload::VolumeDensity|BufferPayload::IndexedMesh)||matches!(contract.domain,BufferDomain::VolumeAtlas|BufferDomain::MeshAtlas){return Err(RegistryError::InvalidContract)}
             contract.dimensions((1, 1)).map_err(|_| RegistryError::InvalidContract)?;
         }
         let direction = declaration.binding.direction();
@@ -288,6 +294,7 @@ impl ResourceRegistry {
             return Err(RegistryError::DuplicateId);
         }
         match declaration.binding {
+            Binding::MeshCapture|Binding::MeshSample=>{if !super::meshes::declarations(module).contains(&declaration){return Err(RegistryError::InvalidContract)}},
             Binding::VolumeCapture{value_output:legacy_id}|Binding::VolumeSample{legacy_input:legacy_id}=>{
                 if !pilot_declarations(module).contains(&declaration){return Err(RegistryError::InvalidContract)}
                 if !legacy.iter().any(|p|p.id==legacy_id&&p.ty=="float"){return Err(RegistryError::IncompatibleLegacyType)}
@@ -374,7 +381,7 @@ impl ResourceRegistry {
         }
         let expected=match target.declaration.binding{
             Binding::Sample{timing,..}|Binding::ImageSource{timing}=>timing,
-            Binding::VolumeSample{..}=>FrameRead::Current,
+            Binding::VolumeSample{..}|Binding::MeshSample=>FrameRead::Current,
             _=>return Err(RegistryError::UnknownResourcePort),
         };
         if timing != expected { return Err(RegistryError::TimingMismatch); }
@@ -1014,7 +1021,7 @@ const HEIGHT_RESOURCE: ResourceContract = ResourceContract::RenderBuffer2D(HEIGH
 const fn scalar_capture(output: &'static str) -> PortDeclaration {
     PortDeclaration { id:"scalar_buffer", contract:CONTRACT, binding:Binding::Capture{value_output:output} }
 }
-const HEIGHT_PORTS: &[PortDeclaration] = &[
+pub(super) const HEIGHT_PORTS: &[PortDeclaration] = &[
     PortDeclaration { id:"height_buffer", contract:HEIGHT_RESOURCE, binding:Binding::Capture{value_output:"height"} },
 ];
 const HEIGHT_INPUTS: &[PortDeclaration] = &[
@@ -1210,6 +1217,8 @@ const CHROMATIC_VOLUME_PORTS:&[PortDeclaration]=&[rgb_sample("background_buffer"
 const LOCAL_VOLUME_PORTS:&[PortDeclaration]=&[STOP_DEPTH,RGB_CAPTURE,super::volumes::INPUT];
 fn pilot_declarations(m:&Module)->&'static [PortDeclaration] {
     if m.trust != Trust::Official { return &[]; }
+    let mesh=super::meshes::declarations(m);
+    if !mesh.is_empty(){return mesh}
     let volume=super::volumes::declarations(m);
     if !volume.is_empty(){return volume}
     let particles3=super::particles3d::declarations(m);
@@ -1286,6 +1295,7 @@ fn active_registry()->&'static ResourceRegistry {
             .chain(super::particles2d::MODULES)
             .chain(super::particles3d::MODULES)
             .chain(super::volumes::MODULES)
+            .chain(super::meshes::MODULES)
             .chain([OUTPUT_ID])
             .chain([OPTICAL_GRADIENT_ID,METABALL_ID,RADIAL_GRADIENT_ID,DIRECTIONAL_ID,FRESNEL_ID,FILM_ID,SPECTRAL_ID,HARMONIC_LIGHT_ID])
             .chain([BRANCH_ID,TANGENT_ID,SECTOR_ID,RGB_VECTOR_ID,VECTOR_DISPLACE_ID,MASK_BLEND_ID,MASK_EDGE_ID,super::text_block::ID])
@@ -1314,6 +1324,7 @@ pub(crate) fn descriptor(port:RegisteredPort)->crate::maker_module::Port{
     let name=match id{
         "particles_in2d"|"particles_out2d"=>"Particle Stream 2D",
         "density_volume3d"=>"Density Volume 3D",
+        "indexed_mesh3d"=>"Mesh 3D",
         "particles_in3d"|"particles_out3d"=>"Particle Stream 3D",
         "curve_stream2d"=>"Curve Stream 2D",
         "curve_a2d"=>"Curve Rail A 2D",
@@ -1385,6 +1396,7 @@ pub(crate) fn resource_input_for(m:&Module,legacy:usize)->Option<usize>{
 /// Return all mutually exclusive slots. A spatial curve can replace up to
 /// four ordinary controls; preserve the legacy two-slot alternatives.
 pub(crate) fn alternative_inputs(m:&Module,slot:usize)->[Option<usize>;6]{
+    if let Some(others)=super::meshes::alternative_inputs(m,slot){return others}
     if let Some(others)=super::volumes::alternative_inputs(m,slot){return others}
     if let Some(others)=super::particles3d::alternative_inputs(m,slot){return others}
     if let Some([a,b,c,d])=super::particles2d::alternative_inputs(m,slot){return [a,b,c,d,None,None]}
@@ -1468,7 +1480,7 @@ pub(crate) fn connection_read(graph:&crate::maker_graph::Graph,c:crate::maker_gr
     let producer=CaptureKey{node:c.from,port:output.declaration.id,context:0};
     let timing=match input.declaration.binding{
         Binding::ImageSource{timing}|Binding::Sample{timing,..}=>timing,
-        Binding::VolumeSample{..}=>FrameRead::Current,
+        Binding::VolumeSample{..}|Binding::MeshSample=>FrameRead::Current,
         _=>return Err(RegistryError::UnknownResourcePort),
     };
     let mut read=active_registry().read_for_wire(&source.id,producer,&target.id,input.declaration.id,timing)?;
@@ -1482,7 +1494,7 @@ pub(crate) fn connection_read(graph:&crate::maker_graph::Graph,c:crate::maker_gr
 }
 pub(crate) fn is_resource_edge(graph:&crate::maker_graph::Graph,c:&crate::maker_graph::Connection)->bool{
     graph.node(c.to).and_then(Node::resolved_definition).is_some_and(|m|{
-        c.to_port>=m.inputs.len() && port_at(m,Direction::Input,c.to_port).is_some_and(|p|matches!(p.declaration.contract,ResourceContract::RenderBuffer2D(_)|ResourceContract::Volume3D))
+        c.to_port>=m.inputs.len() && port_at(m,Direction::Input,c.to_port).is_some_and(|p|matches!(p.declaration.contract,ResourceContract::RenderBuffer2D(_)|ResourceContract::Volume3D|ResourceContract::Mesh3D))
     })
 }
 pub(crate) fn temporal_active(graph:&crate::maker_graph::Graph)->bool{
@@ -1517,6 +1529,7 @@ pub(super) enum CaptureOutput {
     Value{node:NodeId,port:usize,payload:BufferPayload},
     WarpedRgb{node:NodeId,coordinate:usize},
     VolumeDensity{node:NodeId,port:usize},
+    IndexedMesh{node:NodeId},
     ScenePair{node:NodeId,color:usize,depth:usize,hit:usize},
 }
 pub(super) fn value_sampler_name(id:NodeId,legacy:usize)->String{
@@ -1534,11 +1547,16 @@ pub(super) fn value_buffer_consumer(module:&str)->bool{
 }
 /// These consumers sample the actual scene pixel, not a free world-space callable.
 pub(super) fn scene_sample_only(graph:&crate::maker_graph::Graph,id:NodeId)->bool{
-    if super::volumes::input_wire(graph,id).is_some(){return true}
+    if super::volumes::input_wire(graph,id).is_some()||graph.node(id).is_some_and(|n|n.module_id==super::meshes::RASTER){return true}
     graph.node(id).is_some_and(|n|matches!(n.module_id.as_str(),TONAL_ID|super::CHROMATIC_VOLUME_ID|super::LOCAL_VOLUME_ID|RGB_VECTOR_ID|MASK_BLEND_ID|MASK_EDGE_ID|DIRECTIONAL_ID|FRESNEL_ID|FILM_ID|SPECTRAL_ID|HARMONIC_LIGHT_ID|SCALAR_COMP_ID|COSINE_PALETTE_ID)
         && n.definition().inputs.iter().enumerate().any(|(i,_)|buffered_input(graph,id,i).is_some()))
 }
 impl ResourceStage {
+    pub(super) fn mesh_channel(&self,graph:&crate::maker_graph::Graph,id:NodeId)->Result<Option<usize>,String>{
+        let Some(c)=super::meshes::input_wire(graph,id) else{return Ok(None)};
+        let read=connection_read(graph,c).map_err(|_|diagnostic("maker.resource.incompatible"))?;
+        Ok(Some(NativePassPlan::channel_for(&self.channels,read.key).ok_or_else(||diagnostic("maker.resource.plan"))?))
+    }
     pub(super) fn volume_channel(&self,graph:&crate::maker_graph::Graph,id:NodeId)->Result<Option<usize>,String>{
         let Some(c)=super::volumes::input_wire(graph,id) else{return Ok(None)};
         let read=connection_read(graph,c).map_err(|_|diagnostic("maker.resource.incompatible"))?;
@@ -1644,7 +1662,7 @@ fn validate_scene_inputs(graph:&crate::maker_graph::Graph,id:NodeId,m:&Module)->
     }
     Ok(())
 }
-fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId,warped_rgb:bool)->Result<(std::collections::HashSet<NodeId>,PassInputs),String>{
+fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId,warped_rgb:bool,mesh_capture:bool)->Result<(std::collections::HashSet<NodeId>,PassInputs),String>{
     let mut reachable=std::collections::HashSet::new();
     let mut reads=Vec::new();
     let mut pending=vec![root];
@@ -1666,6 +1684,7 @@ fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId,warped_rgb:bo
                 // The image source belongs only to the spatial color capture,
                 // never to legacy coordinate/offset/normal/mask evaluations.
                 if is_image_source(m,c.to_port) && !(warped_rgb&&id==root){continue}
+                if m.id==super::meshes::ROTATE&&super::meshes::input_slot(m)==Some(c.to_port)&&!(mesh_capture&&id==root){continue}
                 reads.push(connection_read(graph,*c).map_err(|_|diagnostic("maker.resource.incompatible"))?);
             }else{pending.push(c.from);}
         }
@@ -1674,7 +1693,7 @@ fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId,warped_rgb:bo
 }
 fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPlan,String>{
     let output=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(||diagnostic("maker.resource.plan"))?.id;
-    let (image_reachable,image_inputs)=stage_dependencies(graph,output,false)?;
+    let (image_reachable,image_inputs)=stage_dependencies(graph,output,false,false)?;
     let mut pending=image_inputs.reads.clone();
     let mut requests=BTreeMap::new();
     let mut stage_info=BTreeMap::new();
@@ -1691,6 +1710,7 @@ fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPla
             let port=port_id(m,Direction::Output,key.port).ok_or_else(||diagnostic("maker.resource.plan"))?;
             let contract=port.declaration.contract.buffer();
             let capture=match port.declaration.binding{
+                Binding::MeshCapture=>CaptureOutput::IndexedMesh{node:key.node},
                 Binding::VolumeCapture{value_output}=>CaptureOutput::VolumeDensity{node:key.node,port:output_index(value_output)?},
                 Binding::Capture{value_output}=>CaptureOutput::Value{node:key.node,port:output_index(value_output)?,payload:contract.payload},
                 Binding::WarpedRgb{coordinate_output}=>CaptureOutput::WarpedRgb{node:key.node,coordinate:output_index(coordinate_output)?},
@@ -1698,7 +1718,7 @@ fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPla
             };
             (capture,contract)
         };
-        let (reachable,inputs)=stage_dependencies(graph,key.node,matches!(capture,CaptureOutput::WarpedRgb{..}))?;
+        let (reachable,inputs)=stage_dependencies(graph,key.node,matches!(capture,CaptureOutput::WarpedRgb{..}),matches!(capture,CaptureOutput::IndexedMesh{..}))?;
         pending.extend(inputs.reads.iter().copied());
         stage_info.insert(key,(reachable,capture));
         requests.insert(key,CaptureRequest{key,contract,inputs});
@@ -1982,6 +2002,10 @@ mod pilot_tests {
             },
             "screenshaver.fields.capillary_gravity_wave_field_2d"=>{
                 assert_eq!(port_id(n.definition(),Direction::Output,"gradient_buffer").unwrap().slot,n.legacy_output_count()+1);
+                2
+            },
+            super::super::meshes::WAVE=>{
+                assert_eq!(port_id(n.definition(),Direction::Output,super::super::meshes::PORT_ID).unwrap().slot,n.legacy_output_count()+1);
                 2
             },
             _=>1,
@@ -3679,3 +3703,6 @@ mod pilot_tests {
     }
 
 }
+
+#[path = "maker_port_audit.rs"]
+pub(crate) mod audit;

@@ -11,8 +11,8 @@ pub(crate) const ROTATE:&str="screenshaver.coordinates.coordinate_rotation_3d";
 pub(crate) const ENVELOPE:&str=super::particles2d::ENVELOPE;
 // The other two modules are already in the registry's earlier cohorts.
 pub(super) const MODULES:[&str;2]=[SPHERES,ROTATE];
-const IN:PortDeclaration=PortDeclaration{id:"particles_in3d",contract:ResourceContract::ParticleStream3D,binding:Binding::ParticleInput};
-const OUT:PortDeclaration=PortDeclaration{id:"particles_out3d",contract:ResourceContract::ParticleStream3D,binding:Binding::ParticleOutput};
+pub(super) const IN:PortDeclaration=PortDeclaration{id:"particles_in3d",contract:ResourceContract::ParticleStream3D,binding:Binding::ParticleInput};
+pub(super) const OUT:PortDeclaration=PortDeclaration{id:"particles_out3d",contract:ResourceContract::ParticleStream3D,binding:Binding::ParticleOutput};
 const PORTS:[PortDeclaration;2]=[IN,OUT];
 const BEZIER_PORTS:[PortDeclaration;3]=[PortDeclaration{id:"curve_path3d",contract:ResourceContract::CurveStream3D,binding:Binding::CurveInput},IN,OUT];
 const ENVELOPE_PORTS:[PortDeclaration;4]=[
@@ -114,8 +114,9 @@ MakerParticleStream3D maker_particle3_bezier(float time,vec3 a,vec3 b,vec3 c,vec
         float progress=maker_particle3_progress(clock,mode),target=progress*total;
         int lo=0,hi=steps;
         for(int j=0;j<5;++j){if(hi-lo<=1)break;int mid=(lo+hi)/2;if(maker_bezier_arc_entry(arc,mid)<=target)lo=mid;else hi=mid;}
-        float len=maker_bezier_arc_entry(arc,hi)-maker_bezier_arc_entry(arc,lo);
-        float t=(float(lo)+clamp((target-maker_bezier_arc_entry(arc,lo))/max(len,1e-6),0.0,1.0))/12.0;
+        float arcLo=maker_bezier_arc_entry(arc,lo),arcHi=maker_bezier_arc_entry(arc,hi);
+        float len=arcHi-arcLo;
+        float t=(float(lo)+clamp((target-arcLo)/max(len,1e-6),0.0,1.0))/12.0;
         vec3 p=maker_particle3_cubic_point(a,b,c,d,t,closedPath,spread,id);
         float l=max(0.0,t-0.0005),r=min(float(steps)/12.0,t+0.0005);
         vec3 derivative=(maker_particle3_cubic_point(a,b,c,d,r,closedPath,spread,id)-maker_particle3_cubic_point(a,b,c,d,l,closedPath,spread,id))/max(r-l,1e-6);

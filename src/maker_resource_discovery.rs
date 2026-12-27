@@ -97,7 +97,7 @@ pub(super) fn build(graph:&Graph,output:NodeId,seed:u64)->ConnectionFeasibility{
     }
     let reachable_nodes=potential.iter().filter(|&&x|x).count();
     let feasible_pairs=edges.len();
-    ConnectionFeasibility{resource_scope:true,node_ids,inputs,edges,incoming,node_inputs,potential,
+    ConnectionFeasibility{resource_scope:true,expanded_scope:false,exclusions:HashMap::new(),current_resource_inputs:Default::default(),node_ids,inputs,edges,incoming,node_inputs,potential,
         raw_pairs,typed_pairs,feasible_pairs,reachable_nodes,excluded_nodes:graph.nodes.len()-reachable_nodes}
 }
 /// Require a genuinely distinct spatial sample; same-pixel operations can
