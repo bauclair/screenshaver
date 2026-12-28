@@ -14,6 +14,14 @@ pub(crate) mod curves;
 pub(crate) mod curves3d;
 #[path="maker_particles2d.rs"]
 pub(crate) mod particles2d;
+#[path="maker_geometry_cache.rs"]
+pub(crate) mod geometry_cache;
+#[path="maker_spatial_acceleration.rs"]
+pub(crate) mod spatial_acceleration;
+#[path="maker_preview_hotspots.rs"]
+mod preview_hotspots;
+#[path="maker_particle_bins.rs"]
+mod particle_bins;
 #[path="maker_particles3d.rs"]
 pub(crate) mod particles3d;
 #[path="maker_volumes.rs"]
@@ -106,19 +114,29 @@ pub(crate) fn multi_surface_dead_input(graph:&Graph,c:&crate::maker_graph::Conne
  matches!(c.to_port,1..=4|7) && graph.node(c.to).is_some_and(|n|n.module_id==MULTI_SURFACE_ID)
 }
 
+pub(crate) fn local_light_extinction_only(graph:&Graph,id:NodeId)->bool{
+ let reachable=graph.output_reachable_ids();
+ spatial_acceleration::extinction_only(graph,id,&reachable)&&output_aware_scope(graph,&reachable)
+}
+fn output_dead_input(graph:&Graph,c:&crate::maker_graph::Connection)->bool{
+ multi_surface_dead_input(graph,c)||spatial_acceleration::light_dead_input(graph,c)
+}
+
 /// Rendering-only projection. Leave the authored graph, revision, port layout
 /// and serialized wires untouched. Shared ancestors remain output-reachable.
 pub(crate) fn output_aware_graph(graph:&Graph)->std::borrow::Cow<'_,Graph>{
  use std::borrow::Cow;
- if !graph.connections.iter().any(|c|multi_surface_dead_input(graph,c)){return Cow::Borrowed(graph)}
+ if !graph.connections.iter().any(|c|output_dead_input(graph,c)){return Cow::Borrowed(graph)}
  let mut projected=Cow::Borrowed(graph);
  loop {
   let reachable=projected.output_reachable_ids();
   let dead:HashSet<NodeId>=projected.connections.iter()
-   .filter(|c|multi_surface_dead_input(&projected,c) && reachable.contains(&c.to))
-   .map(|c|c.to).filter(|id|first_hit_outputs(&projected,*id,&reachable)).collect();
+   .filter(|c|output_dead_input(&projected,c) && reachable.contains(&c.to))
+   .map(|c|c.to).filter(|id|first_hit_outputs(&projected,*id,&reachable)||spatial_acceleration::extinction_only(&projected,*id,&reachable)).collect();
   if dead.is_empty() || !output_aware_base_scope(&projected,&reachable){break}
-  projected.to_mut().connections.retain(|c|!dead.contains(&c.to) || !matches!(c.to_port,1..=4|7));
+  let removed:HashSet<(NodeId,usize)>=projected.connections.iter()
+    .filter(|c|dead.contains(&c.to)&&output_dead_input(&projected,c)).map(|c|(c.to,c.to_port)).collect();
+  projected.to_mut().connections.retain(|c|!removed.contains(&(c.to,c.to_port)));
  }
  // Do not specialize any surviving stored capture or project away stateful
  // resources. In particular a shared buffer that is still used is retained.
@@ -490,6 +508,27 @@ fn fragment_source_render_impl(graph:&Graph, curator:&str, format:Option<ExportF
   }
   return Ok(image);
  }
+ // This opt-in execution optimization never changes authored graph eligibility.
+ if !stamp && matches!(format,None|Some(ExportFormat::Native)){
+  if let Some(node)=particles2d::cache_producer(graph){
+   // Like existing spatial manifests, snapshot parameters in the native
+   // image and its pass; Maker recompiles on a changed render identity.
+   if let Ok(ordinary)=fragment_source_stage(graph,curator,Some(ExportFormat::Native),watermark,false,None,None){
+    if let Some(source)=particles2d::cache_source(graph,node,&ordinary){return Ok(source)}
+    if format==Some(ExportFormat::Native){return Ok(ordinary)}
+   }
+  }else if let Some(node)=particles3d::cache_producer(graph){
+   if let Ok(ordinary)=fragment_source_stage(graph,curator,Some(ExportFormat::Native),watermark,false,None,None){
+    if let Some(source)=particles3d::cache_source(graph,node,&ordinary){return Ok(source)}
+    if format==Some(ExportFormat::Native){return Ok(ordinary)}
+   }
+  }else if let Some(node)=geometry_cache::cache_producer(graph){
+   if let Ok(ordinary)=fragment_source_stage(graph,curator,Some(ExportFormat::Native),watermark,false,None,None){
+    if let Some(source)=geometry_cache::cache_source(graph,node,&ordinary){return Ok(source)}
+    if format==Some(ExportFormat::Native){return Ok(ordinary)}
+   }
+  }
+ }
  fragment_source_stage(graph,curator,format,watermark,stamp,None,None)
 }
 
@@ -780,7 +819,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     let id = n.id;
     let custom = graph.input_connection(id, FIBER_TIP_PORT).is_some() || (resource_stage.is_some() && resources::buffered_input(graph,id,FIBER_TIP_PORT).is_some());
     src.push_str(&format!("vec3 maker_fiber_{id}_tip_sample(vec2 p);\n"));
-    src.push_str(&m.helpers
+    src.push_str(&preview_hotspots::portable_helper(m).unwrap_or(std::borrow::Cow::Borrowed(&m.helpers))
      .replace("MAKER_FIBER_CUSTOM_TIP", if custom { "true" } else { "false" })
      .replace("maker_fiber_", &format!("maker_fiber_{id}_")));
     src.push('\n');
@@ -997,7 +1036,9 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       &runtime_text_or_factory_english("maker.compiler.validation.connected_distance_field"),
       &[("module", &n.definition().name)]))?;
     let sample=format!("maker_callable_{}_{}",connection.from,connection.from_port);
-    src.push_str(&n.definition().helpers
+    let optimized=spatial_acceleration::voxel_helper(n.definition());
+    let template=optimized.as_deref().unwrap_or(&n.definition().helpers);
+    src.push_str(&template
       .replace("MAKER_VOXEL_SOURCE", &sample)
       .replace("maker_avox_", &format!("maker_avox_{}_",n.id)));
     src.push('\n');
@@ -1031,7 +1072,12 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     let absorption=if let Some(c)=graph.input_connection(n.id,2) {
       callable.reference(c.from,c.from_port,"p","vec3")?
     }else{"vec3(1.0)".to_owned()};
-    src.push_str(&n.definition().helpers
+    let bundled=if volumes::input_wire(graph,n.id).is_none(){
+      (if format==Some(ExportFormat::Native){spatial_acceleration::polygon_ray(graph,n,&callable.definitions,&n.definition().helpers)}else{None})
+        .or_else(||spatial_acceleration::bundle(graph,n,&callable.definitions,&n.definition().helpers))
+    }else{None};
+    let template=bundled.as_deref().unwrap_or(&n.definition().helpers);
+    src.push_str(&template
       .replace("MAKER_CVI_DENSITY",&density)
       .replace("MAKER_CVI_EMISSION",&emission)
       .replace("MAKER_CVI_ABSORPTION",&absorption)
@@ -1049,7 +1095,11 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       callable.reference(c.from,c.from_port,"p","float")?
     }else{"1e6".to_owned()};
     let has_occluder=if graph.input_connection(n.id,1).is_some(){"true"}else{"false"};
-    src.push_str(&n.definition().helpers
+    let extinction=if local_light_extinction_only(graph,n.id){
+      spatial_acceleration::extinction_helper(n.definition())
+    }else{None};
+    let template=extinction.as_deref().unwrap_or(&n.definition().helpers);
+    src.push_str(&template
       .replace("MAKER_LVI_DENSITY",&density)
       .replace("MAKER_LVI_OCCLUDER",&occluder)
       .replace("MAKER_LVI_HAS_OCCLUDER",has_occluder)
@@ -1995,6 +2045,14 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   let expression=if let Some(ref result)=curve_result.as_ref().or(curve3_result.as_ref()).or(particle_result.as_ref()).or(particle3_result.as_ref()){format!("{result}.{}",output.id)}else if m.id==materials::PATINA_ID && material_output.is_some(){format!("maker_material_patina_{id}.{}",output.id)}else if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
   expressions.push((port,output.ty.as_str(),expression));
  }
+ // A mask-only evaluation can reject noncontributing segments without
+ // computing unused nearest-point statistics. Multi-output contexts retain
+ // the original expressions (including any shared-result optimization).
+ if expressions.len()==1 {
+  if let Some(mask)=preview_hotspots::mask_expression(m,&expressions[0].2){
+   expressions[0].2=mask;
+  }
+ }
  // Particle output reuse is local to this evaluation and spatial capture.
  // In particular do not share results across callable sampling positions.
  reuse_particle_outputs(m,id,&mut expressions,src);
@@ -2154,7 +2212,7 @@ fn particle_module_helpers(m:&crate::maker_module::Module)->std::borrow::Cow<'_,
  if m.trust==crate::maker_module::Trust::Official && m.id=="screenshaver.particles.bezier_curve_particle_system_3d"
   && m.helpers.matches(BEZIER_ARC_LEGACY).count()==1 && m.helpers.matches(BEZIER_FRACTION_LEGACY).count()==1{
   Cow::Owned(m.helpers.replacen(BEZIER_ARC_LEGACY,BEZIER_ARC_FAST,1).replacen(BEZIER_FRACTION_LEGACY,BEZIER_FRACTION_FAST,1))
- }else{Cow::Borrowed(&m.helpers)}
+ }else{preview_hotspots::portable_helper(m).or_else(||spatial_acceleration::portable_helper(m)).unwrap_or_else(||geometry_cache::portable_helper(m))}
 }
 
 // Several official particle fields expose components of one pure calculation.
@@ -2193,7 +2251,7 @@ fn reuse_particle_outputs(m:&crate::maker_module::Module,id:NodeId,expressions:&
   "screenshaver.fields.randomized_bokeh_disc_field"=>("maker_bokeh_disc_data","vec2"),
   "screenshaver.geometry.animated_smooth_sphere_union_field_3d"=>("maker_b354_animated_smooth_sphere_union_field_3d","MakerB354AnimatedSmoothSphereUnionField3D"),
   "screenshaver.procedural_textures.sparse_cellular_particle_field_3d"=>("maker_scpf3_eval","MakerScpf3"),
-  _=>return,
+  _=>match geometry_cache::shared_result(m).or_else(||spatial_acceleration::shared_result(m)){Some(spec)=>spec,None=>return},
  };
  if let Some(call)=reuse_audited_call(expressions,function,&temporary){
   src.push_str(&format!("  {ty} {temporary}={call};\n"));
@@ -2337,7 +2395,12 @@ mod output_reuse_tests {
      g.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(256));
     }
     for format in ExportFormat::ALL{
-     let s=fragment_source_for_export(&g,"",format).unwrap();
+     // Batch 1 tests its portable transformation, independent of the
+     // optional Batch 2A native resource. Batch 2A runs its own Image+pass
+     // comparison through the multipass runtime.
+     let s=if format==ExportFormat::Native{
+      fragment_source_stage(&g,"",Some(format),false,false,None,None).unwrap()
+     }else{fragment_source_for_export(&g,"",format).unwrap()};
      let reference=particle_batch1_reference(&s,id,module);
      let is_legacy=matches!(format,ExportFormat::Sandbox|ExportFormat::Isf);
      let vert=if is_legacy{legacy_vert}else{modern_vert};
@@ -2619,6 +2682,7 @@ impl<'a> CallableGenerator<'a> {
    })?;
    let particle3_result=if particle3||particle{None}else{particles3d::bind_consumer(id,m,&vars,&mut setup,particle3_path.as_deref())?};
    let expression=if particle3{particles3d::output_expression(m,&vars,particle3_path.as_deref(),paths3[0].as_deref())?}else if let Some(result)=particle3_result{format!("{result}.{}",m.outputs[port].id)}else if particle{particles2d::output_expression(m,&vars,particle_path.as_deref())?}else if let Some(result)=particle_result{format!("{result}.{}",m.outputs[port].id)}else if curve3{curves3d::output_expression(m,&vars,paths3[0].as_deref())?}else if let Some(result)=curve3_result{format!("{result}.{}",m.outputs[port].id)}else if curve{curves::output_expression(m,&vars)?}else if let Some(result)=curve_result{format!("{result}.{}",m.outputs[port].id)}else if material{materials::output_expression(m,id,&vars,&mut setup)?}else{substitute(&m.glsl_outputs[port],&vars)?};
+   let expression=preview_hotspots::mask_expression(m,&expression).unwrap_or(expression);
    Ok((setup,expression))
   })();
   self.active.remove(&(id,port));

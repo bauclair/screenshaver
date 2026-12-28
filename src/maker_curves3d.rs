@@ -255,6 +255,130 @@ pub(super) fn bind_consumer(id:NodeId,m:&Module,vars:&Vars,setup:&mut String,pat
     Ok(Some(name))
 }
 
+// Current-frame preparation for independent, audited spatial paths. No new
+// public port: the native planner owns this tiny private RGBA32F record pass.
+pub(super) const CACHE_PORT:&str="__maker_curve_particle_records";
+pub(super) const CACHE_SIZE:(u32,u32)=(64,3);
+pub(crate) const CACHE_FIXED_WORK:u64=64*3*32768;
+pub(super) fn cache_pair(graph:&Graph)->Option<(NodeId,NodeId)>{
+    use sha2::{Digest,Sha256};
+    if !graph.nodes.iter().any(|n|n.module_id==PARTICLES){return None}
+    let reachable=graph.output_reachable_ids();
+    let mut found=None;
+    for n in graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&n.module_id==PARTICLES){
+        let Some(w)=input_wires(graph,n.id)[0] else{continue};
+        let source=graph.node(w.from)?;
+        let m=n.resolved_definition()?;let sm=source.resolved_definition()?;
+        let hash=match sm.id.as_str(){
+            VIVIANI=>"1c76fbc371699f43d81deb334955eabaffebc8346f2c56af4771c25f66be596a",
+            SPLINE=>"f5ba3b3023744316e3d6beaad2aa79f162c1ed9abe16a11ac9a79c5aac85a8f4",
+            BRIDGE=>"a0799acf5ec3f93a082a39c46f51188349f093b88944b10826130718a4dc18d5",
+            _=>continue
+        };
+        if m.trust!=Trust::Official||sm.trust!=Trust::Official
+            ||format!("{:x}",Sha256::digest(m.helpers.as_bytes()))!="433ec7d6303a6ee712028ff57b4f0da987bf8e2a4a52bb4be7a9242bb4974c5d"
+            ||format!("{:x}",Sha256::digest(sm.helpers.as_bytes()))!=hash
+            ||m.inputs.iter().find(|p|p.id=="time")?.default!="u_time"
+            ||m.glsl_outputs.len()!=2 {continue}
+        // For this initial cohort require every consumer input except the
+        // independent curve stream to retain its canonical default.
+        if graph.connections.iter().any(|c|reachable.contains(&c.to)&&(
+            c.to==source.id || (c.to==n.id&&*c!=w)
+            ||(c.from==source.id&&*c!=w)
+            ||(c.from==n.id&&(c.from_port>=m.outputs.len()
+                  ||super::deferred_input(&graph.node(c.to).unwrap().module_id,c.to_port))))){continue}
+        let valid=|node:&Node,module:&Module|module.parameters.iter().all(|p|{
+            let v=node.parameters.get(&p.id);
+            if p.ty=="color3"{return v.and_then(|v|v.as_array()).is_some_and(|a|a.len()==3&&a.iter().all(|x|x.as_f64().is_some_and(|x|(x as f32).is_finite())))}
+            v.and_then(|v|v.as_f64()).is_some_and(|x|{let f=x as f32;f.is_finite()&&if p.ty=="choice"{f.fract()==0.0&&f>=0.0&&f<p.options.len() as f32}else{f>=p.min&&f<=p.max}})
+        });
+        if !valid(n,m)||!valid(source,sm){continue}
+        if found.is_some(){return None}
+        found=Some((source.id,n.id));
+    }
+    found
+}
+fn slice<'a>(s:&'a str,start:&str,end:&str)->Option<&'a str>{
+    let s=&s[s.find(start)?..];Some(&s[..s.find(end)?])
+}
+pub(super) fn cache_source(graph:&Graph,source:NodeId,particle:NodeId)->Option<String>{
+    let c=graph.node(source)?;let p=graph.node(particle)?;
+    let cm=c.definition();let pm=p.definition();
+    let mut vars=Vars::new();
+    for i in &cm.inputs{vars.insert(i.id.clone(),i.default.clone());}
+    for param in &cm.parameters{vars.insert(param.id.clone(),super::export_float(c.parameters.get(&param.id)).ok()?);}
+    let path=output_expression(cm,&vars,None).ok()?;
+    let body=helper(graph,particle,pm).ok()??;
+    let bounds=slice(&body,"    vec3 lower=maker_bezier_view","    float minScale=")?;
+    let arc=slice(&body,"    int steps=path.count-1;","    float nearest=")?;
+    let calc=slice(&body,"        float id=float(i);","        vec2 delta=")?;
+    let radius=slice(&body,"        float r=radius*perspective","        float distanceSquared=")?;
+    let mut params=String::new();
+    for (var,key) in [("countValue","count"),("radius","radius"),("speed","speed"),("spread","spread"),("travelMode","mode"),("yaw","yaw"),("pitch","pitch")]{
+        params.push_str(&format!("const float {var}={};\n",super::export_float(p.parameters.get(key)).ok()?));
+    }
+    Some(format!(r#"#version 330 core
+// Maker current-frame spatial curve particle preparation.
+out vec4 fragColor;
+uniform float iTime;
+uniform vec3 iResolution;
+#define u_resolution (iResolution.xy)
+#define u_time (iTime)
+{GLSL}
+{helpers}
+{params}
+void main(){{
+    int i=int(gl_FragCoord.x),row=int(gl_FragCoord.y);
+    int count=int(clamp(floor(countValue+0.5),1.0,64.0));
+    if((row==2&&i>1)||(row!=2&&i>=count)){{fragColor=vec4(0.0);return;}}
+    MakerCurveStream3D path={path};
+    float time=iTime;
+    int mode=int(clamp(floor(travelMode+0.5),0.0,2.0));
+    if(mode==2&&!path.closed)mode=1;bool closedPath=path.closed&&mode==2;
+    float x=radians(yaw),y=radians(pitch);
+    vec2 yawCS=vec2(cos(x),sin(x)),pitchCS=vec2(cos(y),sin(y));
+    if(row==2){{
+{bounds}
+        fragColor=vec4(i==0?lower:upper,1.0);return;
+    }}
+{arc}
+{calc}
+{radius}
+    float ramp=closedPath?1.0-abs(2.0*progress-1.0):progress;
+    fragColor=row==0?vec4(p.xy*perspective,p.z,r):vec4(progress,ramp,float(mode),1.0);
+}}
+"#,helpers=pm.helpers))
+}
+pub(super) fn cache_reader(graph:&Graph,source:NodeId,particle:NodeId,channel:usize,stage:&str)->Option<String>{
+    let node=graph.node(particle)?;
+    let body=helper(graph,particle,node.definition()).ok()??;
+    let mut reader=body.clone();
+    replace_once(&mut reader,", MakerCurveStream3D path) {",") {").ok()?;
+    replace_once(&mut reader,"if(mode==2&&!path.closed)mode=1; bool closedPath=path.closed&&mode==2;","").ok()?;
+    replace_section(&mut reader,"    vec3 lower=maker_bezier_view","    float minScale=",
+        &format!("    vec3 lower=texelFetch(iChannel{channel},ivec2(0,2),0).xyz,upper=texelFetch(iChannel{channel},ivec2(1,2),0).xyz;\n")).ok()?;
+    replace_section(&mut reader,"    int steps=path.count-1;","    float nearest=","").ok()?;
+    replace_section(&mut reader,"        float id=float(i);","        float distanceSquared=",&format!(r#"        vec4 record=texelFetch(iChannel{channel},ivec2(i,0),0);
+        vec3 p=vec3(0.0,0.0,record.z);
+        vec2 delta=position-record.xy;
+        float r=record.w;
+"#)).ok()?;
+    replace_once(&mut reader,"        if(mode==0) visibility*=",
+        &format!("        vec4 state=texelFetch(iChannel{channel},ivec2(i,1),0);\n        float progress=state.x;\n        if(state.z==0.0) visibility*=")).ok()?;
+    replace_once(&mut reader,"float ramp=closedPath?1.0-abs(2.0*progress-1.0):progress;","float ramp=state.y;").ok()?;
+    // Don’t keep the 129-point constructor as a dead argument at the call site.
+    let mut out=stage.replace(body.trim_end(),reader.trim_end());
+    if out==stage{return None}
+    let curve_prefix=format!("  MakerCurveStream3D v{source}_p");
+    let path_prefix=format!("  MakerCurveStream3D maker_curve3_path_{particle}_0=");
+    let mut removed=0;
+    out=out.lines().filter(|l|{let keep=!l.starts_with(&curve_prefix)&&!l.starts_with(&path_prefix);if !keep{removed+=1;}keep}).collect::<Vec<_>>().join("\n")+"\n";
+    if removed!=2{return None}
+    let arg=format!(",maker_curve3_path_{particle}_0)");
+    if out.matches(&arg).count()!=1{return None}
+    Some(out.replacen(&arg,")",1))
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;

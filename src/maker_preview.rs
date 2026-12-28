@@ -12,6 +12,17 @@ const VERT:&str="#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-
 const INITIAL_WORK:u64=500_000_000;
 // A dense Hilbert curve needs a bounded first draw even in native preview.
 const HILBERT_INITIAL_WORK:u64=96_000_000;
+// Native live preview prioritizes image resolution. Above the historic
+// 8 ms/30 Hz (~24% duty) target, pace submissions before reducing pixels.
+// 16 ms is a soft limit; the independent 33.333 ms hard guard is unchanged.
+const NATIVE_PREVIEW_SOFT_MS:f64=16.0;
+const NATIVE_PREVIEW_TARGET_MS:f64=13.0;
+const NATIVE_PREVIEW_RECOVER_MS:f64=11.0;
+const NATIVE_PREVIEW_RECOVER_FRAMES:u8=30;
+fn paced_live_interval(ms:f64)->Duration {
+    Duration::from_secs_f64(ms*0.004).max(LIVE_FRAME_INTERVAL)
+}
+
 #[path = "maker_murmuration.rs"]
 pub(crate) mod murmuration;
 mod trace { include!("maker_render_trace.rs"); }
@@ -93,6 +104,19 @@ fn bounded_size(target:(i32,i32),work:u64,limit:u64,scale:f64)->(i32,i32){
     let factor=scale.min(1.0).min((limit as f64/(work.max(1) as f64*pixels)).sqrt());
     ((target.0 as f64*factor).floor().max(1.0) as i32,(target.1 as f64*factor).floor().max(1.0) as i32)
 }
+// Avoid launching a full-size first draw of a costly resource graph. This
+// initial bound is not the recovery ceiling: measured native GPU timing
+// may grow the preview back to the full hardware size.
+fn native_initial_size(target:(i32,i32),hardware:(i32,i32),work:u64,resource:bool)->(i32,i32){
+    if !resource || work.saturating_mul(hardware.0 as u64).saturating_mul(hardware.1 as u64)<=INITIAL_WORK{
+        return hardware
+    }
+    let floor=minimum_preview_size(target);
+    let bound=INITIAL_WORK.max(work.saturating_mul(floor.0 as u64).saturating_mul(floor.1 as u64));
+    let size=bounded_size(target,work,bound,1.0);
+    (size.0.max(floor.0).min(hardware.0),size.1.max(floor.1).min(hardware.1))
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct CandidateAnalysisLine {
     key: String,
@@ -142,8 +166,52 @@ pub(crate) fn localize_candidate_frame_error(error: &str) -> String {
 
 struct Adaptive { key:serde_json::Value, target:(i32,i32), hardware:(i32,i32), work:u64, limit:u64, size:(i32,i32), low:u8, reduced:bool, reported_limit:bool, dense_hilbert:bool }
 impl Adaptive {
+    // The opt-out legacy preview and special dense-Hilbert policy retain
+    // their original sizing rules. This branch is native live preview only.
+    fn resolution_first(&self)->bool { self.limit==u64::MAX && !self.dense_hilbert }
+
+    fn observe_native(&mut self,ms:f64)->Result<(),String>{
+        let old=self.size;
+        let scale=self.size.0 as f64/self.target.0 as f64;
+        if ms>NATIVE_PREVIEW_SOFT_MS {
+            self.low=0;
+            // Approximate pixel-bound work. A subsequent measurement
+            // corrects for fixed per-pass work/nonlinear shader costs.
+            let shrink=(NATIVE_PREVIEW_TARGET_MS/ms).sqrt().clamp(0.75,0.95);
+            let next=bounded_size(self.target,self.work,self.limit,scale*shrink);
+            let next=(next.0.min(self.hardware.0),next.1.min(self.hardware.1));
+            if next==old || next.0<self.target.0.min(32) || next.1<self.target.1.min(32){
+                return Err(runtime_text("maker.preview.status.minimum_workload"))
+            }
+            self.size=next;self.reduced=true;
+        }else if ms<=NATIVE_PREVIEW_RECOVER_MS && self.size!=self.hardware {
+            self.low=self.low.saturating_add(1);
+            if self.low>=NATIVE_PREVIEW_RECOVER_FRAMES {
+                self.low=0;
+                // At <=11ms, a 12% linear increase predicts <=13.8ms
+                // for pixel-bound work, with headroom below the soft limit.
+                let next=bounded_size(self.target,self.work,self.limit,scale*1.12);
+                self.size=(next.0.min(self.hardware.0),next.1.min(self.hardware.1));
+                // Rounding on narrow panes must not make recovery stall.
+                if self.size==old && old!=self.hardware{
+                    let factor=(f64::from(old.0+1)/f64::from(self.target.0))
+                        .max(f64::from(old.1+1)/f64::from(self.target.1));
+                    let next=bounded_size(self.target,self.work,self.limit,factor+1e-8);
+                    self.size=(next.0.min(self.hardware.0),next.1.min(self.hardware.1));
+                }
+                if self.size==self.hardware{self.reduced=false;}
+            }
+        }else{self.low=0;}
+        if old!=self.size{
+            self.reported_limit=false;
+            crate::maker::operational_log(format_args!("[MAKER ADAPTIVE] {}x{} -> {}x{} gpu_ms={ms:.3}",old.0,old.1,self.size.0,self.size.1));
+        }
+        Ok(())
+    }
+
     fn observe(&mut self,ms:f64)->Result<(),String>{
         if ms>33.333{return Err(runtime_text_with_params("maker.preview.status.draw_limit", &[("ms", &format!("{ms:.2}"))]))}
+        if self.resolution_first(){return self.observe_native(ms)}
         let old=self.size;
         let scale=self.size.0 as f64/self.target.0 as f64;
         if ms>8.0 {
@@ -296,9 +364,8 @@ impl Preview {
                     if let Err(e)=a.observe(ms){self.suspend_for_workload(&e);return}
                 }
             }
-            if self.adaptive.as_ref().is_some_and(|a| a.dense_hilbert) && ms>8.0 {
-                let interval=Duration::from_secs_f64(ms*0.004).max(LIVE_FRAME_INTERVAL);
-                self.next_submission=Some(self.submitted+interval);
+            if self.adaptive.as_ref().is_some_and(|a| a.dense_hilbert || a.resolution_first()) && ms>8.0 {
+                self.next_submission=Some(self.submitted+paced_live_interval(ms));
             }
             std::mem::swap(&mut self.draw_frame, &mut self.completed_frame);
             self.ready = true;
@@ -388,7 +455,7 @@ impl Preview {
                         (initial.0.max(floor.0),initial.1.max(floor.1))
                     } else { initial }
                 } else if native {
-                    hardware
+                    native_initial_size((pw,ph),hardware,work,crate::maker_compiler::resources::active(graph))
                 } else {
                     bounded_size((pw,ph),work,INITIAL_WORK,1.0)
                 };
@@ -668,8 +735,9 @@ impl Preview {
                 if let Some(feedback) = feedback.as_mut() {
                     // Every candidate starts at frame zero and receives the same bounded warm-up.
                     draw_result = (|| {
-                        if crate::maker_compiler::resources::active(graph) {
-                            // Current-frame native resources need no simulation warm-up.
+                        if crate::maker_compiler::resources::active(graph) || feedback.is_particle_cache() {
+                            // Current-frame native resources (including the
+                            // optional internal particle pass) need no simulation warm-up.
                             feedback.draw(program, (W, H), time)
                         } else {
                             for frame in 0..11 {
@@ -1083,5 +1151,64 @@ mod mp4_raster_regression {
         assert!(!source.contains("vec4 maker_cell_vertex(int index)"));
         assert!(!source.contains("#else") && !source.contains("#endif") && !source.contains("maker_cell_min["));
         assert!(source.len() < 64*1024);
+    }
+}
+
+
+#[cfg(test)]
+mod resolution_first_tests {
+    use super::*;
+    fn adaptive(native:bool)->Adaptive {
+        Adaptive { key:serde_json::Value::Null,target:(800,450),hardware:(800,450),
+            work:100,limit:if native{u64::MAX}else{500_000_000},size:(800,450),
+            low:0,reduced:false,reported_limit:false,dense_hilbert:false }
+    }
+    #[test]
+    fn native_resource_start_is_bounded_but_recovery_is_not(){
+        let target=(1280,720);
+        assert_eq!(native_initial_size(target,target,100,true),target);
+        assert_eq!(native_initial_size(target,target,17_000,false),target);
+        let initial=native_initial_size(target,target,17_000,true);
+        assert!(initial.0<target.0 && initial.1<target.1);
+        assert!(17_000*initial.0 as u64*initial.1 as u64<=INITIAL_WORK);
+        let mut a=adaptive(true);a.target=target;a.hardware=target;a.work=17_000;a.size=initial;
+        for _ in 0..usize::from(NATIVE_PREVIEW_RECOVER_FRAMES)*32{a.observe(5.0).unwrap();}
+        assert_eq!(a.size,target);
+        assert!(a.observe(33.334).is_err());
+    }
+    #[test]
+    fn native_soft_limit_pacing_and_recovery(){
+        let mut a=adaptive(true);
+        for ms in [8.1,12.0,16.0]{
+            a.observe(ms).unwrap();assert_eq!(a.size,a.target);
+            assert!(paced_live_interval(ms)>=LIVE_FRAME_INTERVAL);
+        }
+        assert_eq!(paced_live_interval(12.0),Duration::from_millis(48));
+        a.observe(18.0).unwrap();
+        assert!(a.reduced&&a.size.0<800&&a.size.0>600);
+        let smaller=a.size;
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES-1{a.observe(10.0).unwrap();}
+        assert_eq!(a.size,smaller);
+        a.observe(10.0).unwrap();assert!(a.size.0>smaller.0);
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES*5{a.observe(7.0).unwrap();}
+        assert_eq!(a.size,a.target);assert!(!a.reduced);
+    }
+    #[test]
+    fn hard_guard_legacy_and_hilbert_unchanged(){
+        let mut a=adaptive(true);
+        assert!(a.observe(33.334).is_err());assert_eq!(a.size,a.target);
+        let mut legacy=adaptive(false);
+        legacy.observe(9.0).unwrap();assert_eq!(legacy.size,(600,337));
+        let mut hilbert=adaptive(true);hilbert.dense_hilbert=true;
+        hilbert.observe(9.0).unwrap();assert_eq!(hilbert.size,(600,337));
+        assert!(hilbert.observe(40.0).is_err());
+    }
+    #[test]
+    fn native_recovery_respects_hardware_and_debounce(){
+        let mut a=adaptive(true);a.hardware=(720,405);a.size=(640,360);a.reduced=true;
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES-1{a.observe(10.0).unwrap();}
+        a.observe(12.0).unwrap();a.observe(10.0).unwrap();assert_eq!(a.size,(640,360));
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES*3{a.observe(10.0).unwrap();}
+        assert_eq!(a.size,a.hardware);assert!(!a.reduced);
     }
 }

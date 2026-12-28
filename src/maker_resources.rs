@@ -1621,6 +1621,7 @@ pub(super) struct GraphPlan {
     pub(super) plan:NativePassPlan,
     pub(super) stages:BTreeMap<CaptureKey,ResourceStage>,
     pub(super) image:ResourceStage,
+    pub(super) curve_cache:Option<(NodeId,NodeId)>,
 }
 fn input_index(m:&Module,id:&str)->Result<usize,String>{
     m.inputs.iter().position(|p|p.id==id).ok_or_else(||diagnostic("maker.resource.plan"))
@@ -1692,8 +1693,11 @@ fn stage_dependencies(graph:&crate::maker_graph::Graph,root:NodeId,warped_rgb:bo
     Ok((reachable,PassInputs{reads,external_channels:[false;CHANNEL_COUNT]}))
 }
 fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPlan,String>{
+    graph_plan_impl(graph,scene,true)
+}
+fn graph_plan_impl(graph:&crate::maker_graph::Graph,scene:(u32,u32),prepare_curves:bool)->Result<GraphPlan,String>{
     let output=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(||diagnostic("maker.resource.plan"))?.id;
-    let (image_reachable,image_inputs)=stage_dependencies(graph,output,false,false)?;
+    let (image_reachable,mut image_inputs)=stage_dependencies(graph,output,false,false)?;
     let mut pending=image_inputs.reads.clone();
     let mut requests=BTreeMap::new();
     let mut stage_info=BTreeMap::new();
@@ -1723,18 +1727,54 @@ fn graph_plan(graph:&crate::maker_graph::Graph,scene:(u32,u32))->Result<GraphPla
         stage_info.insert(key,(reachable,capture));
         requests.insert(key,CaptureRequest{key,contract,inputs});
     }
+    let mut curve_cache=None;
+    // Plan the private fixed pass only when every stage using this path has
+    // a free channel, and the native allocation/pass limits still permit it.
+    if prepare_curves && requests.len()<MAX_BUFFERS && !temporal_active(graph) && !super::volumes::active(graph) && !super::meshes::active(graph){
+        if let Some((source,particle))=super::curves3d::cache_pair(graph){
+            // First cohort: only audited ordinary-value stages. Some older
+            // callable consumers use an ordinary float/vec3 port for deferred
+            // sampling without the generic deferred_input flag. An allowlist
+            // prevents those indirect paths from acquiring a cache whose
+            // reader would not occur in the stage's ordinary main().
+            let safe=|ids:&std::collections::HashSet<NodeId>|ids.iter().all(|id|
+                *id==source||*id==particle||graph.node(*id).is_some_and(|n|
+                    matches!(n.module_id.as_str(),OUTPUT_ID|TONAL_ID|RGB_VECTOR_ID|MASK_BLEND_ID|SCALAR_COMP_ID|COSINE_PALETTE_ID
+                        |VECTOR_DISPLACE_ID|"screenshaver.coordinates.axially_modulated_coordinate_warp_2d")))
+                && !graph.connections.iter().any(|c|
+                    ids.contains(&c.to)&&ids.contains(&c.from)&&{
+                        let m=graph.node(c.to).unwrap().definition();
+                        super::deferred_input(&m.id,c.to_port)||m.inputs.get(c.to_port).is_some_and(|p|p.ty.starts_with("field"))
+                    });
+            if stage_info.values().filter(|(r,_)|r.contains(&particle)).all(|(r,_)|safe(r))
+                && (!image_reachable.contains(&particle)||safe(&image_reachable)){
+                let key=CaptureKey{node:particle,port:super::curves3d::CACHE_PORT,context:0};
+                let size=super::curves3d::CACHE_SIZE;
+                let contract=BufferContract{payload:BufferPayload::LinearRgb,domain:BufferDomain::NormalizedUv,size:BufferSize::Fixed{width:size.0,height:size.1}};
+                let read=ResourceRead{key:ReadKey{producer:key,timing:FrameRead::Current},expected:contract};
+                let mut candidate=requests.clone();let mut image_candidate=image_inputs.clone();
+                if image_reachable.contains(&particle){image_candidate.reads.push(read);}
+                for (k,(r,_)) in &stage_info{if r.contains(&particle){candidate.get_mut(k).unwrap().inputs.reads.push(read);}}
+                candidate.insert(key,CaptureRequest{key,contract,inputs:PassInputs::default()});
+                if NativePassPlan::build(&candidate.values().cloned().collect::<Vec<_>>(),&image_candidate,scene,TimingPolicy::ExplicitPrevious).is_ok(){
+                    curve_cache=Some((source,particle));
+                    requests=candidate;image_inputs=image_candidate;
+                }
+            }
+        }
+    }
     let plan=NativePassPlan::build(&requests.into_values().collect::<Vec<_>>(),&image_inputs,scene,TimingPolicy::ExplicitPrevious)
         .map_err(|err|match err{
             PlanError::TooManyBuffers|PlanError::TooManyChannels=>diagnostic("maker.resource.pass_limit"),
             PlanError::AllocationBudget|PlanError::InvalidDimensions=>diagnostic("maker.resource.memory"),
             _=>diagnostic("maker.resource.plan"),
         })?;
-    let stages=plan.passes().iter().map(|pass|{
+    let stages=plan.passes().iter().filter(|p|p.key.port!=super::curves3d::CACHE_PORT).map(|pass|{
         let (reachable,capture)=stage_info.remove(&pass.key).expect("planner's known capture");
         (pass.key,ResourceStage{reachable,channels:pass.channels,capture:Some(capture)})
     }).collect();
     let image=ResourceStage{reachable:image_reachable,channels:*plan.image_channels(),capture:None};
-    Ok(GraphPlan{plan,stages,image})
+    Ok(GraphPlan{plan,stages,image,curve_cache})
 }
 pub(crate) fn validate_size(graph:&crate::maker_graph::Graph,w:i32,h:i32)->Result<(),String>{
     if !active(graph){return Ok(())}
@@ -1749,22 +1789,38 @@ pub(crate) fn discovery_plan_info(graph:&crate::maker_graph::Graph,w:u32,h:u32)-
 }
 pub(crate) fn capture_roots(graph:&crate::maker_graph::Graph)->Result<Vec<NodeId>,String>{
     if !active(graph){return Ok(Vec::new())}
-    Ok(graph_plan(graph,(1,1))?.plan.passes().iter().map(|p|p.key.node).collect())
+    Ok(graph_plan(graph,(1,1))?.plan.passes().iter().filter(|p|p.key.port!=super::curves3d::CACHE_PORT).map(|p|p.key.node).collect())
 }
 pub(crate) fn capture_sizes(graph:&crate::maker_graph::Graph,w:u32,h:u32)->Result<Vec<(NodeId,(u32,u32),bool)>,String>{
-    Ok(graph_plan(graph,(w,h))?.plan.passes().iter().map(|p|(p.key.node,p.size,p.contract.payload==BufferPayload::VolumeDensity)).collect())
+    Ok(graph_plan(graph,(w,h))?.plan.passes().iter().filter(|p|p.key.port!=super::curves3d::CACHE_PORT).map(|p|(p.key.node,p.size,p.contract.payload==BufferPayload::VolumeDensity)).collect())
+}
+pub(crate) fn curve_cache_nodes(graph:&crate::maker_graph::Graph)->Option<(NodeId,NodeId)>{
+    // Avoid planning unrelated graphs in the discovery hot path.
+    if !graph.nodes.iter().any(|n|n.module_id==super::curves3d::PARTICLES&&super::curves3d::input_wires(graph,n.id)[0].is_some())||!active(graph){return None}
+    graph_plan(graph,(1,1)).ok()?.curve_cache
 }
 pub(super) fn native_source(graph:&crate::maker_graph::Graph,curator:&str,watermark:bool)->Result<String,String>{
     graph.validate_renderable()?;
     crate::maker_ui::validate_volume_capture_budget(graph)?;
     let planned=graph_plan(graph,(1,1))?;
     let mut sources=BTreeMap::new();
+    let compile_stage=|stage:&ResourceStage,curator:&str,watermark:bool|->Result<String,String>{
+        let source=super::fragment_source_resource_stage(graph,curator,watermark,stage)?;
+        if let Some((curve,particle))=planned.curve_cache{
+            if let Some(channel)=stage.channels.iter().position(|b|b.is_some_and(|b|b.read.producer.port==super::curves3d::CACHE_PORT)){
+                return super::curves3d::cache_reader(graph,curve,particle,channel,&source).ok_or_else(||diagnostic("maker.resource.plan"))
+            }
+        }
+        Ok(source)
+    };
     for pass in planned.plan.passes(){
-        let stage=&planned.stages[&pass.key];
-        let source=super::fragment_source_resource_stage(graph,"",false,stage)?;
+        let source=if pass.key.port==super::curves3d::CACHE_PORT{
+            let (curve,particle)=planned.curve_cache.ok_or_else(||diagnostic("maker.resource.plan"))?;
+            super::curves3d::cache_source(graph,curve,particle).ok_or_else(||diagnostic("maker.resource.plan"))?
+        }else{compile_stage(&planned.stages[&pass.key],"",false)?};
         sources.insert(pass.key,source);
     }
-    let mut image=super::fragment_source_resource_stage(graph,curator,watermark,&planned.image)?;
+    let mut image=compile_stage(&planned.image,curator,watermark)?;
     let header=planned.plan.native_manifest(&sources).map_err(|_|diagnostic("maker.resource.plan"))?
         .ok_or_else(||diagnostic("maker.resource.plan"))?;
     image.push_str(&header);
@@ -1803,6 +1859,196 @@ mod pilot_tests {
     }
     fn manifest(source:&str)->serde_json::Value{
         serde_json::from_str(source.lines().find_map(|s|s.strip_prefix(MARKER)).unwrap()).unwrap()
+    }
+
+
+    // Regression graphs reconstructed from the two reported shader exports.
+    // Named ports keep the authored project and resource contracts explicit.
+    fn perf_wire(g:&mut Graph,a:NodeId,output:&str,b:NodeId,input:&str){
+        let a_slot=(0..g.node(a).unwrap().output_count()).find(|&i|g.node(a).unwrap().output_port(i).unwrap().id==output).unwrap();
+        let b_slot=(0..g.node(b).unwrap().input_count()).find(|&i|g.node(b).unwrap().input_port(i).unwrap().id==input).unwrap();
+        g.connect(a,a_slot,b,b_slot).unwrap();
+    }
+    fn perf_set(g:&mut Graph,id:NodeId,values:&str){
+        let values:serde_json::Map<String,serde_json::Value>=serde_json::from_str(values).unwrap();
+        g.node_mut(id).unwrap().parameters.extend(values);
+    }
+    fn performance05_graph()->Graph{
+        let _=crate::maker_library::initialize();let mut g=Graph::blank();let n1=g.nodes[0].id;
+        let n34=g.add("screenshaver.coordinates.axially_modulated_coordinate_warp_2d",[0.;2]).unwrap();
+        perf_set(&mut g,n34,r#"{"orientation":0.0,"reference_length":1.0,"scale_profile":0.0,"scale_strength":0.5,"scale_exponent":2.0,"minimum_scale":0.05,"maximum_scale":8.0,"harmonic_amplitude":0.1,"harmonic_frequency":4.0,"animation_speed":1.0,"axial_envelope":0.0}"#);
+        let n103=g.add("screenshaver.fields.viviani_curve_field_3d",[0.;2]).unwrap();
+        perf_set(&mut g,n103,r#"{"radius":1.0,"width":0.035,"phase":0.0}"#);
+        let n112=g.add("screenshaver.particles.bezier_curve_particle_system_3d",[0.;2]).unwrap();
+        perf_set(&mut g,n112,r#"{"count":24.0,"radius":0.016,"speed":0.12,"spread":0.035,"mode":0.0,"yaw":-18.0,"pitch":14.0,"start_color":[0.09462166,0.41211838,0.4963343],"end_color":[0.27516165,0.7365738,0.3083113],"background":[0.74457246,0.59896016,0.2619079]}"#);
+        let n157=g.add("screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d",[0.;2]).unwrap();
+        perf_set(&mut g,n157,r#"{"mode":0.0,"frequency":42.0,"angle":18.0,"width":0.35,"contrast":1.15,"jitter":0.38,"seed":19.0,"ink":[0.4394766,0.19558176,0.9286171],"paper":[0.59164196,0.78730494,0.609271]}"#);
+        perf_wire(&mut g,n34,"warped_rgb_buffer",n1,"rgb_buffer");
+        perf_wire(&mut g,n103,"curve_stream3d",n112,"curve_path3d");
+        perf_wire(&mut g,n112,"color",n157,"source");
+        perf_wire(&mut g,n157,"rgb_buffer",n34,"source_rgb_buffer");
+        g
+    }
+    fn performance06_graph()->Graph{
+        let _=crate::maker_library::initialize();let mut g=Graph::blank();let n1=g.nodes[0].id;
+        let n6=g.add("screenshaver.compositing.scalar_field_compositor",[0.;2]).unwrap();
+        perf_set(&mut g,n6,r#"{"mode":0.0,"clamp_output":0.0,"boolean_threshold":0.5}"#);
+        let n70=g.add("screenshaver.geometry.dislocated_polygon_stack_field_3d",[0.;2]).unwrap();
+        perf_set(&mut g,n70,r#"{"sides":6.0,"layers":6.0,"radius":0.58,"scale_ratio":0.86,"offset_x":0.075,"offset_y":0.025,"offset_z":0.18,"offset_decay":0.88,"mode":0.0,"phase_step":45.0,"offset_spin":5.0,"angle_x":0.0,"angle_y":0.0,"angle_z":0.0,"angle_step_x":9.0,"angle_step_y":14.0,"angle_step_z":18.0,"spin_x":8.0,"spin_y":-12.0,"spin_z":9.0,"connect":0.0,"tube_radius":0.018,"proximity_width":0.025,"fade":0.93}"#);
+        let n124=g.add("screenshaver.color.cosine_palette",[0.;2]).unwrap();
+        perf_set(&mut g,n124,r#"{"frequency":1.0,"color":[0.37433213,0.10190083,0.68165714],"color_2":[0.24337313,0.75449663,0.89873236],"color_3":[0.8934667,0.9603621,0.26623556],"color_4":[0.9150058,0.1027734,0.03837003],"color_5":[0.85975105,0.19499461,0.6928652],"animation_speed":0.0}"#);
+        let n125=g.add("screenshaver.coordinates.vector_coordinate_displacement_2d",[0.;2]).unwrap();
+        perf_set(&mut g,n125,r#"{"strength":1.0,"maximum":1.0,"mode":0.0}"#);
+        let n144=g.add("screenshaver.coordinates.rgb_to_vector_transformation_2d",[0.;2]).unwrap();
+        perf_set(&mut g,n144,r#"{"x_red":1.0,"x_green":0.0,"x_blue":0.0,"y_red":0.0,"y_green":1.0,"y_blue":0.0,"x_bias":-0.5,"y_bias":-0.5,"strength":1.0,"maximum_displacement":1.0,"limiting_mode":0.0}"#);
+        let n184=g.add("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d",[0.;2]).unwrap();
+        perf_set(&mut g,n184,r#"{"extent":7.6,"samples":32.0,"extinction":1.0,"gain":1.8,"coupling":1.0,"emission_tint":[0.9899233,0.19344568,0.61294705],"absorption_tint":[0.13172431,0.2874955,0.08060865],"exposure":1.0,"tone":1.0}"#);
+        perf_wire(&mut g,n6,"scalar_buffer",n124,"scalar_buffer");
+        perf_wire(&mut g,n70,"accumulated",n184,"density");
+        perf_wire(&mut g,n124,"rgb_buffer",n125,"source_rgb_buffer");
+        perf_wire(&mut g,n125,"warped_rgb_buffer",n1,"rgb_buffer");
+        perf_wire(&mut g,n144,"offset_buffer",n125,"offset_buffer");
+        perf_wire(&mut g,n184,"emission",n144,"color");
+        g
+    }
+
+    #[test]
+    fn performance05_fixed_curve_records_native_only_and_pass_cap(){
+        let g=performance05_graph();
+        let (curve,particle)=curve_cache_nodes(&g).expect("independent 24-particle curve should be prepared");
+        assert_eq!(discovery_plan_info(&g,192,108).unwrap().0,3);
+        let s=fragment_source(&g).unwrap();let meta=manifest(&s);
+        let passes=meta["buffers"].as_array().unwrap();
+        let prep=passes.iter().position(|p|p["size"]==serde_json::json!([64,3])).unwrap();
+        assert!(passes[prep]["source"].as_str().unwrap().contains("Maker current-frame spatial curve particle preparation"));
+        let reader=passes.iter().position(|p|p["source"].as_str().unwrap().contains("vec4 record=texelFetch")).unwrap();
+        assert!(prep<reader);
+        let raw=passes[reader]["source"].as_str().unwrap();
+        let main=raw.split("void main(){").last().unwrap();
+        assert!(!main.contains(&format!("MakerCurveStream3D v{curve}_p")));
+        assert!(!main.contains(&format!("maker_curve3_path_{particle}_0")));
+        assert!(fragment_source_for_file_export(&g,"",ExportFormat::Shadertoy).is_err());
+        assert!(crate::maker_ui::candidate_admission(&g).is_ok());
+
+        let mut modulated=g.clone();
+        let time=modulated.add("screenshaver.animation.looping_time_controller",[0.;2]).unwrap();
+        modulated.connect(time,0,particle,1).unwrap();
+        assert!(curve_cache_nodes(&modulated).is_none());
+        assert_eq!(manifest(&fragment_source(&modulated).unwrap())["buffers"].as_array().unwrap().len(),2);
+        let mut full=g.clone();
+        let out=full.nodes[0].id;
+        let mut upstream=full.input_connection(out,slot(&full,out,Direction::Input,"rgb_buffer")).unwrap().from;
+        full.disconnect_input(out,slot(&full,out,Direction::Input,"rgb_buffer"));
+        for _ in 0..2{
+            let warp=full.add("screenshaver.coordinates.axially_modulated_coordinate_warp_2d",[0.;2]).unwrap();
+            perf_wire(&mut full,upstream,"warped_rgb_buffer",warp,"source_rgb_buffer");
+            upstream=warp;
+        }
+        perf_wire(&mut full,upstream,"warped_rgb_buffer",out,"rgb_buffer");
+        assert!(curve_cache_nodes(&full).is_none());
+        assert_eq!(manifest(&fragment_source(&full).unwrap())["buffers"].as_array().unwrap().len(),4);
+    }
+    #[test]
+    fn performance06_prepared_polygon_retains_four_buffers_and_connected_fallback(){
+        let mut g=performance06_graph();
+        let source=g.nodes.iter().find(|n|n.module_id==super::super::spatial_acceleration::POLYGON).unwrap().id;
+        let volume=g.nodes.iter().find(|n|n.module_id==super::super::CHROMATIC_VOLUME_ID).unwrap().id;
+        assert_eq!(super::super::spatial_acceleration::polygon_source(&g,g.node(volume).unwrap()),Some(source));
+        let s=fragment_source(&g).unwrap();let meta=manifest(&s);
+        let passes=meta["buffers"].as_array().unwrap();assert_eq!(passes.len(),4);
+        assert!(passes.iter().any(|b|b["source"].as_str().unwrap().contains("maker_prepared_poly")));
+        assert!(crate::maker_ui::candidate_admission(&g).is_ok());
+        perf_set(&mut g,source,r#"{"connect":1.0}"#);
+        assert!(super::super::spatial_acceleration::polygon_source(&g,g.node(volume).unwrap()).is_none());
+        let s=fragment_source(&g).unwrap();assert!(!s.contains("maker_prepared_poly"));
+        perf_set(&mut g,source,r#"{"connect":0.0,"layers":9.0}"#);
+        assert!(super::super::spatial_acceleration::polygon_source(&g,g.node(volume).unwrap()).is_none());
+        assert!(!fragment_source(&g).unwrap().contains("maker_prepared_poly"));
+    }
+
+
+    // Run the actual native multipass runtime for the optimized and original
+    // stages, comparing the float framebuffer at several times and a resize.
+    #[test]
+    #[ignore = "requires offscreen OpenGL 3.3 context"]
+    fn performance0_native_gl_equivalence(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);
+        let win=video.window("Maker performance regression",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        const VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        for (graph,polygon) in [(performance05_graph(),false),(performance06_graph(),true)]{
+            let optimized=fragment_source(&graph).unwrap();
+            let base_plan=graph_plan_impl(&graph,(1,1),false).unwrap();
+            let mut sources=BTreeMap::new();
+            for pass in base_plan.plan.passes(){
+                let mut raw=super::super::fragment_source_resource_stage(&graph,"",false,&base_plan.stages[&pass.key]).unwrap();
+                // The canonical callable remains emitted by the compiler;
+                // remove only the measured per-ray preparation substitution.
+                if polygon&&raw.contains("maker_prepared_poly"){
+                    let volume=graph.nodes.iter().find(|n|n.module_id==super::super::CHROMATIC_VOLUME_ID).unwrap().id;
+                    let a=raw.find(&format!("        maker_cvi_{volume}_polyState maker_prepared_poly=")).unwrap();
+                    let b=a+raw[a..].find("        for(int k=0;k<64;++k){").unwrap();
+                    raw.replace_range(a..b,"");
+                    let a=raw.find("            float rho=0.0;\n            if(abs(u_time)").unwrap();
+                    let b=a+raw[a..].find("            rho=(abs(rho)").unwrap();
+                    raw.replace_range(a..b,&format!("            float rho=maker_cvi_{volume}_densityAt(p);\n"));
+                }
+                sources.insert(pass.key,raw);
+            }
+            let mut reference=super::super::fragment_source_resource_stage(&graph,"",false,&base_plan.image).unwrap();
+            reference.push_str(&base_plan.plan.native_manifest(&sources).unwrap().unwrap());
+            let (prog_a,mut rt_a)=crate::compile_shader::multipass::build(VERTEX,&reference).unwrap();
+            let (prog_b,mut rt_b)=crate::compile_shader::multipass::build(VERTEX,&optimized).unwrap();
+            unsafe{
+                let(mut vao,mut fbo,mut tex)=(0,0,0);
+                gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+                gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+                for (w,h,t) in [(192,108,0.),(192,108,2.),(192,108,-1.25),(320,180,5.)]{
+                    let draw=|program,rt:&mut crate::compile_shader::multipass::Runtime|{
+                        gl::ActiveTexture(gl::TEXTURE0);gl::BindTexture(gl::TEXTURE_2D,tex);
+                        gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA32F as i32,w,h,0,gl::RGBA,gl::FLOAT,std::ptr::null());
+                        gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+                        assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+                        gl::BindTexture(gl::TEXTURE_2D,0);gl::Viewport(0,0,w,h);
+                        gl::UseProgram(program);rt.draw_with_speed(program,(w,h),t,1.).unwrap();
+                        let mut pixels=vec![0f32;(w*h*4) as usize];
+                        gl::ReadPixels(0,0,w,h,gl::RGBA,gl::FLOAT,pixels.as_mut_ptr().cast());
+                        assert!(pixels.iter().all(|x|x.is_finite()));pixels
+                    };
+                    let a=draw(prog_a,rt_a.as_mut().unwrap());let b=draw(prog_b,rt_b.as_mut().unwrap());
+                    let mean=a.iter().zip(&b).map(|(a,b)|(a-b).abs()).sum::<f32>()/a.len() as f32;
+                    let max=a.iter().zip(&b).map(|(a,b)|(a-b).abs()).fold(0.0f32,f32::max);
+                    eprintln!("performance graph polygon={polygon}, {w}x{h}, t={t}, mean={mean}, max={max}");
+                    assert!(mean<0.0001 && max<0.01);
+                }
+                gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+                gl::DeleteProgram(prog_a);gl::DeleteProgram(prog_b);
+            }
+        }
+    }
+
+    // Optional export harness used to compare full generated passes against
+    // the supplied reference files. No external fixtures needed to run it.
+    #[test]
+    fn performance0_regression_export_fixtures(){
+        let Some(dir)=std::env::var_os("MAKER_PERF_FIXTURE_DIR") else{return};
+        let dir=std::path::PathBuf::from(dir);
+        for (name,g) in [("Performance05",performance05_graph()),("Performance06",performance06_graph())]{
+            std::fs::write(dir.join(format!("{name}.glsl")),fragment_source(&g).unwrap()).unwrap();
+        }
+        for source in [super::super::curves3d::SPLINE,super::super::curves3d::BRIDGE]{
+            let mut g=performance05_graph();
+            let (old,particle)=curve_cache_nodes(&g).unwrap();
+            let target=super::super::curves3d::input_wires(&g,particle)[0].unwrap().to_port;
+            g.disconnect_input(particle,target);
+            let new=g.add(source,[0.;2]).unwrap();
+            perf_wire(&mut g,new,"curve_stream3d",particle,"curve_path3d");
+            assert_eq!(curve_cache_nodes(&g),Some((new,particle)));
+            std::fs::write(dir.join(format!("{}.glsl",source.rsplit('.').next().unwrap())),fragment_source(&g).unwrap()).unwrap();
+            let _=old;
+        }
     }
 
     #[test]
