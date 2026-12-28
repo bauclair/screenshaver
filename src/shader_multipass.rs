@@ -4,6 +4,12 @@ use std::ffi::CString;
 
 const PREFIX: &str = "// Screenshaver-Multipass-";
 pub(crate) const MARKER: &str = "// Screenshaver-Multipass-v1: ";
+// Internal optional optimization, not a new manifest version or user port.
+// Recognize only the exact bounded, independent current-frame layout.
+pub(crate) const PARTICLE_CACHE_MARKER: &str = "// Maker native floating-particle cache-v1";
+const PARTICLE_CACHE_UNIFORM:&str="screenshaverParticleCacheReady";
+pub(crate) const GEOMETRY_CACHE_MARKER:&str="// Maker native geometry cache-v1";
+const GEOMETRY_CACHE_UNIFORM:&str="screenshaverGeometryCacheReady";
 // Shared by the Maker resource planner and the native manifest/runtime.
 pub(crate) const MAX_BUFFERS: usize = 4;
 pub(crate) const CHANNEL_COUNT: usize = 4;
@@ -122,7 +128,8 @@ fn parse(source: &str) -> Result<Option<Manifest>, String> {
 /// Validate exactly the v1 manifest that the native renderer would parse.
 /// The planner uses this before any GPU work; no GL context is needed.
 pub(crate) fn validate_manifest_header(source: &str) -> Result<(), String> {
-    parse(source)?.ok_or_else(|| "Missing Screenshaver multipass manifest".to_owned())?;
+    let manifest=parse(source)?.ok_or_else(|| "Missing Screenshaver multipass manifest".to_owned())?;
+    optional_cache_define(source,&manifest)?;
     Ok(())
 }
 
@@ -132,9 +139,71 @@ pub(crate) fn build(vertex: &str, source: &str) -> Result<(u32, Option<Runtime>)
     };
     let image_source = source.lines().filter(|line| !line.trim_start().starts_with(MARKER))
         .collect::<Vec<_>>().join("\n");
-    let runtime = Runtime::new(vertex, &manifest)?;
+    let optional = optional_cache_define(source,&manifest)?;
+    // An optional acceleration is allowed to fail without making the
+    // original shader unrenderable. Force the analytic source branch if
+    // the expanded image itself fails to compile/link.
+    if let Some(define)=optional {
+        let mut runtime=Runtime::new_optional(vertex,&manifest);
+        if !runtime.particle_cache_disabled {
+            let (version,rest)=image_source.split_once('\n').ok_or("Missing particle-cache Image body")?;
+            let accelerated=format!("{version}\n#define {define} 1\n{rest}");
+            match super::build_program(vertex,&accelerated){
+                Ok(image)=>{
+                    // The ordinary preprocessor branch has no texture
+                    // dependency and is compiled lazily if the pass fails.
+                    runtime.particle_fallback_source=Some(image_source);
+                    return Ok((image,Some(runtime)))
+                }
+                Err(error)=>eprintln!("Maker optional cache Image unavailable; using analytic fallback: {error}"),
+            }
+            runtime=Runtime::disabled_particle_cache(vertex,&manifest);
+        }
+        let image=super::build_program(vertex,&image_source)?;
+        return Ok((image,Some(runtime)))
+    }
+    let runtime = Runtime::new(vertex, &manifest, false)?;
     let image = super::build_program(vertex, &image_source)?;
     Ok((image, Some(runtime)))
+}
+// Independent fixed current-frame record layouts are the only additional
+// accepted optional geometry manifests. They use the existing fallback,
+// fixed-buffer budget, static cache, and fork/reset lifecycle.
+fn optional_cache_define(source:&str,manifest:&Manifest)->Result<Option<&'static str>,String>{
+    let particle=source.lines().filter(|l|l.trim()==PARTICLE_CACHE_MARKER).count();
+    let geometry=source.lines().filter(|l|l.trim()==GEOMETRY_CACHE_MARKER).count();
+    match (particle,geometry){
+        (0,0)=>Ok(None),
+        (1,0) if particle_cache_layout(manifest)=>Ok(Some("MAKER_IFP_USE_CACHE")),
+        (0,1) if geometry_cache_layout(manifest)=>Ok(Some("MAKER_GEOMETRY_USE_CACHE")),
+        _=>Err("Invalid optional Maker cache layout".into())
+    }
+}
+fn geometry_cache_layout(m:&Manifest)->bool{
+    m.spatial&&!m.temporal&&m.buffers.len()==1
+        && matches!(m.buffers[0].size,Some((256,1)|(513,1)))
+        && m.buffers[0].channels.iter().all(Option::is_none)
+        && m.image[0].as_ref().is_some_and(|c|c.buffer==0&&!c.previous)
+        && m.image[1..].iter().all(Option::is_none)
+}
+fn particle_cache_layout(manifest:&Manifest)->bool{
+    if !manifest.spatial || manifest.temporal || !(1..=2).contains(&manifest.buffers.len())
+        || manifest.buffers[0].size!=Some((256,2))
+        || !manifest.buffers[0].channels.iter().all(Option::is_none)
+        || !manifest.image[0].as_ref().is_some_and(|c|c.buffer==0&&!c.previous){return false}
+    if manifest.buffers.len()==1{return manifest.image[1..].iter().all(Option::is_none)}
+    let bins=&manifest.buffers[1];
+    bins.size==Some((64,16))
+        && bins.channels[0].as_ref().is_some_and(|c|c.buffer==0&&!c.previous)
+        && bins.channels[1..].iter().all(Option::is_none)
+        && manifest.image[1].as_ref().is_some_and(|c|c.buffer==1&&!c.previous)
+        && manifest.image[2..].iter().all(Option::is_none)
+}
+
+// A small or very wide image cannot reliably amortize this fixed extra pass.
+fn particle_bins_worthwhile(size:(i32,i32))->bool{
+    let(w,h)=(i64::from(size.0),i64::from(size.1));
+    h>=32 && w*h>=16384 && w<=4*h && h<=4*w
 }
 
 struct Pass {
@@ -225,6 +294,10 @@ pub(crate) struct Runtime {
     feedback_ticks: f64,
     temporal_clock: Option<TemporalClock>,
     populated_spatial_cache: bool,
+    optional_particle_cache: bool,
+    particle_cache_disabled: bool,
+    particle_fallback_source: Option<String>,
+    particle_fallback_program: Option<u32>,
 }
 
 struct ScaledImage {
@@ -363,9 +436,15 @@ impl DrawState {
     }
 }
 
+impl Drop for Runtime {
+    fn drop(&mut self){
+        if let Some(program)=self.particle_fallback_program.take(){unsafe{gl::DeleteProgram(program)}}
+    }
+}
+
 impl Runtime {
-    fn new(vertex: &str, manifest: &Manifest) -> Result<Self, String> {
-        let mut runtime = Self {
+    fn empty(vertex:&str,manifest:&Manifest,optional_particle_cache:bool)->Self{
+        Self {
             vertex: vertex.to_owned(),
             manifest: manifest.clone(),
             scaled_image: None,
@@ -380,7 +459,28 @@ impl Runtime {
             feedback_ticks: 0.0,
             temporal_clock: None,
             populated_spatial_cache: false,
-        };
+            optional_particle_cache,
+            particle_cache_disabled: false,
+            particle_fallback_source: None,
+            particle_fallback_program: None,
+        }
+    }
+    fn disabled_particle_cache(vertex:&str,manifest:&Manifest)->Self{
+        let mut runtime=Self::empty(vertex,manifest,true);
+        runtime.particle_cache_disabled=true;
+        runtime
+    }
+    fn new_optional(vertex:&str,manifest:&Manifest)->Self{
+        match Self::new(vertex,manifest,true){
+            Ok(runtime)=>runtime,
+            Err(error)=>{
+                eprintln!("Maker optional cache pass unavailable; using analytic fallback: {error}");
+                Self::disabled_particle_cache(vertex,manifest)
+            }
+        }
+    }
+    fn new(vertex: &str, manifest: &Manifest, optional_particle_cache:bool) -> Result<Self, String> {
+        let mut runtime=Self::empty(vertex,manifest,optional_particle_cache);
         let mut has_feedback = false;
         for (index, buffer) in manifest.buffers.iter().enumerate() {
             let program = super::build_program(vertex, &buffer.source)
@@ -402,7 +502,26 @@ impl Runtime {
     }
 
     pub(crate) fn fork(&self) -> Result<Self, String> {
-        Self::new(&self.vertex, &self.manifest)
+        if self.optional_particle_cache {
+            let mut runtime=if self.particle_cache_disabled{Self::disabled_particle_cache(&self.vertex,&self.manifest)}
+                else{Self::new_optional(&self.vertex,&self.manifest)};
+            runtime.particle_fallback_source=self.particle_fallback_source.clone();
+            return Ok(runtime);
+        }
+        Self::new(&self.vertex, &self.manifest, false)
+    }
+    pub(crate) fn is_particle_cache(&self)->bool{self.optional_particle_cache}
+    #[cfg(test)]
+    pub(crate) fn particle_cache_enabled(&self)->bool{self.optional_particle_cache&&!self.particle_cache_disabled}
+    #[cfg(test)]
+    pub(crate) fn particle_cache_test_bad_allocation(&mut self){
+        assert!(self.particle_cache_enabled());
+        self.passes[0].size=Some((2048,8192)); // exceeds existing byte cap; no GL allocation
+    }
+    #[cfg(test)]
+    pub(crate) fn particle_bins_test_bad_allocation(&mut self){
+        assert!(self.particle_cache_enabled()&&self.passes.len()==2);
+        self.passes[1].size=Some((2048,8192)); // fail specifically on the auxiliary target
     }
 
     fn reset(&mut self, size: (i32, i32)) -> Result<(), String> {
@@ -422,6 +541,9 @@ impl Runtime {
                 if pass.textures[0] == 0 {
                     gl::GenTextures(2, pass.textures.as_mut_ptr());
                     gl::GenFramebuffers(2, pass.fbos.as_mut_ptr());
+                }
+                if self.optional_particle_cache && (pass.textures.contains(&0)||pass.fbos.contains(&0)){
+                    return Err("Unable to create optional Maker particle-cache targets".into());
                 }
                 for (texture, fbo) in pass.textures.into_iter().zip(pass.fbos) {
                     gl::BindTexture(gl::TEXTURE_2D, texture);
@@ -504,11 +626,53 @@ impl Runtime {
     }
 
     fn render(&mut self, image: Option<u32>, target_size: (i32, i32), time: f32, speed: f32, reset_on_rewind: bool) -> Result<(), String> {
+        if target_size.0<=0 || target_size.1<=0{return Err("Invalid Screenshaver multipass scene dimensions".into())}
+        if self.optional_particle_cache && self.particle_cache_disabled{
+            return self.draw_particle_fallback(image,target_size,time)
+        }
+        let result=self.render_inner(image,target_size,time,speed,reset_on_rewind);
+        if self.optional_particle_cache {
+            if let Err(error)=result{
+                eprintln!("Maker optional cache runtime unavailable; using analytic fallback: {error}");
+                self.passes.clear();
+                self.particle_cache_disabled=true;
+                self.populated_spatial_cache=false;
+                // The failed allocation/draw can leave GL errors pending.
+                // Consume only on this failed optional path, bounded even
+                // if the context itself has become invalid.
+                unsafe{for _ in 0..16{if gl::GetError()==gl::NO_ERROR{break}}}
+                return self.draw_particle_fallback(image,target_size,time)
+            }
+            return Ok(())
+        }
+        result
+    }
+    fn draw_particle_fallback(&mut self,image:Option<u32>,size:(i32,i32),time:f32)->Result<(),String>{
+        if let Some(image)=image{
+            if self.particle_fallback_program.is_none(){
+                if let Some(source)=&self.particle_fallback_source{
+                    self.particle_fallback_program=Some(super::build_program(&self.vertex,source)?);
+                }
+            }
+            let program=self.particle_fallback_program.unwrap_or(image);
+            unsafe{
+                gl::UseProgram(program);
+                gl::Uniform3f(location(program,"iResolution"),size.0 as f32,size.1 as f32,1.0);
+                gl::Uniform1f(location(program,"iTime"),time);
+                gl::DrawArrays(gl::TRIANGLES,0,3);
+                gl::UseProgram(image);
+            }
+        }
+        Ok(())
+    }
+    fn render_inner(&mut self, image: Option<u32>, target_size: (i32, i32), time: f32, speed: f32, reset_on_rewind: bool) -> Result<(), String> {
         self.populated_spatial_cache = false;
         let dynamic_passes = self.passes.iter().filter(|pass| pass.size.is_none()).count();
         let fixed_bytes = self.passes.iter().filter_map(|pass| pass.size)
             .map(|(width, height)| width as u64 * height as u64 * BYTES_PER_PASS_PIXEL).sum();
         let size = playback_size(target_size, dynamic_passes, fixed_bytes)?;
+        let indexed=self.optional_particle_cache&&self.passes.len()==2;
+        let bins_ready=indexed&&particle_bins_worthwhile(size);
         if (self.manifest.spatial || self.manifest.temporal) && size!=target_size {
             return Err("Screenshaver spatial buffers exceed the 256 MiB allocation budget at this resolution".into());
         }
@@ -576,6 +740,7 @@ impl Runtime {
                 }
                 let tick = (self.feedback_ticks + 0.000001).floor() as i32;
                 for index in 0..self.passes.len() {
+                    if indexed&&index==1&&!bins_ready{continue}
                     let pass = &self.passes[index];
                     if pass.cacheable && pass.cache_valid { continue; }
                     let (width, height) = pass.size.unwrap_or(size);
@@ -595,6 +760,10 @@ impl Runtime {
                         }
                     }
                     unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
+                    if self.optional_particle_cache {
+                        let error=unsafe{gl::GetError()};
+                        if error!=gl::NO_ERROR{return Err(format!("Maker optional cache preparation GL error 0x{error:x}"))}
+                    }
                     if pass.cacheable {
                         self.passes[index].cache_valid = true;
                         self.populated_spatial_cache = true;
@@ -622,6 +791,11 @@ impl Runtime {
                     self.bind(image, &self.image, &external, image_time, image_delta, image_frame);
                     unsafe {
                         gl::Uniform1f(location(image, "screenshaverFeedbackBlend"), feedback_blend);
+                        if self.optional_particle_cache{
+                            gl::Uniform1i(location(image,PARTICLE_CACHE_UNIFORM),1);
+                            gl::Uniform1i(location(image,GEOMETRY_CACHE_UNIFORM),1);
+                            gl::Uniform1i(location(image,"screenshaverParticleBinsReady"),i32::from(bins_ready));
+                        }
                     }
                     unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
                 } else {
@@ -639,6 +813,11 @@ impl Runtime {
                     self.bind(image, &self.image, &external, image_time, image_delta, image_frame);
                     unsafe {
                         gl::Uniform1f(location(image, "screenshaverFeedbackBlend"), feedback_blend);
+                        if self.optional_particle_cache{
+                            gl::Uniform1i(location(image,PARTICLE_CACHE_UNIFORM),1);
+                            gl::Uniform1i(location(image,GEOMETRY_CACHE_UNIFORM),1);
+                            gl::Uniform1i(location(image,"screenshaverParticleBinsReady"),i32::from(bins_ready));
+                        }
                     }
                     unsafe { gl::DrawArrays(gl::TRIANGLES, 0, 3); }
                     state.restore_target();
@@ -673,6 +852,24 @@ impl Runtime {
 mod tests {
     use super::{PlaybackClock,TemporalClock,MAX_PLAYBACK_STEPS};
     const STATIC_TEST_VERTEX:&str="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+
+    #[test]
+    fn optional_particle_bins_manifest_is_strict_and_size_bypass_is_bounded(){
+        use super::*;
+        use serde_json::json;
+        let mut manifest=json!({"spatial":true,"buffers":[
+            {"source":"void main(){}","size":[256,2]},
+            {"source":"void main(){}","size":[64,16],"channels":[{"buffer":0,"previous":false},null,null,null]}
+        ],"image":[{"buffer":0,"previous":false},{"buffer":1,"previous":false},null,null]});
+        let validate=|m:&serde_json::Value|validate_manifest_header(&format!("{PARTICLE_CACHE_MARKER}\n{MARKER}{m}\n"));
+        assert!(validate(&manifest).is_ok());
+        let old=manifest.clone();
+        manifest["buffers"][1]["size"]=json!([64,17]);assert!(validate(&manifest).is_err());
+        manifest=old.clone();manifest["image"][1]=json!({"buffer":0,"previous":false});assert!(validate(&manifest).is_err());
+        manifest=old;manifest["buffers"][1]["channels"][0]=json!({"buffer":0,"previous":true});assert!(validate(&manifest).is_err());
+        assert!(particle_bins_worthwhile((192,108)));assert!(particle_bins_worthwhile((640,360)));
+        assert!(!particle_bins_worthwhile((96,72)));assert!(!particle_bins_worthwhile((960,96)));
+    }
 
     #[test]
     #[ignore = "requires an OpenGL context; run with SDL offscreen or desktop"]

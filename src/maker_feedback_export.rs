@@ -476,6 +476,78 @@ const float makerSlimeSeed = {seed:e};
 "#)
 }
 
+// Native-only conservative raster culling. The feedback force law, state
+// source and clock are unchanged; Shadertoy and ISF use the original raster.
+const VORTEX_TILES: &str = include_str!("../assets/maker/runtime/vortex_particles/batch4/tiles.glsl");
+fn vortex_indexed_raster(raster: &str) -> Option<String> {
+    let anchor = "    for (int member = 0; member < VORTEX_COUNT; ++member) {";
+    if raster.matches(anchor).count() != 1 { return None; }
+    let start = raster.find(anchor)?;
+    let end = start + raster[start..].find("\n#ifdef MAKER_VORTEX_STAMP\n    return")?;
+    let original = &raster[start..end];
+    let body = original.strip_prefix(anchor)?.strip_suffix("\n    }")?;
+    // Ascending bank, lane and bit order preserves all nonzero contributions,
+    // including ties, and the original accumulation order.
+    let indexed = format!(r#"
+    int groups = (VORTEX_COUNT + 63) / 64;
+    if (all(equal(textureSize(iChannel2,0),ivec2(16*groups,16)))) {{
+        ivec2 tile = ivec2(pixel) / 8;
+        for (int bank=0; bank<groups; ++bank) {{
+            uvec4 flags = uvec4(texelFetch(iChannel2,ivec2(tile.x*groups+bank,tile.y),0));
+            for (int lane=0; lane<4; ++lane) {{
+                uint bits=flags[lane];
+                for (int advance=0; advance<16 && bits!=0u; ++advance) {{
+                    int bit=0;
+                    uint low=bits & (0u-bits);
+                    if(low>=256u){{bit+=8;low>>=8u;}}
+                    if(low>=16u){{bit+=4;low>>=4u;}}
+                    if(low>=4u){{bit+=2;low>>=2u;}}
+                    if(low>=2u)bit+=1;
+                    bits &= bits-1u;
+                    int member=bank*64+lane*16+bit;
+                    if(member>=VORTEX_COUNT)continue;
+                    {body}
+                }}
+            }}
+        }}
+    }} else {{
+        {original}
+    }}
+"#);
+    Some(format!("uniform sampler2D iChannel2;\n{}{}{}", &raster[..start],indexed,&raster[end..]))
+}
+fn vortex_native_manifest(node: &Node, emitter: Option<&str>, index: bool) -> serde_json::Value {
+    let (update, mut raster) = vortex_sources(node, emitter.is_some());
+    let mut buffers = vec![serde_json::json!({
+        "source": native_feedback_pass(&update), "size": [32, 32],
+        "channels": [{"buffer": 0, "previous": true}, null, null, null]
+    })];
+    if let Some(stamp) = emitter {
+        buffers.push(serde_json::json!({"source": stamp, "size": [128, 128]}));
+    }
+    let stamp_channel = emitter.map(|_| serde_json::json!({"buffer": 1}));
+    let count = number(node,"count",256.0,32.0,600.0).round() as u32;
+    let index_channel = if index && count >= 128 {
+        vortex_indexed_raster(&raster).map(|optimized| {
+            let slot = buffers.len();
+            let groups = count.div_ceil(64);
+            buffers.push(serde_json::json!({
+                "source": super::multipass_export::native_pass(&format!("{}\n{VORTEX_TILES}",vortex_constants(node))),
+                "size": [16*groups,16],
+                "channels": [{"buffer":0},null,null,null]
+            }));
+            raster = optimized;
+            serde_json::json!({"buffer":slot})
+        })
+    } else {None};
+    let raster_index = buffers.len();
+    buffers.push(serde_json::json!({
+        "source": super::multipass_export::native_pass(&raster), "size": [128, 128],
+        "channels": [{"buffer": 0}, stamp_channel, index_channel, null]
+    }));
+    serde_json::json!({"buffers": buffers, "image": [{"buffer": raster_index}, null, null, null]})
+}
+
 pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json::Value {
     if node.module_id == VSF_ID {
         let grid = vsf_grid(node);
@@ -513,21 +585,7 @@ pub(super) fn native_manifest(node: &Node, emitter: Option<&str>) -> serde_json:
         });
     }
     if node.module_id == VORTEX_ID {
-        let (update, raster) = vortex_sources(node, emitter.is_some());
-        let mut buffers = vec![serde_json::json!({
-            "source": native_feedback_pass(&update), "size": [32, 32],
-            "channels": [{"buffer": 0, "previous": true}, null, null, null]
-        })];
-        if let Some(stamp) = emitter {
-            buffers.push(serde_json::json!({"source": stamp, "size": [128, 128]}));
-        }
-        let stamp_channel = emitter.map(|_| serde_json::json!({"buffer": 1}));
-        let raster_index = buffers.len();
-        buffers.push(serde_json::json!({
-            "source": super::multipass_export::native_pass(&raster), "size": [128, 128],
-            "channels": [{"buffer": 0}, stamp_channel, null, null]
-        }));
-        return serde_json::json!({"buffers": buffers, "image": [{"buffer": raster_index}, null, null, null]});
+        return vortex_native_manifest(node, emitter, true);
     }
     if uses_emitter(&node.module_id) {
         let emitter = emitter.map_or_else(|| super::multipass_export::native_pass(emitter_demo(node)), str::to_owned);
@@ -691,4 +749,111 @@ pub(super) fn isf_state_helpers(node: &Node) -> String {
     let step = include_str!("../assets/maker/runtime/isf/feedback_state_update.glsl");
     let parameters = state_parameters(node);
     format!("const vec4 maker_isf_state_range = {range};\n{parameters}{state}{update}{step}")
+}
+
+#[cfg(test)]
+mod particle_batch4_tests {
+    use super::*;
+    use serde_json::json;
+    use crate::compile_shader::multipass as mp;
+    fn node(count:u32,size:f32,preset:u32,speed:f32)->Node {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let id=graph.add(VORTEX_ID,[0.0,0.0]).unwrap();let mut node=graph.node(id).unwrap().clone();
+        for (k,v) in [("count",json!(count)),("size",json!(size)),("preset",json!(preset)),("speed",json!(speed))] {
+            node.parameters.insert(k.into(),v);
+        }
+        node
+    }
+    const STAMP:&str="#version 330 core\nout vec4 color; uniform float iTime; void main(){vec2 p=gl_FragCoord.xy/128.; color=vec4(p,0.5+0.5*sin(iTime),1.);}";
+    const IMAGE:&str="#version 330 core\nuniform sampler2D iChannel0; uniform vec3 iResolution; out vec4 color; void main(){color=texture(iChannel0,gl_FragCoord.xy/iResolution.xy);}";
+    fn source(m:&serde_json::Value)->String{format!("{}{}\n{}",mp::MARKER,m,IMAGE)}
+    #[test]
+    fn particle_batch4_vortex_native_layout_preserves_feedback_and_portable_sources() {
+        let small=node(32,0.022,0,1.0);
+        assert_eq!(vortex_native_manifest(&small,None,false),native_manifest(&small,None));
+        for stamp in [None,Some(STAMP)]{
+            let n=node(600,0.06,2,2.0);
+            let old=vortex_native_manifest(&n,stamp,false);
+            let new=native_manifest(&n,stamp);
+            let count=old["buffers"].as_array().unwrap().len();
+            assert_eq!(new["buffers"].as_array().unwrap().len(),count+1);
+            assert_eq!(old["buffers"][0],new["buffers"][0]);
+            assert_eq!(new["buffers"][count-1]["size"],json!([160,16]));
+            assert_eq!(new["buffers"][count]["channels"][2],json!({"buffer":count-1}));
+            assert_eq!(new["image"][0],json!({"buffer":count}));
+            mp::validate_manifest_header(&source(&new)).unwrap();
+            for pass in new["buffers"].as_array().unwrap(){
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(pass["source"].as_str().unwrap());
+                assert!(errors.is_empty(),"{errors:?}");
+            }
+            let(_,raster)=vortex_sources(&n,stamp.is_some());
+            assert!(!raster.contains("iChannel2"));
+            assert!(!vortex_isf_helpers(&n,stamp.is_some()).contains("iChannel2"));
+        }
+        let mut graph=Graph::blank();
+        let id=graph.add(VORTEX_ID,[0.0,0.0]).unwrap();
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),json!(600));
+        graph.connect(id,0,graph.nodes[0].id,0).unwrap();
+        use super::super::{ExportFormat,fragment_source_for_file_export,export_file};
+        let native=fragment_source_for_file_export(&graph,"",ExportFormat::Native).unwrap();
+        mp::validate_manifest_header(&native).unwrap();
+        let (_,errors)=crate::preprocess_shader::analyze_native_shader(&native);
+        assert!(errors.is_empty(),"{errors:?}");
+        assert!(native.contains("VORTEX_COUNT + 63"));
+        assert!(export_file(&graph,"",ExportFormat::Shadertoy).is_ok());
+        let isf=fragment_source_for_file_export(&graph,"",ExportFormat::Isf).unwrap();
+        assert!(!isf.contains("VORTEX_COUNT + 63"));
+        assert!(fragment_source_for_file_export(&graph,"",ExportFormat::Sandbox).is_err());
+    }
+    #[test]
+    #[ignore="requires offscreen or desktop OpenGL 3.3"]
+    fn particle_batch4_vortex_raster_pixels_and_timing() {
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let window=video.window("Maker vortex raster test",128,128).hidden().opengl().build().unwrap();
+        let _ctx=window.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let vertex="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        unsafe{
+            let(mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+            gl::Disable(gl::BLEND);gl::Disable(gl::SCISSOR_TEST);gl::Disable(gl::DEPTH_TEST);gl::Disable(gl::DITHER);
+            gl::ActiveTexture(gl::TEXTURE0);gl::BindTexture(gl::TEXTURE_2D,tex);
+            gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA32F as i32,128,128,0,gl::RGBA,gl::FLOAT,std::ptr::null());
+            gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+            assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+            gl::Viewport(0,0,128,128);gl::BindTexture(gl::TEXTURE_2D,0);
+            let frame=|program:u32,rt:&mut mp::Runtime,t:f32|{
+                gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::Viewport(0,0,128,128);
+                gl::Finish();let start=std::time::Instant::now();
+                rt.draw(program,(128,128),t).unwrap();gl::Finish();
+                let ms=start.elapsed().as_secs_f64()*1000.;
+                let mut pixels=vec![0f32;128*128*4];
+                gl::ReadPixels(0,0,128,128,gl::RGBA,gl::FLOAT,pixels.as_mut_ptr().cast());
+                assert_eq!(gl::GetError(),gl::NO_ERROR);
+                (ms,pixels)
+            };
+            for (count,size,preset,speed,stamp) in [(128,0.022,0,1.0,None),(256,0.022,1,1.0,None),(600,0.06,2,2.0,None),(128,0.06,1,0.0,Some(STAMP)),(600,0.018,0,0.25,Some(STAMP))]{
+                let n=node(count,size,preset,speed);
+                let(a,mut ra)=mp::build(vertex,&source(&vortex_native_manifest(&n,stamp,false))).unwrap();
+                let(b,mut rb)=mp::build(vertex,&source(&vortex_native_manifest(&n,stamp,true))).unwrap();
+                let (mut ma,mut mb)=(Vec::new(),Vec::new());let(mut drift,mut diff)=(0.0f32,0usize);
+                for i in 0..30{
+                    let t=if i<26{i as f32/60.0}else{[1.0,2.0,0.0,0.015][i-26]};
+                    let(ta,pa)=frame(a,ra.as_mut().unwrap(),t);let(tb,pb)=frame(b,rb.as_mut().unwrap(),t);
+                    let d=pa.iter().zip(&pb).map(|(x,y)|(x-y).abs()).fold(0.0,f32::max);
+                    let n=pa.iter().zip(&pb).filter(|(x,y)|x.to_bits()!=y.to_bits()).count();
+                    assert!(pa.iter().chain(pb.iter()).all(|v|v.is_finite()));
+                    assert!(d<=0.00001,"vortex {count} {size} stamp={} time {t}: {n} {d}",stamp.is_some());
+                    drift=drift.max(d);diff=diff.max(n);
+                    if i>=3&&i<26{ma.push(ta);mb.push(tb);}
+                }
+                ma.sort_by(f64::total_cmp);mb.sort_by(f64::total_cmp);
+                eprintln!("BATCH4 vortex count={count} size={size} preset={preset} speed={speed} stamp={}: old={:.3}ms new={:.3}ms max_diff={diff} max_drift={drift}",stamp.is_some(),ma[ma.len()/2],mb[mb.len()/2]);
+                gl::DeleteProgram(a);gl::DeleteProgram(b);
+            }
+            gl::DeleteTextures(1,&tex);gl::DeleteFramebuffers(1,&fbo);gl::DeleteVertexArrays(1,&vao);
+        }
+    }
 }

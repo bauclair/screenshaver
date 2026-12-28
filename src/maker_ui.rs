@@ -551,6 +551,7 @@ fn local_light_volume_work_profile(graph: &Graph, node: &crate::maker_graph::Nod
     let mut ports=std::collections::HashSet::new();
     let outputs=graph.connections.iter().filter(|c|c.from==node.id && ports.insert(c.from_port)).count().max(1) as u64;
     let views=count("samples",32.0,1.0,32.0)*outputs;
+    if crate::maker_compiler::local_light_extinction_only(graph,node.id){return Some((views*192,views,0));}
     let shadow=count("shadow_samples",6.0,0.0,6.0);
     let geom=if graph.input_connection(node.id,1).is_some(){count("geometry_steps",12.0,0.0,12.0)}else{0};
     Some((views*192+views*shadow*48+views*geom*48,views*(1+shadow),views*geom))
@@ -831,6 +832,16 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
             "screenshaver.geometry.domain_fold_3d"=>1_000,
             _=>0,
         });
+    }
+    // Include private native preparation source in the existing source
+    // complexity ceiling instead of treating it as free.
+    if crate::maker_compiler::resources::curve_cache_nodes(graph).is_some(){
+        score=score.saturating_add(12_000);
+    }
+    for node in graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&n.module_id==crate::maker_compiler::spatial_acceleration::CVI){
+        if crate::maker_compiler::spatial_acceleration::polygon_source(graph,node).is_some(){
+            score=score.saturating_add(6_000);
+        }
     }
     if crate::maker_compiler::meshes::active(graph){
         let count=graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&crate::maker_compiler::meshes::input_wire(graph,n.id).is_some()).count() as u64;
@@ -1991,8 +2002,21 @@ fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),
         let mut total=0u64;let mut details=Vec::new();
         let mut roots=crate::maker_compiler::resources::capture_roots(graph)?;
         roots.push(out);
+        let cache=crate::maker_compiler::resources::curve_cache_nodes(graph);
         for root in roots{
-            let (cost,mut stage)=safety_work_stage(graph,live,root,true)?;
+            let (mut cost,mut stage)=safety_work_stage(graph,live,root,true)?;
+            if let Some((curve,particle))=cache{
+                // The fixed record pass replaces only the two audited stage
+                // contributions. Keep all shading/downstream work and count
+                // both texture records, depth, coverage and the bounds reads.
+                if stage.iter().any(|(id,_,_)|*id==particle){
+                    let count=crate::maker_compiler::particles3d::capacity(graph,particle);
+                    for (id,calls,units) in &mut stage{
+                        let replacement=if *id==curve{0}else if *id==particle{(384+count*80).saturating_mul(*calls)}else{continue};
+                        cost=cost.saturating_sub(*units).saturating_add(replacement);*units=replacement;
+                    }
+                }
+            }
             total=total.saturating_add(cost);details.append(&mut stage);
         }
         details.sort_by(|a,b|b.2.cmp(&a.2).then_with(||a.0.cmp(&b.0)));
@@ -2040,6 +2064,17 @@ fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u6
         let profile=if spatial && crate::maker_compiler::volumes::input_wire(graph,id).is_some(){
             let samples=local_light_volume_work_profile(graph,n).map(|(_,d,_)|d).or_else(||chromatic_volume_work_profile(graph,n).map(|(_,d)|d)).unwrap_or(64);
             (profile.0.saturating_add(samples.saturating_mul(32)),profile.1)
+        }else{profile};
+        let polygon_layers=|source:NodeId|graph.node(source).and_then(|n|n.parameters.get("layers")).and_then(|v|v.as_f64())
+            .filter(|v|v.is_finite()).unwrap_or(16.0).round().clamp(1.0,16.0) as u64;
+        let profile=if let Some(source)=crate::maker_compiler::spatial_acceleration::polygon_source(graph,n){
+            (profile.0.saturating_add(96*polygon_layers(source)),profile.1)
+        }else if n.module_id==crate::maker_compiler::spatial_acceleration::POLYGON{
+            let mut outgoing=graph.connections.iter().filter(|c|c.from==id&&reachable.contains(&c.to)).peekable();
+            if outgoing.peek().is_some()&&outgoing.all(|c|c.to_port==0&&graph.node(c.to).is_some_and(|target|
+                crate::maker_compiler::spatial_acceleration::polygon_source(graph,target)==Some(id))){
+                (48*polygon_layers(id),profile.1)
+            }else{profile}
         }else{profile};
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
@@ -2151,7 +2186,18 @@ fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Resul
         }
         if fixed>MAX_FRAME_WORK{return Err(runtime_text_or_factory_english("maker.volume.fixed_work"))}
         total
-    }else{work.saturating_mul(w as u64).saturating_mul(h as u64)};
+    }else{
+        // Optional native prepass is bounded and charged once, while the
+        // existing analytic fallback estimate remains the safety floor.
+        let output_graph=crate::maker_compiler::output_aware_graph(graph);
+        work.saturating_mul(w as u64).saturating_mul(h as u64)
+            .saturating_add(crate::maker_compiler::particles2d::cache_fixed_work(&output_graph))
+            .saturating_add(crate::maker_compiler::particles3d::cache_fixed_work(&output_graph))
+            .saturating_add(crate::maker_compiler::geometry_cache::cache_fixed_work(&output_graph))
+            .saturating_add(if crate::maker_compiler::resources::curve_cache_nodes(&output_graph).is_some(){
+                crate::maker_compiler::curves3d::CACHE_FIXED_WORK
+            }else{0})
+    };
     if frame>limit{
         let breakdown=details.iter().take(4).map(|(id,count,cost)|{
             let name=graph.node(*id).map(|n|n.display_name()).unwrap_or("Unknown");
