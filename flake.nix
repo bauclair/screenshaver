@@ -3,7 +3,7 @@
 
   inputs = {
     # The exact nixpkgs revision is recorded in flake.lock.
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
   };
 
   outputs = { self, nixpkgs }:

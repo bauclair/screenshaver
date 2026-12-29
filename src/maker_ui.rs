@@ -1,5 +1,8 @@
 //! Screenshaver Maker: typed node-graph workspace (Batch 03).
 use std::{sync::Arc, time::Instant};
+#[path = "maker_optimization_ui.rs"]
+mod optimization_ui;
+use optimization_ui::{OptimizationJob,OptimizationUi};
 use sdl2::{event::Event, mouse::MouseButton};
 
 use crate::maker_graph::{Connection, Graph, NodeId};
@@ -405,12 +408,6 @@ fn candidate_score(candidate:&Candidate, sort:u8)->f32 {
 }
 
 #[derive(Clone)]
-pub struct CandidateAnalysis {
-    pub name: String,
-    pub lines: Vec<String>,
-}
-
-#[derive(Clone)]
 struct Candidate {
     name: String,
     parameters: HashMap<NodeId, HashMap<String,Value>>,
@@ -424,6 +421,7 @@ struct Candidate {
     motion_failed: bool,
     connection_candidate: bool,
     uses_callable_field: bool,
+    accepted_plan:std::sync::Arc<std::sync::Mutex<Option<crate::maker::optimizer::AcceptedPlan>>>,
 }
 #[derive(Clone)]
 pub struct CandidateJob {
@@ -3550,7 +3548,7 @@ impl WireSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EditAction { Parameter, ColorReset, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
+enum EditAction { Parameter, ColorReset, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, ShaderOptimization, Center, Zoom, ZoomFit }
 
 impl EditAction {
     fn key(self, redo: bool) -> &'static str {
@@ -3575,6 +3573,8 @@ impl EditAction {
             (Self::Clear, true) => "maker.history.redo_clear",
             (Self::Optimize, false) => "maker.history.undo_optimize",
             (Self::Optimize, true) => "maker.history.redo_optimize",
+            (Self::ShaderOptimization,false)=>"maker.optimize.undo",
+            (Self::ShaderOptimization,true)=>"maker.optimize.redo",
             (Self::Center, false) => "maker.history.undo_center",
             (Self::Center, true) => "maker.history.redo_center",
             (Self::Zoom, false) => "maker.history.undo_zoom",
@@ -3590,6 +3590,7 @@ enum EditState {
     ColorPalette { node: NodeId, previous: Vec<(String, Option<Value>)> },
     Alias { node: NodeId, previous: Option<Value> },
     Wires(WireSnapshot),
+    ShaderOptimization{previous:Option<crate::maker::optimizer::AcceptedPlan>},
     Graph { previous: Graph, orphan_pending: bool },
     Layout { positions: Vec<(NodeId, [f32; 2])>, pan: egui::Vec2, min: [f32; 2], max: [f32; 2] },
     Pan(egui::Vec2),
@@ -3699,6 +3700,10 @@ impl EditState {
                         .map(|wire| graph.saved_wire_message("maker.project.unresolved_wire", wire)));
                 history_change_list(removed, added)
             }
+            Self::ShaderOptimization{previous}=>{
+                if previous.is_some(){maker_text("maker.optimize.undo_restore","Restore previous optimization plan")}
+                else{maker_text("maker.optimize.undo_original","Restore original shader")}
+            },
             Self::Graph { previous, .. } => {
                 let removed = graph.nodes.iter().filter(|node| previous.node(node.id).is_none())
                     .map(|node| history_node_label(graph, node.id));
@@ -3841,6 +3846,11 @@ fn exchange_graph_edit(graph: &mut Graph, previous: &mut Graph, action: EditActi
     std::mem::swap(graph, previous);
 }
 
+fn commit_optimization(graph:&mut Graph,history:&mut EditHistory,next:Option<crate::maker::optimizer::AcceptedPlan>){
+    if graph.optimization_plan==next{return}
+    let previous=std::mem::replace(&mut graph.optimization_plan,next);
+    history.push(EditAction::ShaderOptimization,EditState::ShaderOptimization{previous});
+}
 fn commit_wire(
     graph: &mut Graph,
     history: &mut EditHistory,
@@ -3878,11 +3888,35 @@ fn wire_drop_port(
 
 // A tab owns its entire editable workspace, including discovery and undo history.
 // Inactive tabs retain their GPU thumbnail texture handles and canonical DFS checkpoints.
+type ThumbnailPlanLink=(String,std::sync::Arc<std::sync::Mutex<Option<crate::maker::optimizer::AcceptedPlan>>>);
+// Bind the intent to the exact graph and gallery entry, so a thumbnail
+// activation can never overwrite an Optimize request from the same UI pass.
+struct CandidateOpenRequest {
+    graph:Graph,
+    link:ThumbnailPlanLink,
+    optimize:Option<(usize,String)>,
+}
+fn retain_candidate_request(slot:&mut Option<CandidateOpenRequest>,request:CandidateOpenRequest){
+    if slot.as_ref().is_some_and(|old|old.optimize.is_some()) && request.optimize.is_none(){return}
+    *slot=Some(request);
+}
+fn update_thumbnail_plan(link:&ThumbnailPlanLink,graph:&Graph){
+    let (identity,cell)=link;
+    if let Ok(mut stored)=cell.lock(){
+        // Cheap common path: no serialization or hashing on ordinary
+        // discovery/preview frames. Only a changed plan needs identity proof.
+        if *stored!=graph.optimization_plan && *identity==crate::maker::optimizer::authored_sha(graph){
+            *stored=graph.optimization_plan.clone();
+        }
+    }
+}
+
 struct MakerProjectTab {
     graph: Graph,
     project_name: String,
     thumbnail_workspace: bool,
     thumbnail_hash: Option<String>,
+    thumbnail_plan_link:Option<ThumbnailPlanLink>,
     project_path: Option<std::path::PathBuf>,
     saved_graph_snapshot: serde_json::Value,
     selected: Option<NodeId>,
@@ -3925,21 +3959,20 @@ struct MakerProjectTab {
     candidate_effect_saturation:usize,
     candidate_glsl_errors: usize,
     candidate_render_errors: usize,
-    analysis_request: Option<usize>,
-    analysis: Option<CandidateAnalysis>,
     pending_glsl_export: Option<(usize,bool)>,
 
 }
 impl MakerProjectTab {
     fn blank(epoch:u64)->Self {
         let graph=Graph::blank();
-        let saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&graph));
+        let saved_graph_snapshot=crate::maker::project_edit_snapshot(&graph);
         let (min_wire_connections,max_wire_connections,max_enumerations,max_candidates)=maker_last_discovery_settings();
         Self {
             graph: graph,
             project_name: "Untitled".into(),
             thumbnail_workspace: false,
             thumbnail_hash: None,
+            thumbnail_plan_link:None,
             project_path: None,
             saved_graph_snapshot: saved_graph_snapshot,
             selected: None,
@@ -3982,8 +4015,6 @@ impl MakerProjectTab {
             candidate_effect_saturation:0,
             candidate_glsl_errors: 0,
             candidate_render_errors: 0,
-            analysis_request: None,
-            analysis: None,
             pending_glsl_export: None,
         }
     }
@@ -4006,6 +4037,7 @@ pub struct MakerUi {
     project_name: String,
     thumbnail_workspace: bool,
     thumbnail_hash: Option<String>,
+    thumbnail_plan_link:Option<ThumbnailPlanLink>,
     project_dialog: Option<MakerProjectBrowser>,
     examine_module: Option<String>,
     glsl_export_dialog: Option<(String,String,bool,String,bool,ExportFormat)>,
@@ -4078,8 +4110,7 @@ pub struct MakerUi {
     candidate_effect_saturation:usize,
     candidate_glsl_errors: usize,
     candidate_render_errors: usize,
-    analysis_request: Option<usize>,
-    analysis: Option<CandidateAnalysis>,
+    optimization: OptimizationUi,
     pending_clipboard: Option<String>,
     pending_clipboard_is_glsl: bool,
     pending_clipboard_is_module: bool,
@@ -4094,6 +4125,7 @@ impl MakerUi {
         std::mem::swap(&mut self.project_name, &mut tab.project_name);
         std::mem::swap(&mut self.thumbnail_workspace, &mut tab.thumbnail_workspace);
         std::mem::swap(&mut self.thumbnail_hash, &mut tab.thumbnail_hash);
+        std::mem::swap(&mut self.thumbnail_plan_link,&mut tab.thumbnail_plan_link);
         std::mem::swap(&mut self.project_path, &mut tab.project_path);
         std::mem::swap(&mut self.saved_graph_snapshot, &mut tab.saved_graph_snapshot);
         std::mem::swap(&mut self.selected, &mut tab.selected);
@@ -4139,14 +4171,13 @@ impl MakerUi {
         std::mem::swap(&mut self.candidate_effect_saturation,&mut tab.candidate_effect_saturation);
         std::mem::swap(&mut self.candidate_glsl_errors, &mut tab.candidate_glsl_errors);
         std::mem::swap(&mut self.candidate_render_errors, &mut tab.candidate_render_errors);
-        std::mem::swap(&mut self.analysis_request, &mut tab.analysis_request);
-        std::mem::swap(&mut self.analysis, &mut tab.analysis);
         std::mem::swap(&mut self.pending_glsl_export, &mut tab.pending_glsl_export);
     }
     fn switch_project_tab(&mut self, target:usize) {
         // inactive_tabs contains every tab EXCEPT the active one, in display order.
         // The last tab is a real tab, never a sentinel for creating a new one.
         if !self.project_open || target==self.active_tab || target>self.inactive_tabs.len(){return;}
+        self.optimization.revoke_recovery();
         let old=self.active_tab;
         let target_slot=if target<old {target} else {target-1};
         let mut selected=self.inactive_tabs.remove(target_slot);
@@ -4180,6 +4211,7 @@ impl MakerUi {
         self.context.request_repaint();
     }
     fn create_project_tab(&mut self){
+        self.optimization.revoke_recovery();
         // The startup/last-closed workspace is not a project and must not be parked.
         if self.project_open {
             let mut parked=MakerProjectTab::blank(0);
@@ -4239,6 +4271,7 @@ impl MakerUi {
         self.project_name = "Thumbnail".into();
         self.thumbnail_workspace = true;
         self.thumbnail_hash = Some(hash);
+        self.thumbnail_plan_link=None;
         self.project_path = None;
         self.selected = None;
         self.parameter_popup = None;
@@ -4268,7 +4301,7 @@ impl MakerUi {
             self.close_active_project_tab();
             return;
         }
-        let dirty = serde_json::json!(crate::maker::graph_to_wire(&self.graph))
+        let dirty = crate::maker::project_edit_snapshot(&self.graph)
             != self.saved_graph_snapshot;
         if dirty && !self.thumbnail_workspace {
             self.unsaved_action = Some("close_all");
@@ -4277,6 +4310,7 @@ impl MakerUi {
         }
     }
     fn close_active_project_tab(&mut self){
+        self.optimization.revoke_recovery();
         if !self.project_open {return;}
         if self.inactive_tabs.is_empty(){
             let mut empty=MakerProjectTab::blank(self.next_tab_epoch<<32);
@@ -4314,7 +4348,7 @@ impl MakerUi {
         self.graph=graph;
         self.project_name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Untitled").into();
         self.project_path=Some(path);
-        self.saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&self.graph));
+        self.saved_graph_snapshot=crate::maker::project_edit_snapshot(&self.graph);
         self.preview_active=true;
         let unresolved:Vec<_>=self.graph.nodes.iter().filter(|n|n.unresolved()).collect();
         self.status=if unresolved.is_empty(){maker_text("maker.audit.opened", "Opened project {0}").replace("{0}", &(self.project_name).to_string())}else{
@@ -4343,7 +4377,7 @@ impl MakerUi {
         let gl=unsafe{glow::Context::from_loader_function(|s|video.gl_get_proc_address(s) as *const _)};
         let painter=egui_glow::Painter::new(Arc::new(gl),"",None,false).map_err(|e|e.to_string())?;
         let graph=Graph::blank();let selected=None;
-        let saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&graph));
+        let saved_graph_snapshot=crate::maker::project_edit_snapshot(&graph);
         let recent_projects=maker_recent_projects();
         let (saved_min_wires,saved_max_wires,saved_max_enumerations,saved_max_candidates)=maker_last_discovery_settings();
         let context=egui::Context::default();
@@ -4369,12 +4403,12 @@ impl MakerUi {
             egui::TextureOptions::LINEAR,
         );
         Ok(Self{inactive_tabs:Vec::new(),close_all_running:false,active_tab:0,project_tab_scroll_x:0.0,project_open:true,next_tab_epoch:1,context,painter,events:Vec::new(),pointer:egui::Pos2::ZERO,
-            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,mp4_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
+            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,thumbnail_plan_link:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,mp4_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
             status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,about_open:false,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
             preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,resource_discovery:maker_last_discovery_scope(),max_candidates:saved_max_candidates,discovery_totals,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_feedback_only:false,library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_visual_duplicates:0,candidate_effect_saturation:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_feedback_only:false,library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_visual_duplicates:0,candidate_effect_saturation:0,candidate_glsl_errors:0,candidate_render_errors:0,optimization:OptimizationUi::default(),pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -4384,7 +4418,10 @@ impl MakerUi {
             Ok(graph)=>graph,
             Err(error)=>{self.candidate_notice=maker_text("maker.audit.candidate_reconstruction", "Candidate reconstruction failed: {0}").replace("{0}", &error.to_string());return None;}
         };
-        match crate::maker_compiler::fragment_source(&graph) {
+        let source=if graph.optimization_plan.is_some(){
+            crate::maker_compiler::fragment_source_for_export(&graph,"",ExportFormat::Native)
+        }else{crate::maker_compiler::fragment_source(&graph)};
+        match source {
             Ok(source)=>Some((source,save)),
             Err(error)=>{self.candidate_notice=maker_text("maker.dynamic.22", "GLSL generation failed: {0}").replace("{0}", &error.to_string());None}
         }
@@ -4468,7 +4505,7 @@ impl MakerUi {
         let candidate=Candidate{name:job.name,parameters,modules,connections:job.graph.connections.clone(),
             texture:self.context.load_texture(format!("maker_candidate_{}",self.candidate_evaluated),
                 egui::ColorImage::from_rgba_unmultiplied([width,height],&rgba),egui::TextureOptions::LINEAR),
-            visual,resource_signature,resource_effects,motion:None,motion_failed:false,connection_candidate:job.connection_candidate,uses_callable_field};
+            visual,resource_signature,resource_effects,motion:None,motion_failed:false,connection_candidate:job.connection_candidate,uses_callable_field,accepted_plan:Default::default()};
         if self.candidates.len()<CANDIDATES_RETAINED {self.candidates.push(candidate);return}
         if !job.connection_candidate {return}
         if candidate.resource_signature.is_some(){
@@ -4536,20 +4573,41 @@ impl MakerUi {
                 } else {node.parameters=parameters.clone();}
             }
         }
+        graph.optimization_plan=candidate.accepted_plan.lock().ok().and_then(|p|p.clone());
         Ok(graph)
     }
-    pub fn next_analysis_job(&mut self)->Option<(usize,Graph,String)>{
-        let index=self.analysis_request.take()?;
-        let name=self.candidates.get(index)?.name.clone();
-        match self.reconstructed_candidate(index){
-            Ok(graph)=>Some((index,graph,name)),
-            Err(error)=>{self.analysis=Some(CandidateAnalysis{name,lines:vec![maker_text("maker.audit.graph_reconstruction", "Graph reconstruction failed: {0}").replace("{0}", &error.to_string())]});None}
-        }
+    // Project and gallery requests share the same bounded worker and A/B review.
+    // In particular, the project menu never reconstructs or replaces the graph
+    // from the discovery snapshot and never opens a Thumbnail tab.
+    fn can_optimize_project(&self)->bool {
+        self.project_open && self.preview_active && !self.mp4_export_running()
+            && !self.optimization.dialog_open()
     }
-    pub fn receive_analysis(&mut self,index:usize,analysis:CandidateAnalysis){
-        if index<self.candidates.len() {self.analysis=Some(analysis);}
+    fn begin_shader_optimization(&mut self,name:String){
+        self.optimization.begin(self.candidate_epoch,&self.graph,name,self.start.elapsed().as_secs_f32());
+        self.context.request_repaint();
     }
-
+    fn sync_thumbnail_plan(&mut self){
+        if !self.thumbnail_workspace{return}
+        if let Some(link)=self.thumbnail_plan_link.as_ref(){update_thumbnail_plan(link,&self.graph);}
+    }
+    pub(crate) fn refresh_optimization(&mut self){
+        let active=self.project_open && self.preview_active && !self.mp4_export_running();
+        self.optimization.invalidate(self.candidate_epoch,&self.graph,active);
+        if active {self.optimization.sync_plan(&self.graph);}
+        self.sync_thumbnail_plan();
+    }
+    pub(crate) fn optimization_pending_id(&self)->Option<(u64,u64)>{self.optimization.pending_id()}
+    pub(crate) fn optimization_blocks_gpu(&self)->bool{self.optimization.waiting() || self.optimization.reviewing()}
+    pub(crate) fn next_optimization_job(&mut self)->Option<OptimizationJob>{self.optimization.take_job()}
+    pub(crate) fn receive_optimization(&mut self,epoch:u64,id:u64,result:Result<serde_json::Value,String>){
+        self.refresh_optimization();
+        self.optimization.receive(epoch,id,result,&self.context);
+    }
+    pub(crate) fn optimization_recovery_allowed(&self)->bool{self.optimization.recovery_allowed()}
+    pub(crate) fn accepted_optimization(&self)->Option<&crate::maker::optimizer::ValidatedAlternative>{self.optimization.accepted()}
+    pub(crate) fn optimization_live_failed(&mut self){self.optimization.fallback(&mut self.graph,&mut self.edit_history);self.sync_thumbnail_plan();}
+    
     /// Reconstruct one retained candidate for GPU motion qualification.
     /// Connection candidates are measured regardless of the selected sort.
     pub fn next_motion_job(&self)->Option<(usize,Graph)> {
@@ -4623,7 +4681,7 @@ impl MakerUi {
                 self.events.push(egui::Event::PointerButton { pos: self.pointer, button, pressed, modifiers: self.modifiers });
             }
             Event::MouseWheel { x, y, .. } => {
-                if !self.about_open && self.mp4_export_dialog.is_none() && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
+                if !self.optimization.dialog_open() && !self.about_open && self.mp4_export_dialog.is_none() && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
                     && self.glsl_export_dialog.is_none() && self.project_dialog.is_none() && self.unsaved_action.is_none()
                     && !(self.parameter_popup.is_some() && self.parameter_wheel_rect.contains(self.pointer)) {
                     if self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.shift && *y != 0 {
@@ -4668,7 +4726,7 @@ impl MakerUi {
                     mac_cmd: false, command: keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD),
                 };
                 if *repeat { return; }
-                if !self.about_open && self.mp4_export_dialog.is_none() && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
+                if !self.optimization.dialog_open() && !self.about_open && self.mp4_export_dialog.is_none() && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
                     match *key {
                         Keycode::Equals | Keycode::Plus | Keycode::KpPlus => self.pending_menu_command=Some("zoom_in"),
                         Keycode::Minus | Keycode::KpMinus => self.pending_menu_command=Some("zoom_out"),
@@ -4721,7 +4779,9 @@ impl MakerUi {
             _ => {}
         }
     }
-    pub fn frame(&mut self,dw:u32,dh:u32,ww:u32,wh:u32,scale:f32,compile_error:Option<&str>,resolution_warning:Option<&str>)->bool{
+    pub fn frame(&mut self,dw:u32,dh:u32,ww:u32,wh:u32,scale:f32,compile_error:Option<&str>,resolution_warning:Option<&str>,live_timing:Option<crate::maker_preview::LivePreviewTiming<'_>>)->bool{
+        // Pause enumeration CPU work as well as GPU jobs during explicit review.
+        if !self.optimization_blocks_gpu(){
         // CPU-only exploration is incremental. OpenGL thumbnails remain on the caller's GL thread.
         if let Some(search)=self.connection_search.as_mut(){
             if let Some(base)=self.candidate_base.as_ref(){
@@ -4794,6 +4854,7 @@ impl MakerUi {
                 }
             }
         }
+        }
         let scale=scale.max(0.1);
         let mut input=egui::RawInput::default();
         // SDL reports mouse positions in WINDOW coordinates. egui points use the
@@ -4815,19 +4876,23 @@ impl MakerUi {
                 .map(|index| if index < self.active_tab {index} else {index+1})
         };
         let active_tab_index=self.active_tab;
+        let can_optimize_project=self.can_optimize_project();
         let project_tab_scroll_x=&mut self.project_tab_scroll_x;
         let has_active_project=self.project_open;
         let mut saved_thumbnail_this_frame=false;
         let mut requested_tab=None;
         let mut requested_new_tab=false;
         let mut requested_start_close_all=false;
-        let mut requested_candidate_tab:Option<Graph>=None;
+        let mut requested_candidate_tab:Option<CandidateOpenRequest>=None;
+        let mut requested_optimize_project=false;
+        let mut requested_optimize_failure:Option<(String,String)>=None;
         let mut requested_close_tab=false;
         let mut requested_close_tab_index:Option<usize>=None;
         let mut requested_open_project:Option<(std::path::PathBuf,Graph)>=None;
         let project_name=&mut self.project_name;
         let thumbnail_workspace=&mut self.thumbnail_workspace;
         let thumbnail_hash=&mut self.thumbnail_hash;
+        let thumbnail_plan_link=&mut self.thumbnail_plan_link;
         let project_dialog=&mut self.project_dialog;
         let examine_module=&mut self.examine_module;
         let glsl_export_dialog=&mut self.glsl_export_dialog;
@@ -4888,8 +4953,7 @@ impl MakerUi {
         let delete_project_confirm=&mut self.delete_project_confirm;
         let orphan_restore_pending=&mut self.orphan_restore_pending;
         let candidate_notice=&mut self.candidate_notice;
-        let analysis_request=&mut self.analysis_request;
-        let analysis=&mut self.analysis;
+        let optimization=&mut self.optimization;
         let pending_clipboard=&mut self.pending_clipboard;
         let pending_clipboard_is_glsl=&mut self.pending_clipboard_is_glsl;
         let pending_clipboard_is_module=&mut self.pending_clipboard_is_module;
@@ -4940,8 +5004,6 @@ impl MakerUi {
                             *candidate_uniform=0;*candidate_visual_duplicates=0;*candidate_effect_saturation=0;
                             *candidate_glsl_errors=0;
                             *candidate_render_errors=0;
-                            *analysis_request=None;
-                            *analysis=None;
                             let key=(*resource_discovery,*min_wire_connections,*max_wire_connections);
                             // Validate/persist the ledger before removing the
                             // checkpoint. Only an explicitly successful reset
@@ -5073,10 +5135,10 @@ impl MakerUi {
                         requested_open_project=Some((path.clone(),loaded));
                         *status=maker_text("maker.dynamic.30", "Opening project {0}").replace("{0}", &(path.display()).to_string());
                     }else{
-                        *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
+                        *saved_graph_snapshot=crate::maker::project_edit_snapshot(graph);
                         if *thumbnail_workspace { saved_thumbnail_this_frame=true; }
                         *thumbnail_workspace=false;
-                        *thumbnail_hash=None;
+                        *thumbnail_hash=None;*thumbnail_plan_link=None;
                         *status=maker_project_saved_status(&path,recent_projects);
                         if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                     }
@@ -5153,7 +5215,10 @@ impl MakerUi {
                     ui.monospace(maker_text("maker.audit.graph_dimensions", "Graph X: {0}  Y: {1} px").replace("{0}", &format!("{:.0}",graph_width)).replace("{1}", &format!("{:.0}",graph_height)))
                         .on_hover_text(maker_text("maker.interface4.2", "Current expandable graph workspace width × height in logical graph pixels; expands as you navigate"));
                     ui.separator();
-                    if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.audit.preview_glsl", "GLSL: {0}").replace("{0}", &e.to_string()));}
+                    if let Some(message)=optimization.dialog_open().then(||optimization.progress_text()).flatten(){
+                        ui.label(message);
+                    }
+                    else if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.audit.preview_glsl", "GLSL: {0}").replace("{0}", &e.to_string()));}
                     else if let Some(warning)=resolution_warning{ui.colored_label(egui::Color32::from_rgb(255,190,70),warning);}
                     else{ui.label(status.as_str());}
                 });
@@ -5541,6 +5606,10 @@ impl MakerUi {
                         if sandbox_notice.is_none() && *export_format!=ExportFormat::Native {
                             ui.label(maker_text("maker.ui.d53c33d74945", "External host compatibility depends on GLSL features; not yet runtime verified."));
                         }
+                        if graph.optimization_plan.is_some() && *export_format!=ExportFormat::Native {
+                            ui.small(maker_text("maker.optimize.portable","Third-party export retains its original format-specific compiler path."));
+                        }
+
                         if !*clipboard {
                         ui.label(maker_text("maker.ui.01315e14a32c", "Export directory:"));
                         if ui.add(egui::TextEdit::singleline(directory).desired_width(410.0)).changed(){
@@ -5670,13 +5739,14 @@ impl MakerUi {
                             }
                         }
                     });
-                    ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
+                    let _edit_menu=ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
                         let random_maximum = random_cap.min(available_bulk_modules);
                         for (label, action, enabled) in [
                             (edit_history.label(false), "undo_edit", !edit_history.undo.is_empty()),
                             (edit_history.label(true), "redo_edit", !edit_history.redo.is_empty()),
                             (maker_text("maker.ui.f991560c865e", "Remove Orphan Modules    Ctrl+>"), "remove_orphans", !graph.orphan_ids().is_empty()),
                             (maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"), "optimize", true),
+                            (maker_text("maker.optimize.shader", "Optimize Shader"), "optimize_shader", can_optimize_project),
                             (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
                             (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
                             (maker_text("maker.library.add.reset_random", "Reset Random Modules"), "reset_random_modules",
@@ -5693,6 +5763,13 @@ impl MakerUi {
                                 _ => "",
                             };
                             let mut response = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut));
+                            #[cfg(test)]
+                            if action=="optimize_shader"{
+                                ctx.data_mut(|d|{
+                                    d.insert_temp(egui::Id::new("maker_test_project_optimize_menu"),response.rect);
+                                    d.insert_temp(egui::Id::new("maker_test_project_optimize_enabled"),enabled);
+                                });
+                            }
                             if enabled && response.hovered() && matches!(action, "undo_edit" | "redo_edit") {
                                 response = response.on_hover_text(edit_history.tooltip(action == "redo_edit", graph, *canvas_pan, *canvas_zoom));
                             }
@@ -5701,6 +5778,8 @@ impl MakerUi {
                             }
                         }
                     });
+                    #[cfg(test)]
+                    ctx.data_mut(|d|d.insert_temp(egui::Id::new("maker_test_edit_menu"),_edit_menu.response.rect));
                     ui.menu_button(maker_text("maker.ui.dcc839a4015c", "View"), |ui| {
                         for (label, action) in [
                             (maker_text("maker.ui.5878b56b18ae", "Zoom In    Ctrl++"), "zoom_in"),
@@ -5841,7 +5920,7 @@ impl MakerUi {
                     let destructive=matches!(action,"close"|"exit"|"clear");
                     let approved=*discard_approved==Some(action);
                     if approved {*discard_approved=None;}
-                    if destructive && !approved && !*thumbnail_workspace && serde_json::json!(crate::maker::graph_to_wire(graph))!=*saved_graph_snapshot {
+                    if destructive && !approved && !*thumbnail_workspace && crate::maker::project_edit_snapshot(graph)!=*saved_graph_snapshot {
                         *unsaved_action=Some(action);
                         command=None;
                     }
@@ -5871,9 +5950,9 @@ impl MakerUi {
                         if let Some(path)=project_path.clone(){
                             match maker_save_project(graph,&path){
                                 Ok(())=>{
-                                    *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
+                                    *saved_graph_snapshot=crate::maker::project_edit_snapshot(graph);
                                     *thumbnail_workspace=false;
-                                    *thumbnail_hash=None;
+                                    *thumbnail_hash=None;*thumbnail_plan_link=None;
                                     *status=maker_project_saved_status(&path,recent_projects);
                                     if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                                 },
@@ -5924,6 +6003,7 @@ impl MakerUi {
                         }
                     }
                     Some("optimize")=>optimize_requested=true,
+                    Some("optimize_shader") if can_optimize_project=>requested_optimize_project=true,
                     Some("center")=>fit_requested=true,
                     Some("zoom_fit") => { *pending_zoom = None; zoom_fit_requested = true; }
                     Some("zoom_in") => *pending_zoom = Some((*canvas_zoom * 1.2, None)),
@@ -5961,6 +6041,10 @@ impl MakerUi {
                                     return;
                                 }
                                 EditState::Wires(previous) => previous.exchange(graph),
+                                EditState::ShaderOptimization{previous}=>{
+                                    std::mem::swap(previous,&mut graph.optimization_plan);
+                                    return;
+                                },
                                 EditState::Graph { previous, orphan_pending } => {
                                     exchange_graph_edit(graph, previous, action);
                                     std::mem::swap(orphan_pending, orphan_restore_pending);
@@ -6102,7 +6186,7 @@ impl MakerUi {
                         *connection_search=None;*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();
                         *candidate_notice=maker_text("maker.audit.discovery_cancelled", "Discovery cancelled; completed thumbnails preserved");
                     } else if discovery_clicked {
-                        candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*analysis_request=None;*analysis=None;*candidate_selected=None;
+                        candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*candidate_selected=None;
                         *candidate_base=Some(graph.clone());
                         *connection_search=None;*candidate_evaluated=0;*candidate_glsl_capable=0;*candidate_rejections=0;*candidate_uniform=0;*candidate_visual_duplicates=0;*candidate_effect_saturation=0;*candidate_glsl_errors=0;*candidate_render_errors=0;
                             if let Err(error)=maker_save_discovery_settings(*min_wire_connections,*max_wire_connections,*max_enumerations,*max_candidates,*resource_discovery){
@@ -6180,14 +6264,6 @@ impl MakerUi {
                     }
                     if !candidate_notice.is_empty(){ui.small(candidate_notice.as_str());}
                     ui.label(maker_text("maker.interface4.20", "Visible: {0} · pending: {1}").replace("{0}", &(candidates.len()).to_string()).replace("{1}", &(candidate_jobs.len()).to_string()));
-                    if let Some(report)=analysis.as_ref(){
-                        ui.separator();ui.strong(maker_text("maker.detail.analysis", "Analysis: {0}").replace("{0}", &report.name.to_string()));
-                        let report_text=report.lines.join("\n");
-                        if ui.small_button(maker_text("maker.detail.copy_report", "Copy report")).clicked(){*pending_clipboard=Some(report_text);}
-                        egui::ScrollArea::vertical().max_height(190.0).show(ui,|ui|{
-                            for line in &report.lines {ui.small(line);}
-                        });
-                    } else if analysis_request.is_some(){ui.small(maker_text("maker.interface4.7", "Analyzing candidate..."));}
                     // The Inspector controls use a dedicated foreground layer to
                     // protect them from graph-node hit testing. In egui 0.33 that
                     // layer can prevent the nested ScrollArea from claiming wheel
@@ -6254,9 +6330,54 @@ impl MakerUi {
                                         ui.painter().line_segment([r.left_bottom(),r.left_top()],egui::Stroke::new(1.0,border));
                                     }
                                 }
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x=5.0;
+                                    ui.small(&candidate.name);
+                                    if candidate.uses_callable_field {
+                                        let (rect,_) = ui.allocate_exact_size(
+                                            egui::vec2(12.0,12.0),egui::Sense::hover());
+                                        ui.painter().circle_filled(rect.center(),5.0,
+                                            egui::Color32::from_rgb(224,64,251));
+                                    }
+                                });
+                                if candidate.connection_candidate && *candidate_sort!=6 {
+                                    ui.small(match candidate.motion {
+                                        Some(score) if score<0.003=>maker_text("maker.audit.temporal_static", "Temporal: static / near-static"),
+                                        Some(score)=>maker_text("maker.audit.temporal_animated", "Temporal: animated ({0}%)").replace("{0}", &format!("{:.1}",score*100.0)),
+                                        None if candidate.motion_failed=>maker_text("maker.audit.temporal_unavailable", "Temporal: unavailable"),
+                                        None=>maker_text("maker.audit.temporal_pending", "Temporal: pending"),
+                                    });
+                                }
+                                if *candidate_sort==6 {
+                                    ui.small(match candidate.motion {
+                                        Some(score)=>maker_text("maker.audit.motion_activity", "Motion activity: {0}%").replace("{0}", &format!("{:.1}",score*100.0)),
+                                        None if candidate.motion_failed=>maker_text("maker.audit.motion_unavailable", "Motion activity: unavailable"),
+                                        None=>maker_text("maker.audit.motion_pending", "Motion activity: pending"),
+                                    });
+                                } else if *candidate_sort==7 {
+                                    ui.small(maker_text("maker.detail.wires", "Wire connections: {0}").replace("{0}", &candidate.connections.len().to_string()));
+                                } else if *candidate_sort==8 {
+                                    ui.small(if candidate.uses_callable_field {maker_text("maker.audit.callable_connected", "Callable field: connected")} else {maker_text("maker.audit.callable_none", "Callable field: none")});
+                                } else if *candidate_sort!=5 {
+                                    ui.small(format!("{}: {:.1}%",match *candidate_sort {
+                                        1=>maker_text("maker.audit.score_complexity", "Complexity"),2=>maker_text("maker.audit.score_contrast", "Contrast"),3=>maker_text("maker.audit.score_entropy", "Entropy"),4=>maker_text("maker.audit.score_vibrancy", "Vibrancy"),_=>maker_text("maker.ui.3973b56e8918", "Visual Interest"),
+                                    },candidate_score(candidate,*candidate_sort)*100.0));
+                                }
+                                let optimize_response=ui.push_id("optimize_candidate",|ui|
+                                    ui.add_enabled(!optimization.dialog_open(),
+                                        egui::Button::new(maker_text("maker.optimize.button","Optimize")).small())).inner;
+                                let optimize_clicked=optimize_response.clicked();
+                                #[cfg(test)]
+                                ui.ctx().data_mut(|d|{
+                                    d.insert_temp(egui::Id::new(("maker_test_optimize_rect",index)),optimize_response.rect.intersect(ui.clip_rect()));
+                                    d.insert_temp(egui::Id::new(("maker_test_thumbnail_rect",index)),thumbnail_rect.intersect(ui.clip_rect()));
+                                });
                                 // Single-click loads the candidate into the one reusable
                                 // Thumbnail tab. Do not modify the source project in-place.
-                                if thumbnail_response.clicked() {
+                                if !optimization.dialog_open() && (thumbnail_response.clicked() || optimize_clicked) {
+                                    if optimize_clicked{
+                                        crate::maker::operational_log(format_args!("[MAKER OPTIMIZE] button clicked index={index} candidate={}",candidate.name));
+                                    }
                                     *candidate_selected=Some(index);
                                     if let Some(base)=candidate_base.as_ref() {
                                         let mut proposed=base.clone();
@@ -6291,47 +6412,22 @@ impl MakerUi {
                                             Ok(())
                                         };
                                         match result {
-                                            Ok(())=>requested_candidate_tab=Some(proposed),
-                                            Err(error)=>*status=maker_text("maker.audit.open_thumbnail_failed", "Cannot open thumbnail: {0}").replace("{0}", &error.to_string()),
+                                            Ok(())=>{
+                                                proposed.optimization_plan=candidate.accepted_plan.lock().ok().and_then(|p|p.clone());
+                                                let link=(crate::maker::optimizer::authored_sha(&proposed),candidate.accepted_plan.clone());
+                                                let optimize=optimize_clicked.then(||(index,candidate.name.clone()));
+                                                retain_candidate_request(&mut requested_candidate_tab,CandidateOpenRequest{graph:proposed,link,optimize});
+                                            },
+                                            Err(error)=>{
+                                                if optimize_clicked{requested_optimize_failure=Some((candidate.name.clone(),error.to_string()));}
+                                                *status=maker_text("maker.audit.open_thumbnail_failed", "Cannot open thumbnail: {0}").replace("{0}", &error.to_string());
+                                            },
                                         }
-                                    } else {*status=maker_text("maker.dynamic.12", "Discovery snapshot missing");}
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x=5.0;
-                                    ui.small(&candidate.name);
-                                    if candidate.uses_callable_field {
-                                        let (rect,_) = ui.allocate_exact_size(
-                                            egui::vec2(12.0,12.0),egui::Sense::hover());
-                                        ui.painter().circle_filled(rect.center(),5.0,
-                                            egui::Color32::from_rgb(224,64,251));
+                                    } else {
+                                        if optimize_clicked{requested_optimize_failure=Some((candidate.name.clone(),"Discovery snapshot missing".into()));}
+                                        *status=maker_text("maker.dynamic.12", "Discovery snapshot missing");
                                     }
-                                });
-                                if candidate.connection_candidate && *candidate_sort!=6 {
-                                    ui.small(match candidate.motion {
-                                        Some(score) if score<0.003=>maker_text("maker.audit.temporal_static", "Temporal: static / near-static"),
-                                        Some(score)=>maker_text("maker.audit.temporal_animated", "Temporal: animated ({0}%)").replace("{0}", &format!("{:.1}",score*100.0)),
-                                        None if candidate.motion_failed=>maker_text("maker.audit.temporal_unavailable", "Temporal: unavailable"),
-                                        None=>maker_text("maker.audit.temporal_pending", "Temporal: pending"),
-                                    });
                                 }
-                                if *candidate_sort==6 {
-                                    ui.small(match candidate.motion {
-                                        Some(score)=>maker_text("maker.audit.motion_activity", "Motion activity: {0}%").replace("{0}", &format!("{:.1}",score*100.0)),
-                                        None if candidate.motion_failed=>maker_text("maker.audit.motion_unavailable", "Motion activity: unavailable"),
-                                        None=>maker_text("maker.audit.motion_pending", "Motion activity: pending"),
-                                    });
-                                } else if *candidate_sort==7 {
-                                    ui.small(maker_text("maker.detail.wires", "Wire connections: {0}").replace("{0}", &candidate.connections.len().to_string()));
-                                } else if *candidate_sort==8 {
-                                    ui.small(if candidate.uses_callable_field {maker_text("maker.audit.callable_connected", "Callable field: connected")} else {maker_text("maker.audit.callable_none", "Callable field: none")});
-                                } else if *candidate_sort!=5 {
-                                    ui.small(format!("{}: {:.1}%",match *candidate_sort {
-                                        1=>maker_text("maker.audit.score_complexity", "Complexity"),2=>maker_text("maker.audit.score_contrast", "Contrast"),3=>maker_text("maker.audit.score_entropy", "Entropy"),4=>maker_text("maker.audit.score_vibrancy", "Vibrancy"),_=>maker_text("maker.ui.3973b56e8918", "Visual Interest"),
-                                    },candidate_score(candidate,*candidate_sort)*100.0));
-                                }
-                                ui.horizontal(|ui|{
-                                    if ui.small_button(maker_text("maker.interface4.8", "Analyze")).clicked(){*analysis_request=Some(index);*analysis=None;}
-                                });
                             });
                             }); // Stable candidate-specific egui ID scope.
                         }
@@ -6385,13 +6481,18 @@ impl MakerUi {
                             crate::maker::operational_log(format_args!("[MAKER STATE] Could not save preview height: {error}"));
                         }
                     }
-                    ui.strong(maker_text("maker.live_preview", "Live Shader Preview"));
-                    if *preview_active {
+                    let comparison=optimization.waiting()||optimization.reviewing();
+                    let timing=if *preview_active && !comparison
+                        && !mp4_export_dialog.as_ref().is_some_and(|dialog|dialog.running()){
+                        live_timing.and_then(|sample|sample.for_graph(graph,optimization.accepted()))
+                    }else{None};
+                    live_preview_header(ui,timing);
+                    if *preview_active {optimization.draw_inline(ui,graph,edit_history);}
+                    if *preview_active && !comparison {
                         ui.small(maker_text("maker.interface4.10", "Graph-generated GLSL 330 core · preview retains last valid program on errors"));
                     }
-                    // The renderer must not draw into the reserved, blank panel
-                    // after Close Project. Its geometry remains unchanged.
-                    *preview_rect = if *preview_active {
+                    // The renderer must not draw behind the sampled comparison.
+                    *preview_rect = if *preview_active && !comparison {
                         ui.available_rect_before_wrap()
                     } else {
                         egui::Rect::NOTHING
@@ -7248,12 +7349,16 @@ impl MakerUi {
                     // own requested position. A per-frame clamp here caused
                     // one-frame centering followed by a snap to the corner.
                 }
-                // Scrollbar widgets must win hit testing over graph-node Areas.
-                // Keep their geometry and pan calculations unchanged; only their
-                // interaction/paint layer is elevated above node Areas.
-                let scrollbars_interactive = glsl_export_dialog.is_none() && mp4_export_dialog.is_none() && !*about_open;
+                // Scrollbar widgets normally win hit testing over graph-node
+                // Areas, but must stay below modal dialogs. Optimization owns
+                // its modal even when the worker has finished (terminal status
+                // or A/B review), so use dialog_open, not waiting/reviewing.
+                let optimization_modal_open = optimization.dialog_open();
+                let scrollbars_interactive = glsl_export_dialog.is_none() && mp4_export_dialog.is_none()
+                    && !*about_open && !optimization_modal_open;
                 ui.with_layer_id(egui::LayerId::new(
-                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() || mp4_export_dialog.is_some() {
+                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() || mp4_export_dialog.is_some()
+                        || optimization_modal_open {
                         egui::Order::Background
                     } else {
                         egui::Order::Foreground
@@ -7510,9 +7615,14 @@ impl MakerUi {
                     *about_open = false;
                 }
             }
+            // Show last so the modal stays above all graph/Inspector layers.
+            optimization.show_dialog(ctx,graph,edit_history);
 
         });
         if graph.nodes.iter().any(|n|old_parameters.iter().find(|(id,_)|*id==n.id).is_some_and(|(_,p)|*p!=n.parameters)){graph.revision+=1;}
+        if *thumbnail_workspace {
+            if let Some(link)=thumbnail_plan_link.as_ref(){update_thumbnail_plan(link,graph);}
+        }
         let shapes=self.context.tessellate(output.shapes,output.pixels_per_point);
         self.painter.paint_and_update_textures([dw,dh],output.pixels_per_point,&shapes,&output.textures_delta);
         if saved_thumbnail_this_frame { self.move_saved_thumbnail_to_end(); }
@@ -7529,7 +7639,19 @@ impl MakerUi {
             return self.open;
         }
         if requested_start_close_all {self.close_all_running=true;}
-        if let Some(graph)=requested_candidate_tab {self.show_candidate_thumbnail(graph);}
+        if let Some(request)=requested_candidate_tab {
+            self.optimization.discard();
+            self.show_candidate_thumbnail(request.graph);
+            self.thumbnail_plan_link=Some(request.link);
+            if let Some((index,name))=request.optimize {
+                self.candidate_selected=Some(index);
+                self.begin_shader_optimization(name);
+            }
+        }
+        else if let Some((name,reason))=requested_optimize_failure {
+            self.optimization.start_failed(name,&reason);
+            self.context.request_repaint();
+        }
         else if requested_close_tab {self.close_active_project_tab();}
         else if let Some((path,graph))=requested_open_project {
             self.open_project_in_tab(path.clone(),graph);
@@ -7543,7 +7665,14 @@ impl MakerUi {
         }
         else if requested_new_tab {self.create_project_tab();}
         else if let Some(index)=requested_tab {self.switch_project_tab(index);}
+        else if requested_optimize_project && self.can_optimize_project() {
+            // All in-frame graph edits have been applied. Structural tab
+            // requests above take precedence so work cannot target the wrong
+            // project if two actions are requested in the same frame.
+            self.begin_shader_optimization(self.project_name.clone());
+        }
         self.advance_close_all();
+        self.refresh_optimization();
         self.open
     }
     /// Request a graceful application shutdown through the existing per-project
@@ -8795,10 +8924,15 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
         egui::Rect::from_min_size(egui::pos2(track.left(),track.top()+offset),
             egui::vec2(track.width(),thumb_length))
     };
+    let axis=if horizontal {"horizontal"} else {"vertical"};
+    #[cfg(test)]
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(egui::Id::new(("maker_test_graph_scrollbar",axis)),
+            (ui.layer_id().order,interactive));
+    });
     ui.painter().rect_filled(track,3.0,egui::Color32::from_rgb(48,59,76));
     ui.painter().rect_filled(thumb,3.0,egui::Color32::from_rgb(139,161,190));
     if !interactive {return;}
-    let axis=if horizontal {"horizontal"} else {"vertical"};
     let track_response=ui.interact(track,egui::Id::new(("maker_scroll_track",axis)),egui::Sense::click());
     let thumb_response=ui.interact(thumb,egui::Id::new(("maker_scroll_thumb",axis)),egui::Sense::click_and_drag());
     if thumb_response.dragged() && travel>0.0 {
@@ -9406,7 +9540,7 @@ mod callable_quality_regression {
             EditState::Wires(wires) => wires.exchange(&mut graph),
             EditState::Graph { previous, .. } => exchange_graph_edit(&mut graph, previous, action),
             EditState::Pan(previous) => std::mem::swap(previous, &mut pan),
-            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::ColorPalette { .. } | EditState::Alias { .. } | EditState::Zoom(_) => unreachable!(),
+            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::ColorPalette { .. } | EditState::Alias { .. } | EditState::Zoom(_) | EditState::ShaderOptimization { .. } => unreachable!(),
         });
         assert_eq!(step(false), Some(EditAction::Center));
         assert_eq!(step(false), Some(EditAction::RemoveOrphans));
@@ -11367,6 +11501,136 @@ mod safety_estimator_regression {
 }
 
 
+// A read-only traffic-light scale shared by every live preview path.
+// Its thresholds mirror Maker's existing 8 ms pacing and 16 ms soft
+// recovery thresholds. The marker caps at 32 ms; the number never does.
+const LIVE_GPU_GREEN:egui::Color32=egui::Color32::from_rgb(55,205,105);
+const LIVE_GPU_YELLOW:egui::Color32=egui::Color32::from_rgb(235,193,56);
+const LIVE_GPU_RED:egui::Color32=egui::Color32::from_rgb(238,80,76);
+const LIVE_GPU_NEUTRAL:egui::Color32=egui::Color32::from_gray(145);
+fn live_gpu_meter_position(ms:f64)->f32{(ms/32.0).clamp(0.0,1.0) as f32}
+fn live_gpu_meter_color(ms:f64)->egui::Color32{
+    if ms<8.0{LIVE_GPU_GREEN}else if ms<16.0{LIVE_GPU_YELLOW}else{LIVE_GPU_RED}
+}
+fn live_gpu_meter_label(ms:Option<f64>)->String{
+    let value=ms.map_or_else(||"—".to_owned(),|ms|format!("{ms:.2}"));
+    maker_text("maker.preview.gauge.label","GPU {ms} ms/frame").replace("{ms}",&value)
+}
+fn live_gpu_meter_tooltip(sample:Option<(f64,(i32,i32))>)->String{
+    let help=maker_text("maker.preview.gauge.help",
+        "Measured GPU time per rendered frame (not FPS). Green: below 8 ms; yellow: 8 to below 16 ms; red: 16 ms or more.");
+    let detail=match sample{
+        Some((_,(w,h)))=>maker_text("maker.preview.gauge.size","Render resolution: {width} × {height} px.")
+            .replace("{width}",&w.to_string()).replace("{height}",&h.to_string()),
+        None=>maker_text("maker.preview.gauge.unavailable",
+            "No current GPU timing. Waiting for a completed live frame or rendering is paused."),
+    };
+    format!("{help}\n{detail}")
+}
+fn live_gpu_meter(ui:&mut egui::Ui,sample:Option<(f64,(i32,i32))>)->egui::Response{
+    let ms=sample.map(|(ms,_)|ms);
+    let font=egui::TextStyle::Monospace.resolve(ui.style());
+    let label=ui.painter().layout_no_wrap(live_gpu_meter_label(ms),font.clone(),
+        ms.map_or(LIVE_GPU_NEUTRAL,live_gpu_meter_color));
+    // Reserve width for the number so small timing changes don't move the bar.
+    let nominal=ui.painter().layout_no_wrap(live_gpu_meter_label(Some(250.0)),font,LIVE_GPU_NEUTRAL);
+    let label_width=label.size().x.max(nominal.size().x);
+    let available=ui.available_width().max(0.0);
+    let track_width=(available-label_width-8.0).clamp(0.0,124.0);
+    let gap=if track_width>=14.0{8.0}else{0.0};
+    let track_width=if gap>0.0{track_width}else{0.0};
+    let width=(track_width+gap+label_width).min(available);
+    let (rect,response)=ui.allocate_exact_size(
+        egui::vec2(width,ui.spacing().interact_size.y.max(label.size().y)),
+        egui::Sense::hover());
+    let painter=ui.painter().with_clip_rect(rect);
+    if track_width>0.0{
+        let track=egui::Rect::from_min_size(egui::pos2(rect.left(),rect.center().y-4.5),
+            egui::vec2(track_width,9.0));
+        if let Some(ms)=ms{
+            for (lo,hi,color) in [(0.0,0.25,LIVE_GPU_GREEN),(0.25,0.5,LIVE_GPU_YELLOW),(0.5,1.0,LIVE_GPU_RED)]{
+                painter.rect_filled(egui::Rect::from_min_max(
+                    egui::pos2(track.left()+lo*track.width(),track.top()),
+                    egui::pos2(track.left()+hi*track.width(),track.bottom())),0.0,color);
+            }
+            let x=(track.left()+track.width()*live_gpu_meter_position(ms))
+                .clamp(track.left()+2.0,track.right()-2.0);
+            let pointer=egui::Rect::from_center_size(egui::pos2(x,track.center().y),egui::vec2(4.0,15.0));
+            painter.rect_filled(pointer,1.0,egui::Color32::BLACK);
+            painter.rect_filled(pointer.shrink(1.0),0.0,egui::Color32::WHITE);
+        }else{
+            painter.rect_filled(track,1.0,egui::Color32::from_gray(65));
+        }
+    }
+    painter.galley(egui::pos2((rect.right()-label.size().x).max(rect.left()),
+        rect.center().y-label.size().y*0.5),label,egui::Color32::WHITE);
+    response.on_hover_text(live_gpu_meter_tooltip(sample))
+}
+fn live_preview_header(ui:&mut egui::Ui,timing:Option<crate::maker_preview::LiveGpuFrame>){
+    let sample=timing.map(|frame|(frame.ms,frame.size));
+    let title=maker_text("maker.live_preview","Live Shader Preview");
+    let title_width=ui.painter().layout_no_wrap(title.clone(),egui::TextStyle::Body.resolve(ui.style()),
+        egui::Color32::WHITE).size().x+8.0;
+    let value_width=ui.painter().layout_no_wrap(live_gpu_meter_label(Some(250.0)),
+        egui::TextStyle::Monospace.resolve(ui.style()),egui::Color32::WHITE).size().x;
+    // Preserve title and value on narrow windows; only wrap this header
+    // when the available width cannot fit both plus a recognizable rail.
+    if ui.available_width()>=title_width+value_width+64.0{
+        ui.horizontal(|ui|{
+            ui.strong(title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                live_gpu_meter(ui,sample);
+            });
+        });
+    }else{
+        ui.strong(title);
+        ui.horizontal(|ui|{
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                live_gpu_meter(ui,sample);
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod live_gpu_meter_tests{
+    use super::*;
+    #[test]
+    fn performance_thresholds_and_saturated_pointer(){
+        assert_eq!(live_gpu_meter_color(0.0),LIVE_GPU_GREEN);
+        assert_eq!(live_gpu_meter_color(7.999),LIVE_GPU_GREEN);
+        assert_eq!(live_gpu_meter_color(8.0),LIVE_GPU_YELLOW);
+        assert_eq!(live_gpu_meter_color(15.999),LIVE_GPU_YELLOW);
+        assert_eq!(live_gpu_meter_color(16.0),LIVE_GPU_RED);
+        assert_eq!(live_gpu_meter_color(65.25),LIVE_GPU_RED);
+        assert_eq!(live_gpu_meter_position(0.0),0.0);
+        assert_eq!(live_gpu_meter_position(8.0),0.25);
+        assert_eq!(live_gpu_meter_position(16.0),0.5);
+        assert_eq!(live_gpu_meter_position(32.0),1.0);
+        assert_eq!(live_gpu_meter_position(65.25),1.0);
+        assert!(live_gpu_meter_label(Some(65.25)).contains("65.25"));
+        assert!(live_gpu_meter_label(None).contains("—"));
+        let help=live_gpu_meter_tooltip(Some((6.0,(960,540))));
+        assert!(help.contains("960")&&help.contains("540"));
+    }
+    #[test]
+    fn read_only_gauge_fits_both_full_and_narrow_layouts(){
+        for (width,sample) in [(500.0,Some((7.25,(960,540)))),(170.0,Some((25.0,(640,360)))),(500.0,None)]{
+            let ctx=egui::Context::default();
+            let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,egui::vec2(width,160.0))),..Default::default()};
+            let _=ctx.run(input,|ctx|{
+                egui::CentralPanel::default().show(ctx,|ui|{
+                    let available=ui.available_width();
+                    let response=live_gpu_meter(ui,sample);
+                    assert!(response.rect.width()<=available+0.1);
+                    assert!(!response.sense.senses_click()&&!response.sense.senses_drag());
+                });
+            });
+        }
+    }
+}
+
 fn maker_text(key: &str, english: &str) -> String {
     let text = crate::manage_localization::runtime_text(key);
     if text == format!("[{key}]") || text.is_empty() { english.to_owned() } else { text }
@@ -11656,5 +11920,241 @@ mod resource_thumbnail_diversity_tests{
         assert!(!original.near(&ThumbnailSignature::new(&frame(3),192,108).unwrap()));
         assert!(!candidate_thumbnail_usable(&vec![0;192*108*4],192,108));
         assert!(candidate_thumbnail_usable(&frame(0),192,108));
+    }
+}
+
+
+#[cfg(test)]
+mod optimization_batch5_history_tests{
+    use super::*;
+    #[test]
+    fn accepted_optimization_is_undoable_without_graph_or_worker_changes(){
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add("screenshaver.noise.fbm_2d",[0.0;2]).unwrap();
+        let pal=graph.add("screenshaver.color.linear_rgb_gradient",[0.0;2]).unwrap();
+        graph.connect(n,0,pal,0).unwrap();graph.connect(pal,0,out,0).unwrap();
+        let plan=crate::maker::optimizer::test_plan(&graph);
+        let before=crate::maker::project_edit_snapshot(&graph);
+        let raw=crate::maker::graph_to_wire(&graph);
+        let mut history=EditHistory::default();
+        commit_optimization(&mut graph,&mut history,Some(plan.clone()));
+        assert_ne!(crate::maker::project_edit_snapshot(&graph),before);
+        assert_eq!(crate::maker::graph_to_wire(&graph),raw);
+        for (redo,expected) in [(false,None),(true,Some(plan.clone()))]{
+            assert_eq!(history.step(redo,|action,state|{
+                assert_eq!(action,EditAction::ShaderOptimization);
+                let EditState::ShaderOptimization{previous}=state else{panic!("Wrong undo state")};
+                std::mem::swap(&mut graph.optimization_plan,previous);
+            }),Some(EditAction::ShaderOptimization));
+            assert_eq!(graph.optimization_plan,expected);
+        }
+        commit_optimization(&mut graph,&mut history,None);
+        assert_eq!(crate::maker::project_edit_snapshot(&graph),before);
+    }
+    #[test]
+    fn thumbnail_plan_is_bound_to_the_exact_candidate_and_saved_project(){
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add("screenshaver.noise.fbm_2d",[0.0;2]).unwrap();
+        let pal=graph.add("screenshaver.color.linear_rgb_gradient",[0.0;2]).unwrap();
+        graph.connect(n,0,pal,0).unwrap();graph.connect(pal,0,out,0).unwrap();
+        let plan=crate::maker::optimizer::test_plan(&graph);
+        let link:ThumbnailPlanLink=(crate::maker::optimizer::authored_sha(&graph),Default::default());
+        let unrelated:ThumbnailPlanLink=(link.0.clone(),Default::default());
+        graph.optimization_plan=Some(plan.clone());
+        update_thumbnail_plan(&link,&graph);
+        assert_eq!(*link.1.lock().unwrap(),Some(plan.clone()));
+        assert!(unrelated.1.lock().unwrap().is_none());
+        // Layout/revision changes preserve plan; rendering changes cannot
+        // clear or overwrite an unrelated candidate's stored plan.
+        graph.node_mut(n).unwrap().pos=[10.0,20.0];graph.revision+=1;
+        let saved_path=std::env::temp_dir().join(format!("maker-batch5-{}-{}.smprj",std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        maker_save_project(&graph,&saved_path).unwrap();
+        let restored=maker_load_project(&saved_path).unwrap();
+        let _=std::fs::remove_file(&saved_path);
+        assert_eq!(restored.optimization_plan,Some(plan));
+        let old=graph.node(n).unwrap().parameters["octaves"].clone();
+        graph.node_mut(n).unwrap().parameters.insert("octaves".into(),serde_json::json!(1.0));
+        graph.optimization_plan=None;
+        update_thumbnail_plan(&link,&graph);
+        assert!(link.1.lock().unwrap().is_some());
+        graph.node_mut(n).unwrap().parameters.insert("octaves".into(),old);
+        update_thumbnail_plan(&link,&graph);
+        assert!(link.1.lock().unwrap().is_none());
+    }
+
+}
+
+#[cfg(test)]
+mod optimization_feedback_regression{
+    use super::*;
+    fn assert_scrollbar_presentation(ui:&MakerUi,order:egui::Order,interactive:bool){
+        for axis in ["horizontal","vertical"]{
+            let actual=ui.context.data(|data|
+                data.get_temp::<(egui::Order,bool)>(egui::Id::new(("maker_test_graph_scrollbar",axis))));
+            assert_eq!(actual,Some((order,interactive)),"{axis} scrollbar layer or interaction");
+        }
+    }
+    fn frame(ui:&mut MakerUi){
+        assert!(ui.frame(1600,1400,1600,1400,1.0,None,None,None));
+    }
+    fn click(ui:&mut MakerUi,pos:egui::Pos2){
+        ui.pointer=pos;ui.events.push(egui::Event::PointerMoved(pos));frame(ui);
+        ui.events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:true,modifiers:egui::Modifiers::NONE});frame(ui);
+        ui.events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:false,modifiers:egui::Modifiers::NONE});frame(ui);
+    }
+    fn graph()->Graph{
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add("screenshaver.noise.fbm_2d",[0.0;2]).unwrap();
+        let p=graph.add("screenshaver.color.linear_rgb_gradient",[0.0;2]).unwrap();
+        graph.connect(n,0,p,0).unwrap();graph.connect(p,0,out,0).unwrap();
+        graph
+    }
+    #[test]
+    fn optimize_intent_cannot_be_overwritten_by_thumbnail_selection(){
+        let g=graph();
+        let request=|index:usize,optimize:bool|CandidateOpenRequest{
+            graph:g.clone(),link:(crate::maker::optimizer::authored_sha(&g),Default::default()),
+            optimize:optimize.then(||(index,format!("Candidate {index}")))
+        };
+        let mut slot=None;
+        retain_candidate_request(&mut slot,request(0,false));
+        retain_candidate_request(&mut slot,request(1,true));
+        retain_candidate_request(&mut slot,request(2,false));
+        assert_eq!(slot.unwrap().optimize,Some((1,"Candidate 1".into())));
+    }
+    #[test]
+    #[ignore="requires OpenGL 3.3; run separately with SDL offscreen or desktop"]
+    fn optimize_button_click_opens_dialog_and_dispatches_only_on_optimize(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let window=video.window("Maker optimization interaction regression",1600,1400).hidden().opengl().build().unwrap();
+        let _context=window.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let g=graph();
+        let mut ui=MakerUi::new(&video).unwrap();
+        ui.candidate_base=Some(g.clone());ui.graph=g.clone();
+        ui.receive_candidate(CandidateJob{graph:g.clone(),name:"Interaction test".into(),source_revision:g.revision,connection_candidate:false},
+            vec![128u8;192*108*4],192,108);
+        assert_eq!(ui.candidates.len(),1);
+        fn rect(ui:&MakerUi,kind:&str)->egui::Rect{
+            let r=ui.context.data(|d|d.get_temp::<egui::Rect>(egui::Id::new((kind,0usize)))).unwrap();
+            assert!(r.is_positive(),"{kind} clipped: {r:?}");r
+        }
+        frame(&mut ui);frame(&mut ui);frame(&mut ui);
+        let p=rect(&ui,"maker_test_thumbnail_rect").center();click(&mut ui,p);
+        assert!(ui.thumbnail_workspace);
+        assert!(ui.optimization_pending_id().is_none()&&!ui.optimization.dialog_open(),"plain thumbnail click started optimization");
+        frame(&mut ui);frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Foreground,true);
+        let p=rect(&ui,"maker_test_optimize_rect").center();click(&mut ui,p);
+        assert!(ui.optimization.dialog_open(),"Optimize button did not open dialog");
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        let job=ui.next_optimization_job().expect("Optimize button failed to queue benchmark");
+        assert!(ui.next_optimization_job().is_none());
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        // Exercise an actual worker continuation with a synthetic no-rule
+        // response. No measured GPU gain is asserted by this test.
+        ui.receive_optimization(job.epoch,job.id,Ok(serde_json::json!({"status":"no_applicable_rule","reason":"fixture"})));
+        frame(&mut ui);
+        assert!(ui.optimization.dialog_open());
+        assert_eq!(ui.optimization.progress_text().as_deref(),Some(maker_text("maker.optimize.no_rule","No applicable optimization found; original retained.").as_str()));
+        assert!(!ui.optimization_blocks_gpu());
+        // The terminal dialog is still modal even though no work is running.
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        ui.events.push(egui::Event::Key{key:egui::Key::Escape,physical_key:None,pressed:true,
+            repeat:false,modifiers:egui::Modifiers::NONE});
+        frame(&mut ui);
+        assert!(!ui.optimization.dialog_open());
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Foreground,true);
+        ui.destroy();
+    }
+
+    #[test]
+    #[ignore="requires OpenGL 3.3; run separately with SDL offscreen or desktop"]
+    fn edit_optimize_shader_uses_loaded_project_without_replacing_graph(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let window=video.window("Maker project optimization regression",1600,1400).hidden().opengl().build().unwrap();
+        let _context=window.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let path=std::env::temp_dir().join(format!("maker-project-optimize-{}-{}.smprj",std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        maker_save_project(&graph(),&path).unwrap();
+        let saved_bytes=std::fs::read(&path).unwrap();
+        let mut ui=MakerUi::new(&video).unwrap();
+        ui.open_project_in_tab(path.clone(),maker_load_project(&path).unwrap());
+        let active_tab=ui.active_tab;
+        let count=ui.inactive_tabs.len();
+        let epoch=ui.candidate_epoch;
+        // An unsaved parameter change in an ordinary saved project is part
+        // of the optimization target, not the older on-disk graph.
+        let noise=ui.graph.nodes.iter().find(|n|n.module_id=="screenshaver.noise.fbm_2d").unwrap().id;
+        let old=ui.graph.node(noise).unwrap().parameters["octaves"].clone();
+        ui.edit_history.record_parameter(noise,"octaves",old,false);
+        ui.graph.node_mut(noise).unwrap().parameters.insert("octaves".into(),serde_json::json!(2.0));
+        ui.graph.revision+=1;
+        for _ in 0..3{frame(&mut ui);}
+        assert!(!ui.thumbnail_workspace && ui.candidates.is_empty());
+        assert!(!ui.optimization.dialog_open() && ui.optimization_pending_id().is_none());
+        let before=crate::maker::project_edit_snapshot(&ui.graph);
+        let wire=crate::maker::graph_to_wire(&ui.graph);
+        let undo=ui.edit_history.undo.len();let redo=ui.edit_history.redo.len();
+        let rect=|ui:&MakerUi,key:&str|ui.context.data(|d|d.get_temp::<egui::Rect>(egui::Id::new(key))).unwrap();
+        fn menu_click(ui:&mut MakerUi,rect:impl Fn(&MakerUi,&str)->egui::Rect){
+            let p=rect(ui,"maker_test_edit_menu").center();
+            click(ui,p);
+            frame(ui);frame(ui);
+            assert_eq!(ui.context.data(|d|d.get_temp::<bool>(egui::Id::new("maker_test_project_optimize_enabled"))),Some(true));
+            let p=rect(ui,"maker_test_project_optimize_menu").center();
+            click(ui,p);
+        }
+        menu_click(&mut ui,rect);
+        assert!(ui.optimization.dialog_open(),"Edit > Optimize Shader did not open dialog");
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        let job=ui.next_optimization_job().expect("menu failed to queue project benchmark");
+        assert_eq!(job.epoch,epoch);
+        assert_eq!(crate::maker_preview::identity(&job.graph),crate::maker_preview::identity(&ui.graph));
+        assert_eq!(job.graph.node(noise).unwrap().parameters["octaves"],serde_json::json!(2.0));
+        assert!(ui.next_optimization_job().is_none());
+        ui.receive_optimization(job.epoch,job.id,Ok(serde_json::json!({"status":"no_applicable_rule","reason":"fixture"})));
+        frame(&mut ui);
+        assert_eq!(ui.optimization.progress_text().as_deref(),Some(maker_text("maker.optimize.no_rule","No applicable optimization found; original retained.").as_str()));
+        assert_eq!(ui.active_tab,active_tab);assert_eq!(ui.inactive_tabs.len(),count);
+        assert_eq!(ui.candidate_epoch,epoch);assert!(ui.candidate_selected.is_none());
+        assert_eq!(ui.project_path.as_ref(),Some(&path));assert!(!ui.thumbnail_workspace);
+        assert_eq!(ui.edit_history.undo.len(),undo);assert_eq!(ui.edit_history.redo.len(),redo);
+        assert_eq!(crate::maker::project_edit_snapshot(&ui.graph),before);
+        assert_eq!(crate::maker::graph_to_wire(&ui.graph),wire);
+        assert_eq!(std::fs::read(&path).unwrap(),saved_bytes);
+        assert!(!ui.optimization_recovery_allowed());
+        // Changing tabs during a request invalidates its target. A late
+        // worker reply cannot alter the previous or newly selected project.
+        ui.optimization.discard();
+        for _ in 0..3{frame(&mut ui);}
+        menu_click(&mut ui,rect);
+        let second=ui.next_optimization_job().unwrap();
+        assert_ne!(second.id,job.id);
+        ui.switch_project_tab(0);ui.refresh_optimization();
+        assert_ne!(ui.candidate_epoch,epoch);
+        assert!(ui.optimization_pending_id().is_none());
+        let other=crate::maker::project_edit_snapshot(&ui.graph);
+        ui.receive_optimization(second.epoch,second.id,Err("late worker reply".into()));
+        assert_eq!(crate::maker::project_edit_snapshot(&ui.graph),other);
+        ui.optimization.discard();
+        ui.switch_project_tab(active_tab);ui.refresh_optimization();
+        assert_eq!(crate::maker::project_edit_snapshot(&ui.graph),before);
+        assert!(ui.can_optimize_project());
+        while ui.project_open{ui.close_active_project_tab();}
+        assert!(!ui.can_optimize_project());
+        ui.destroy();
+        std::fs::remove_file(path).unwrap();
     }
 }

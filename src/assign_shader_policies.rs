@@ -989,6 +989,19 @@ pub(crate) fn apply_managed_assignments_in_transaction(
         {
             return Err(crate::manage_localization::format_named_parameters(&crate::manage_localization::runtime_text_or_factory_english("assign_shader_policies.validation.policies_for_shader_changed_since_the_dialog_opened_reload_and_review"), &[("shader", &filename.to_string())]));
         }
+        // The catalog status is a reconciliation snapshot, not proof that
+        // the source still exists. Refuse new policies for files that have
+        // disappeared since the dialog opened. Unchanged rows and unrelated
+        // missing-source policies must not block a valid assignment.
+        if (0..4).any(|i| row.selected[i] && current[i] == 0) {
+            let path = std::path::Path::new(&source_path).join(&filename);
+            if !std::fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+                return Err(crate::manage_localization::format_named_parameters(
+                    &crate::manage_localization::runtime_text_or_factory_english(
+                        "assign_shader_policies.validation.shader_shader_is_no_longer_eligible_for_policy_changes"),
+                    &[("shader", &filename)]));
+            }
+        }
         for i in 0..4 {
             if row.selected[i] && current[i] == 0 { actual.added[i] += 1; }
             if !row.selected[i] && current[i] > 0 { actual.deleted[i] += current[i]; }

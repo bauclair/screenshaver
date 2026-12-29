@@ -92,16 +92,16 @@ impl Node {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Connection {pub from:NodeId,pub from_port:usize,pub to:NodeId,pub to_port:usize}
 #[derive(Clone,Debug)]
-pub struct Graph {pub nodes:Vec<Node>,pub connections:Vec<Connection>,pub(crate) unresolved_connections:Vec<Value>,next_id:NodeId,pub revision:u64}
+pub struct Graph {pub nodes:Vec<Node>,pub connections:Vec<Connection>,pub(crate) unresolved_connections:Vec<Value>,next_id:NodeId,pub revision:u64,pub(crate) optimization_plan:Option<crate::maker::optimizer::AcceptedPlan>}
 impl Graph {
  /// Blank workspace with the one required terminal. No demo/test nodes.
  pub fn blank()->Self{
-  let mut graph=Self{nodes:vec![],connections:vec![],unresolved_connections:vec![],next_id:1,revision:0};
+  let mut graph=Self{nodes:vec![],connections:vec![],unresolved_connections:vec![],next_id:1,revision:0,optimization_plan:None};
   graph.add("screenshaver.output.color",[640.0,170.0]).expect("Output Color must be registered");
   graph
  }
  pub fn demo()->Self{
-  let mut g=Self{nodes:vec![],connections:vec![],unresolved_connections:vec![],next_id:1,revision:0};
+  let mut g=Self{nodes:vec![],connections:vec![],unresolved_connections:vec![],next_id:1,revision:0,optimization_plan:None};
   let uv=g.add("screenshaver.coordinates.uv",[20.,70.]).unwrap();
   let noise=g.add("screenshaver.noise.value2d",[250.,65.]).unwrap();
   let palette=g.add("screenshaver.color.cosine_palette",[485.,85.]).unwrap();
