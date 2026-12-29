@@ -253,7 +253,7 @@ pub fn fragment_source_for_export(graph:&Graph, curator:&str, format:ExportForma
  if is_shadertoy_bundle(graph, format) {
   return Err(runtime_text_or_factory_english("maker.feedback.export_zip"));
  }
- fragment_source_impl(graph, curator, Some(format), false, false)
+ fragment_source_with_accepted_plan(graph, curator, format, false)
 }
 
 /// File exports alone include the self-contained Maker watermark.
@@ -261,7 +261,56 @@ pub fn fragment_source_for_file_export(graph:&Graph, curator:&str, format:Export
  if is_shadertoy_bundle(graph, format) {
   return Err(runtime_text_or_factory_english("maker.feedback.export_zip"));
  }
- fragment_source_impl(graph, curator, Some(format), true, false)
+ fragment_source_with_accepted_plan(graph, curator, format, true)
+}
+
+// Production exports retain their existing format checks and metadata. Only
+// the reviewed execution-plan strategies need a changed native source;
+// production already snapshots numeric parameters in all dialects.
+fn fragment_source_with_accepted_plan(graph:&Graph,curator:&str,format:ExportFormat,watermark:bool)->Result<String,String>{
+ if format==ExportFormat::Native {
+  if let Some(variant)=crate::maker::optimizer::export_plan(graph){
+   let result=(||->Result<Option<String>,String>{
+    let (mut source,record)=match variant.plan.strategy.as_str(){
+     "equivalent_capture_sharing_v1"|"pointwise_capture_fusion_v1"=>{
+      let source=fragment_source_impl(&variant.graph,curator,Some(format),watermark,false)?;
+      (source,crate::deconstruct_shader::export_comment(&variant.graph)?)
+     },
+     "procedural_curve_cache_v1"|"curve_sampling_v1"=>{
+      let projected=output_aware_graph(graph);
+      let g=projected.as_ref();
+      let ordinary=fragment_source_stage(g,curator,Some(format),watermark,false,None,None)?;
+      let node=geometry_cache::spiro_producer(g).ok_or("Optimized curve no longer eligible")?;
+      let source=if variant.plan.strategy=="procedural_curve_cache_v1"{
+       geometry_cache::spiro_cache_source(node,&ordinary)
+      }else{geometry_cache::spiro_sampling_source(node,&ordinary)}
+       .ok_or("Optimized curve export could not be reproduced")?;
+      (source,crate::deconstruct_shader::export_comment(g)?)
+     },
+     "optional_cache_analytic_v1"=>{
+      let projected=output_aware_graph(graph);
+      let source=fragment_source_stage(projected.as_ref(),curator,Some(format),watermark,false,None,None)?;
+      (source,crate::deconstruct_shader::export_comment(projected.as_ref())?)
+     },
+     _=>return Ok(None),
+    };
+    let authored=crate::deconstruct_shader::export_comment(graph)?;
+    if !source.contains(&record){return Err("Optimized export omitted its graph record".into())}
+    source=source.replacen(&record,&authored,1);
+    if crate::compile_shader::multipass::has_marker(&source){
+     crate::compile_shader::multipass::validate_manifest_header(&source)?;
+    }
+    crate::maker::candidate_complexity_gate(&source)?;
+    Ok(Some(source))
+   })();
+   match result{
+    Ok(Some(source))=>return Ok(source),
+    Ok(None)=>{},
+    Err(reason)=>crate::maker::operational_log(format_args!("[MAKER OPTIMIZE] Native export uses original: {reason}")),
+   }
+  }
+ }
+ fragment_source_impl(graph,curator,Some(format),watermark,false)
 }
 
 fn is_shadertoy_bundle(graph: &Graph, format: ExportFormat) -> bool {
@@ -533,12 +582,102 @@ fn fragment_source_render_impl(graph:&Graph, curator:&str, format:Option<ExportF
 }
 
 fn fragment_source_stage(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>,capture_caustic:Option<NodeId>)->Result<String,String>{
- fragment_source_stage_impl(graph,curator,format,watermark,stamp,capture_depth,capture_caustic,None)
+ fragment_source_stage_impl(graph,curator,format,watermark,stamp,capture_depth,capture_caustic,None,false)
 }
+/// Explicit snapshot-only alternative for the on-demand optimizer. Keep the
+/// ordinary preview shader dialect and the same output-aware projection.
+/// The coordinator verifies applicability and that ONLY the generated numeric
+/// parameter declarations differ from the ordinary source before any GL work.
+pub(crate) fn fragment_source_parameter_snapshot(graph:&Graph)->Result<String,String>{
+ graph.validate_renderable()?;
+ let projected=output_aware_graph(graph);
+ fragment_source_stage_impl(&projected,"",None,false,false,None,None,None,true)
+}
+
+/// On-demand conventional curve variants. Never called by discovery or
+/// ordinary preview compilation. The cache uses the existing native format;
+/// the sampling alternative keeps the ordinary preview's uniform dialect.
+pub(crate) fn explicit_curve_alternative(graph:&Graph,source_a:&str,cache:bool)->Result<Option<String>,String>{
+ if source_a.contains("maker_callable_")||source_a.contains("maker_field2d_")
+  ||crate::compile_shader::multipass::has_marker(source_a){return Ok(None)}
+ let projected=output_aware_graph(graph);
+ let g=projected.as_ref();
+ let Some(node)=geometry_cache::spiro_producer(g)else{return Ok(None)};
+ if cache{
+  let ordinary=fragment_source_stage(g,"",Some(ExportFormat::Native),false,false,None,None)?;
+  Ok(geometry_cache::spiro_cache_source(node,&ordinary))
+ }else{Ok(geometry_cache::spiro_sampling_source(node,source_a))}
+}
+
+/// The ordinary analytic implementation used to construct an existing optional
+/// particle/geometry cache. Available ONLY if the regular dispatch reproduces
+/// exactly the cached source A. This never changes live/normal compilation.
+pub(crate) fn optional_cache_analytic_alternative(graph:&Graph,source_a:&str)->Result<Option<String>,String>{
+ use crate::compile_shader::multipass as mp;
+ if resources::active(graph)||resources::temporal_active(graph){return Ok(None)}
+ if !source_a.lines().any(|l|matches!(l.trim(),mp::PARTICLE_CACHE_MARKER|mp::GEOMETRY_CACHE_MARKER)){return Ok(None)}
+ graph.validate_renderable()?;
+ mp::validate_manifest_header(source_a)?;
+ let projected=output_aware_graph(graph);
+ let g=projected.as_ref();
+ let ordinary=fragment_source_stage(g,"",Some(ExportFormat::Native),false,false,None,None)?;
+ if mp::has_marker(&ordinary){return Ok(None)}
+ // Same priority and same audited source builders as the production path.
+ let rebuilt=if let Some(node)=particles2d::cache_producer(g){
+  particles2d::cache_source(g,node,&ordinary)
+ }else if let Some(node)=particles3d::cache_producer(g){
+  particles3d::cache_source(g,node,&ordinary)
+ }else if let Some(node)=geometry_cache::cache_producer(g){
+  geometry_cache::cache_source(g,node,&ordinary)
+ }else{None};
+ if rebuilt.as_deref()!=Some(source_a){return Ok(None)}
+ Ok(Some(ordinary))
+}
+
+/// Specialize branch selectors and a small audited set of integer loop
+/// counts, not continuous geometry, color, scaling or animation parameters.
+/// Other floats remain uniforms: constant folding of continuous calculations
+/// can introduce driver-dependent rounding differences. Never infer loop
+/// semantics from an arbitrary parameter name.
+pub(crate) fn snapshot_parameter_eligible(n:&crate::maker_graph::Node,p:&crate::maker_module::Parameter)->bool{
+ if p.ty=="choice"{return true}
+ if p.ty!="float"{return false}
+ let audited=matches!((n.module_id.as_str(),p.id.as_str()),
+  ("screenshaver.noise.fbm_2d"|"screenshaver.noise.fbm_3d"|
+   "screenshaver.noise.fractal_simplex_noise_3d"|
+   "screenshaver.noise.gradient_attenuated_fractal_noise_2d"|
+   "screenshaver.noise.turbulent_ridged_fractal_noise_2d"|
+   "screenshaver.noise.flow_modulated_fractal_noise_2d","octaves")|
+  ("screenshaver.noise.layered_temporal_noise","layers"));
+ // A fractional, out-of-bounds or invalid count is left as a live uniform.
+ audited && n.parameters.get(&p.id).and_then(|v|v.as_f64()).is_some_and(|v|
+  v.is_finite() && v.fract()==0.0 && v>=p.min as f64 && v<=p.max as f64)
+}
+
+/// Declaration uses exactly the f32 value uploaded by ordinary offscreen
+/// rendering. Only finite integral values in the respective control range
+/// are eligible; invalid choice selections cannot generate an alternative.
+pub(crate) fn snapshot_parameter_declaration(n:&crate::maker_graph::Node,p:&crate::maker_module::Parameter)->Result<String,String>{
+ if !snapshot_parameter_eligible(n,p){return Err("Unsupported snapshot parameter".into())}
+ let value=n.parameters.get(&p.id).and_then(|v|v.as_f64()).ok_or("Missing or invalid snapshot parameter")?;
+ let number=value as f32;
+ if !number.is_finite() || value.fract()!=0.0 || number as f64!=value
+     || (p.ty=="choice" && (value<0.0 || value>=p.options.len() as f64)){
+  return Err("Snapshot requires a valid integral control value".into())
+ }
+ // Use scientific notation: unambiguously a GLSL float, not an int. Keep
+ // the same declared type as the old uniform and preserve signed zero.
+ let literal=format!("{:.9e}",number);
+ if literal.parse::<f32>().map_err(|e|e.to_string())?.to_bits()!=number.to_bits(){
+  return Err("Snapshot parameter did not round-trip as f32".into())
+ }
+ Ok(format!("const float u_n{}_{} = {literal};\n",n.id,p.id))
+}
+
 fn fragment_source_resource_stage(graph:&Graph,curator:&str,watermark:bool,stage:&resources::ResourceStage)->Result<String,String>{
- fragment_source_stage_impl(graph,curator,Some(ExportFormat::Native),watermark,false,None,None,Some(stage))
+ fragment_source_stage_impl(graph,curator,Some(ExportFormat::Native),watermark,false,None,None,Some(stage),false)
 }
-fn fragment_source_stage_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>,capture_caustic:Option<NodeId>,resource_stage:Option<&resources::ResourceStage>)->Result<String,String>{
+fn fragment_source_stage_impl(graph:&Graph, curator:&str, format:Option<ExportFormat>, watermark:bool, stamp:bool,capture_depth:Option<NodeId>,capture_caustic:Option<NodeId>,resource_stage:Option<&resources::ResourceStage>,snapshot_parameters:bool)->Result<String,String>{
  let production=format.is_some();
  graph.validate_renderable()?;
  let reachable=resource_stage.map_or_else(||graph.output_reachable_ids(),|stage|stage.reachable.clone());
@@ -783,6 +922,8 @@ bvec4 maker_isf_isinf(MAKER_ISF_CHECK_PRECISION vec4 x) {
      format!("vec3({},{},{})",component(0)?,component(1)?,component(2)?)
     }else{export_float(value)?};
     src.push_str(&format!("const {ty} u_n{}_{} = {literal};\n",n.id,p.id));
+   }else if snapshot_parameters && snapshot_parameter_eligible(n,p) {
+    src.push_str(&snapshot_parameter_declaration(n,p)?);
    }else{
     src.push_str(&format!("uniform {ty} u_n{}_{};\n",n.id,p.id));
    }

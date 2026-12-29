@@ -181,7 +181,7 @@ fn optional_cache_define(source:&str,manifest:&Manifest)->Result<Option<&'static
 }
 fn geometry_cache_layout(m:&Manifest)->bool{
     m.spatial&&!m.temporal&&m.buffers.len()==1
-        && matches!(m.buffers[0].size,Some((256,1)|(513,1)))
+        && matches!(m.buffers[0].size,Some((256,1)|(513,1)|(129,4)|(193,4)))
         && m.buffers[0].channels.iter().all(Option::is_none)
         && m.image[0].as_ref().is_some_and(|c|c.buffer==0&&!c.previous)
         && m.image[1..].iter().all(Option::is_none)
@@ -511,7 +511,8 @@ impl Runtime {
         Self::new(&self.vertex, &self.manifest, false)
     }
     pub(crate) fn is_particle_cache(&self)->bool{self.optional_particle_cache}
-    #[cfg(test)]
+    // Maker's production optimizer must distinguish an active optional cache
+    // from its analytic fallback, as well as the existing cache tests.
     pub(crate) fn particle_cache_enabled(&self)->bool{self.optional_particle_cache&&!self.particle_cache_disabled}
     #[cfg(test)]
     pub(crate) fn particle_cache_test_bad_allocation(&mut self){

@@ -352,12 +352,17 @@ fn inspect_and_stage_backup(archive_path: &std::path::Path) -> Result<RestoreIns
         managed_shader_count += 1;
     }
 
-    let source_schema_version = manifest.database_schema_version as i64;
-    let migrated_from_schema = crate::migrate_database::prepare_staged_restore(&staged_database)?;
-    if migrated_from_schema != source_schema_version {
+    // Export Format 1 writes its manifest schema identifier (1), not the
+    // SQLite schema revision. As in pre-policy-change verification, do not
+    // confuse the two. The staged database reader validates and migrates the
+    // real SQLite revision from the snapshot. Keep the existing mismatch
+    // check for historical manifests that explicitly recorded a DB revision.
+    let source_schema_version = crate::migrate_database::prepare_staged_restore(&staged_database)?;
+    if manifest.database_schema_version != 1
+        && manifest.database_schema_version as i64 != source_schema_version {
         return Err(localized_restore_text(
             "backup.restore.schema_mismatch",
-            &[("manifest_schema", source_schema_version.to_string()), ("database_schema", migrated_from_schema.to_string())],
+            &[("manifest_schema", manifest.database_schema_version.to_string()), ("database_schema", source_schema_version.to_string())],
         ));
     }
 
@@ -922,4 +927,106 @@ pub fn draw_controls(
     }
 
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
+}
+
+#[cfg(test)]
+mod policy_backup_missing_source_tests {
+    use super::*;
+    use std::io::Read;
+
+    // Use a separate test process with a fresh HOME. Do not change the HOME
+    // of the parallel test runner or open anyone's operational database.
+    #[test]
+    #[ignore = "requires a fresh isolated HOME and SCREENSHAVER_ISOLATED_BACKUP_TEST=1"]
+    fn missing_old_sources_do_not_block_new_policy_and_backup_restores_records() {
+        assert_eq!(std::env::var("SCREENSHAVER_ISOLATED_BACKUP_TEST").as_deref(), Ok("1"));
+        assert!(!crate::locate_paths::screenshaver_dir().exists(), "test HOME must be empty");
+        assert!(!crate::locate_paths::backup_dir().exists(), "test backup directory must be empty");
+        let shader_dir = crate::locate_paths::shader_dir();
+        std::fs::create_dir_all(&shader_dir).unwrap();
+        let source = b"#version 330 core\nuniform vec3 iResolution;\nout vec4 fragColor;\nvoid main(){fragColor=vec4(gl_FragCoord.xy/iResolution.xy,0.25,1.0);}\n";
+        for name in ["default.glsl", "new.glsl", "valid.glsl", "disappears.glsl"] {
+            std::fs::write(shader_dir.join(name), source).unwrap();
+        }
+        let db = crate::initialize_database::initialize(&crate::locate_paths::database_path()).unwrap();
+        crate::manage_localization::initialize_runtime(&db,"en-US").unwrap();
+        let add_shader = |name: &str, status: &str| {
+            db.execute("INSERT INTO shaders(shader_added_at,filename,source_path,shader_type,file_status)
+                VALUES('2026-01-01T00:00:00Z',?1,?2,'native',?3)",
+                rusqlite::params![name,shader_dir.to_string_lossy().as_ref(),status]).unwrap();
+            db.last_insert_rowid()
+        };
+        let old = add_shader("removed.glsl", "missing");
+        let stale = add_shader("renamed.glsl", "present");
+        let valid = add_shader("valid.glsl", "present");
+        let new = add_shader("new.glsl", "present");
+        let disappears = add_shader("disappears.glsl", "present");
+        let add_policy = |id: i64, name: &str| {
+            db.execute("INSERT INTO shader_policies(policy_created_at,policy_modified_at,policy_name,policy_name_key,shader_id,policy_target)
+                VALUES('2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',?1,?1,?2,'screensaver')",
+                rusqlite::params![name,id]).unwrap();
+            db.last_insert_rowid()
+        };
+        let old_policy = add_policy(old, "old-missing");
+        let stale_policy = add_policy(stale, "old-stale");
+        let valid_policy = add_policy(valid, "valid");
+        let playlist = crate::manage_playlists::create_playlist_with_policies("Backup regression", None,
+            &[old_policy,valid_policy,stale_policy]).unwrap();
+        let count = |conn: &rusqlite::Connection, sql: &str| -> i64 {
+            conn.query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+        // Actual production selection and mandatory verified backup coordinator.
+        let mut staged = crate::assign_shader_policies::load_managed_assignments().unwrap();
+        assert!(!staged.iter().any(|row| row.shader_id == old));
+        staged.iter_mut().find(|row| row.shader_id==new).unwrap().set_target(0,true);
+        let (changes, backup) = crate::assign_shader_policies::apply_managed_assignments_with_backup(&staged).unwrap();
+        assert_eq!(changes.additions(),1);
+        assert_eq!(changes.deletions(),0);
+        assert_eq!(count(&db,"SELECT COUNT(*) FROM shader_policies WHERE policy_name IN ('old-missing','old-stale')"),2);
+        assert_eq!(count(&db,&format!("SELECT COUNT(*) FROM shader_policies WHERE shader_id={new}")),1);
+        assert_eq!(count(&db,&format!("SELECT COUNT(*) FROM playlist_members WHERE playlist_id={playlist}")),3);
+        assert!(!shader_dir.join("removed.glsl").exists());
+        assert!(!shader_dir.join("renamed.glsl").exists());
+
+        // Verify the real archive, including the portable closure, SQLite
+        // snapshot contents, and actual restore review/staging path.
+        verify_pre_policy_change_archive(&backup).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&backup).unwrap()).unwrap();
+        let read_text = |zip: &mut zip::ZipArchive<std::fs::File>, name: &str| {
+            let mut text=String::new();
+            zip.by_name(name).unwrap().read_to_string(&mut text).unwrap();
+            text
+        };
+        let manifest: serde_json::Value = serde_json::from_str(&read_text(&mut zip,"manifest.json")).unwrap();
+        assert_eq!(manifest["policy_count"],4); // three defaults plus valid
+        assert_eq!(manifest["shader_count"],2);
+        assert_eq!(manifest["playlist_count"],1);
+        let portable_policies=read_text(&mut zip,"policies.tsv");
+        assert!(portable_policies.contains("\tvalid\t"));
+        assert!(!portable_policies.contains("old-missing")&&!portable_policies.contains("old-stale"));
+        let portable_members=read_text(&mut zip,"playlist_members.tsv");
+        assert_eq!(portable_members.lines().count(),2);
+        assert!(zip.by_name("backup/managed-shaders/new.glsl").is_ok());
+        assert!(zip.by_name("backup/managed-shaders/removed.glsl").is_err());
+        let inspection=inspect_and_stage_backup(&backup).unwrap();
+        assert_eq!(inspection.source_schema_version, crate::migrate_database::CURRENT_SCHEMA_VERSION);
+        let snapshot=rusqlite::Connection::open(inspection.staging_directory.join("screenshaver.db")).unwrap();
+        assert_eq!(count(&snapshot,"SELECT COUNT(*) FROM shader_policies WHERE policy_name IN ('old-missing','old-stale')"),2);
+        assert_eq!(count(&snapshot,&format!("SELECT COUNT(*) FROM shader_policies WHERE shader_id={new}")),0);
+        assert_eq!(count(&snapshot,&format!("SELECT COUNT(*) FROM playlist_members WHERE playlist_id={playlist}")),3);
+        assert!(inspection.staging_directory.join("managed-shaders/new.glsl").is_file());
+        assert!(!inspection.staging_directory.join("managed-shaders/removed.glsl").exists());
+        drop(snapshot);
+        std::fs::remove_dir_all(&inspection.staging_directory).unwrap();
+
+        // A genuinely new source that vanishes after selection must not get
+        // an unusable policy; rollback keeps the existing database unchanged.
+        let mut second=crate::assign_shader_policies::load_managed_assignments().unwrap();
+        second.iter_mut().find(|row|row.shader_id==disappears).unwrap().set_target(0,true);
+        std::fs::remove_file(shader_dir.join("disappears.glsl")).unwrap();
+        assert!(crate::assign_shader_policies::apply_managed_assignments_with_backup(&second).is_err());
+        assert_eq!(count(&db,&format!("SELECT COUNT(*) FROM shader_policies WHERE shader_id={disappears}")),0);
+        assert_eq!(count(&db,&format!("SELECT COUNT(*) FROM playlist_members WHERE playlist_id={playlist}")),3);
+        eprintln!("Verified full backup, restored staging records, policy assignment, and disappearance rollback.");
+    }
 }

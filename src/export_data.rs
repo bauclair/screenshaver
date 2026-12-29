@@ -1085,60 +1085,76 @@ fn shader_archive_name(
     )
 }
 
-fn build_shaders_tsv(
+// Full backups have two independent representations: the lossless SQLite
+// snapshot and a portable export of files that can actually be supplied.
+// A policy may legitimately refer to a missing source (the reconciler keeps
+// its settings and playlist memberships). Never fabricate a source from the
+// cached/preprocessed GLSL or remove that policy from the live database.
+struct ExportShaderPayload {
+    shader_id: i64,
+    filename: String,
+    path: std::path::PathBuf,
+    bytes: Vec<u8>,
+}
+
+fn load_export_shader_payloads(
+    shaders: &[(i64, String, String)],
+    full_backup: bool,
+) -> Result<(Vec<ExportShaderPayload>, Vec<std::path::PathBuf>), String> {
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
+    for (shader_id, filename, source_path) in shaders {
+        let path = std::path::PathBuf::from(source_path).join(filename);
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if full_backup && error.kind() == std::io::ErrorKind::NotFound
+                && !(filename.eq_ignore_ascii_case("default.glsl")
+                    && std::path::Path::new(source_path) == crate::locate_paths::shader_dir()) => {
+                // Only absence of an original source is recoverable in a
+                // FULL backup. The database retains the exact original row.
+                // Ordinary portable exports, a missing protected default,
+                // and every other I/O error still fail closed rather than
+                // silently omitting required content.
+                missing.push(path);
+                continue;
+            }
+            Err(error) => return Err(trp("export.error.unable_to_read_shader_at",
+                &[("value1", filename.clone()), ("value2", path.display().to_string()),
+                  ("value3", error.to_string())])),
+        };
+        files.push(ExportShaderPayload {
+            shader_id: *shader_id, filename: filename.clone(), path, bytes,
+        });
+    }
+    Ok((files, missing))
+}
+
+fn build_shaders_tsv<'a>(
     dataset: &ExportSchemaDataset,
     shader_directory: &str,
-    shaders: &[(i64, String, String)],
+    shaders: &'a [ExportShaderPayload],
     shader_export_ids: &std::collections::HashMap<i64, i64>,
-) -> Result<(String, Vec<(String, std::path::PathBuf)>), String> {
-    use sha2::Digest;
-
+) -> Result<(String, Vec<(String, &'a ExportShaderPayload)>), String> {
     let mut output = schema_tsv_header(dataset);
     let mut files = Vec::new();
 
-    for (shader_id, filename, source_path) in shaders {
-        // shaders.source_path stores the directory containing the
-        // physical shader; shaders.filename stores the filename.
-        let path =
-            std::path::PathBuf::from(source_path)
-                .join(filename);
-
-        let bytes =
-            std::fs::read(&path)
-                .map_err(
-                    |error| {
-                        trp("export.error.unable_to_read_shader_at", &[("value1", (filename).to_string()), ("value2", (path.display()).to_string()), ("value3", (error).to_string())])
-                    }
-                )?;
-
-        let digest = sha2::Sha256::digest(&bytes);
-        let checksum =
-            digest
-                .iter()
-                .map(|byte| format!("{:02x}", byte))
-                .collect::<String>();
-
+    for shader in shaders {
         let shader_export_id = shader_export_ids
-            .get(shader_id)
+            .get(&shader.shader_id)
             .copied()
             .ok_or_else(|| {
-                trp("export.error.missing_package_local_export_id_for_shader", &[("value1", (filename).to_string())])
+                trp("export.error.missing_package_local_export_id_for_shader", &[("value1", shader.filename.clone())])
             })?;
 
-        let archive_name =
-            shader_archive_name(shader_directory, shader_export_id, filename);
-
-        output.push_str(
-            &format!(
-                "{}\t{}\t{}\t{}\n",
-                shader_export_id,
-                tsv_field(filename),
-                tsv_field(&archive_name),
-                checksum,
-            )
-        );
-
-        files.push((archive_name, path));
+        let archive_name = shader_archive_name(shader_directory, shader_export_id, &shader.filename);
+        // Hash the exact bytes that will be written into the archive. Do not
+        // reopen a live path later (it can change between hashing and writing).
+        let checksum = sha256_hex(&shader.bytes);
+        output.push_str(&format!(
+            "{}\t{}\t{}\t{}\n",
+            shader_export_id, tsv_field(&shader.filename), tsv_field(&archive_name), checksum,
+        ));
+        files.push((archive_name, shader));
     }
 
     Ok((output, files))
@@ -1176,7 +1192,7 @@ fn create_export_archive(
     state: &ExportWizardState,
     full_backup: bool,
 ) -> Result<ExportSuccess, String> {
-    use std::io::{Read, Write};
+    use std::io::Write;
 
     let schema = export_schema()?;
 
@@ -1198,10 +1214,29 @@ fn create_export_archive(
         );
     }
 
-    let included_policy_ids =
-        state.included_policy_ids();
-    let shaders =
-        state.included_shaders();
+    let mut included_policy_ids = state.included_policy_ids();
+    if state.portable_policies.len() != included_policy_ids.len() {
+        return Err(
+            "The effective policy snapshot is incomplete. Return to selection and try again."
+                .to_string()
+        );
+    }
+    let shader_rows = state.included_shaders();
+    let (shaders, missing_sources) = load_export_shader_payloads(&shader_rows, full_backup)?;
+    let mut portable_policies = state.portable_policies.clone();
+    if full_backup && !missing_sources.is_empty() {
+        let available_ids = shaders.iter().map(|shader| shader.shader_id)
+            .collect::<std::collections::HashSet<_>>();
+        portable_policies.retain(|policy| available_ids.contains(&policy.shader_id));
+        // Portable playlist membership must reference only exported policies.
+        // All original rows (including empty/missing-source playlists) remain
+        // in the independently verified SQLite snapshot.
+        included_policy_ids = portable_policies.iter().map(|policy| policy.policy_id).collect();
+        for path in &missing_sources {
+            crate::logger::warning(&crate::locate_paths::runtime_log_path(), &format!(
+                "[BACKUP] Shader source absent: '{}'; policy records retained in the full database snapshot, source omitted from portable payload.", path.display()));
+        }
+    }
     let included_playlist_ids =
         if full_backup {
             state.playlists
@@ -1226,23 +1261,14 @@ fn create_export_archive(
     let policy_export_ids =
         package_id_map(included_policy_ids.iter().copied());
     let shader_export_ids =
-        package_id_map(shaders.iter().map(|(shader_id, _, _)| *shader_id));
+        package_id_map(shaders.iter().map(|shader| shader.shader_id));
     let playlist_export_ids =
         package_id_map(playlists.iter().map(|playlist| playlist.playlist_id));
-
-    if state.portable_policies.len()
-        != included_policy_ids.len()
-    {
-        return Err(
-            "The effective policy snapshot is incomplete. Return to selection and try again."
-                .to_string()
-        );
-    }
 
     let policies_tsv =
         build_policies_tsv(
             &schema.datasets.policies,
-            &state.portable_policies,
+            &portable_policies,
             &policy_export_ids,
             &shader_export_ids,
         )?;
@@ -1276,26 +1302,8 @@ fn create_export_archive(
             (schema.datasets.playlist_members.file.as_str(), playlist_members_tsv.as_bytes()),
         ];
 
-    let shader_payload_bytes =
-        shader_files
-            .iter()
-            .map(
-                |(archive_name, source_path)| {
-                    std::fs::read(source_path)
-                        .map(|bytes| (archive_name.clone(), bytes))
-                        .map_err(
-                            |error| {
-                                trp("export.error.unable_to_read_shader_while_calculating_package_integrity", &[("value1", (source_path.display()).to_string()), ("value2", (error).to_string())])
-                            }
-                        )
-                }
-            )
-            .collect::<Result<Vec<_>, String>>()?;
-
-    for (archive_name, bytes) in &shader_payload_bytes {
-        package_payloads.push(
-            (archive_name.as_str(), bytes.as_slice())
-        );
+    for (archive_name, shader) in &shader_files {
+        package_payloads.push((archive_name.as_str(), shader.bytes.as_slice()));
     }
 
     const DATABASE_ARCHIVE_PATH: &str = "backup/screenshaver.db";
@@ -1386,7 +1394,7 @@ fn create_export_archive(
             export_focus:
                 state.export_focus.label().to_string(),
             policy_count:
-                state.portable_policies.len(),
+                portable_policies.len(),
             shader_count:
                 shaders.len(),
             playlist_count:
@@ -1485,49 +1493,15 @@ fn create_export_archive(
                     .map_err(|error| trp("export.error.unable_to_write_managed_shader_to_backup_archive", &[("value1", (archive_name).to_string()), ("value2", (error).to_string())]))?;
             }
 
-            let mut buffer = [0_u8; 64 * 1024];
-
-            for (archive_name, source_path)
-                in &shader_files
-            {
-                zip.start_file(
-                    archive_name,
-                    options,
-                )
-                .map_err(
-                    |error| {
-                        trp("export.error.unable_to_add_shader_to_export_archive", &[("value1", (source_path.display()).to_string()), ("value2", (error).to_string())])
-                    }
-                )?;
-
-                let mut source =
-                    std::fs::File::open(source_path)
-                        .map_err(
-                            |error| {
-                                trp("export.error.unable_to_open_shader", &[("value1", (source_path.display()).to_string()), ("value2", (error).to_string())])
-                            }
-                        )?;
-
-                loop {
-                    let read =
-                        source.read(&mut buffer)
-                            .map_err(
-                                |error| {
-                                    trp("export.error.unable_to_read_shader", &[("value1", (source_path.display()).to_string()), ("value2", (error).to_string())])
-                                }
-                            )?;
-
-                    if read == 0 {
-                        break;
-                    }
-
-                    zip.write_all(&buffer[..read])
-                        .map_err(
-                            |error| {
-                                trp("export.error.unable_to_write_shader_to_export_archive", &[("value1", (source_path.display()).to_string()), ("value2", (error).to_string())])
-                            }
-                        )?;
-                }
+            for (archive_name, shader) in &shader_files {
+                zip.start_file(archive_name, options).map_err(|error| {
+                    trp("export.error.unable_to_add_shader_to_export_archive",
+                        &[("value1", shader.path.display().to_string()), ("value2", error.to_string())])
+                })?;
+                zip.write_all(&shader.bytes).map_err(|error| {
+                    trp("export.error.unable_to_write_shader_to_export_archive",
+                        &[("value1", shader.path.display().to_string()), ("value2", error.to_string())])
+                })?;
             }
 
             Ok(())
@@ -1565,7 +1539,7 @@ fn create_export_archive(
         ExportSuccess {
             path: final_path,
             policy_count:
-                state.portable_policies.len(),
+                portable_policies.len(),
             shader_count:
                 shaders.len(),
             playlist_count:
@@ -1675,9 +1649,9 @@ pub fn create_full_backup() -> Result<std::path::PathBuf, String> {
         return Err(trp("export.error.unable_to_resolve_full_backup_policies", &[("value1", (error).to_string())]));
     }
 
-    // Full backup is deliberately non-interactive: every policy and every
-    // playlist is included. Shader files are derived from the complete policy
-    // set using the same portable export machinery as the Export Wizard.
+    // The complete database snapshot retains every policy and playlist.
+    // The portable portion includes only policies with readable source files;
+    // missing originals are not synthesized from runtime GLSL.
     state.export_focus = ExportSelectionRoot::Policies;
     state.selected_policy_ids = state.policies.iter().map(|policy| policy.policy_id).collect();
     state.selected_shader_ids = state.shaders.iter().map(|shader| shader.shader_id).collect();
@@ -3773,4 +3747,56 @@ fn draw_navigation(
             );
         },
     );
+}
+
+#[cfg(test)]
+mod missing_shader_backup_tests {
+    use super::*;
+
+    struct TestDirectory(std::path::PathBuf);
+    impl TestDirectory {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "screenshaver-backup-payload-{}-{}", std::process::id(),
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+        fn row(&self, id: i64, name: &str) -> (i64, String, String) {
+            (id, name.to_owned(), self.0.to_string_lossy().into_owned())
+        }
+    }
+    impl Drop for TestDirectory {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+
+    #[test]
+    fn absent_source_is_omitted_only_in_full_backup() {
+        let dir = TestDirectory::new();
+        std::fs::write(dir.0.join("present.glsl"), b"original content").unwrap();
+        let rows = [dir.row(1, "present.glsl"), dir.row(2, "missing.glsl")];
+        assert!(load_export_shader_payloads(&rows, false).is_err());
+        let (files, missing) = load_export_shader_payloads(&rows, true).unwrap();
+        assert_eq!(missing, vec![dir.0.join("missing.glsl")]);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].shader_id, 1);
+        // The archived bytes and metadata must not be read from a path
+        // again after hashing; a rename or edit cannot invalidate a ZIP.
+        std::fs::write(dir.0.join("present.glsl"), b"edited later").unwrap();
+        let schema = export_schema().unwrap();
+        let ids = package_id_map([1]);
+        let (tsv, payloads) = build_shaders_tsv(&schema.datasets.shaders,
+            &schema.archive.shader_directory, &files, &ids).unwrap();
+        assert_eq!(payloads[0].1.bytes, b"original content");
+        assert!(tsv.contains(&sha256_hex(b"original content")));
+        assert!(!tsv.contains("missing.glsl"));
+        assert!(!tsv.contains(&sha256_hex(b"edited later")));
+    }
+
+    #[test]
+    fn other_io_errors_still_abort_full_backup() {
+        let dir = TestDirectory::new();
+        std::fs::create_dir(dir.0.join("not-a-file.glsl")).unwrap();
+        assert!(load_export_shader_payloads(&[dir.row(1, "not-a-file.glsl")], true).is_err());
+    }
 }

@@ -159,6 +159,141 @@ pub(super) fn cache_source(g:&Graph,n:&Node,ordinary:&str)->Option<String>{
     if image.len()>64*1024||image.matches("for(int ").count()>24||mp::validate_manifest_header(&image).is_err(){return None}
     Some(image)
 }
+// Explicit Optimize-only cohort. The ordinary compiler continues to exclude
+// spirographic modules from automatic cache selection. Vertices depend only
+// on authored parameters and global time, never on the sampled coordinates.
+pub(super) fn spiro_producer(g:&Graph)->Option<&Node>{
+    if super::resources::active(g)||super::resources::temporal_active(g){return None}
+    let reachable=g.output_reachable_ids();
+    let mut chosen=None;
+    for n in g.nodes.iter().filter(|n|reachable.contains(&n.id)){
+        let m=n.resolved_definition()?;
+        if m.trust!=Trust::Official||super::is_multipass_module(&m.id)||m.helpers.contains("iChannel")
+            ||m.glsl_outputs.iter().any(|s|s.contains("iChannel"))||m.inputs.iter().any(|p|p.default.contains("iChannel")){return None}
+        if !matches!(m.id.as_str(),SP2|SP3){continue}
+        if chosen.is_some()||!audited(m)||!checked_parameters(n,m)||!unwired(g,n,"time","u_time"){return None}
+        // Color-only conventional uses; distance, tangent and callable
+        // consumers have different numerical and quality requirements.
+        let color=if m.id==SP3{1}else{0};
+        if !g.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)).all(|c|c.from_port==color){return None}
+        chosen=Some(n);
+    }
+    chosen
+}
+fn spiro_helper<'a>(m:&'a Module,ordinary:&str)->Option<Cow<'a,str>>{
+    let helper=portable_helper(m);
+    if ordinary.matches(helper.as_ref()).count()!=1{return None}
+    Some(helper)
+}
+fn spiro_args(n:&Node,keys:&[&str])->Option<String>{
+    let mut args=Vec::new();
+    for key in keys{
+        let p=n.definition().parameters.iter().find(|p|p.id==*key)?;
+        if p.ty=="color3"{
+            let a=n.parameters.get(*key)?.as_array()?;
+            if a.len()!=3{return None}
+            args.push(format!("vec3({},{},{})",super::export_float(a.first()).ok()?,
+                super::export_float(a.get(1)).ok()?,super::export_float(a.get(2)).ok()?));
+        }else{args.push(literal(n,key)?);}
+    }
+    Some(args.join(","))
+}
+fn cached_vertex(helper:&str,ty:&str,point:&str,size:[i32;2],anchor:&str)->Option<String>{
+    // Only change the audited loop's three endpoint evaluations, including
+    // trace restart. Keep the original segment distance and shading math.
+    let mut image=unique(helper,anchor,&format!("{anchor}\n#ifdef MAKER_GEOMETRY_USE_CACHE\n    bool cached=maker_geom_ready(ivec2({},{}));\n#endif",size[0],size[1]))?;
+    let swizzle=if ty=="vec3"{"xyz"}else{"xy"};
+    for (old,index,var) in [
+        (format!("{ty} prev={};",point.replace("UU","0.0")),"0","prev"),
+        (format!("{ty} next={};",point.replace("UU","u1")),"s+1","next"),
+    ]{
+        let orig=if var=="prev"{"0.0"}else{"u1"};
+        let new=format!("{ty} {var}=cached?texelFetch(iChannel0,ivec2({index},pen),0).{swizzle}:{};",point.replace("UU",orig));
+        image=unique(&image,&old,&guarded(&old,&new))?;
+    }
+    let old=format!("if(!prevReady){{prev={};prevReady=true;}}",point.replace("UU","u0"));
+    let new=format!("if(!prevReady){{prev=cached?texelFetch(iChannel0,ivec2(s,pen),0).{swizzle}:{};prevReady=true;}}",point.replace("UU","u0"));
+    unique(&image,&old,&guarded(&old,&new))
+}
+fn spiro3(n:&Node,helper:&str)->Option<(String,String,[i32;2])>{
+    let mut pass=HEAD.to_owned();
+    pass.push_str(&helper[..helper.find("float maker_sg3_progress(")?]);
+    let args=spiro_args(n,&["family","fixed_teeth","rolling_teeth","radius","pen_count","offset","offset_step",
+        "pen_step","pen_rpm","offset_mod","tilt","tilt_mod","tilt_lobes","lift","lift_lobes","shape_speed","pulse",
+        "pulse_rate","trace_mode","trace_speed","trail_length","segments","tube","tube_scale","tube_pulse",
+        "angle_x","angle_y","angle_z","rpm_x","rpm_y","rpm_z","palette_cycles","palette_speed","c0","c1","c2","c3"])?;
+    pass.push_str(&format!("void main(){{\nMakerSG3Config c=maker_sg3_config(iTime,{args});\n"));
+    pass.push_str("int pen=int(gl_FragCoord.y),s=int(gl_FragCoord.x);\nif(pen>=c.pens||s>c.steps){fragColor=vec4(0);return;}\nfloat spin=maker_sg3_pen_angle(c,pen),b=maker_sg3_pen_offset(c,pen);\nvec3 p=maker_sg3_z(maker_sg3_point(c,float(s)/float(c.steps),b),spin);\nfragColor=vec4(p,1);\n}\n");
+    let size=[129,4];
+    let image=cached_vertex(helper,"vec3","maker_sg3_z(maker_sg3_point(c,UU,b),spin)",size,
+        "MakerSG3Render result=MakerSG3Render(MAKER_SG3_MISS,0.0,vec3(0),MAKER_SG3_MISS,0.0,vec3(0),0.0,vec3(0));")?;
+    Some((pass,image,size))
+}
+fn spiro2(n:&Node,helper:&str)->Option<(String,String,[i32;2])>{
+    let mut pass=HEAD.to_owned();
+    pass.push_str(section(helper,"const float MAKER_SPIRO_TAU","void maker_spiro_candidate")?);
+    pass.push_str(section(helper,"vec2 maker_spiro_point","void maker_spiro_clip")?);
+    pass.push_str("void main(){\nfloat time=iTime;\n");
+    pass.push_str(&declarations(n,&[("fixedTeeth","fixed_teeth"),("rollingTeeth","rolling_teeth"),("family","family"),
+        ("radius","radius"),("penCount","pen_count"),("samples","samples"),("offset","offset"),("offsetStep","offset_step"),
+        ("offsetMod","offset_mod"),("pulse","pulse"),("pulseRate","pulse_rate")])?);
+    pass.push_str(section(helper,"    int fixedGear=int(floor","    vec2 q=position-center;")?);
+    pass.push_str("int pen=int(gl_FragCoord.y),s=int(gl_FragCoord.x);\nif(pen>=pens||s>steps){fragColor=vec4(0);return;}\nfloat fi=float(pen);\n");
+    pass.push_str(section(helper,"        float dOffset=clamp","        float best=1e20")?);
+    pass.push_str("float invSteps=1.0/float(steps);\nfragColor=vec4(maker_spiro_point(float(s)*invSteps,ratio,outside,a,b),0,1);\n}\n");
+    let size=[193,4];
+    let image=cached_vertex(helper,"vec2","maker_spiro_point(UU,ratio,outside,a,b)",size,
+        "float invSteps=1.0/float(steps);")?;
+    Some((pass,image,size))
+}
+pub(super) fn spiro_cache_source(n:&Node,ordinary:&str)->Option<String>{
+    let m=n.resolved_definition()?;
+    if mp::has_marker(ordinary)||ordinary.lines().any(|l|{
+        let l=l.trim();l.starts_with("uniform ")&&l!="uniform float iTime;"&&l!="uniform vec3 iResolution;"
+    }){return None}
+    let original=spiro_helper(m,ordinary)?;
+    let (pass,helper,size)=match m.id.as_str(){SP3=>spiro3(n,&original)?,SP2=>spiro2(n,&original)?,_=>return None};
+    let mut image=unique(ordinary,&original,&helper)?;
+    let anchor="uniform float iTime;\n";
+    image=unique(&image,anchor,&format!("{anchor}{UNIFORMS}"))?;
+    let manifest=serde_json::json!({"spatial":true,"buffers":[{"source":pass,"size":size,"channels":[null,null,null,null]}],"image":[{"buffer":0,"previous":false},null,null,null]});
+    image.push_str(mp::GEOMETRY_CACHE_MARKER);image.push('\n');image.push_str(mp::MARKER);image.push_str(&manifest.to_string());image.push('\n');
+    if image.len()>64*1024||image.matches("for(int ").count()>24||mp::validate_manifest_header(&image).is_err(){return None}
+    Some(image)
+}
+// Modest, deterministic sample reduction, applied only to the reviewed
+// source variant. Never alter public parameters or callable/field outputs.
+// Preserve the original 24-sample floor and reduce at most 1/8 of segments.
+pub(super) fn spiro_sampling_source(n:&Node,ordinary:&str)->Option<String>{
+    let m=n.resolved_definition()?;
+    let original=spiro_helper(m,ordinary)?;
+    let (anchor,steps,key)=match m.id.as_str(){
+        SP3=>("if(c.steps<minimum)c.steps=minimum;","c.steps","segments"),
+        SP2=>("if(steps<minimumSteps) steps=minimumSteps;","steps","samples"),
+        _=>return None
+    };
+    // A worthwhile reduction must be possible at the authored sample count.
+    if num(n,key)?<32.0{return None}
+    let mut reduced=unique(&original,anchor,&format!("{anchor}\n    {steps}=max(24,{steps}-{steps}/8);"))?;
+    if num(n,"trace_mode")?==0.0{
+        // The trace mode is fixed by the reviewed graph identity. Remove
+        // clipping and redundant interval handling only in the direct
+        // renderer. Segment ordering and all per-fragment shading remain.
+        if m.id==SP3{
+            let old=r#"            for(int part=0;part<2;part++){
+                vec3 a1,b1;float v0,v1;
+                if(maker_sg3_clip(c,part,prev,next,u0,u1,a1,b1,v0,v1))
+                    maker_sg3_render_segment(c,ro,rd,light,axis,a1,b1,v0,v1,tube,aa,glow,glowWidth,pen,result);
+            }"#;
+            reduced=unique(&reduced,old,"            maker_sg3_render_segment(c,ro,rd,light,axis,prev,next,u0,u1,tube,aa,glow,glowWidth,pen,result);")?;
+        }else{
+            let old=section(&reduced,"            if(traceMode<0.5) {","            prev=next;")?;
+            reduced=unique(&reduced,old,"            maker_spiro_segment(p,rho,localTheta,prev,next,sector,count,inverse,u0,u1,best,progress);\n")?;
+        }
+    }
+    unique(ordinary,&original,&reduced)
+}
+
 pub(crate) fn cache_fixed_work(g:&Graph)->u64{
     if !g.nodes.iter().any(|n|eligible_id(&n.module_id))||super::particles2d::cache_producer(g).is_some()||super::particles3d::cache_producer(g).is_some(){return 0}
     cache_producer(g).map_or(0,|n|match n.module_id.as_str(){

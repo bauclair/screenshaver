@@ -104,7 +104,7 @@ impl Job {
             return Err(text("maker.mp4.destination_changed"));
         }
         let data = serde_json::to_vec(&serde_json::json!({
-            "seconds": seconds, "graph": super::graph_to_wire(graph),
+            "seconds": seconds, "graph": super::project_edit_snapshot(graph),
         })).map_err(|e| e.to_string())?;
         if data.len() > REQUEST_LIMIT { return Err("MP4 graph request too large".into()); }
         let temp = temporary_directory(&parent)?;
@@ -325,14 +325,23 @@ pub(super) fn run_worker(request_path: &Path) -> Result<(), String> {
     let _context = window.gl_create_context()?;
     gl::load_with(|name| video.gl_get_proc_address(name) as *const _);
     crate::maker_library::initialize()?;
-    let graph = super::graph_from_wire(&request["graph"])?;
+    let mut graph = super::graph_from_wire(&request["graph"])?;
+    graph.optimization_plan=request["graph"].get("accepted_optimization")
+        .and_then(|value|super::optimizer::decode_plan(value).ok());
+    graph.validate_renderable()?;
+    let variant=match super::optimizer::live_plan(&graph){
+        Ok(value)=>value,
+        Err(reason)=>{super::operational_log(format_args!("[MAKER OPTIMIZE] MP4 uses original: {reason}"));None}
+    };
     let output_path = request_path.with_file_name("video.mp4");
     let file = OpenOptions::new().write(true).create_new(true).open(output_path).map_err(|e| e.to_string())?;
     let mut encoder = codec::Video::new(file)?;
     let stdout = std::io::stdout();
     let mut pipe = stdout.lock();
-    crate::maker_preview::render_mp4_frames(&graph, codec::WIDTH as i32, codec::HEIGHT as i32,
-        frames, codec::FPS, |index, pixels| {
+    let render_graph=variant.as_ref().map_or(&graph,|v|&v.graph);
+    let source=variant.as_ref().map(|v|(v.source.as_str(),v.source_sha256.as_str()));
+    crate::maker_preview::render_mp4_frames_with_source(render_graph, codec::WIDTH as i32, codec::HEIGHT as i32,
+        frames, codec::FPS, source, |index, pixels| {
             encoder.write_frame(pixels)?;
             writeln!(pipe, "{}", serde_json::json!({"progress": index + 1})).map_err(|e| e.to_string())?;
             pipe.flush().map_err(|e| e.to_string())
