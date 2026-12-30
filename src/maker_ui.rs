@@ -596,6 +596,20 @@ fn multi_surface_work_profile(graph:&Graph,node: &crate::maker_graph::Node)->Opt
     Some((128+steps*24+surfaces*160,steps+surfaces*12,surfaces))
 }
 
+// Only inclusion queries are repeated inside the bounded ray intervals.
+fn encapsulation_work_profile(node:&crate::maker_graph::Node)->Option<(u64,u64,u64,u64)>{
+    if node.module_id!=crate::maker_compiler::ENCAPSULATION_ID{return None}
+    let value=|id:&str,default:f64|node.parameters.get(id).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+    let wavelengths=if value("dispersion",0.0)>0.00001{3u64}else{1};
+    let segments=1+value("bounces",0.0).round().clamp(0.0,2.0) as u64;
+    let enabled=value("enabled",1.0)>0.5;
+    let field=if enabled{wavelengths*(segments*value("steps",24.0).round().clamp(8.0,48.0) as u64+6)}else{0};
+    let material=if enabled{wavelengths}else{0};
+    let background=wavelengths*(segments+2);
+    // The convex host has a fixed analytical cost; no exterior SDF march.
+    Some((320+256*wavelengths*segments+32*field,field,material,background))
+}
+
 fn aesthetic_sampling_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64,u64)> {
     let count = |key: &str, fallback:f64, min:f64, max:f64| node.parameters.get(key)
         .and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(fallback).round().clamp(min,max) as u64;
@@ -703,6 +717,13 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
                 work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(field))
                     .saturating_add(inputs.iter().skip(1).take(4).copied().fold(0u64,u64::saturating_add).saturating_mul(materials))
                     .saturating_add(inputs.iter().skip(5).copied().fold(0u64,u64::saturating_add))
+            },
+            crate::maker_compiler::ENCAPSULATION_ID => {
+                let (work,field,material,background)=encapsulation_work_profile(node).unwrap_or((30000,450,3,15));
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(field))
+                    .saturating_add(inputs.iter().skip(1).take(2).copied().fold(0u64,u64::saturating_add).saturating_mul(material))
+                    .saturating_add(inputs.get(3).copied().unwrap_or(0).saturating_mul(background))
+                    .saturating_add(inputs.iter().skip(4).copied().fold(0u64,u64::saturating_add))
             },
             crate::maker_compiler::CAUSTIC_ID => 512u64.saturating_add(total),
             crate::maker_compiler::EDGE_FILTER_ID | crate::maker_compiler::INSTANCE_LATTICE_ID => {
@@ -1281,6 +1302,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => (24000, 1),
         "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => (5120, 160),
         "screenshaver.materials.procedural_surface_relief_normal_3d" => (256, 5),
+        crate::maker_compiler::ENCAPSULATION_ID => (30000, 450),
         "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => (32768, 460),
         "screenshaver.optics.sdf_optical_thickness_sampler_3d" => (1536, 48),
         "screenshaver.materials.multilayer_interference_material_response" => (4096, 1),
@@ -2125,7 +2147,7 @@ fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u6
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||encapsulation_work_profile(n).map(|(w,f,m,b)|(w,f.max(m).max(b)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         let profile=if spatial && n.module_id==crate::maker_compiler::meshes::ROTATE && crate::maker_compiler::meshes::input_wire(graph,id).is_some(){(profile.0.saturating_add(128),profile.1)}else{profile};
         let profile=if spatial && crate::maker_compiler::volumes::input_wire(graph,id).is_some(){
             let samples=local_light_volume_work_profile(graph,n).map(|(_,d,_)|d).or_else(||chromatic_volume_work_profile(graph,n).map(|(_,d)|d)).unwrap_or(64);
@@ -2168,6 +2190,10 @@ fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u6
                     match c.to_port {0=>field,1..=4=>materials,_=>1}
                 },
                 Some("screenshaver.geometry.adaptive_sdf_voxelization_field_3d") if c.to_port != 0 => 1,
+                Some(crate::maker_compiler::ENCAPSULATION_ID) => {
+                    let (_,field,material,background)=graph.node(id).and_then(encapsulation_work_profile).unwrap_or((30000,450,3,15));
+                    match c.to_port {0=>field,1|2=>material,3=>background,_=>1}
+                },
                 Some("screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" |
                      "screenshaver.materials.procedural_surface_relief_normal_3d" |
                      "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" |
@@ -8802,6 +8828,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => "maker.volumetrics.spherical_planetary_atmosphere_renderer_3d",
             "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => "maker.lighting.generalized_sdf_soft_shadow_integrator_3d",
             "screenshaver.materials.procedural_surface_relief_normal_3d" => "maker.materials.procedural_surface_relief_normal_3d",
+            crate::maker_compiler::ENCAPSULATION_ID => "maker.optics.dielectric_encapsulation_tracer_3d",
             "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => "maker.optics.spectral_dispersion_dielectric_tracer_3d",
             "screenshaver.optics.sdf_optical_thickness_sampler_3d" => "maker.optics.sdf_optical_thickness_sampler_3d",
             "screenshaver.materials.multilayer_interference_material_response" => "maker.materials.multilayer_interference_material_response",
@@ -9636,7 +9663,7 @@ mod callable_quality_regression {
     fn caustic_batch_callable_filter_and_lattice_export(){
         use crate::maker_compiler::{EDGE_FILTER_ID,INSTANCE_LATTICE_ID,fragment_source,fragment_source_for_export,ExportFormat};
         let _=crate::maker_library::initialize();
-        assert_eq!(crate::maker_library::get().modules.len(),776);
+        assert_eq!(crate::maker_library::get().modules.len(),777);
         let mut graph=Graph::blank();let out=graph.nodes[0].id;
         let source=graph.add("screenshaver.noise.rotating_gradient_noise_2d",[0.0;2]).unwrap();
         graph.node_mut(source).unwrap().parameters.insert("frequency".into(),serde_json::json!(8.0));
@@ -10863,6 +10890,66 @@ mod callable_quality_regression {
             assert!(crate::compile_shader::multipass::has_marker(&source));
             assert_eq!(crate::maker_compiler::export_extension(&graph,
                 crate::maker_compiler::ExportFormat::Shadertoy), "zip");
+        }
+    }
+
+    #[test]
+    fn dielectric_encapsulation_direct_and_callable_exports() {
+        use crate::maker_compiler::{ENCAPSULATION_ID,fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let out=graph.nodes[0].id;
+        let node=graph.add(ENCAPSULATION_ID,[0.0;2]).unwrap();
+        assert_eq!(graph.node(node).unwrap().definition().category,"Optics");
+        assert_eq!(graph.node(node).unwrap().input_port(0).unwrap().ty,"field3d");
+        assert_eq!(graph.node(node).unwrap().output_port(0).unwrap().ty,"vec3");
+        assert_eq!(graph.node(node).unwrap().output_count(),7);
+        assert_eq!(NodeControlIndicators::for_module(graph.node(node).unwrap().definition()),
+            NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(node,0,out,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains("length(position)-0.65"));
+        assert!(!source.contains("MAKER_DEC_"));
+        assert!(source.contains(&format!("maker_dec_{node}_eval(")));
+        assert!(adaptive_preview_work(&graph).is_ok());
+        assert!(safety_work(&graph).is_ok());
+        assert!(candidate_admission(&graph).is_ok());
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let src=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(!src.contains("MAKER_DEC_"));
+            caustic_dump(&format!("encapsulation_default_{format:?}.glsl").to_lowercase(),src.as_bytes());
+        }
+
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        let field=graph.node(sphere).unwrap().callable_output_index().unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        let background=graph.add("screenshaver.color.angular_wave_background",[0.0;2]).unwrap();
+        graph.connect(sphere,field,node,0).unwrap();
+        graph.connect(sphere,0,palette,0).unwrap();
+        graph.connect(palette,0,node,1).unwrap();
+        graph.connect(palette,0,node,2).unwrap();
+        graph.connect(background,0,node,3).unwrap();
+        let low=encapsulation_work_profile(graph.node(node).unwrap()).unwrap();
+        let (_,work)=safety_work(&graph).unwrap();
+        assert!(work.iter().any(|(id,count,_)|*id==sphere && *count>=low.1));
+        assert_eq!(low.1,30);
+        for (id,value) in [("dispersion",0.12),("bounces",2.0),("rpm_x",-6.0),("rpm_y",4.0),("rpm_z",-2.0)] {
+            graph.node_mut(node).unwrap().parameters.insert(id.into(),serde_json::json!(value));
+        }
+        let high=encapsulation_work_profile(graph.node(node).unwrap()).unwrap();
+        assert!(high.0>low.0 && high.1>low.1 && high.3>low.3);
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{sphere}_0(position)")));
+        assert!(source.contains(&format!("maker_callable_{palette}_0(position)")));
+        assert!(source.contains(&format!("maker_callable_{background}_0(p)")));
+        assert!(!source.contains("MAKER_DEC_"));
+        let restored=crate::maker::graph_from_wire(&crate::maker::graph_to_wire(&graph)).unwrap();
+        assert_eq!(restored.connections.len(),graph.connections.len());
+        assert_eq!(restored.node(node).unwrap().parameters["rpm_x"],serde_json::json!(-6.0));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let src=fragment_source_for_export(&restored,"",format).unwrap();
+            assert!(src.contains(&format!("maker_callable_{sphere}_0(position)")));
+            caustic_dump(&format!("encapsulation_connected_{format:?}.glsl").to_lowercase(),src.as_bytes());
         }
     }
 
