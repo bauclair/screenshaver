@@ -512,6 +512,23 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
 
 // Each chromatic view step samples up to three independent spatial fields.
 // Charge consumed outputs separately even when GLSL can reuse an identical call.
+// Only Color marches rays; distance/mask/pulse outputs use a single local stencil.
+fn seeded_curved_lattice_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.geometry.seeded_curved_lattice_bond_field_3d" {return None;}
+    let steps=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
+        .unwrap_or(112.0).round().clamp(48.0,144.0) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut direct=false;let mut sample=false;
+    for e in graph.connections.iter().filter(|e|e.from==n.id&&reachable.contains(&e.to)){
+        if e.from_port==7{direct=true}else{sample=true}
+    }
+    // Bounded three-axis stencil with geometric rejection, plus four hit-normal
+    // queries for Color. Inputs are evaluated once outside its march.
+    let stencil=160u64;
+    Some(((if direct{400+stencil*(steps+4)}else{0})+
+        (if sample||!direct{stencil}else{0}),1))
+}
+
 fn axial_lattice_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     if n.module_id!="screenshaver.geometry.axially_modulated_oblique_lattice_field_3d" {return None;}
     let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
@@ -760,6 +777,16 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
                 60u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(20))
                     .saturating_add(total.saturating_sub(inputs.first().copied().unwrap_or(0))),
             "screenshaver.geometry.beveled_polygon_stack_field_3d" | "screenshaver.fractals.kaleidoscopic_ifs_transformation_3d"=>node_safety_profile(node).map_or(1536,|(work,_)|work).saturating_add(total),
+            "screenshaver.optics.spectrally_dispersed_ribbon_field_2d"=>node_safety_profile(node).map_or(2800,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.seeded_curved_lattice_bond_field_3d"=>seeded_curved_lattice_work_profile(graph,node).map_or(24080,|(work,_)|work).saturating_add(total),
+            "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d"=>total.saturating_add(640),
+            "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d"=>node_safety_profile(node).map_or(3400,|(work,_)|work).saturating_add(total),
+            "screenshaver.dynamics.advected_liquid_jet_field_3d"=>node_safety_profile(node).map_or(7600,|(work,_)|work).saturating_add(total),
+            "screenshaver.optics.spherical_faceted_specular_reflector_3d"=>total.saturating_add(1728),
+            "screenshaver.volumetrics.analytical_volumetric_beam_array_3d"=>node_safety_profile(node).map_or(7200,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::delaunay::ID=>node_safety_profile(node).map_or(20500,|(work,_)|work).saturating_add(total),
+            "screenshaver.lighting.orbiting_point_light_array_3d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
+            "screenshaver.fractals.affine_fold_carpet_accumulation_2d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
             "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d"=>node_safety_profile(node).map_or(262144,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.generalized_enneper_surface_field_3d"=>generalized_enneper_work_profile(graph,node).map_or(360000,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.domain_fold_3d"=>20u64.saturating_add(total.saturating_mul(8)),
@@ -815,6 +842,7 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
             .saturating_add(definition.glsl_outputs.iter().map(|s|s.len() as u64).sum::<u64>())
             .saturating_add(if node.module_id==crate::maker_compiler::MULTI_SURFACE_ID && crate::maker_compiler::multi_surface_first_hit(graph,node.id){crate::maker_compiler::MSI_FIRST_HIT_HELPER.len() as u64}else{definition.helpers.len() as u64});
         score=score.saturating_add(match node.module_id.as_str() {
+            crate::maker_compiler::delaunay::ID=>crate::maker_compiler::delaunay::estimated_source(node),
             crate::maker_compiler::DEFOCUS_ID=>5_000,
             crate::maker_compiler::CAUSTIC_ID=>15_000,
             "screenshaver.fields.competitive_cellular_automaton_field_2d"=>4_500,
@@ -979,6 +1007,16 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.trochoidal_curve_accumulation_2d" => (22528, 1),
         "screenshaver.geometry.spirographic_gear_curve_field_2d" => (73856, 1),
         "screenshaver.geometry.spirographic_gear_curve_field_3d" => (2300000, 1),
+        "screenshaver.optics.spectrally_dispersed_ribbon_field_2d" => (2800, 1),
+        "screenshaver.geometry.seeded_curved_lattice_bond_field_3d" => (24080, 1),
+        "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d" => (640, 1),
+        "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d" => (3400, 1),
+        "screenshaver.dynamics.advected_liquid_jet_field_3d" => (7600, 1),
+        "screenshaver.optics.spherical_faceted_specular_reflector_3d" => (1728, 1), // constant-work sphere, facet selection and analytic illumination
+        "screenshaver.volumetrics.analytical_volumetric_beam_array_3d" => (7200, 1),
+        crate::maker_compiler::delaunay::ID => (20500, 1),
+        "screenshaver.lighting.orbiting_point_light_array_3d" => (4096, 1),
+        "screenshaver.fractals.affine_fold_carpet_accumulation_2d" => (4096, 1),
         "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" => (262144, 1),
         "screenshaver.geometry.generalized_enneper_surface_field_3d" => (360000, 1),
         "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d" => (1024, 1),
@@ -1857,7 +1895,31 @@ fn bounded_particle_count(n:&crate::maker_graph::Node,key:&str,max:u64)->u64{
 }
 fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
-    let local=if n.module_id==crate::maker_compiler::DEFOCUS_ID {
+    let local=if n.module_id=="screenshaver.optics.spectrally_dispersed_ribbon_field_2d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(32.0).round().clamp(1.0,3.0) as u64;
+        // At most three local lanes and five spectral basis bands per lane.
+        160+count*880
+    } else if n.module_id=="screenshaver.dynamics.radial_surface_runoff_droplet_field_2d" {
+        let num=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        // Three neighboring angular cells, at most three unique radial slots per cell.
+        let drops=if num("mode",2.0)>=1.5{num("drops",5.0).round().clamp(1.0,3.0) as u64}else{0};
+        1100+3*drops*240
+    } else if n.module_id=="screenshaver.dynamics.advected_liquid_jet_field_3d" {
+        let num=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        let count=num("count",16.0).round().clamp(6.0,24.0) as u64;
+        let drops=if num("mode",1.0)>=1.5{num("droplets",6.0).round().clamp(1.0,12.0) as u64}else{0};
+        320+240*count+96*drops
+    } else if n.module_id=="screenshaver.volumetrics.analytical_volumetric_beam_array_3d" {
+        let num=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        let count=num("count",9.0).round().clamp(1.0,16.0) as u64;
+        // Bound analytic interval evaluations without counting this as a raymarch.
+        let intervals=if num("divergence",0.5)>0.0{3}else{1};
+        let halo=if num("halo_gain",0.32)>0.0{1}else{0};
+        let haze=if num("haze_variation",0.4)>0.0{36}else{0};
+        160+count*(72+haze+intervals*(52+42*halo))
+    } else if n.module_id==crate::maker_compiler::delaunay::ID {
+        crate::maker_compiler::delaunay::estimated_work(n)
+    } else if n.module_id==crate::maker_compiler::DEFOCUS_ID {
         let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(24.0).round().clamp(8.0,48.0) as u64;
         128+samples*42
     } else if n.module_id=="screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d" {
@@ -1872,6 +1934,12 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     } else if n.module_id=="screenshaver.materials.multilayer_interference_material_response" {
         let pairs=n.parameters.get("pairs").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(6.0).round().clamp(1.0,6.0) as u64;
         256+pairs*640
+    } else if n.module_id=="screenshaver.lighting.orbiting_point_light_array_3d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(6.0).round().clamp(1.0,16.0) as u64;
+        128+248*count
+    } else if n.module_id=="screenshaver.fractals.affine_fold_carpet_accumulation_2d" {
+        let depth=n.parameters.get("depth").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(7.0).round().clamp(1.0,16.0) as u64;
+        128+248*depth
     } else if n.module_id=="screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" {
         let value=|k:&str,d:f64,lo:f64,hi:f64| n.parameters.get(k).and_then(|v|v.as_f64())
             .filter(|v|v.is_finite()).unwrap_or(d).round().clamp(lo,hi) as u64;
@@ -2057,7 +2125,7 @@ fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u6
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         let profile=if spatial && n.module_id==crate::maker_compiler::meshes::ROTATE && crate::maker_compiler::meshes::input_wire(graph,id).is_some(){(profile.0.saturating_add(128),profile.1)}else{profile};
         let profile=if spatial && crate::maker_compiler::volumes::input_wire(graph,id).is_some(){
             let samples=local_light_volume_work_profile(graph,n).map(|(_,d,_)|d).or_else(||chromatic_volume_work_profile(graph,n).map(|(_,d)|d)).unwrap_or(64);
@@ -8799,6 +8867,19 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.trochoidal_curve_accumulation_2d" => "maker.geometry.trochoidal_curve_accumulation_2d",
             "screenshaver.geometry.spirographic_gear_curve_field_2d" => "maker.geometry.spirographic_gear_curve_field_2d",
             "screenshaver.geometry.spirographic_gear_curve_field_3d" => "maker.geometry.spirographic_gear_curve_field_3d",
+            "screenshaver.optics.spectrally_dispersed_ribbon_field_2d" => "maker.optics.spectrally_dispersed_ribbon_field_2d",
+            "screenshaver.geometry.seeded_curved_lattice_bond_field_3d" => "maker.geometry.seeded_curved_lattice_bond_field_3d",
+            "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d" => "maker.coordinates.continuous_plane_to_sphere_projection_3d",
+            "screenshaver.fields.truchet_tile_distance_field_2d" => "maker.fields.truchet_tile_distance_field_2d",
+            "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d" => "maker.dynamics.radial_surface_runoff_droplet_field_2d",
+            "screenshaver.dynamics.advected_liquid_jet_field_3d" => "maker.dynamics.advected_liquid_jet_field_3d",
+            "screenshaver.optics.spherical_faceted_specular_reflector_3d" => "maker.optics.spherical_faceted_specular_reflector_3d",
+            "screenshaver.volumetrics.analytical_volumetric_beam_array_3d" => "maker.volumetrics.analytical_volumetric_beam_array_3d",
+            crate::maker_compiler::delaunay::ID => "maker.geometry.spatial_delaunay_edge_network_3d",
+            "screenshaver.lighting.orbiting_point_light_array_3d" => "maker.lighting.orbiting_point_light_array_3d",
+            "screenshaver.fractals.affine_fold_carpet_accumulation_2d" => "maker.fractals.affine_fold_carpet_accumulation_2d",
+            "screenshaver.fields.standing_wave_nodal_field_2d" => "maker.fields.standing_wave_nodal_field_2d",
+            "screenshaver.coordinates.component_wise_coordinate_transformation_2d" => "maker.coordinates.component_wise_coordinate_transformation_2d",
             "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" => "maker.fractals.generalized_koch_fractal_boundary_field_2d",
             crate::maker_compiler::CAUSTIC_ID => "maker.optics.refractive_ray_bundle_caustic_projector_3d",
             crate::maker_compiler::EDGE_FILTER_ID => "maker.compositing.anisotropic_edge_preserving_filter_2d",
@@ -8954,6 +9035,549 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
 
 #[cfg(test)]
 mod callable_quality_regression {
+    #[test]
+    fn seeded_curved_lattice_batch4_ports_exports_and_cost(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.geometry.seeded_curved_lattice_bond_field_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.definition().inputs.len(),4);
+        assert_eq!(node.definition().parameters.len(),26);
+        assert_eq!(node.output_count(),9);
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.definition().inputs[0].semantic_role,"position3d");
+        assert!(node.definition().inputs[1].semantic_role.is_empty());
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        for (slot,(port,ty)) in [
+            ("distance","float"),("bond_distance","float"),("junction_distance","float"),
+            ("bond_mask","float"),("junction_mask","float"),("pulse","float"),("progress","float"),
+            ("color","vec3"),("callable_field","field3d")
+        ].iter().enumerate(){
+            let p=node.output_port(slot).unwrap();
+            assert_eq!(p.id,*port);assert_eq!(p.ty,*ty);
+        }
+        for axis in ["x","y","z"]{
+            let p=node.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+            assert_eq!((p.min,p.max),(-30.0,30.0));
+        }
+        graph.connect(id,7,output,0).unwrap();
+        assert!(graph_time_dependency_hint(&graph));
+        let default_work=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("samples".into(),serde_json::json!(48.0));
+        let low_work=safety_work(&graph).unwrap().0;
+        assert!(low_work<default_work);
+        graph.node_mut(id).unwrap().parameters.insert("samples".into(),serde_json::json!(144.0));
+        assert!(safety_work(&graph).unwrap().0>default_work);
+        assert!(adaptive_preview_work(&graph).is_ok());
+        graph.node_mut(id).unwrap().parameters.insert("rpm_x".into(),serde_json::json!(-9.0));
+        graph.node_mut(id).unwrap().parameters.insert("pulse_speed".into(),serde_json::json!(-0.8));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_scl_color("));
+            assert!(source.contains(&format!("vec3 v{id}_p7=")));
+            if format==ExportFormat::Native{
+                let (_,rejections)=crate::preprocess_shader::analyze_native_shader(&source);
+                assert!(rejections.is_empty(),"{rejections:?}");
+            }
+        }
+        // Two scalar outputs use one audited sample result; direct Color is separate.
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,3,blend,2).unwrap();
+        graph.connect(id,5,palette,0).unwrap();
+        graph.connect(palette,0,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerSclResult maker_aesthetic_shared_{id}=")));
+        graph.connect(id,1,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        assert!(safety_work(&graph).unwrap().0<low_work);
+        // Both the legacy float distance and explicit callable field connection work.
+        let marcher=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+        graph.connect(id,0,marcher,0).unwrap();
+        graph.connect(marcher,0,output,0).unwrap();
+        let native=fragment_source(&graph).unwrap();
+        assert!(native.contains(&format!("maker_callable_{id}_0(")));
+        assert!(native.contains("maker_scl_eval(maker_position,"));
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        graph.connect(id,8,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        }
+        let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+        assert!(restored.unresolved_connections.is_empty());
+        assert_eq!(restored.connections,graph.connections);
+        assert_eq!(restored.node(id).unwrap().parameters,graph.node(id).unwrap().parameters);
+    }
+
+    #[test]
+    fn continuous_plane_to_sphere_batch3_ports_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.coordinates.continuous_plane_to_sphere_projection_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.definition().inputs.len(),6);
+        assert_eq!(node.output_count(),8);
+        assert_eq!(node.callable_spec(),None);
+        assert_eq!(node.definition().parameters.len(),21);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        for (slot,(port,ty)) in [
+            ("position","vec3"),("normal","vec3"),("plane","vec2"),("mask","float"),
+            ("morph","float"),("area","float"),("depth","float"),("color","vec3")
+        ].iter().enumerate(){
+            let p=node.output_port(slot).unwrap();
+            assert_eq!(p.id,*port);assert_eq!(p.ty,*ty);
+        }
+        graph.connect(id,7,output,0).unwrap();
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_cps_eval("));
+            assert!(source.contains("maker_cps_intersect("));
+        }
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,3,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("MakerCpsResult maker_aesthetic_shared_{id}=")));
+        graph.node_mut(id).unwrap().parameters.insert("sampling".into(),serde_json::json!(1));
+        graph.node_mut(id).unwrap().parameters.insert("motion".into(),serde_json::json!(0));
+        graph.node_mut(id).unwrap().parameters.insert("rpm_x".into(),serde_json::json!(-6.0));
+        let noise3=graph.add("screenshaver.noise.configurable_lattice_value_noise_3d",[0.0;2]).unwrap();
+        let noise2=graph.add("screenshaver.noise.value2d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        graph.connect(noise3,0,palette,0).unwrap();
+        graph.connect(id,0,noise3,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(&format!("vec3 v{id}_p0=")));
+        graph.connect(id,1,noise3,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(&format!("vec3 v{id}_p1=")));
+        graph.connect(id,2,noise2,0).unwrap();
+        graph.connect(noise2,0,palette,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(&format!("vec2 v{id}_p2=")));
+        let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+        assert!(restored.unresolved_connections.is_empty());
+        assert_eq!(restored.connections,graph.connections);
+        assert_eq!(restored.node(id).unwrap().parameters,graph.node(id).unwrap().parameters);
+        let source=fragment_source_for_export(&restored,"",ExportFormat::Native).unwrap();
+        assert!(source.contains("maker_cps_eval("));
+    }
+
+
+    #[test]
+    fn truchet_batch2_append_only_ports_legacy_project_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        use crate::maker_module::{Module,Trust};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.fields.truchet_tile_distance_field_2d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        let definition=node.definition();
+        assert_eq!(definition.inputs.len(),3);
+        assert_eq!(node.output_count(),11);
+        assert_eq!(node.callable_spec(),None);
+        let names=["pattern_distance","pattern_mask","arc_distance","diagonal_distance",
+            "tile_boundary_distance","tile_orientation","uninterrupted_pattern_distance","interruption_mask",
+            "path_progress","path_tangent","dash_mask"];
+        for (index,name) in names.iter().enumerate(){
+            assert_eq!(node.output_port(index).unwrap().id,*name);
+        }
+        assert_eq!(definition.outputs[9].ty,"vec2");
+        assert_eq!(definition.outputs[9].semantic_role,"direction2d");
+        assert_eq!(definition.parameters[0].options.len(),9);
+        assert_eq!(definition.parameters[0].options[..6],
+            ["Circular Arcs","Diagonals","Combined","Random Mix","Rounded Orthogonal Paths","Interrupted Rounded Paths"]);
+        assert_eq!(node.parameters["dash_mode"],serde_json::json!(0));
+        assert_eq!(NodeControlIndicators::for_module(definition),NodeControlIndicators{colors:false,speed:true,rotation:false});
+        graph.connect(id,1,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        // Recreate a project saved before the extension, with numeric endpoints.
+        let mut legacy=crate::maker::graph_to_wire(&graph);
+        let saved=legacy["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n["id"].as_u64()==Some(id)).unwrap();
+        saved["saved_outputs"].as_array_mut().unwrap().truncate(8);
+        let params=saved["parameters"].as_object_mut().unwrap();
+        params.retain(|k,_|!k.starts_with("dash_")&&!k.starts_with("mix_")&&k!="dot_count");
+        params.insert("pattern_type".into(),serde_json::json!(5));
+        let restored=crate::maker::project_graph_from_wire(&legacy).unwrap();
+        assert!(restored.unresolved_connections.is_empty());
+        assert_eq!(restored.node(id).unwrap().parameters["pattern_type"],serde_json::json!(5));
+        assert_eq!(restored.node(id).unwrap().parameters["dash_mode"],serde_json::json!(0));
+        let source=fragment_source_for_export(&restored,"",ExportFormat::Native).unwrap();
+        assert!(source.contains("maker_tbp_eval("));
+        graph.node_mut(id).unwrap().parameters.insert("pattern_type".into(),serde_json::json!(8));
+        graph.node_mut(id).unwrap().parameters.insert("dash_mode".into(),serde_json::json!(1));
+        graph.node_mut(id).unwrap().parameters.insert("dash_speed".into(),serde_json::json!(-0.75));
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(palette,0,blend,0).unwrap();
+        graph.connect(id,10,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_tbp_eval("));
+            assert!(source.contains("maker_tbp_weighted_mode("));
+            assert!(source.contains(&format!("MakerTbpResult maker_aesthetic_shared_{id}=")));
+        }
+        graph.connect(id,8,palette,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(".path_progress"));
+        let magnitude=graph.add("screenshaver.math.vector_magnitude_2d",[0.0;2]).unwrap();
+        graph.connect(id,9,magnitude,0).unwrap();
+        graph.connect(magnitude,0,palette,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(".path_tangent"));
+        let mut community:serde_json::Value=serde_json::from_str(include_str!("../assets/maker/modules/patterns/truchet_tile_distance_field_2d.smmod")).unwrap();
+        community["id"]=serde_json::json!("example.truchet");
+        assert!(Module::parse(&community.to_string(),Trust::Community).is_err());
+    }
+
+
+    #[test]
+    fn spectrally_dispersed_ribbon_batch1_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.optics.spectrally_dispersed_ribbon_field_2d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field2d")));
+        assert_eq!(node.callable_output_index(),Some(8));
+        assert_eq!(node.definition().outputs.len(),8);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,7,output,0).unwrap();
+        let full=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(32));
+        assert_eq!(safety_work(&graph).unwrap().0,full);
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(1));
+        assert!(safety_work(&graph).unwrap().0<full);
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(7));
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_srf_eval("));
+            assert!(source.contains("for(int j=0;j<3;++j)"));
+        }
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,2,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerSrfResult maker_aesthetic_shared_{id}=")));
+        let normal=graph.add("screenshaver.geometry.height_field_normal_2d",[0.0;2]).unwrap();
+        graph.connect(id,8,normal,0).unwrap();
+        graph.connect(normal,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains("maker_srf_eval((maker_position).xy,vec2(0.0),"));
+    }
+
+
+    #[test]
+    fn radial_surface_runoff_batch4_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.dynamics.radial_surface_runoff_droplet_field_2d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field2d")));
+        assert_eq!(node.callable_output_index(),Some(8));
+        assert_eq!(node.definition().outputs.len(),8);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,7,output,0).unwrap();
+        let full=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(28));
+        assert_eq!(safety_work(&graph).unwrap().0,full);
+        graph.node_mut(id).unwrap().parameters.insert("mode".into(),serde_json::json!(0));
+        assert!(safety_work(&graph).unwrap().0<full);
+        graph.node_mut(id).unwrap().parameters.insert("mode".into(),serde_json::json!(2));
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_rsr_eval("));
+            assert!(source.contains("for(int i=0;i<3;++i)"));
+        }
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,1,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerRsrResult maker_aesthetic_shared_{id}=")));
+        let normal=graph.add("screenshaver.geometry.height_field_normal_2d",[0.0;2]).unwrap();
+        graph.connect(id,8,normal,0).unwrap();
+        graph.connect(normal,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains("maker_rsr_eval((maker_position).xy,vec2(0.0),"));
+    }
+
+
+    #[test]
+    fn advected_liquid_jet_batch3_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.dynamics.advected_liquid_jet_field_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(7));
+        assert_eq!(node.definition().outputs.len(),7);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,1,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(24));
+        assert!(safety_work(&graph).unwrap().0>low);
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_alj_view("));
+            assert!(source.contains("for(int i=0;i<24;++i)"));
+        }
+        let beam=graph.add("screenshaver.volumetrics.analytical_volumetric_beam_array_3d",[0.0;2]).unwrap();
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,2,beam,4).unwrap();
+        graph.connect(id,1,blend,0).unwrap();
+        graph.connect(beam,1,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerAljView maker_aesthetic_shared_{id}=")));
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(id,7,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains("maker_alj_field(maker_position,vec3(0.0,-1.1,0.0),"));
+    }
+
+    #[test]
+    fn spherical_faceted_specular_reflector_batch2_ports_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.optics.spherical_faceted_specular_reflector_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),None); // Ray-dependent sampling, not a point field.
+        assert_eq!(node.definition().outputs.len(),8);
+        assert_eq!(node.definition().outputs[5].id,"hit_distance");
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,0,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("subdivisions".into(),serde_json::json!(36));
+        assert_eq!(safety_work(&graph).unwrap().0,low); // cell lookup, not one evaluation per facet
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_sfsr_eval("));
+        }
+        let beam=graph.add("screenshaver.volumetrics.analytical_volumetric_beam_array_3d",[0.0;2]).unwrap();
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,5,beam,4).unwrap();
+        graph.connect(id,0,blend,0).unwrap();
+        graph.connect(beam,1,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerSfsrResult maker_aesthetic_shared_{id}=")));
+        assert!(shared.contains(&format!("maker_aesthetic_shared_{id}.hit_distance")));
+        assert!(shared.contains("maker_avba_eval("));
+        let env=graph.add("screenshaver.lighting.procedural_enclosure_environment_3d",[0.0;2]).unwrap();
+        graph.connect(id,2,env,0).unwrap();
+        graph.connect(id,4,env,1).unwrap();
+        graph.connect(env,0,output,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains("maker_sfsr_eval("));
+    }
+
+    #[test]
+    fn analytical_volumetric_beam_array_batch1_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.volumetrics.analytical_volumetric_beam_array_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),None); // Results depend on a view ray, not a point.
+        assert_eq!(node.definition().outputs[0].id,"color");
+        assert_eq!(node.definition().outputs.len(),5);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,0,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(16));
+        let high=safety_work(&graph).unwrap().0;
+        assert!(high>low);
+        graph.node_mut(id).unwrap().parameters.insert("divergence".into(),serde_json::json!(0.0));
+        assert!(safety_work(&graph).unwrap().0<high);
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_avba_eval("));
+            assert!(source.contains("for(int i=0;i<16;++i)"));
+            assert!(source.contains("for(int j=0;j<3;++j)"));
+        }
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,2,blend,0).unwrap();
+        graph.connect(id,3,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerAvbaResult maker_aesthetic_shared_{id}=")));
+    }
+
+    #[test]
+    fn spatial_delaunay_batch3_ports_cost_and_exports(){
+        use crate::maker_compiler::{delaunay,fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add(delaunay::ID,[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(4));
+        assert_eq!(node.definition().inputs[1].id,"network_center");
+        assert!(node.definition().inputs[1].semantic_role.is_empty());
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        let original=delaunay::source(node);
+        graph.node_mut(id).unwrap().parameters.insert("rpm_x".into(),serde_json::json!(-8.0));
+        assert_eq!(original,delaunay::source(graph.node(id).unwrap()));
+        graph.connect(id,3,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(32));
+        assert!(safety_work(&graph).unwrap().0>low);
+        assert_ne!(original,delaunay::source(graph.node(id).unwrap()));
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains(&format!("maker_del_{id}_points[32]")));
+            assert!(source.contains(&format!("maker_del_{id}_color(")));
+        }
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(id,4,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains(&format!("maker_del_{id}_field(maker_position,vec3(0.0),")));
+    }
+
+
+    #[test]
+    fn orbiting_point_light_array_batch2_ports_exports_and_cost() {
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let light=graph.add("screenshaver.lighting.orbiting_point_light_array_3d",[0.0;2]).unwrap();
+        let node=graph.node(light).unwrap();
+        assert_eq!(node.callable_spec(),Some((3,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(4));
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        assert_eq!(node.parameters["count"],serde_json::json!(6));
+        assert_eq!(node.definition().outputs[0].ty,"vec3");
+        assert_eq!(node.definition().inputs[4].id,"orbit_center");
+        assert!(node.definition().inputs[4].semantic_role.is_empty());
+        for key in ["speed","rpm_x","rpm_y","rpm_z"]{
+            let p=node.definition().parameters.iter().find(|p|p.id==key).unwrap();
+            assert!(p.min<0.0&&p.max>0.0);
+        }
+        graph.connect(light,0,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(light).unwrap().parameters.insert("count".into(),serde_json::json!(16));
+        assert!(safety_work(&graph).unwrap().0>low);
+        assert!(graph_time_dependency_hint(&graph));
+        graph.node_mut(light).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-9.0));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_orbit_light_eval("));
+            assert!(source.contains("for(int i=0;i<16;++i)"));
+        }
+        // Multiple illumination outputs share a single bounded lighting evaluation.
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(light,1,blend,0).unwrap();
+        graph.connect(light,2,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerOrbitLightResult maker_aesthetic_shared_{light}=")));
+        // A scalar field consumer samples light influence, not a signed distance.
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(light,4,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{light}_3(")));
+    }
+
+
+    #[test]
+    fn affine_carpet_and_wave_transform_batch1_exports_and_legacy_layout() {
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let carpet=graph.add("screenshaver.fractals.affine_fold_carpet_accumulation_2d",[0.0;2]).unwrap();
+        let node=graph.node(carpet).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field2d")));
+        assert_eq!(node.callable_output_index(),Some(6));
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(carpet,5,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(carpet).unwrap().parameters.insert("depth".into(),serde_json::json!(16));
+        assert!(safety_work(&graph).unwrap().0>low);
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_affine_carpet_eval("));
+            assert!(source.contains("for(int i=0;i<16;++i)"));
+        }
+        let normal=graph.add("screenshaver.geometry.height_field_normal_2d",[0.0;2]).unwrap();
+        graph.connect(carpet,6,normal,0).unwrap();
+        graph.connect(normal,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_field2d_{carpet}_6(")));
+
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let coord=graph.add("screenshaver.coordinates.component_wise_coordinate_transformation_2d",[0.0;2]).unwrap();
+        let wave=graph.add("screenshaver.fields.standing_wave_nodal_field_2d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        assert_eq!(graph.node(wave).unwrap().callable_output_index(),Some(8));
+        assert_eq!(graph.node(wave).unwrap().parameters["frequency_mode"],serde_json::json!(0));
+        let mut old_wire=crate::maker::graph_to_wire(&graph);
+        let params=old_wire["nodes"].as_array_mut().unwrap().iter_mut()
+            .find(|n|n["id"].as_u64()==Some(wave)).unwrap()["parameters"].as_object_mut().unwrap();
+        for k in ["frequency_mode","mode_m_excursion","mode_n_excursion","mode_sweep_speed"] {params.remove(k);}
+        params.insert("mode_m".into(),serde_json::json!(8.0));
+        let restored=crate::maker::graph_from_wire(&old_wire).unwrap();
+        let restored_wave=restored.nodes.iter().find(|n|n.module_id=="screenshaver.fields.standing_wave_nodal_field_2d").unwrap();
+        assert_eq!(restored_wave.parameters["frequency_mode"],serde_json::json!(0));
+        assert_eq!(restored_wave.parameters["mode_m"],serde_json::json!(8.0));
+        assert_eq!(restored_wave.parameters.len(),15);
+
+        assert_eq!(graph.node(coord).unwrap().definition().parameters[0].options.len(),18);
+        assert_eq!(graph.node(coord).unwrap().definition().parameters[1].options[15],"Base-2 Exponential");
+        graph.node_mut(coord).unwrap().parameters.insert("x_operator".into(),serde_json::json!(16));
+        graph.node_mut(coord).unwrap().parameters.insert("y_operator".into(),serde_json::json!(17));
+        graph.node_mut(wave).unwrap().parameters.insert("frequency_mode".into(),serde_json::json!(1));
+        graph.node_mut(wave).unwrap().parameters.insert("mode_m".into(),serde_json::json!(5.5));
+        graph.connect(coord,0,wave,0).unwrap();
+        graph.connect(wave,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_component_op("));
+            assert!(source.contains("maker_standing_wave_nodal_field_2d("));
+        }
+    }
+
     use super::*;
     fn caustic_dump(name:&str,source:&[u8]){
         if let Some(dir)=std::env::var_os("MAKER_CAUSTIC_GLSL_TEST_DIR"){
@@ -9012,7 +9636,7 @@ mod callable_quality_regression {
     fn caustic_batch_callable_filter_and_lattice_export(){
         use crate::maker_compiler::{EDGE_FILTER_ID,INSTANCE_LATTICE_ID,fragment_source,fragment_source_for_export,ExportFormat};
         let _=crate::maker_library::initialize();
-        assert_eq!(crate::maker_library::get().modules.len(),766);
+        assert_eq!(crate::maker_library::get().modules.len(),776);
         let mut graph=Graph::blank();let out=graph.nodes[0].id;
         let source=graph.add("screenshaver.noise.rotating_gradient_noise_2d",[0.0;2]).unwrap();
         graph.node_mut(source).unwrap().parameters.insert("frequency".into(),serde_json::json!(8.0));

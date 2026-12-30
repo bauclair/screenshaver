@@ -13,6 +13,16 @@ impl Library {
  fn load(include_community:bool)->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("geometry/seeded_curved_lattice_bond_field_3d.smmod",include_str!("../assets/maker/modules/geometry/seeded_curved_lattice_bond_field_3d.smmod")),
+        ("coordinates/continuous_plane_to_sphere_projection_3d.smmod",include_str!("../assets/maker/modules/coordinates/continuous_plane_to_sphere_projection_3d.smmod")),
+        ("optics/spectrally_dispersed_ribbon_field_2d.smmod",include_str!("../assets/maker/modules/optics/spectrally_dispersed_ribbon_field_2d.smmod")),
+        ("dynamics/radial_surface_runoff_droplet_field_2d.smmod",include_str!("../assets/maker/modules/dynamics/radial_surface_runoff_droplet_field_2d.smmod")),
+        ("dynamics/advected_liquid_jet_field_3d.smmod",include_str!("../assets/maker/modules/dynamics/advected_liquid_jet_field_3d.smmod")),
+        ("optics/spherical_faceted_specular_reflector_3d.smmod",include_str!("../assets/maker/modules/optics/spherical_faceted_specular_reflector_3d.smmod")),
+        ("volumetrics/analytical_volumetric_beam_array_3d.smmod",include_str!("../assets/maker/modules/volumetrics/analytical_volumetric_beam_array_3d.smmod")),
+        ("geometry/spatial_delaunay_edge_network_3d.smmod",include_str!("../assets/maker/modules/geometry/spatial_delaunay_edge_network_3d.smmod")),
+        ("lighting/orbiting_point_light_array_3d.smmod",include_str!("../assets/maker/modules/lighting/orbiting_point_light_array_3d.smmod")),
+        ("fractals/affine_fold_carpet_accumulation_2d.smmod",include_str!("../assets/maker/modules/fractals/affine_fold_carpet_accumulation_2d.smmod")),
         ("geometry/axially_modulated_oblique_lattice_field_3d.smmod",include_str!("../assets/maker/modules/geometry/axially_modulated_oblique_lattice_field_3d.smmod")),
         ("volumetrics/adaptive_chromatic_proximity_ray_integrator_3d.smmod",include_str!("../assets/maker/modules/volumetrics/adaptive_chromatic_proximity_ray_integrator_3d.smmod")),
         ("dynamics/geodesic_surface_wave_field_3d.smmod",include_str!("../assets/maker/modules/dynamics/geodesic_surface_wave_field_3d.smmod")),
@@ -799,8 +809,18 @@ impl Library {
         // Assign conservative roles to official ports without altering JSON source
         // or catalog fingerprints. Explicit semantic_role always takes precedence.
         if trust==Trust::Official {
+            // The plane/sphere projection's center translates the whole surface;
+            // it is not a sample coordinate. Inferring position3d here would
+            // synthesize an invalid Field 3D backed by Surface Mask. Leave this
+            // one explicitly generic vec3 role alone, preserving all other
+            // official role inference and all legacy callable-port layouts.
+            let projection_center_is_translation =
+                module.id=="screenshaver.coordinates.continuous_plane_to_sphere_projection_3d";
             for port in module.inputs.iter_mut().chain(module.outputs.iter_mut()) {
                 if port.semantic_role.is_empty() {
+                    if projection_center_is_translation && port.ty=="vec3" && port.id=="center" {
+                        continue;
+                    }
                     port.semantic_role=match (port.ty.as_str(),port.id.as_str()) {
                         ("vec2","uv")=>"uv", ("vec2","position"|"polar"|"path")=>"position2d",
                         ("vec2","offset"|"camera_offset")=>"offset2d",
@@ -858,4 +878,27 @@ impl Library {
  }
  pub fn module(&self,id:&str)->Option<&Module>{self.modules.get(id)}
  pub fn source(&self,id:&str)->Option<&str>{self.sources.get(id).map(String::as_str)}
+}
+
+#[cfg(test)]
+mod projection_role_regression {
+    #[test]
+    fn plane_to_sphere_center_is_translation_not_sampling_position() {
+        use crate::maker_graph::Node;
+        let library=super::Library::load(false);
+        let module=library.module("screenshaver.coordinates.continuous_plane_to_sphere_projection_3d").unwrap();
+        let center=module.inputs.iter().find(|p|p.id=="center").unwrap();
+        assert_eq!(center.ty,"vec3");
+        assert!(center.semantic_role.is_empty());
+        assert_eq!(module.outputs.len(),8);
+        assert_eq!(Node::module_callable_spec(module),None);
+        assert_eq!(Node::module_output_count(module),8);
+        assert_eq!(Node::module_output_type(module,7),Some("vec3"));
+        assert_eq!(Node::module_output_type(module,8),None);
+        // The general inference path must still recognize the position of a
+        // conventional positional scalar producer.
+        let sphere=library.module("screenshaver.geometry.sdf_sphere").unwrap();
+        assert_eq!(sphere.inputs[0].semantic_role,"position3d");
+        assert_eq!(Node::module_callable_spec(sphere),Some((0,"field3d")));
+    }
 }

@@ -28,6 +28,8 @@ pub(crate) mod particles3d;
 pub(crate) mod volumes;
 #[path="maker_meshes.rs"]
 pub(crate) mod meshes;
+#[path="maker_delaunay.rs"]
+pub(crate) mod delaunay;
 
 #[path = "maker_multipass_export.rs"]
 mod multipass_export;
@@ -974,6 +976,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     src.push_str(&particle_module_helpers(m));
     src.push('\n');
    }
+   if m.id==delaunay::ID {src.push_str(&delaunay::source(n));}
   }
   if let Some(node) = exported_flock.filter(|_| isf_flock.is_none()) {
    src.push_str(&multipass_export::mask(node, graph.input_connection(node.id, 1).is_some()));
@@ -2141,6 +2144,7 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
  if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
  if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
  if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}
+ if m.id==delaunay::ID {vars.insert("del_prefix".into(),format!("maker_del_{id}_"));}
  if m.id=="screenshaver.color.angular_wave_background" && graph.input_connection(id,0).is_none(){vars.insert("direction".into(),"normalize(vec3(maker_uv,1.0))".into());}
  if m.id=="screenshaver.lighting.layered_refractive_boundary_traversal" {
   src.push_str(&format!("  vec3 v{}_p0=maker_layer_render_{}(maker_uv);\n",id,id));
@@ -2261,7 +2265,25 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
    }
   }
  }
+ if m.id==delaunay::ID {
+  let function=format!("maker_del_{id}_field");
+  let temporary=format!("maker_del_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary){
+   src.push_str(&format!("  MakerDelDistances {temporary}={call};\n"));
+  }
+ }
  let aesthetic_pure=match m.id.as_str() {
+  "screenshaver.geometry.seeded_curved_lattice_bond_field_3d"=>Some(("maker_scl_eval","MakerSclResult")),
+  "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d"=>Some(("maker_cps_eval","MakerCpsResult")),
+  "screenshaver.fields.truchet_tile_distance_field_2d"=>Some(("maker_tbp_eval","MakerTbpResult")),
+  "screenshaver.optics.spectrally_dispersed_ribbon_field_2d"=>Some(("maker_srf_eval","MakerSrfResult")),
+  "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d"=>Some(("maker_rsr_eval","MakerRsrResult")),
+  "screenshaver.dynamics.advected_liquid_jet_field_3d"=>Some(("maker_alj_view","MakerAljView")),
+  "screenshaver.optics.spherical_faceted_specular_reflector_3d"=>Some(("maker_sfsr_eval","MakerSfsrResult")),
+  "screenshaver.volumetrics.analytical_volumetric_beam_array_3d"=>Some(("maker_avba_eval","MakerAvbaResult")),
+  "screenshaver.lighting.orbiting_point_light_array_3d"=>Some(("maker_orbit_light_eval","MakerOrbitLightResult")),
+  "screenshaver.fractals.affine_fold_carpet_accumulation_2d"=>Some(("maker_affine_carpet_eval","MakerAffineCarpetResult")),
+  "screenshaver.fields.standing_wave_nodal_field_2d"=>Some(("maker_standing_wave_nodal_field_2d","MakerSpecial416_3")),
   CAUSTIC_ID=>Some(("maker_rc_sample","MakerCausticSample")),
   "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d"=>Some(("maker_koch_eval","MakerKochBoundary")),
   "screenshaver.geometry.generalized_enneper_surface_field_3d"=>Some(("maker_genenn_field","MakerEnneperField")),
@@ -2796,6 +2818,7 @@ impl<'a> CallableGenerator<'a> {
  if m.id == CHROMATIC_VOLUME_ID { vars.insert("volume_prefix".into(), format!("maker_cvi_{id}_")); }
  if m.id == LOCAL_VOLUME_ID { vars.insert("local_volume_prefix".into(), format!("maker_lvi_{id}_")); }
  if let Some((prefix,_))=aesthetic_callable_spec(&m.id) {vars.insert("aesthetic_prefix".into(),format!("{prefix}{id}_"));}
+ if m.id==delaunay::ID {vars.insert("del_prefix".into(),format!("maker_del_{id}_"));}
    let mut setup=String::new();
    if material||m.id==materials::GGX_ID{
     materials::bind_inputs(self.graph,id,&mut vars,&mut setup,material,|c|{

@@ -1,0 +1,356 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.dynamics.advected_liquid_jet_field_3d",
+  "name": "Advected Liquid Jet Field 3D",
+  "category": "Dynamics",
+  "header_color": "#B34E70",
+  "description": "Creates a three-dimensional advected liquid jet with retarded emission waves, a tapered swept-sphere surface and optional moving droplets.",
+  "uses": "Connect Color to Output Color for the animated jet; use Field 3D with a compatible scalar sampler or surface renderer. Nozzle origin and axis are independent of the sampled position.",
+  "notes": "Procedural kinematic advection, not a fluid solver. Up to 24 tapered segments and 12 droplets. Direct Color uses analytic intersections from an exterior camera. Distance is a signed union estimator; Hit Distance is -1 on miss. Liquid Velocity approximates centerline flow excluding rigid rotation. Negative animation speed or RPM reverses motion.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "nozzle_origin",
+      "name": "Nozzle Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,-1.1,0.0)"
+    },
+    {
+      "id": "jet_axis",
+      "name": "Jet Axis",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "vec3(0.0,1.0,0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,0.0,-4.0)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(maker_uv,1.25))"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "hit_distance",
+      "name": "Hit Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "surface_position",
+      "name": "Surface Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "hit_mask",
+      "name": "Hit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "velocity",
+      "name": "Liquid Velocity",
+      "type": "vec3",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Jet Mode",
+      "type": "choice",
+      "default": 1,
+      "options": [
+        "Coherent Stream",
+        "Pulsating Stream",
+        "Jet with Droplets"
+      ]
+    },
+    {
+      "id": "count",
+      "name": "Segment Count",
+      "type": "float",
+      "default": 16,
+      "min": 6,
+      "max": 24
+    },
+    {
+      "id": "length",
+      "name": "Jet Length",
+      "type": "float",
+      "default": 2.35,
+      "min": 0.4,
+      "max": 5
+    },
+    {
+      "id": "width",
+      "name": "Nozzle Radius",
+      "type": "float",
+      "default": 0.14,
+      "min": 0.012,
+      "max": 0.3
+    },
+    {
+      "id": "taper",
+      "name": "End Radius Ratio",
+      "type": "float",
+      "default": 0.7,
+      "min": 0.2,
+      "max": 1.5
+    },
+    {
+      "id": "speed",
+      "name": "Flow Speed",
+      "type": "float",
+      "default": 1.4,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "animation",
+      "name": "Animation Speed",
+      "type": "float",
+      "default": 1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "wave_rate",
+      "name": "Emission Frequency (Cycles/s)",
+      "type": "float",
+      "default": 1.4,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "turns",
+      "name": "Helical Turns",
+      "type": "float",
+      "default": 0.65,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "sway",
+      "name": "Lateral Sway",
+      "type": "float",
+      "default": 0.32,
+      "min": 0,
+      "max": 0.8
+    },
+    {
+      "id": "bend",
+      "name": "Drift Bend",
+      "type": "float",
+      "default": 0.35,
+      "min": -1.5,
+      "max": 1.5
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse Strength",
+      "type": "float",
+      "default": 0.7,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "breakup",
+      "name": "Breakup Fraction",
+      "type": "float",
+      "default": 0.55,
+      "min": 0.25,
+      "max": 0.9
+    },
+    {
+      "id": "droplets",
+      "name": "Droplet Count",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 12
+    },
+    {
+      "id": "drop_size",
+      "name": "Droplet Radius Ratio",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.2,
+      "max": 1.5
+    },
+    {
+      "id": "rotation_x",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "X Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_y",
+      "name": "Y Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_z",
+      "name": "Z Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "gloss",
+      "name": "Liquid Gloss",
+      "type": "float",
+      "default": 0.78,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rim_gain",
+      "name": "Rim Light Strength",
+      "type": "float",
+      "default": 0.95,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "banding",
+      "name": "Traveling Color Bands",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.3,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "liquid",
+      "name": "Liquid Color",
+      "type": "color3",
+      "default": [
+        0.055,
+        0.6,
+        0.86
+      ]
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight Color",
+      "type": "color3",
+      "default": [
+        0.86,
+        0.96,
+        1.0
+      ]
+    },
+    {
+      "id": "rim_color",
+      "name": "Rim Light Color",
+      "type": "color3",
+      "default": [
+        0.08,
+        0.82,
+        1.0
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.006,
+        0.009,
+        0.02
+      ]
+    }
+  ],
+  "helpers": "// Independent retarded-time jet model. The surface is the union of linear\n// families of spheres, with optional independently advected tail droplets.\nstruct MakerAljGeo {float tm;float len;float speed;float animation;float rate;float turns;float width;float taper;float sway;float bend;float pulse;float breakup;float drop_size;float count;float droplets;float mode;};\nstruct MakerAljFrame {vec3 x;vec3 y;vec3 z;vec3 c;vec3 s;};\nstruct MakerAljHit {float t;vec3 n;};\nstruct MakerAljView {vec3 color;float hit_distance;vec3 surface_position;vec3 surface_normal;float hit_mask;vec3 velocity;};\nvec3 maker_alj_unit(vec3 v,vec3 fallback){\n    float a=max(abs(v.x),max(abs(v.y),abs(v.z)));\n    if(!(a>1e-10&&a<1e12))return fallback;\n    vec3 w=v/a;return w*inversesqrt(dot(w,w));\n}\nvec3 maker_alj_rot(vec3 v,vec3 c,vec3 s){\n    v=vec3(v.x,c.x*v.y-s.x*v.z,s.x*v.y+c.x*v.z);\n    v=vec3(c.y*v.x+s.y*v.z,v.y,-s.y*v.x+c.y*v.z);\n    return vec3(c.z*v.x-s.z*v.y,s.z*v.x+c.z*v.y,v.z);\n}\nvec3 maker_alj_inv(vec3 v,vec3 c,vec3 s){\n    v=vec3(c.z*v.x+s.z*v.y,-s.z*v.x+c.z*v.y,v.z);\n    v=vec3(c.y*v.x-s.y*v.z,v.y,s.y*v.x+c.y*v.z);\n    return vec3(v.x,c.x*v.y+s.x*v.z,-s.x*v.y+c.x*v.z);\n}\nMakerAljFrame maker_alj_frame(vec3 axis,vec3 orientation,vec3 rpm,float time){\n    vec3 y=maker_alj_unit(axis,vec3(0.0,1.0,0.0));\n    vec3 ref_axis=abs(y.z)<0.95?vec3(0.0,0.0,1.0):vec3(1.0,0.0,0.0);\n    vec3 x=normalize(cross(y,ref_axis)),z=cross(x,y);\n    vec3 a=radians(orientation)+6.28318530718*fract(rpm*(time/60.0));\n    return MakerAljFrame(x,y,z,cos(a),sin(a));\n}\nvec3 maker_alj_local(vec3 v,MakerAljFrame f){v=maker_alj_inv(v,f.c,f.s);return vec3(dot(v,f.x),dot(v,f.y),dot(v,f.z));}\nvec3 maker_alj_world(vec3 v,MakerAljFrame f){return maker_alj_rot(f.x*v.x+f.y*v.y+f.z*v.z,f.c,f.s);}\nMakerAljGeo maker_alj_geo(float time,float animation,float len,float speed,float rate,float turns,\n        float width,float taper,float sway,float bend,float pulse,float breakup,float drop_size,float count,float droplets,float mode){\n    return MakerAljGeo(time*animation,clamp(len,0.15,6.0),clamp(speed,0.05,8.0),animation,\n        clamp(rate,0.0,5.0),clamp(turns,-3.0,3.0),clamp(width,0.008,0.3),clamp(taper,0.2,1.5),\n        clamp(sway,0.0,0.8),clamp(bend,-1.5,1.5),clamp(pulse,0.0,1.0),clamp(breakup,0.25,0.9),\n        clamp(drop_size,0.2,1.5),clamp(floor(count+0.5),6.0,24.0),clamp(floor(droplets+0.5),1.0,12.0),mode);\n}\n// A point downstream carries the earlier emission signal.\nfloat maker_alj_phase(float f,MakerAljGeo g){return 6.28318530718*fract(g.rate*(g.tm-g.len*f/g.speed)+g.turns*f);}\nvec3 maker_alj_center(float f,MakerAljGeo g){\n    float ph=maker_alj_phase(f,g),amp=g.sway*f*f*(3.0-2.0*f);\n    return vec3(g.bend*f*f+amp*cos(ph),g.len*f,0.78*amp*sin(ph));\n}\nfloat maker_alj_end(MakerAljGeo g){return g.mode>=1.5?g.breakup:1.0;}\nfloat maker_alj_radius(float f,MakerAljGeo g){\n    float r=g.width*mix(1.0,g.taper,f)*(1.0+(g.mode<0.5?0.27:0.72)*g.pulse*sin(maker_alj_phase(f,g)+0.9));\n    if(g.mode>=1.5)r*=mix(1.0,0.12,smoothstep(g.breakup*0.74,g.breakup,f));\n    return max(r,0.001);\n}\nfloat maker_alj_max_radius(MakerAljGeo g){return g.width*max(max(1.0,g.taper)*1.72,g.drop_size)+0.002;}\nvoid maker_alj_drop(float i,MakerAljGeo g,out vec3 center,out float radius){\n    float tail=max(1.0-g.breakup,0.1),age=fract(g.tm*g.speed/(g.len*tail)+i/g.droplets);\n    center=maker_alj_center(g.breakup+tail*age,g);\n    float envelope=smoothstep(0.0,0.13,age)*(1.0-smoothstep(0.82,1.0,age));\n    radius=g.width*g.drop_size*envelope*(0.78+0.22*cos(6.28318530718*i/g.droplets+0.5));\n}\n// Minimize distance to the interpolated sphere centers minus their radii.\n// Exact exterior tapered-capsule distance, signed interior union estimate.\nfloat maker_alj_segment_distance(vec3 p,vec3 a,float ra,vec3 b,float rb){\n    vec3 ab=b-a;float len=length(ab);\n    if(len<1e-6||abs(rb-ra)>=len)return min(length(p-a)-ra,length(p-b)-rb);\n    vec3 d=ab/len,w=p-a;\n    float x=dot(w,d),h=length(w-d*x),k=(rb-ra)/len;\n    float s=clamp(x+k*h/sqrt(max(1.0-k*k,1e-7)),0.0,len);\n    return length(w-d*s)-(ra+k*s);\n}\nfloat maker_alj_distance(vec3 p,MakerAljGeo g){\n    float step_f=maker_alj_end(g)/g.count;\n    float i0=clamp(floor(p.y/(g.len*step_f)),0.0,g.count-1.0),f0=i0*step_f,f1=(i0+1.0)*step_f;\n    float best=maker_alj_segment_distance(p,maker_alj_center(f0,g),maker_alj_radius(f0,g),maker_alj_center(f1,g),maker_alj_radius(f1,g));\n    float maxr=maker_alj_max_radius(g);\n    for(int i=0;i<24;++i){\n        if(float(i)>=g.count)break;\n        float f=float(i)*step_f;\n        if(abs(float(i)-i0)<0.5)continue;\n        // Monotonic axial centers give a valid distance lower bound.\n        float lower=max(g.len*f-p.y,p.y-g.len*(f+step_f))-maxr;\n        if(lower>=best)continue;\n        best=min(best,maker_alj_segment_distance(p,maker_alj_center(f,g),maker_alj_radius(f,g),maker_alj_center(f+step_f,g),maker_alj_radius(f+step_f,g)));\n    }\n    if(g.mode>=1.5){\n        for(int i=0;i<12;++i){\n            if(float(i)>=g.droplets)break;\n            vec3 center;float radius;maker_alj_drop(float(i),g,center,radius);\n            if(radius>0.00001)best=min(best,length(p-center)-radius);\n        }\n    }\n    return best;\n}\nfloat maker_alj_field(vec3 p,vec3 center,vec3 axis,float time,vec3 orientation,vec3 rpm,MakerAljGeo g){\n    if(!(all(lessThanEqual(abs(p-center),vec3(10000.0)))&&abs(time)<1e7))return 10000.0;\n    return maker_alj_distance(maker_alj_local(p-center,maker_alj_frame(axis,orientation,rpm,time)),g);\n}\nbool maker_alj_bound(vec3 ro,vec3 rd,vec3 center,float r,float best){\n    float x=clamp(dot(center-ro,rd),0.0,best);vec3 d=ro+rd*x-center;return dot(d,d)<=r*r;\n}\nvoid maker_alj_ball_hit(vec3 ro,vec3 rd,vec3 c,float radius,inout MakerAljHit hit){\n    if(radius<=0.00001)return;\n    vec3 oc=ro-c;float t0=-dot(oc,rd);\n    vec3 closest=oc+rd*t0;float disc=radius*radius-dot(closest,closest);\n    if(disc<0.0)return;\n    float h=sqrt(max(disc,0.0)),t=t0-h;\n    if(t<0.00005)t=t0+h;\n    if(t>0.00005&&t<hit.t){hit.t=t;hit.n=maker_alj_unit(ro+rd*t-c,vec3(0.0,1.0,0.0));}\n}\nvoid maker_alj_cone_root(float t,vec3 w,vec3 v,float x,float dx,vec3 d,float len,float ra,float rb,float k,float scale,inout MakerAljHit hit){\n    if(!(t>0.00005&&t<hit.t))return;\n    float z=x+t*dx;\n    if(z<-k*ra||z>len-k*rb||ra+k*z<=0.0)return;\n    vec3 n=maker_alj_unit(w+v*t,vec3(1.0,0.0,0.0))*sqrt(scale)-k*d;\n    hit.t=t;hit.n=normalize(n);\n}\nvoid maker_alj_segment_hit(vec3 ro,vec3 rd,vec3 a,float ra,vec3 b,float rb,inout MakerAljHit hit){\n    vec3 ab=b-a;float len=length(ab);\n    if(!maker_alj_bound(ro,rd,0.5*(a+b),0.5*len+max(ra,rb),hit.t))return;\n    maker_alj_ball_hit(ro,rd,a,ra,hit);maker_alj_ball_hit(ro,rd,b,rb,hit);\n    if(len<1e-6||abs(rb-ra)>=len)return;\n    vec3 d=ab/len,q=ro-a;\n    float x=dot(q,d),dx=dot(rd,d),k=(rb-ra)/len,scale=1.0-k*k;\n    vec3 w=q-x*d,v=rd-dx*d;\n    float rr=ra+k*x,kv=k*dx;\n    // Tangent cone connecting the endpoint spheres.\n    float aa=scale*dot(v,v)-kv*kv,bb=scale*dot(w,v)-rr*kv,cc=scale*dot(w,w)-rr*rr;\n    if(abs(aa)<1e-8){\n        if(abs(bb)>1e-8)maker_alj_cone_root(-cc/(2.0*bb),w,v,x,dx,d,len,ra,rb,k,scale,hit);\n        return;\n    }\n    float disc=bb*bb-aa*cc;\n    if(disc<0.0)return;\n    float sq=sqrt(max(disc,0.0)),stable=-bb-(bb>=0.0?sq:-sq);\n    if(abs(stable)<1e-10)maker_alj_cone_root(-bb/aa,w,v,x,dx,d,len,ra,rb,k,scale,hit);\n    else{\n        maker_alj_cone_root(stable/aa,w,v,x,dx,d,len,ra,rb,k,scale,hit);\n        maker_alj_cone_root(cc/stable,w,v,x,dx,d,len,ra,rb,k,scale,hit);\n    }\n}\nMakerAljHit maker_alj_intersect(vec3 ro,vec3 rd,MakerAljGeo g){\n    MakerAljHit hit=MakerAljHit(10000.0,vec3(0.0));\n    float maxr=maker_alj_max_radius(g);\n    vec3 center=vec3(0.5*g.bend,0.5*g.len,0.0);\n    float bound=length(vec3(0.5*abs(g.bend)+g.sway+maxr,0.5*g.len+maxr,g.sway+maxr));\n    if(!maker_alj_bound(ro,rd,center,bound,hit.t))return hit;\n    float df=maker_alj_end(g)/g.count;\n    vec3 a=maker_alj_center(0.0,g);float ra=maker_alj_radius(0.0,g);\n    for(int i=0;i<24;++i){\n        if(float(i)>=g.count)break;\n        float f=(float(i)+1.0)*df;vec3 b=maker_alj_center(f,g);float rb=maker_alj_radius(f,g);\n        maker_alj_segment_hit(ro,rd,a,ra,b,rb,hit);a=b;ra=rb;\n    }\n    if(g.mode>=1.5){\n        for(int i=0;i<12;++i){\n            if(float(i)>=g.droplets)break;\n            vec3 c;float r;maker_alj_drop(float(i),g,c,r);maker_alj_ball_hit(ro,rd,c,r,hit);\n        }\n    }\n    return hit;\n}\nvec3 maker_alj_velocity(float f,MakerAljGeo g){\n    // Follow material with fixed retarded emission phase; excludes rigid rotation.\n    float lo=max(0.0,f-0.001),hi=min(1.0,f+0.001);\n    MakerAljGeo g0=g,g1=g;\n    g0.tm+=(lo-f)*g.len/g.speed;g1.tm+=(hi-f)*g.len/g.speed;\n    return (maker_alj_center(hi,g1)-maker_alj_center(lo,g0))*(g.speed*g.animation/(g.len*max(hi-lo,0.0001)));\n}\nMakerAljView maker_alj_view(vec3 ray_o,vec3 ray_d,vec3 center,vec3 axis,float time,vec3 orientation,vec3 rpm,MakerAljGeo g,\n        float gloss,float rim_gain,float banding,float exposure,vec3 liquid,vec3 highlight,vec3 rim_color,vec3 background){\n    MakerAljView outv=MakerAljView(clamp(background,0.0,1.0),-1.0,vec3(0.0),vec3(0.0),0.0,vec3(0.0));\n    if(!(all(lessThanEqual(abs(ray_o-center),vec3(10000.0)))&&abs(time)<1e7\n        &&max(abs(ray_d.x),max(abs(ray_d.y),abs(ray_d.z)))>1e-10&&all(lessThanEqual(abs(ray_d),vec3(1e10)))))return outv;\n    vec3 rd=maker_alj_unit(ray_d,vec3(0.0,0.0,1.0));\n    MakerAljFrame frame=maker_alj_frame(axis,orientation,rpm,time);\n    vec3 ro=maker_alj_local(ray_o-center,frame),d=maker_alj_local(rd,frame);\n    MakerAljHit hit=maker_alj_intersect(ro,d,g);\n    if(hit.t>=10000.0)return outv;\n    vec3 p=ro+hit.t*d,n=normalize(maker_alj_world(hit.n,frame)),view=-rd;\n    float f=clamp(p.y/g.len,0.0,1.0);\n    vec3 l=normalize(vec3(-0.55,0.7,-0.75)),l2=normalize(vec3(0.7,0.2,0.55));\n    float ndv=clamp(dot(n,view),0.0,1.0),facing=max(dot(n,l),0.0);\n    float broad=0.5+0.5*sin(maker_alj_phase(f,g)+4.0*f);\n    float bright=1.0-clamp(banding,0.0,1.0)*(0.5-0.5*broad),diff=0.16+0.62*facing+0.11*max(dot(n,l2),0.0);\n    float spec=pow(max(dot(reflect(-l,n),view),0.0),mix(10.0,140.0,clamp(gloss,0.0,1.0)));\n    float strip=pow(max(dot(reflect(-l2,n),view),0.0),18.0),fresnel=pow(1.0-ndv,3.0);\n    vec3 lit=max(liquid,0.0)*bright*diff+max(highlight,0.0)*(2.1*spec+0.28*strip)+max(rim_color,0.0)*(clamp(rim_gain,0.0,3.0)*fresnel+0.10*strip);\n    outv.color=1.0-exp(-lit*max(exposure,0.0));outv.hit_distance=hit.t;outv.hit_mask=1.0;\n    outv.surface_position=ray_o+rd*hit.t;outv.surface_normal=n;outv.velocity=maker_alj_world(maker_alj_velocity(f,g),frame);\n    return outv;\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_alj_field({position},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}))",
+    "color": "maker_alj_view({ray_origin},{ray_direction},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}),{gloss},{rim_gain},{banding},{exposure},{liquid},{highlight},{rim_color},{background}).color",
+    "hit_distance": "maker_alj_view({ray_origin},{ray_direction},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}),{gloss},{rim_gain},{banding},{exposure},{liquid},{highlight},{rim_color},{background}).hit_distance",
+    "surface_position": "maker_alj_view({ray_origin},{ray_direction},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}),{gloss},{rim_gain},{banding},{exposure},{liquid},{highlight},{rim_color},{background}).surface_position",
+    "surface_normal": "maker_alj_view({ray_origin},{ray_direction},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}),{gloss},{rim_gain},{banding},{exposure},{liquid},{highlight},{rim_color},{background}).surface_normal",
+    "hit_mask": "maker_alj_view({ray_origin},{ray_direction},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}),{gloss},{rim_gain},{banding},{exposure},{liquid},{highlight},{rim_color},{background}).hit_mask",
+    "velocity": "maker_alj_view({ray_origin},{ray_direction},{nozzle_origin},{jet_axis},{time},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),maker_alj_geo({time},{animation},{length},{speed},{wave_rate},{turns},{width},{taper},{sway},{bend},{pulse},{breakup},{drop_size},{count},{droplets},{mode}),{gloss},{rim_gain},{banding},{exposure},{liquid},{highlight},{rim_color},{background}).velocity"
+  }
+}

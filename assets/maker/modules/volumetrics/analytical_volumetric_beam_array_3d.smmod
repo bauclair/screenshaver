@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.volumetrics.analytical_volumetric_beam_array_3d",
+  "name": "Analytical Volumetric Beam Array 3D",
+  "category": "Volumetrics",
+  "header_color": "#624FA3",
+  "description": "Renders overlapping finite beams of colored light in animated haze with bounded analytical Gaussian integration along each viewing ray.",
+  "uses": "Connect Color to Output Color for a complete animated view. Optionally supply camera rays, an array origin and axis, and a scene hit distance to clip beams behind opaque geometry. Combine the linear Core Light and Halo Light or use Scattered Light for additive compositing.",
+  "notes": "No volumetric raymarching or feedback passes. Beam Width is the Gaussian e-folding radius in world units. Divergence uses at most three constant-width integrals per beam; haze and attenuation are approximate, not physical extinction or multiple scattering. The light sheet is an overlapping parallel-beam approximation. Negative Stop Distance uses a sixteen-unit view ray; zero clips all light. Negative RPM reverses rotation. The beam count is capped at sixteen. Core, Halo and Scattered Light are linear HDR; Color applies exposure over the selected background.",
+  "inputs": [
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,0.0,-4.0)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(maker_uv,1.25))"
+    },
+    {
+      "id": "beam_origin",
+      "name": "Array Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,-0.85,0.0)"
+    },
+    {
+      "id": "beam_axis",
+      "name": "Array Axis",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(0.0,1.0,0.22))"
+    },
+    {
+      "id": "stop_distance",
+      "name": "Stop Distance",
+      "type": "float",
+      "semantic_role": "distance",
+      "default": "-1.0"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "scattered",
+      "name": "Scattered Light",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "core_light",
+      "name": "Core Light",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "halo_light",
+      "name": "Halo Light",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "intensity",
+      "name": "Light Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "pattern",
+      "name": "Beam Layout",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Sweeping Fan",
+        "Conical Tunnel",
+        "Parallel Bundle",
+        "Crossed Fans",
+        "Planar Light Sheet",
+        "Rosette Scan"
+      ]
+    },
+    {
+      "id": "count",
+      "name": "Beam Count",
+      "type": "float",
+      "default": 9,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "length",
+      "name": "Beam Length",
+      "type": "float",
+      "default": 1.9,
+      "min": 0.1,
+      "max": 6
+    },
+    {
+      "id": "span",
+      "name": "Emitter Span",
+      "type": "float",
+      "default": 0.9,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "spread",
+      "name": "Spread Angle (Degrees)",
+      "type": "float",
+      "default": 35,
+      "min": 0,
+      "max": 75
+    },
+    {
+      "id": "width",
+      "name": "Core Width",
+      "type": "float",
+      "default": 0.018,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "divergence",
+      "name": "Beam Divergence (Degrees)",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 6
+    },
+    {
+      "id": "scan_speed",
+      "name": "Scan Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.16,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "sweep",
+      "name": "Sweep Amplitude (Degrees)",
+      "type": "float",
+      "default": 14,
+      "min": 0,
+      "max": 60
+    },
+    {
+      "id": "rotation_x",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "X Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_y",
+      "name": "Y Rotation Speed (RPM)",
+      "type": "float",
+      "default": 3,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_z",
+      "name": "Z Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "energy",
+      "name": "Beam Intensity",
+      "type": "float",
+      "default": 1.6,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "halo_ratio",
+      "name": "Halo Width Ratio",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 8
+    },
+    {
+      "id": "halo_gain",
+      "name": "Halo Strength",
+      "type": "float",
+      "default": 0.32,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "attenuation",
+      "name": "Beam Attenuation",
+      "type": "float",
+      "default": 0.18,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "haze_density",
+      "name": "Haze Density",
+      "type": "float",
+      "default": 1.0,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "haze_variation",
+      "name": "Haze Variation",
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "haze_scale",
+      "name": "Haze Detail Scale",
+      "type": "float",
+      "default": 3.5,
+      "min": 0.2,
+      "max": 15
+    },
+    {
+      "id": "haze_speed",
+      "name": "Haze Motion Speed",
+      "type": "float",
+      "default": 0.7,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "anisotropy",
+      "name": "Scattering Anisotropy",
+      "type": "float",
+      "default": 0.1,
+      "min": -0.65,
+      "max": 0.65
+    },
+    {
+      "id": "white_core",
+      "name": "White Core Amount",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "palette_mode",
+      "name": "Beam Color Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Gradient",
+        "Alternating",
+        "Single Color"
+      ]
+    },
+    {
+      "id": "color_a",
+      "name": "First Beam Color",
+      "type": "color3",
+      "default": [
+        0.13,
+        0.69,
+        1.0
+      ]
+    },
+    {
+      "id": "color_b",
+      "name": "Second Beam Color",
+      "type": "color3",
+      "default": [
+        0.66,
+        0.16,
+        0.97
+      ]
+    },
+    {
+      "id": "color_c",
+      "name": "Third Beam Color",
+      "type": "color3",
+      "default": [
+        0.13,
+        1.0,
+        0.53
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.006,
+        0.009,
+        0.019
+      ]
+    }
+  ],
+  "helpers": "// Original analytical Gaussian beam integrator. Geometry and radiometry use\n// world-space distances; scattering and color are artistic approximations.\nstruct MakerAvbaResult {\n    vec3 color;\n    vec3 scattered;\n    vec3 core_light;\n    vec3 halo_light;\n    float intensity;\n};\nvec3 maker_avba_unit(vec3 v,vec3 fallback){\n    float q=dot(v,v);\n    if(!(q>1e-12&&q<1e12))return fallback;\n    return v*inversesqrt(q);\n}\nvec3 maker_avba_rotate(vec3 p,vec3 c,vec3 s){\n    p=vec3(p.x,c.x*p.y-s.x*p.z,s.x*p.y+c.x*p.z);\n    p=vec3(c.y*p.x+s.y*p.z,p.y,-s.y*p.x+c.y*p.z);\n    return vec3(c.z*p.x-s.z*p.y,s.z*p.x+c.z*p.y,p.z);\n}\n// Fit to erf on [0,4] using a monotonic odd polynomial inside tanh.\n// Express tanh with exp for GLSL 1.20 and ES 1.00.\nfloat maker_avba_erf(float x){\n    float a=min(abs(x),4.0),q=a*a;\n    float z=a*(1.128379167+q*(0.10366139-0.00165488*q));\n    return sign(x)*(2.0/(1.0+exp(-2.0*z))-1.0);\n}\n// Integral of exp(-|offset+t*velocity|^2 / radius^2) over [lo,hi].\n// Shift to nearest point on the ray line to avoid subtracting large squares.\nfloat maker_avba_gauss(vec3 offset,vec3 velocity,float v2,float closest,\n                        float lo,float hi,float radius){\n    if(hi<=lo)return 0.0;\n    radius=max(radius,0.001);\n    float invr=1.0/radius;\n    float near_t=clamp(closest,lo,hi);\n    vec3 near_v=(offset+velocity*near_t)*invr;\n    if(dot(near_v,near_v)>16.0)return 0.0;\n    if(v2<1e-10){\n        vec3 mid=(offset+velocity*(0.5*(lo+hi)))*invr;\n        return exp(-dot(mid,mid))*(hi-lo);\n    }\n    float beta=sqrt(v2)*invr;\n    // Only the nonnegligible interval is needed; tail omitted below e^-16.\n    float a=max((lo-closest)*beta,-4.0);\n    float b=min((hi-closest)*beta,4.0);\n    if(b<=a)return 0.0;\n    vec3 base=(offset+velocity*closest)*invr;\n    float atten=exp(-dot(base,base));\n    if(b-a<0.002){\n        float mid=0.5*(a+b);\n        return atten*exp(-mid*mid)*(b-a)/beta;\n    }\n    return atten*0.886226925*max(maker_avba_erf(b)-maker_avba_erf(a),0.0)/beta;\n}\n// Finite length is enforced by intersecting the view-ray interval with the\n// axial slab of a beam. No unbounded ray, sampled volume or sphere tracing.\nvec2 maker_avba_integrate_beam(vec3 ray_o,vec3 ray_d,float limit,\n                                vec3 beam_o,vec3 beam_d,float beam_len,\n                                float width,float divergence,float halo_ratio,float halo_gain,\n                                float loss,float haze_variation,float haze_scale,\n                                float haze_time,float time,float anisotropy){\n    vec3 rel=ray_o-beam_o;\n    float ax=dot(rel,beam_d),ad=dot(ray_d,beam_d);\n    float lo=0.0,hi=limit;\n    if(abs(ad)<1e-7){\n        if(ax<0.0||ax>beam_len)return vec2(0.0);\n    }else{\n        float a=-ax/ad,b=(beam_len-ax)/ad;\n        lo=max(lo,min(a,b));hi=min(hi,max(a,b));\n    }\n    if(hi<=lo)return vec2(0.0);\n    vec3 v=ray_d-ad*beam_d,w=rel-ax*beam_d;\n    float v2=dot(v,v),tv=v2>1e-10?-dot(w,v)/v2:0.5*(lo+hi);\n    float near_t=clamp(tv,lo,hi);\n    vec3 near_w=w+v*near_t;\n    float largest=width+divergence*clamp(max(ax+lo*ad,ax+hi*ad),0.0,beam_len);\n    float bound=largest*(halo_gain>0.0?halo_ratio:1.0);\n    if(dot(near_w,near_w)>16.0*bound*bound)return vec2(0.0);\n    // If changes in the beam radius across the ray interval are negligible,\n    // use one exact constant-width integral. Otherwise use three intervals\n    // along the view ray, avoiding hard axial bands in side-on views.\n    int slices=1;\n    if(divergence*abs(ad)*(hi-lo)>0.18*width)slices=3;\n    vec2 light=vec2(0.0);\n    for(int j=0;j<3;++j){\n        if(j>=slices)break;\n        float a=mix(lo,hi,float(j)/float(slices));\n        float b=mix(lo,hi,float(j+1)/float(slices));\n        float s=clamp(ax+0.5*(a+b)*ad,0.0,beam_len);\n        float r=width+divergence*s;\n        // Regularized energy falloff as the beam expands. Normalization\n        // makes an orthogonal ray through a zero-divergence core unit bright.\n        float norm=width/max(r*r,1e-8)*0.564189584;\n        float atten=exp(-max(loss,0.0)*s);\n        float core=maker_avba_gauss(w,v,v2,tv,a,b,r)*norm;\n        float halo=0.0;\n        if(halo_gain>0.0)halo=maker_avba_gauss(w,v,v2,tv,a,b,r*halo_ratio)*norm/halo_ratio*halo_gain;\n        light+=vec2(core,halo)*atten;\n    }\n    float density=1.0;\n    if(haze_variation>0.0){\n        vec3 p=(ray_o+ray_d*near_t)*haze_scale;\n        float ht=time*haze_time;\n        // A smooth continuous density approximation sampled where the beam\n        // contributes most, not a simulation or integration of a density grid.\n        float wave=sin(dot(p,vec3(1.3,0.7,-0.6))+ht)\n            *sin(dot(p,vec3(-0.4,1.9,1.1))-0.71*ht);\n        wave=0.65*wave+0.35*sin(dot(p,vec3(2.7,-1.4,0.9))+0.43*ht);\n        density=max(0.0,1.0+haze_variation*wave);\n    }\n    float g=clamp(anisotropy,-0.65,0.65);\n    float c=clamp(dot(beam_d,-ray_d),-1.0,1.0);\n    float q=max(1.0+g*g-2.0*g*c,0.08);\n    float phase=clamp((1.0-g*g)/(q*sqrt(q)),0.0,8.0);\n    return min(light*density*phase,vec2(128.0));\n}\nvec3 maker_avba_palette(float index,float count,float mode,vec3 ca,vec3 cb,vec3 cc){\n    if(mode>=1.5)return ca;\n    if(mode>=0.5){\n        float m=mod(index,3.0);\n        return m<0.5?ca:(m<1.5?cb:cc);\n    }\n    float u=count>1.0?index/(count-1.0):0.0;\n    return u<0.5?mix(ca,cb,u*2.0):mix(cb,cc,u*2.0-1.0);\n}\nMakerAvbaResult maker_avba_eval(vec3 ray_o,vec3 ray_direction,vec3 origin,vec3 beam_axis,\n        float stop_dist,float time,float pattern,float beam_count,float beam_len,float span,\n        float spread,float width,float divergence_deg,float scan_speed,float sweep,\n        vec3 orientation,vec3 rpm,float energy,float halo_ratio,float halo_gain,\n        float attenuation,float haze_density,float haze_variation,float haze_scale,float haze_speed,\n        float anisotropy,float white_core,float exposure,float palette_mode,\n        vec3 ca,vec3 cb,vec3 cc,vec3 background){\n    background=clamp(background,0.0,1.0);\n    MakerAvbaResult result=MakerAvbaResult(background,vec3(0.0),vec3(0.0),vec3(0.0),0.0);\n    if(!(all(lessThanEqual(abs(ray_o),vec3(10000.0)))&&all(lessThanEqual(abs(origin),vec3(10000.0)))\n        &&dot(ray_direction,ray_direction)>1e-12&&abs(time)<1e7))return result;\n    vec3 rd=maker_avba_unit(ray_direction,vec3(0.0,0.0,1.0));\n    float limit=stop_dist<0.0?16.0:clamp(stop_dist,0.0,32.0);\n    if(limit<=0.0||energy<=0.0||haze_density<=0.0)return result;\n    float n=clamp(floor(beam_count+0.5),1.0,16.0);\n    float tau=6.28318530718;\n    vec3 axis=maker_avba_unit(beam_axis,vec3(0.0,1.0,0.0));\n    vec3 ref_axis=abs(axis.z)<0.9?vec3(0.0,0.0,1.0):vec3(0.0,1.0,0.0);\n    vec3 right=maker_avba_unit(cross(axis,ref_axis),vec3(1.0,0.0,0.0));\n    vec3 up=cross(axis,right);\n    vec3 ang=radians(orientation)+tau*fract(rpm*(time/60.0));\n    vec3 cs=cos(ang),sn=sin(ang);\n    float ph=tau*fract(time*scan_speed);\n    float travel_angle=radians(sweep)*sin(ph);\n    float spread_angle=radians(clamp(spread,0.0,75.0));\n    float slope=tan(radians(clamp(divergence_deg,0.0,6.0)));\n    float length_value=clamp(beam_len,0.05,8.0);\n    float radius=clamp(width,0.003,0.2);\n    for(int i=0;i<16;++i){\n        if(float(i)>=n)break;\n        float k=float(i),u=n>1.0?2.0*k/(n-1.0)-1.0:0.0;\n        float az=tau*k/n+ph;\n        vec3 o=vec3(0.0),d=axis;\n        float r=radius, intensity=1.0;\n        if(n<1.5){ // single beam, centered in every layout\n            d=axis*cos(travel_angle)+right*sin(travel_angle);\n        }else if(pattern<0.5){ // fan, sweeping about the common origin\n            float a=clamp(u*spread_angle+travel_angle,-1.48,1.48);\n            d=axis*cos(a)+right*sin(a);\n        }else if(pattern<1.5){ // ring of beams on a cone\n            float a=clamp(spread_angle+0.5*travel_angle,0.0,1.35);\n            d=axis*cos(a)+(right*cos(az)+up*sin(az))*sin(a);\n        }else if(pattern<2.5){ // parallel beam bundle\n            o=right*(0.5*span*u);\n            d=axis*cos(travel_angle)+up*sin(travel_angle);\n        }else if(pattern<3.5){ // two independently crossing fans\n            float bank=mod(k,2.0)<0.5?-1.0:1.0;\n            float bn=floor((n+1.0)/2.0);\n            float bu=bn>1.0?2.0*floor(k/2.0)/(bn-1.0)-1.0:0.0;\n            o=right*(0.5*span*bank);\n            float a=clamp(-bank*0.55*spread_angle+0.45*bu*spread_angle+travel_angle,-1.48,1.48);\n            d=axis*cos(a)+right*sin(a)+up*(0.18*bank);\n        }else if(pattern<4.5){ // overlapping beam ribbon (finite planar light sheet approximation)\n            o=right*(0.5*span*u);\n            d=axis*cos(travel_angle)+up*sin(travel_angle);\n            if(n>1.0){r=max(radius,0.65*span/(n-1.0));intensity=radius/r;}\n        }else{ // rotating lobed ring, continuous rosette scanning\n            float a=spread_angle*(0.58+0.40*cos(3.0*az-ph));\n            d=axis*cos(a)+(right*cos(az)+up*sin(az))*sin(a);\n        }\n        vec3 bo=origin+maker_avba_rotate(o,cs,sn);\n        vec3 bd=maker_avba_unit(maker_avba_rotate(d,cs,sn),axis);\n        vec2 light=maker_avba_integrate_beam(ray_o,rd,limit,bo,bd,length_value,r,\n            slope,clamp(halo_ratio,1.0,8.0),max(halo_gain,0.0),attenuation,\n            clamp(haze_variation,0.0,1.0),haze_scale,haze_speed,time,anisotropy);\n        light*=energy*haze_density*intensity;\n        vec3 color=maker_avba_palette(k,n,palette_mode,ca,cb,cc);\n        vec3 core=mix(color,vec3(max(color.r,max(color.g,color.b))),clamp(white_core,0.0,1.0));\n        result.core_light+=core*light.x;\n        result.halo_light+=color*light.y;\n    }\n    result.scattered=result.core_light+result.halo_light;\n    result.intensity=dot(result.scattered,vec3(0.2126,0.7152,0.0722));\n    result.color=background+(1.0-background)*(1.0-exp(-max(result.scattered,0.0)*max(exposure,0.0)));\n    return result;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_avba_eval({ray_origin},{ray_direction},{beam_origin},{beam_axis},{stop_distance},{time},{pattern},{count},{length},{span},{spread},{width},{divergence},{scan_speed},{sweep},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{energy},{halo_ratio},{halo_gain},{attenuation},{haze_density},{haze_variation},{haze_scale},{haze_speed},{anisotropy},{white_core},{exposure},{palette_mode},{color_a},{color_b},{color_c},{background}).color",
+    "scattered": "maker_avba_eval({ray_origin},{ray_direction},{beam_origin},{beam_axis},{stop_distance},{time},{pattern},{count},{length},{span},{spread},{width},{divergence},{scan_speed},{sweep},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{energy},{halo_ratio},{halo_gain},{attenuation},{haze_density},{haze_variation},{haze_scale},{haze_speed},{anisotropy},{white_core},{exposure},{palette_mode},{color_a},{color_b},{color_c},{background}).scattered",
+    "core_light": "maker_avba_eval({ray_origin},{ray_direction},{beam_origin},{beam_axis},{stop_distance},{time},{pattern},{count},{length},{span},{spread},{width},{divergence},{scan_speed},{sweep},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{energy},{halo_ratio},{halo_gain},{attenuation},{haze_density},{haze_variation},{haze_scale},{haze_speed},{anisotropy},{white_core},{exposure},{palette_mode},{color_a},{color_b},{color_c},{background}).core_light",
+    "halo_light": "maker_avba_eval({ray_origin},{ray_direction},{beam_origin},{beam_axis},{stop_distance},{time},{pattern},{count},{length},{span},{spread},{width},{divergence},{scan_speed},{sweep},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{energy},{halo_ratio},{halo_gain},{attenuation},{haze_density},{haze_variation},{haze_scale},{haze_speed},{anisotropy},{white_core},{exposure},{palette_mode},{color_a},{color_b},{color_c},{background}).halo_light",
+    "intensity": "maker_avba_eval({ray_origin},{ray_direction},{beam_origin},{beam_axis},{stop_distance},{time},{pattern},{count},{length},{span},{spread},{width},{divergence},{scan_speed},{sweep},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{energy},{halo_ratio},{halo_gain},{attenuation},{haze_density},{haze_variation},{haze_scale},{haze_speed},{anisotropy},{white_core},{exposure},{palette_mode},{color_a},{color_b},{color_c},{background}).intensity"
+  }
+}

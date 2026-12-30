@@ -1,0 +1,297 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d",
+  "name": "Continuous Plane-to-Sphere Projection 3D",
+  "category": "Coordinates",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#235BB1",
+  "terminal": false,
+  "description": "Continuously bends a finite circular plane into a spherical cap or full sphere, with exact analytic ray intersections and forward plane-to-surface coordinates.",
+  "uses": "Connect Color to Output Color in Visible Surface mode. Forward Projection maps the input disk directly to 3D. Use Projected Position, Surface Normal, Plane Coordinates and Surface Mask with other modules.",
+  "notes": "At morph zero the surface is flat; at one and 180 degrees it closes into a sphere. The antipode has no unique azimuth. Relative Area Scale describes local angular compression, not absolute area. Ray Distance is zero for forward mapping or misses. Rotation uses signed RPM per axis; no raymarching or feedback.",
+  "inputs": [
+    {
+      "id": "plane_offset",
+      "name": "Plane Offset",
+      "type": "vec2",
+      "semantic_role": "offset2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "morph_offset",
+      "name": "Morph Offset",
+      "type": "float",
+      "default": "0.0"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "default": "vec3(4.6*maker_uv.x,-3.2+3.827*maker_uv.y,4.8+2.552*maker_uv.y)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(0.0,3.2,-4.8))"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "position",
+      "name": "Projected Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "plane",
+      "name": "Plane Coordinates",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "mask",
+      "name": "Surface Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "morph",
+      "name": "Morph Amount",
+      "type": "float"
+    },
+    {
+      "id": "area",
+      "name": "Relative Area Scale",
+      "type": "float"
+    },
+    {
+      "id": "depth",
+      "name": "Ray Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "sampling",
+      "name": "Sampling Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Visible Surface",
+        "Forward Projection"
+      ]
+    },
+    {
+      "id": "motion",
+      "name": "Morph Mode",
+      "type": "choice",
+      "default": 1,
+      "options": [
+        "Manual",
+        "Oscillate"
+      ]
+    },
+    {
+      "id": "morph_amount",
+      "name": "Morph Amount",
+      "type": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "morph_speed",
+      "name": "Morph Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.1,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "morph_phase",
+      "name": "Morph Phase",
+      "type": "float",
+      "default": 0.25,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "input_radius",
+      "name": "Input Disk Radius",
+      "type": "float",
+      "default": 0.48,
+      "min": 0.001,
+      "max": 5
+    },
+    {
+      "id": "flat_radius",
+      "name": "Flat Disk Radius",
+      "type": "float",
+      "default": 1.35,
+      "min": 0.05,
+      "max": 5
+    },
+    {
+      "id": "sphere_radius",
+      "name": "Sphere Radius",
+      "type": "float",
+      "default": 0.95,
+      "min": 0.05,
+      "max": 5
+    },
+    {
+      "id": "angular_extent",
+      "name": "Maximum Polar Angle (Degrees)",
+      "type": "float",
+      "default": 180,
+      "min": 15,
+      "max": 180
+    },
+    {
+      "id": "rotation_x",
+      "name": "X-Axis Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Y-Axis Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Z-Axis Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "X-Axis Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "rpm_y",
+      "name": "Y-Axis Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "rpm_z",
+      "name": "Z-Axis Rotation Speed (RPM)",
+      "type": "float",
+      "default": 1,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "grid_style",
+      "name": "Grid Layout",
+      "type": "choice",
+      "default": 1,
+      "options": [
+        "None",
+        "Rectangular",
+        "Radial"
+      ]
+    },
+    {
+      "id": "grid_density",
+      "name": "Grid Density",
+      "type": "float",
+      "default": 9,
+      "min": 2,
+      "max": 32
+    },
+    {
+      "id": "grid_width",
+      "name": "Grid Width",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.2
+    },
+    {
+      "id": "surface_color",
+      "name": "Surface Color",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.15,
+        0.27
+      ]
+    },
+    {
+      "id": "line_color",
+      "name": "Grid Color",
+      "type": "color3",
+      "default": [
+        0.25,
+        0.87,
+        0.95
+      ]
+    },
+    {
+      "id": "background_color",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.008,
+        0.012,
+        0.024
+      ]
+    }
+  ],
+  "helpers": "// Analytic circular sheet with continuously varying spherical curvature.\n// The forward and ray-intersection mappings use the same arc-length chart.\nstruct MakerCpsResult {\n    vec3 position; vec3 normal; vec2 plane; float mask;\n    float morph; float area; float depth; vec3 color;\n};\nconst float maker_cps_pi=3.141592653589793;\nconst float maker_cps_tau=6.283185307179586;\n\nfloat maker_cps_sinc(float x){\n    if(abs(x)<0.001){float x2=x*x;return 1.0-x2*(1.0/6.0-x2/120.0);}\n    return sin(x)/x;\n}\nmat3 maker_cps_rotation(vec3 a){\n    vec3 c=cos(a),s=sin(a);\n    mat3 rx=mat3(1.,0.,0.,0.,c.x,s.x,0.,-s.x,c.x);\n    mat3 ry=mat3(c.y,0.,-s.y,0.,1.,0.,s.y,0.,c.y);\n    mat3 rz=mat3(c.z,s.z,0.,-s.z,c.z,0.,0.,0.,1.);\n    return rz*ry*rx;\n}\nvec3 maker_cps_point(vec2 q,float beta,float arc){\n    float r=length(q),theta=beta*r,half_sinc=maker_cps_sinc(0.5*theta);\n    // (cos(theta)-1)/beta written without cancellation at beta=0.\n    return vec3(arc*q*max(0.0,maker_cps_sinc(theta)),\n        -0.5*arc*beta*r*r*half_sinc*half_sinc);\n}\nvec3 maker_cps_normal(vec2 q,float beta){\n    float r=length(q),theta=beta*r;\n    return vec3(q*(beta*max(0.0,maker_cps_sinc(theta))),cos(theta));\n}\n// Invert the geodesic polar chart at a candidate ray intersection.\n// The antipodal point has no unique azimuth; choose a stable canonical one.\nbool maker_cps_candidate(vec3 ro,vec3 rd,float t,float beta,float arc,\n                         out vec2 q){\n    q=vec2(0.0);\n    if(!(t>=0.0&&t<=1e6))return false;\n    vec3 p=ro+rd*t;\n    float rho=length(p.xy);\n    if(beta<=0.0){\n        q=p.xy/arc;\n    }else{\n        float k=beta/arc;\n        float sine=k*rho,cosine=1.0+k*p.z;\n        float theta=atan(sine,cosine);\n        // atan(0,-1) denotes the collapsed antipodal boundary.\n        if(rho<1e-7&&cosine<0.0)theta=maker_cps_pi;\n        float r=theta/beta;\n        q=(rho>1e-10?p.xy/rho:vec2(1.0,0.0))*r;\n    }\n    float r=length(q);\n    if(!(r<=1.00002))return false;\n    q/=max(1.0,r);\n    return true;\n}\nbool maker_cps_intersect(vec3 ro,vec3 rd,float beta,float arc,\n                         out vec2 q,out float depth){\n    q=vec2(0.0);depth=0.0;\n    if(beta<=0.0){\n        // Exact flat limit: unique intersection with the tangent plane.\n        if(abs(rd.z)<1e-8)return false;\n        float t=-ro.z/rd.z;\n        if(!maker_cps_candidate(ro,rd,t,beta,arc,q))return false;\n        depth=t;return true;\n    }\n    // Implicit cap: k*dot(p,p)+2*p.z=0, where k=beta/arc.\n    // This avoids subtracting two enormous squared radii near the flat limit.\n    float k=beta/arc;\n    float a=k*dot(rd,rd),b=k*dot(ro,rd)+rd.z,c=k*dot(ro,ro)+2.0*ro.z;\n    float disc=b*b-a*c;\n    if(disc<0.0)return false;\n    float root=sqrt(max(0.0,disc));\n    // Stable quadratic roots. Select the nearest forward root within the cap,\n    // rather than accepting a hit on the unmodeled part of the sphere.\n    float u=-b-(b>=0.0?root:-root);\n    float t0,t1;\n    if(abs(u)<1e-20){t0=-b/a;t1=t0;}\n    else{t0=u/a;t1=c/u;}\n    float near_t=min(t0,t1),far_t=max(t0,t1);\n    if(maker_cps_candidate(ro,rd,near_t,beta,arc,q)){depth=near_t;return true;}\n    if(maker_cps_candidate(ro,rd,far_t,beta,arc,q)){depth=far_t;return true;}\n    return false;\n}\nfloat maker_cps_grid(vec2 q,float style,float density,float width,float area){\n    if(style<0.5)return 0.0;\n    float n=clamp(floor(density+0.5),2.0,32.0);\n    float d;\n    if(style<1.5){\n        vec2 g=abs(fract(0.5+n*q)-0.5);\n        d=min(g.x,g.y);\n    }else{\n        float r=length(q);\n        float angle=r>1e-8?atan(q.y,q.x)/maker_cps_tau:0.0;\n        float rings=abs(fract(n*r+0.5)-0.5);\n        float spokes=abs(fract(n*angle+0.5)-0.5)*min(1.0,r*maker_cps_tau);\n        d=min(rings,spokes);\n    }\n    // The full-sphere boundary collapses at the antipode. Suppress increasingly\n    // compressed strokes instead of introducing a dense singular ring.\n    return (1.0-smoothstep(width,width+0.025,d))*smoothstep(0.015,0.12,area);\n}\nMakerCpsResult maker_cps_eval(vec2 plane_offset,vec3 center,float time,float morph_offset,\n        vec3 ray_origin,vec3 ray_direction,float sampling,float motion,float morph_amount,\n        float morph_speed,float morph_phase,float input_radius,float flat_radius,\n        float sphere_radius,float angular_extent,vec3 rotation,vec3 rpm,\n        float grid_style,float grid_density,float grid_width,\n        vec3 surface_color,vec3 line_color,vec3 background_color){\n    if(!(abs(time)<=1e7))time=0.0;\n    if(!(abs(morph_offset)<=1e6))morph_offset=0.0;\n    float m=motion<0.5?morph_amount:0.5-0.5*cos(maker_cps_tau*fract(time*morph_speed+morph_phase));\n    m=clamp(m+morph_offset,0.0,1.0);\n    float radius=max(sphere_radius,0.05);\n    float extent=radians(clamp(angular_extent,15.0,180.0));\n    float beta=m*extent,arc=mix(max(flat_radius,0.05),radius*extent,m);\n    float pole=m*radius,domain=max(input_radius,0.001);\n    MakerCpsResult result=MakerCpsResult(vec3(0.0),vec3(0.0,0.0,1.0),vec2(0.0),0.0,m,0.0,0.0,background_color);\n    if(!all(lessThanEqual(abs(center),vec3(1e6))))return result;\n    mat3 rot=maker_cps_rotation(radians(rotation)+maker_cps_tau*fract(time*rpm/60.0));\n    vec2 q;\n    vec3 eye=vec3(0.0,0.0,-1.0);\n    if(sampling<0.5){\n        // Visible surface sampling: exact nearest ray/cap intersection.\n        if(!all(lessThanEqual(abs(ray_origin),vec3(1e6)))||\n           !all(lessThanEqual(abs(ray_direction),vec3(1e6))))return result;\n        float len=length(ray_direction);\n        if(!(len>1e-8))return result;\n        eye=ray_direction/len;\n        vec3 ro=(ray_origin-center)*rot-vec3(0.0,0.0,pole),rd=eye*rot;\n        if(!maker_cps_intersect(ro,rd,beta,arc,q,result.depth))return result;\n        result.position=ray_origin+eye*result.depth;\n    }else{\n        // Forward sampling: plane-local disk offset, no ray needed.\n        if(!all(lessThanEqual(abs(plane_offset),vec2(1e6))))return result;\n        q=plane_offset/domain;\n        float radial=length(q);\n        if(radial>1.0)return result;\n        result.position=center+rot*(maker_cps_point(q,beta,arc)+vec3(0.0,0.0,pole));\n    }\n    result.mask=1.0;\n    result.normal=rot*maker_cps_normal(q,beta);\n    result.plane=q*domain;\n    result.area=max(0.0,maker_cps_sinc(beta*length(q)));\n    float lines=maker_cps_grid(q,grid_style,grid_density,clamp(grid_width,0.005,0.20),result.area);\n    vec3 n=result.normal;\n    if(sampling<0.5&&dot(n,eye)>0.0)n=-n;\n    float light=0.26+0.74*max(0.0,dot(n,vec3(-0.3914,-0.4349,0.8116)));\n    result.color=mix(surface_color*light,line_color*(0.5+0.5*light),lines);\n    return result;\n}\n",
+  "glsl_outputs": {
+    "position": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).position",
+    "normal": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).normal",
+    "plane": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).plane",
+    "mask": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).mask",
+    "morph": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).morph",
+    "area": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).area",
+    "depth": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).depth",
+    "color": "maker_cps_eval({plane_offset},{center},{time},{morph_offset},{ray_origin},{ray_direction},{sampling},{motion},{morph_amount},{morph_speed},{morph_phase},{input_radius},{flat_radius},{sphere_radius},{angular_extent},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{grid_style},{grid_density},{grid_width},{surface_color},{line_color},{background_color}).color"
+  }
+}

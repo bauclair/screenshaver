@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.geometry.spatial_delaunay_edge_network_3d",
+  "name": "Spatial Delaunay Edge Network 3D",
+  "category": "Geometry",
+  "header_color": "#728BB7",
+  "description": "Creates a solid spatial network of Delaunay tetrahedralization edges and point markers from a reproducible seeded point cloud.",
+  "uses": "Connect Color directly to Output Color for an animated, shaded orthographic view. Connect Field 3D to a compatible spatial field renderer or use the three scalar distance outputs independently.",
+  "notes": "Point count, seed and distribution rebuild fixed topology on the CPU. Other controls do not change adjacency. Thickness, vertex radius and maximum edge length are relative to network radius. Visibility and length filtering also apply to signed distance outputs. Positive and negative RPM rotate in opposite directions; zero stops rotation. The site limit is 32. The shell has finite thickness to avoid cospherical degeneracy. Color uses analytic ray intersections, not a raymarch.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "network_center",
+      "name": "Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Combined Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "edge_distance",
+      "name": "Edge Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "vertex_distance",
+      "name": "Vertex Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Point Count",
+      "type": "float",
+      "default": 16,
+      "min": 8,
+      "max": 32
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 12,
+      "min": 0,
+      "max": 4096
+    },
+    {
+      "id": "distribution",
+      "name": "Point Distribution",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Sphere",
+        "Ellipsoid",
+        "Cube",
+        "Cylinder",
+        "Hollow Spherical Shell",
+        "Irregular Organic Cloud"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Network Radius",
+      "type": "float",
+      "default": 0.42,
+      "min": 0.05,
+      "max": 1.5
+    },
+    {
+      "id": "edge_width",
+      "name": "Edge Thickness",
+      "type": "float",
+      "default": 0.018,
+      "min": 0.003,
+      "max": 0.08
+    },
+    {
+      "id": "vertex_width",
+      "name": "Vertex Radius",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.005,
+      "max": 0.12
+    },
+    {
+      "id": "max_length",
+      "name": "Maximum Edge Length",
+      "type": "float",
+      "default": 2.0,
+      "min": 0.05,
+      "max": 3.5
+    },
+    {
+      "id": "visibility",
+      "name": "Visible Geometry",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Edges and Vertices",
+        "Edges Only",
+        "Vertices Only"
+      ]
+    },
+    {
+      "id": "rotation_x",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 20,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "X Rotation Speed (RPM)",
+      "type": "float",
+      "default": 3,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_y",
+      "name": "Y Rotation Speed (RPM)",
+      "type": "float",
+      "default": 6,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_z",
+      "name": "Z Rotation Speed (RPM)",
+      "type": "float",
+      "default": 1,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "edge_color",
+      "name": "Edge Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.65,
+        0.95
+      ]
+    },
+    {
+      "id": "vertex_color",
+      "name": "Vertex Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.68,
+        0.22
+      ]
+    },
+    {
+      "id": "background_color",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.012,
+        0.018,
+        0.035
+      ]
+    }
+  ],
+  "helpers": "struct MakerDelDistances {float combined;float edge;float vertex;};\nvec3 maker_del_angles(vec3 orientation,vec3 rpm,float time){\n    return radians(orientation)+6.28318530718*fract(rpm*(time/60.0));\n}\nvec3 maker_del_inverse(vec3 p,vec3 c,vec3 s){\n    p=vec3(c.z*p.x+s.z*p.y,-s.z*p.x+c.z*p.y,p.z);\n    p=vec3(c.y*p.x-s.y*p.z,p.y,s.y*p.x+c.y*p.z);\n    return vec3(p.x,c.x*p.y+s.x*p.z,-s.x*p.y+c.x*p.z);\n}\nvoid maker_del_sphere(vec3 ro,vec3 rd,vec3 center,float radius,inout float best,inout vec3 normal){\n    vec3 m=ro-center;\n    float b=dot(m,rd);\n    float h=b*b-dot(m,m)+radius*radius;\n    if(h<0.0)return;\n    float t=-b-sqrt(h);\n    if(t<0.0)t=-b+sqrt(h);\n    if(t>=0.0&&t<best){best=t;normal=normalize(m+t*rd);}\n}\nvoid maker_del_capsule(vec3 ro,vec3 rd,vec3 a,vec3 b,float radius,inout float best,inout vec3 normal){\n    vec3 ab=b-a,m=ro-a;\n    // Reject rays whose projected distance to the finite link exceeds its radius.\n    vec3 proj=ab-rd*dot(ab,rd), off=m-rd*dot(m,rd);\n    float h=clamp(dot(off,proj)/max(dot(proj,proj),1e-12),0.0,1.0);\n    vec3 delta=off-h*proj;\n    if(dot(delta,delta)>radius*radius)return;\n    float len=length(ab);\n    if(len>1e-5){\n        vec3 axis=ab/len;\n        float ma=dot(m,axis), da=dot(rd,axis);\n        vec3 mp=m-ma*axis, dp=rd-da*axis;\n        float qa=dot(dp,dp),qb=dot(mp,dp),qc=dot(mp,mp)-radius*radius;\n        float disc=qb*qb-qa*qc;\n        if(qa>1e-9&&disc>=0.0){\n            float root=sqrt(disc);\n            float t=(-qb-root)/qa;\n            float y=ma+t*da;\n            if(t<0.0||y<0.0||y>len){\n                t=(-qb+root)/qa;y=ma+t*da;\n            }\n            if(t>=0.0&&t<best&&y>=0.0&&y<=len){\n                best=t;normal=normalize(mp+t*dp);\n            }\n        }\n    }\n    maker_del_sphere(ro,rd,a,radius,best,normal);\n    maker_del_sphere(ro,rd,b,radius,best,normal);\n}\nvoid maker_del_edge_distance(vec3 p,vec3 a,vec3 b,float width,float max_length,inout float edge_d){\n    vec3 ab=b-a;\n    float l2=dot(ab,ab);\n    if(l2>max_length*max_length)return;\n    float h=clamp(dot(p-a,ab)/max(l2,1e-10),0.0,1.0);\n    edge_d=min(edge_d,length(p-a-h*ab)-width);\n}\nvoid maker_del_edge_ray(vec3 ro,vec3 rd,vec3 a,vec3 b,float width,float max_length,inout float best,inout vec3 normal,inout float kind){\n    if(dot(b-a,b-a)>max_length*max_length)return;\n    float old=best;\n    maker_del_capsule(ro,rd,a,b,width,best,normal);\n    if(best<old)kind=0.0;\n}\nvoid maker_del_vertex_ray(vec3 ro,vec3 rd,vec3 a,float width,inout float best,inout vec3 normal,inout float kind){\n    float old=best;\n    maker_del_sphere(ro,rd,a,width,best,normal);\n    if(best<old)kind=1.0;\n}\n",
+  "glsl_outputs": {
+    "distance": "{del_prefix}field({position},{network_center},{time},{radius},{edge_width},{vertex_width},{max_length},{visibility},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z})).combined",
+    "edge_distance": "{del_prefix}field({position},{network_center},{time},{radius},{edge_width},{vertex_width},{max_length},{visibility},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z})).edge",
+    "vertex_distance": "{del_prefix}field({position},{network_center},{time},{radius},{edge_width},{vertex_width},{max_length},{visibility},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z})).vertex",
+    "color": "{del_prefix}color({position},{network_center},{time},{radius},{edge_width},{vertex_width},{max_length},{visibility},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{edge_color},{vertex_color},{background_color})"
+  }
+}

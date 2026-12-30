@@ -1,0 +1,303 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.lighting.orbiting_point_light_array_3d",
+  "name": "Orbiting Point-Light Array 3D",
+  "category": "Lighting",
+  "header_color": "#847100",
+  "description": "Illuminates a surface with a bounded array of independently orbiting colored point lights, with adjustable elliptical paths and three-axis rotation.",
+  "uses": "Connect Combined Illumination to Output Color for a lit plane. For a rendered object, connect its surface position, normal, color and view direction. Diffuse and specular outputs can be combined independently. Light Influence or Field 3D can drive volumetric or scalar effects.",
+  "notes": "Computes linear RGB Lambert diffuse and Blinn–Phong specular illumination without shadows. Light Influence is distance-weighted intensity before surface response or color. Combined Illumination alone includes ambient light. Normalized mode divides direct light by the count; Additive mode sums it. Radius is the elliptical semi-major axis and eccentricity sets the semi-minor axis. All rotations and orbital speeds are signed RPM; orientation angles are degrees. The loop is capped at sixteen lights. Set all speeds to zero to freeze the lights.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Surface Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d",
+      "default": "vec3(0.0,0.0,1.0)"
+    },
+    {
+      "id": "view",
+      "name": "View Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "vec3(0.0,0.0,1.0)"
+    },
+    {
+      "id": "albedo",
+      "name": "Surface Color",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.85)"
+    },
+    {
+      "id": "orbit_center",
+      "name": "Orbit Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "combined",
+      "name": "Combined Illumination",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "diffuse",
+      "name": "Diffuse Illumination",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "specular",
+      "name": "Specular Illumination",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "influence",
+      "name": "Light Influence",
+      "type": "float",
+      "semantic_role": "intensity"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Light Count",
+      "type": "float",
+      "default": 6,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "radius",
+      "name": "Orbit Radius",
+      "type": "float",
+      "default": 0.85,
+      "min": 0.05,
+      "max": 6
+    },
+    {
+      "id": "eccentricity",
+      "name": "Orbital Eccentricity",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 0.95
+    },
+    {
+      "id": "elevation",
+      "name": "Orbit Elevation",
+      "type": "float",
+      "default": 0.65,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "layout",
+      "name": "Orbital Layout",
+      "type": "choice",
+      "default": 1,
+      "options": [
+        "Shared Plane",
+        "Alternating Planes",
+        "Distributed Planes"
+      ]
+    },
+    {
+      "id": "inclination",
+      "name": "Orbital Inclination (Degrees)",
+      "type": "float",
+      "default": 30,
+      "min": 0,
+      "max": 90
+    },
+    {
+      "id": "speed",
+      "name": "Orbital Speed (RPM)",
+      "type": "float",
+      "default": 6,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "spread",
+      "name": "Orbital Speed Variation",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 0.9
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 12,
+      "min": 0,
+      "max": 4096
+    },
+    {
+      "id": "rotation_x",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "X Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_y",
+      "name": "Y Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_z",
+      "name": "Z Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "intensity",
+      "name": "Light Intensity",
+      "type": "float",
+      "default": 2.4,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "range",
+      "name": "Light Range",
+      "type": "float",
+      "default": 1.25,
+      "min": 0.05,
+      "max": 8
+    },
+    {
+      "id": "attenuation",
+      "name": "Attenuation",
+      "type": "float",
+      "default": 1.0,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "ambient",
+      "name": "Ambient Illumination",
+      "type": "float",
+      "default": 0.06,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "specular_strength",
+      "name": "Specular Intensity",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "shininess",
+      "name": "Shininess",
+      "type": "float",
+      "default": 32,
+      "min": 1,
+      "max": 128
+    },
+    {
+      "id": "normalization",
+      "name": "Light Combination",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Normalized",
+        "Additive"
+      ]
+    },
+    {
+      "id": "light_color_a",
+      "name": "Light Color A",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.28,
+        0.12
+      ]
+    },
+    {
+      "id": "light_color_b",
+      "name": "Light Color B",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.58,
+        1.0
+      ]
+    },
+    {
+      "id": "light_color_c",
+      "name": "Light Color C",
+      "type": "color3",
+      "default": [
+        0.55,
+        0.2,
+        1.0
+      ]
+    }
+  ],
+  "helpers": "struct MakerOrbitLightResult {\n    vec3 combined;\n    vec3 diffuse;\n    vec3 specular;\n    float influence;\n};\nvec3 maker_orbit_light_unit(vec3 v) {\n    float m2=dot(v,v);\n    if(!(m2>1e-12 && m2<1e12))return vec3(0.0);\n    return v*inversesqrt(m2);\n}\nvec3 maker_orbit_light_rotate(vec3 p,vec3 cs,vec3 sn) {\n    p=vec3(p.x,cs.x*p.y-sn.x*p.z,sn.x*p.y+cs.x*p.z);\n    p=vec3(cs.y*p.x+sn.y*p.z,p.y,-sn.y*p.x+cs.y*p.z);\n    return vec3(cs.z*p.x-sn.z*p.y,sn.z*p.x+cs.z*p.y,p.z);\n}\nMakerOrbitLightResult maker_orbit_light_eval(\n    vec3 position,vec3 normal,vec3 view,vec3 albedo,vec3 center,float time,\n    float count,float radius,float eccentricity,float elevation,float layout_mode,float inclination,\n    float speed,float spread,float seed,vec3 orientation,vec3 rpm,\n    float intensity,float range_value,float attenuation,float ambient,float specular_strength,float shininess,float normalization,\n    vec3 color_a,vec3 color_b,vec3 color_c) {\n    MakerOrbitLightResult result=MakerOrbitLightResult(vec3(0.0),vec3(0.0),vec3(0.0),0.0);\n    if(!(all(lessThanEqual(abs(position),vec3(100000.0))) &&\n         all(lessThanEqual(abs(center),vec3(100000.0))) &&\n         all(lessThanEqual(abs(albedo),vec3(10000.0))) &&\n         abs(time)<=1000000.0))return result;\n    const float tau=6.283185307179586;\n    vec3 n=maker_orbit_light_unit(normal);\n    vec3 v=maker_orbit_light_unit(view);\n    bool valid_view=dot(v,v)>0.5;\n    vec3 surface=max(albedo,vec3(0.0));\n    int lights=int(clamp(floor(count+0.5),1.0,16.0));\n    float major=max(radius,0.05);\n    float ecc=clamp(eccentricity,0.0,0.95);\n    float minor=major*sqrt(max(1.0-ecc*ecc,0.0));\n    float inv_range2=1.0/max(range_value*range_value,0.0025);\n    float base_seed=fract(floor(clamp(seed,0.0,4096.0)+0.5)*0.61803398875);\n    float tilt=radians(clamp(inclination,0.0,90.0));\n    vec3 angles=radians(orientation)+tau*fract(time*rpm/60.0);\n    vec3 cs=cos(angles),sn=sin(angles);\n    float weight=clamp(intensity,0.0,8.0);\n    if(normalization<0.5)weight/=float(lights);\n    for(int i=0;i<16;++i){\n        if(i>=lights)break;\n        float j=float(i);\n        float phase_seed=fract(base_seed+j*0.75487766625);\n        float rate_seed=fract(base_seed*0.41421356237+j*0.56984029099);\n        float rate=speed*(1.0+clamp(spread,0.0,0.9)*(2.0*rate_seed-1.0));\n        // Uniform initial separation plus a small deterministic phase offset.\n        float phase=tau*fract(j/float(lights)+base_seed+\n            (phase_seed-0.5)*0.35/float(lights)+time*rate/60.0);\n        float inc=0.0;\n        if(layout_mode>=0.5&&layout_mode<1.5)inc=tilt*(mod(j,2.0)<0.5?1.0:-1.0);\n        else if(layout_mode>=1.5)inc=tilt*(2.0*phase_seed-1.0);\n        float orbital_y=minor*sin(phase);\n        vec3 local=vec3(major*cos(phase),orbital_y*cos(inc),elevation+orbital_y*sin(inc));\n        vec3 lamp=center+maker_orbit_light_rotate(local,cs,sn);\n        vec3 delta=lamp-position;\n        float distance2=dot(delta,delta);\n        vec3 light_dir=maker_orbit_light_unit(delta);\n        float strength=weight/(1.0+clamp(attenuation,0.0,8.0)*distance2*inv_range2);\n        float slot=mod(j+floor(base_seed*3.0),3.0);\n        vec3 tint=max(slot<0.5?color_a:(slot<1.5?color_b:color_c),vec3(0.0));\n        float ndl=max(dot(n,light_dir),0.0);\n        result.influence+=strength;\n        result.diffuse+=surface*tint*(strength*ndl);\n        // Back-facing, coincident or zero-view samples contribute no specular.\n        if(ndl>0.0&&valid_view&&dot(n,v)>0.0&&specular_strength>0.0){\n            vec3 halfvector=maker_orbit_light_unit(light_dir+v);\n            float highlight=pow(max(dot(n,halfvector),0.0),clamp(shininess,1.0,128.0));\n            result.specular+=tint*(strength*clamp(specular_strength,0.0,4.0)*highlight);\n        }\n    }\n    result.combined=surface*clamp(ambient,0.0,1.0)+result.diffuse+result.specular;\n    return result;\n}",
+  "glsl_outputs": {
+    "combined": "maker_orbit_light_eval({position},{normal},{view},{albedo},{orbit_center},{time},{count},{radius},{eccentricity},{elevation},{layout},{inclination},{speed},{spread},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{intensity},{range},{attenuation},{ambient},{specular_strength},{shininess},{normalization},{light_color_a},{light_color_b},{light_color_c}).combined",
+    "diffuse": "maker_orbit_light_eval({position},{normal},{view},{albedo},{orbit_center},{time},{count},{radius},{eccentricity},{elevation},{layout},{inclination},{speed},{spread},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{intensity},{range},{attenuation},{ambient},{specular_strength},{shininess},{normalization},{light_color_a},{light_color_b},{light_color_c}).diffuse",
+    "specular": "maker_orbit_light_eval({position},{normal},{view},{albedo},{orbit_center},{time},{count},{radius},{eccentricity},{elevation},{layout},{inclination},{speed},{spread},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{intensity},{range},{attenuation},{ambient},{specular_strength},{shininess},{normalization},{light_color_a},{light_color_b},{light_color_c}).specular",
+    "influence": "maker_orbit_light_eval({position},{normal},{view},{albedo},{orbit_center},{time},{count},{radius},{eccentricity},{elevation},{layout},{inclination},{speed},{spread},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{intensity},{range},{attenuation},{ambient},{specular_strength},{shininess},{normalization},{light_color_a},{light_color_b},{light_color_c}).influence"
+  }
+}

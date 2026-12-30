@@ -879,7 +879,7 @@ mod resource_port_baseline_tests {
         let _ = maker_library::initialize();
         set_production_wire_limit(5);
         let base = catalog_graph(1).unwrap();
-        assert_eq!(base.nodes.len(), 765);
+        assert_eq!(base.nodes.len(), 775);
         for seed in [42u64,12345,934261] {
             let start = Instant::now();
             let mut explorer = Explorer::new(base.clone(), seed, false, true).unwrap();

@@ -415,7 +415,9 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
             | "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d"
             | "screenshaver.patterns.spur_gear_train_2d"
             | "screenshaver.coordinates.iterative_inversion_fold_3d"
-            | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d")) {
+            | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
+            | "screenshaver.fields.standing_wave_nodal_field_2d"
+            | "screenshaver.fields.truchet_tile_distance_field_2d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());
             }
@@ -451,6 +453,66 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
 mod project_port_tests {
     use super::{graph_from_wire, project_graph_from_wire, project_graph_to_wire, project_port_index};
     use serde_json::json;
+
+    #[test]
+    fn truchet_batch2_legacy_parameter_defaults_and_overrides() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = crate::maker_graph::Graph::blank();
+        let output = graph.nodes[0].id;
+        let truchet = graph.add("screenshaver.fields.truchet_tile_distance_field_2d", [0.0; 2]).unwrap();
+        let palette = graph.add("screenshaver.color.cosine_palette", [0.0; 2]).unwrap();
+        graph.connect(truchet, 1, palette, 0).unwrap();
+        graph.connect(palette, 0, output, 0).unwrap();
+        let new_keys = [
+            "dot_count", "mix_arcs", "mix_diagonals", "mix_rounded", "mix_straight", "mix_dots",
+            "dash_mode", "dash_frequency", "dash_duty", "dash_softness", "dash_speed", "dash_phase",
+        ];
+        // Exercise both the named project format and old numeric-only endpoints.
+        for mut wire in [project_graph_to_wire(&graph), super::graph_to_wire(&graph)] {
+            let record = wire["nodes"].as_array_mut().unwrap().iter_mut()
+                .find(|n| n["id"].as_u64() == Some(truchet)).unwrap();
+            record["saved_outputs"].as_array_mut().unwrap().truncate(8);
+            let params = record["parameters"].as_object_mut().unwrap();
+            for key in new_keys { params.remove(key); }
+            params.insert("pattern_type".into(), json!(5));
+            params.insert("line_width".into(), json!(0.073));
+            let migrated = project_graph_from_wire(&wire).unwrap();
+            assert_eq!(migrated.connections, graph.connections);
+            assert!(migrated.unresolved_connections.is_empty());
+            let node = migrated.node(truchet).unwrap();
+            assert_eq!(node.parameters.get("pattern_type"), Some(&json!(5)));
+            assert_eq!(node.parameters.get("line_width"), Some(&json!(0.073)));
+            for key in new_keys {
+                let p = node.definition().parameters.iter().find(|p| p.id == key).unwrap();
+                assert_eq!(node.parameters.get(key), Some(&p.default), "missing or incorrect default for {key}");
+            }
+            assert_eq!(node.parameters.get("dash_mode"), Some(&json!(0)));
+
+            let resaved = project_graph_to_wire(&migrated);
+            let round_trip = project_graph_from_wire(&resaved).unwrap();
+            assert_eq!(round_trip.connections, migrated.connections);
+            assert_eq!(round_trip.node(truchet).unwrap().parameters, node.parameters);
+
+            // A newer project can have intentional values (including zero and
+            // negative speed). Missing defaults must not overwrite those values.
+            let mut partial = resaved;
+            let params = partial["nodes"].as_array_mut().unwrap().iter_mut()
+                .find(|n| n["id"].as_u64() == Some(truchet)).unwrap()["parameters"]
+                .as_object_mut().unwrap();
+            params.insert("dash_mode".into(), json!(1));
+            params.insert("dash_speed".into(), json!(-0.75));
+            params.insert("mix_arcs".into(), json!(0.0));
+            params.remove("dash_frequency");
+            let restored = project_graph_from_wire(&partial).unwrap();
+            let p = &restored.node(truchet).unwrap().parameters;
+            assert_eq!(p.get("dash_mode"), Some(&json!(1)));
+            assert_eq!(p.get("dash_speed"), Some(&json!(-0.75)));
+            assert_eq!(p.get("mix_arcs"), Some(&json!(0.0)));
+            assert_eq!(p.get("dash_frequency"), Some(&json!(4)));
+            assert_eq!(p.get("line_width"), Some(&json!(0.073)));
+            assert_eq!(restored.connections, graph.connections);
+        }
+    }
 
     #[test]
     fn supernova_previous_project_narrowband_migration() {
