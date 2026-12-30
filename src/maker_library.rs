@@ -39,6 +39,7 @@ impl Library {
         ("geometry/beveled_polygon_stack_field_3d.smmod",include_str!("../assets/maker/modules/geometry/beveled_polygon_stack_field_3d.smmod")),
         ("fractals/kaleidoscopic_ifs_transformation_3d.smmod",include_str!("../assets/maker/modules/fractals/kaleidoscopic_ifs_transformation_3d.smmod")),
         ("fields/animated_spatial_field_section_contour_sampler_2d.smmod",include_str!("../assets/maker/modules/fields/animated_spatial_field_section_contour_sampler_2d.smmod")),
+        ("optics/dielectric_encapsulation_tracer_3d.smmod",include_str!("../assets/maker/modules/optics/dielectric_encapsulation_tracer_3d.smmod")),
         ("optics/multi_surface_material_integrator_3d.smmod",include_str!("../assets/maker/modules/optics/multi_surface_material_integrator_3d.smmod")),
         ("optics/depth_aware_aperture_defocus.smmod",include_str!("../assets/maker/modules/optics/depth_aware_aperture_defocus.smmod")),
         ("coordinates/iterative_inversion_orbit_statistics_3d.smmod",include_str!("../assets/maker/modules/coordinates/iterative_inversion_orbit_statistics_3d.smmod")),

@@ -226,8 +226,8 @@ mod tests {
         let _ = crate::maker_library::initialize();
         let report = collect();
         assert_eq!(report["errors"],json!([]),"{:#}",report["errors"]);
-        assert_eq!(report["official_modules"],json!(776));
-        assert_eq!(report["dock_modules"],json!(775));
+        assert_eq!(report["official_modules"],json!(777));
+        assert_eq!(report["dock_modules"],json!(776));
         assert!(report["wire_pairs_admitted"].as_u64().unwrap() > 0);
         assert!(report["wire_pairs_rejected"].as_u64().unwrap() > 0);
         assert!(report["wrong_timing_checks"].as_u64().unwrap() > 0);

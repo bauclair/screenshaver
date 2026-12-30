@@ -388,6 +388,7 @@ fn feedback_emitter_source(graph: &Graph, node: &crate::maker_graph::Node, forma
 const FIELD_SECTION_ID: &str = "screenshaver.fields.animated_spatial_field_section_contour_sampler_2d";
 const AESTHETIC_SHADOW: &str = "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d";
 const AESTHETIC_RELIEF: &str = "screenshaver.materials.procedural_surface_relief_normal_3d";
+pub(crate) const ENCAPSULATION_ID: &str = "screenshaver.optics.dielectric_encapsulation_tracer_3d";
 const AESTHETIC_SPECTRAL: &str = "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d";
 const AESTHETIC_THICKNESS: &str = "screenshaver.optics.sdf_optical_thickness_sampler_3d";
 fn aesthetic_callable_spec(module:&str)->Option<(&'static str,&'static str)> {
@@ -397,6 +398,7 @@ fn aesthetic_callable_spec(module:&str)->Option<(&'static str,&'static str)> {
   FIELD_SECTION_ID=>Some(("maker_section_","MAKER_SECTION_FIELD")),
   AESTHETIC_SHADOW=>Some(("maker_ash_","MAKER_ASH_FIELD")),
   AESTHETIC_RELIEF=>Some(("maker_arel_","MAKER_AREL_FIELD")),
+  ENCAPSULATION_ID=>Some(("maker_dec_","MAKER_DEC_FIELD")),
   AESTHETIC_SPECTRAL=>Some(("maker_asp_","MAKER_ASP_FIELD")),
   AESTHETIC_THICKNESS=>Some(("maker_ath_","MAKER_ATH_FIELD")),
   MULTI_SURFACE_ID=>Some(("maker_msi_","MAKER_MSI_FIELD")),
@@ -419,6 +421,7 @@ fn deferred_input(module: &str, port: usize) -> bool {
   || (module == CHROMATIC_VOLUME_ID && port < 3)
   || (module == LOCAL_VOLUME_ID && port < 2)
   || (aesthetic_callable_spec(module).is_some() && (port==0 || (module==AESTHETIC_SPECTRAL && port==1)))
+  || (module==ENCAPSULATION_ID && port<4)
   || (module==EDGE_FILTER_ID && port==1)
   || (module==CAUSTIC_ID && port==0)
   || (module==MULTI_SURFACE_ID && port<5)
@@ -1035,6 +1038,13 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       else if port==0{return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"),&[("module",&n.definition().name)]));}
      }
     }
+    ENCAPSULATION_ID => {
+     // The typed field input is validated by the ordinary field pass below.
+     // Material and emission are sampled at the inclusion position, background at a direction.
+     for port in 1..4 {
+      if let Some(c)=graph.input_connection(n.id,port){callable.require(c.from,c.from_port,"vec3")?;}
+     }
+    }
     INSTANCE_LATTICE_ID | AESTHETIC_SHADOW | AESTHETIC_RELIEF | AESTHETIC_SPECTRAL | AESTHETIC_THICKNESS | MULTI_SURFACE_ID | FIELD_SECTION_ID => {
      let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
        &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
@@ -1151,7 +1161,7 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
      if input.ty=="field2d"||input.ty=="field3d" {
       if resource_stage.is_some() && resources::buffered_input(graph,n.id,port).is_some(){continue}
       let Some(c)=graph.input_connection(n.id,port) else {
-       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == DEFORMED_GRID && port == 0) || (n.module_id == INTERNAL_REFLECTION && port == 2) || (n.module_id == LIT_VOLUMETRIC_FOG && port == 1) {continue}
+       if n.module_id=="screenshaver.test.universal_test" || (n.module_id == DEFORMED_GRID && port == 0) || (n.module_id == INTERNAL_REFLECTION && port == 2) || (n.module_id == LIT_VOLUMETRIC_FOG && port == 1) || (n.module_id == ENCAPSULATION_ID && port == 0) {continue}
        return Err(format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.required_input"), &[("module", &n.definition().name), ("input", &input.name)]));
       };
       let source=graph.node(c.from).ok_or_else(|| runtime_text_or_factory_english("maker.compiler.validation.missing_callable_source"))?;
@@ -1256,7 +1266,10 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
     let Some((prefix,token))=aesthetic_callable_spec(&n.module_id) else {continue};
     let position=if n.module_id==EDGE_FILTER_ID {"vec3(p,0.0)"}else{"p"};
     let buffered=if n.module_id==EDGE_FILTER_ID{resource_stage.map(|stage|stage.sample(graph,n.id,0)).transpose()?.flatten()}else{None};
-    let field=if let Some(sample)=buffered{sample}else{
+    let field=if n.module_id==ENCAPSULATION_ID {
+     graph.input_connection(n.id,0).map(|c|field3d_reference(graph,&callable,c)).transpose()?
+      .unwrap_or_else(||"length(position)-0.65".to_owned())
+    }else if let Some(sample)=buffered{sample}else{
      let c=graph.input_connection(n.id,0).ok_or_else(||format_named_parameters(
       &runtime_text_or_factory_english("maker.compiler.validation.connected_field"),
       &[("module",&n.definition().name)]))?;
@@ -1271,6 +1284,18 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
       callable.reference(c.from,c.from_port,"vec3(p,0.0)","float")?
      }else{"maker_aef_source(p)".to_owned()};
      helper=helper.replace("MAKER_AEF_GUIDE",&guide);
+    }
+    if n.module_id==ENCAPSULATION_ID {
+     for (port,token,position,fallback) in [
+      (1,"MAKER_DEC_MATERIAL","position","base"),
+      (2,"MAKER_DEC_EMISSION","position","base"),
+      (3,"MAKER_DEC_BACKGROUND","p","maker_dec_default_env(p)")
+     ] {
+      let value=if let Some(c)=graph.input_connection(n.id,port) {
+       callable.reference(c.from,c.from_port,position,"vec3")?
+      } else {fallback.to_owned()};
+      helper=helper.replace(token,&value);
+     }
     }
     if n.module_id==AESTHETIC_SPECTRAL {
      let background=if let Some(c)=graph.input_connection(n.id,1) {
@@ -2714,7 +2739,7 @@ impl<'a> CallableGenerator<'a> {
   if resources::scene_sample_only(self.graph,id){
    return Err(runtime_text_or_factory_english("maker.resource.scene_sample_only"));
   }
-  if matches!(m.id.as_str(),DEFOCUS_ID|MULTI_SURFACE_ID){
+  if matches!(m.id.as_str(),DEFOCUS_ID|MULTI_SURFACE_ID|ENCAPSULATION_ID){
    return Err(runtime_text_or_factory_english("maker.optics.simulation_batch2.not_callable"));
   }
   if m.id == DEFORMED_GRID {

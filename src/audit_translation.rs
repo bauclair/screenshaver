@@ -724,6 +724,24 @@ fn maker_placeholder_signature(text: &str) -> Result<BTreeMap<&str, usize>, ()> 
     Ok(tokens)
 }
 
+// These five choice labels are literal Schläfli symbols, not interpolation
+// templates. Keep their exact mathematical values subject to the audit.
+fn maker_catalog_signature<'a>(key: &str, text: &'a str) -> Result<BTreeMap<&'a str, usize>, ()> {
+    let expected = match key.strip_prefix("maker.patterns.poincare_disk_tiling_2d.option.preset.") {
+        Some("0") => Some("{7,3}"),
+        Some("1") => Some("{5,4}"),
+        Some("2") => Some("{4,5}"),
+        Some("3") => Some("{3,7}"),
+        Some("4") => Some("{8,3}"),
+        _ => None,
+    };
+    match expected {
+        Some(expected) if text == expected => Ok(BTreeMap::from([(text, 1)])),
+        Some(_) => Err(()),
+        None => maker_placeholder_signature(text),
+    }
+}
+
 type MakerModuleLabels = BTreeMap<String, BTreeSet<String>>;
 
 fn audit_maker(
@@ -804,7 +822,7 @@ fn audit_maker(
     let maker_keys = english.keys().filter(|key| key.starts_with("maker."));
     for key in maker_keys.chain(metadata.keys().filter(|key| !english.contains_key(*key))) {
         let Some(original) = metadata.get(key).or_else(|| english.get(key)) else { continue };
-        let signature = maker_placeholder_signature(original);
+        let signature = maker_catalog_signature(key, original);
         if signature.is_err() {
             defects.push(format!("{key}: malformed English placeholder"));
         }
@@ -816,7 +834,7 @@ fn audit_maker(
             None => {} // The general catalog audit reports this missing entry.
             Some(value) if value.trim().is_empty() => defects.push(format!("{key}: blank {locale} translation")),
             Some(value) => {
-                let translated_signature = maker_placeholder_signature(value);
+                let translated_signature = maker_catalog_signature(key, value);
                 if translated_signature.is_err() || (signature.is_ok() && signature != translated_signature) {
                     defects.push(format!("{key}: malformed or mismatched {locale} placeholders"));
                 }
@@ -7049,6 +7067,19 @@ fn print_findings(title: &str, findings: &[Finding], severity: Severity) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn maker_catalog_schlafli_symbols_are_literal_and_exact() {
+        let prefix = "maker.patterns.poincare_disk_tiling_2d.option.preset.";
+        for (i, value) in ["{7,3}", "{5,4}", "{4,5}", "{3,7}", "{8,3}"].iter().enumerate() {
+            let key = format!("{prefix}{i}");
+            assert!(maker_catalog_signature(&key, value).is_ok());
+            assert!(maker_catalog_signature(&key, "{9,9}").is_err());
+            assert!(maker_catalog_signature(&key, "{name}").is_err());
+        }
+        assert!(maker_catalog_signature("maker.other", "{7,3}").is_err());
+        assert!(maker_catalog_signature("maker.other", "{name}").is_ok());
+    }
+
     use super::*;
 
     #[test]
