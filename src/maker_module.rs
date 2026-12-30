@@ -53,7 +53,14 @@ impl Module {
         if min>max{return Err(runtime_text_or_factory_english("maker.module.validation.bounds"))}
         let options=if ty=="choice" {
             let a=p.get("options").and_then(Value::as_array).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.options_missing"))?;
-            if a.len()<2 || a.len()>16 || a.iter().any(|v|v.as_str().is_none_or(|s|s.trim().is_empty())) {return Err(runtime_text_or_factory_english("maker.module.validation.options_count"))}
+            // Batch 1 appends two operators to the existing sixteen choices.
+            // Admit the audited eighteen-entry menus only for these two
+            // official parameters; keep the general and community cap at 16.
+            let extended_operator_menu=trust==Trust::Official
+                && id=="screenshaver.coordinates.component_wise_coordinate_transformation_2d"
+                && matches!(p.get("id").and_then(Value::as_str),Some("x_operator"|"y_operator"))
+                && a.len()==18;
+            if a.len()<2 || (a.len()>16 && !extended_operator_menu) || a.iter().any(|v|v.as_str().is_none_or(|s|s.trim().is_empty())) {return Err(runtime_text_or_factory_english("maker.module.validation.options_count"))}
             let index=default.as_f64().unwrap_or(-1.0);
             if index.fract()!=0.0 || index<0.0 || index>=a.len() as f64 {return Err(runtime_text_or_factory_english("maker.module.validation.choice_index"))}
             a.iter().map(|v|v.as_str().unwrap().to_owned()).collect()
@@ -66,7 +73,9 @@ impl Module {
     if !unique(inputs.iter().map(|p|p.id.as_str()).collect())||!unique(outputs.iter().map(|p|p.id.as_str()).collect())||!unique(parameters.iter().map(|p|p.id.as_str()).collect()){return Err(runtime_text_or_factory_english("maker.module.validation.duplicate_identifier"))}
     let terminal=v.get("terminal").and_then(Value::as_bool).unwrap_or(false);
     if terminal && (!outputs.is_empty()||inputs.len()!=1||inputs[0].ty!="vec3"){return Err(runtime_text_or_factory_english("maker.module.validation.terminal_ports"))}
-    if !terminal && (outputs.is_empty() || outputs.len()>(if id=="screenshaver.test.universal_test" {10}else{8})){return Err(runtime_text_or_factory_english("maker.module.validation.output_count"))}
+    // Append-only extension for the audited official Truchet definition.
+    let output_limit=if trust==Trust::Official && id=="screenshaver.fields.truchet_tile_distance_field_2d" {11}else if id=="screenshaver.test.universal_test" {10}else{8};
+    if !terminal && (outputs.is_empty() || outputs.len()>output_limit){return Err(runtime_text_or_factory_english("maker.module.validation.output_count"))}
      if inputs.len()>8{return Err(runtime_text_or_factory_english("maker.module.validation.input_count"))}
      let glsl_outputs=if terminal {Vec::new()} else if outputs.len()==1 {vec![required(&v,"glsl")?.to_string()]} else {
          let expressions=v.get("glsl_outputs").and_then(Value::as_object).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.output_object"))?;
@@ -132,4 +141,48 @@ pub fn unresolved_definition(id:&str,name:&str,inputs:&[Port],outputs:&[Port])->
     }));
     guard.insert(key,module);
     module
+}
+
+#[cfg(test)]
+mod choice_limit_regression {
+    use super::*;
+
+    const TRANSFORM:&str=include_str!("../assets/maker/modules/coordinates/component_wise_coordinate_transformation_2d.smmod");
+
+    #[test]
+    fn coordinate_transform_accepts_extended_official_operators_only() {
+        let module=Module::parse(TRANSFORM,Trust::Official).expect("official coordinate transform must load");
+        for parameter_id in ["x_operator","y_operator"] {
+            let parameter=module.parameters.iter().find(|p|p.id==parameter_id).unwrap();
+            assert_eq!(parameter.options.len(),18);
+            assert_eq!(parameter.options[0],"Identity");
+            assert_eq!(parameter.options[15],"Base-2 Exponential");
+            assert_eq!(parameter.options[16],"Hyperbolic Tangent");
+            assert_eq!(parameter.options[17],"Inverse Hyperbolic Tangent");
+            assert_eq!(parameter.default.as_u64(),Some(0));
+        }
+
+        let definition:Value=serde_json::from_str(TRANSFORM).unwrap();
+
+        let mut too_many=definition.clone();
+        too_many["parameters"][0]["options"].as_array_mut().unwrap().push(serde_json::json!("Extra"));
+        assert!(Module::parse(&too_many.to_string(),Trust::Official).is_err());
+
+        let mut wrong_parameter=definition.clone();
+        wrong_parameter["parameters"][0]["id"]=serde_json::json!("other_operator");
+        assert!(Module::parse(&wrong_parameter.to_string(),Trust::Official).is_err());
+
+        let mut other_module=definition.clone();
+        other_module["id"]=serde_json::json!("example.coordinates.other_transform");
+        assert!(Module::parse(&other_module.to_string(),Trust::Official).is_err());
+        assert!(Module::parse(&other_module.to_string(),Trust::Community).is_err());
+
+        // The expanded whitelist must not relax the existing label or index validation.
+        let mut empty_label=definition.clone();
+        empty_label["parameters"][0]["options"][17]=serde_json::json!("");
+        assert!(Module::parse(&empty_label.to_string(),Trust::Official).is_err());
+        let mut bad_index=definition;
+        bad_index["parameters"][0]["default"]=serde_json::json!(18);
+        assert!(Module::parse(&bad_index.to_string(),Trust::Official).is_err());
+    }
 }

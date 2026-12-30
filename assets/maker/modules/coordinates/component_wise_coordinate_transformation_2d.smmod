@@ -7,7 +7,7 @@
   "creator_email": "screenshaver@proton.me",
   "description": "Independent component operators; tangent denominator guarded and signed power input bounded.",
   "uses": "Component-Wise Coordinate Transformation 2D",
-  "notes": "Independent component operators; tangent denominator guarded and signed power input bounded.",
+  "notes": "Independent component operators; tangent denominator guarded and signed power input bounded. Hyperbolic Tangent saturates smoothly; Inverse Hyperbolic Tangent clamps its input to the guarded interval [-0.9999, 0.9999] to keep the result finite.",
   "header_color": "#235BB1",
   "terminal": false,
   "inputs": [
@@ -78,7 +78,9 @@
         "Base-2 Logarithm",
         "Signed Logarithm",
         "Exponential",
-        "Base-2 Exponential"
+        "Base-2 Exponential",
+        "Hyperbolic Tangent",
+        "Inverse Hyperbolic Tangent"
       ]
     },
     {
@@ -102,7 +104,9 @@
         "Base-2 Logarithm",
         "Signed Logarithm",
         "Exponential",
-        "Base-2 Exponential"
+        "Base-2 Exponential",
+        "Hyperbolic Tangent",
+        "Inverse Hyperbolic Tangent"
       ]
     },
     {
@@ -162,7 +166,7 @@
       "max": 10
     }
   ],
-  "helpers": "float maker_component_op(float x,float op,float period,float lo,float hi,float exponent){if(op<.5)return x;if(op<1.5)return floor(x);if(op<2.5)return fract(x);if(op<3.5)return abs(x);if(op<4.5)return sin(x);if(op<5.5)return cos(x);if(op<6.5){float c=cos(x);return sin(x)/(c<0.0?-max(abs(c),.01):max(abs(c),.01));}if(op<7.5)return atan(x);if(op<8.5)return mod(x,max(period,.001));if(op<9.5)return clamp(x,min(lo,hi),max(lo,hi));if(op>=10.5){if(op<11.5)return log(max(x,1e-6));if(op<12.5)return log2(max(x,1e-6));if(op<13.5)return sign(x)*log(1.0+abs(x));if(op<14.5)return exp(clamp(x,-40.0,40.0));return exp2(clamp(x,-40.0,40.0));}return sign(x)*pow(min(abs(x),10000.0),exponent);}\nvec2 maker_component_wise_coordinate_transformation_2d(vec2 p,vec2 c,float t,float ox,float oy,float scale,float offset,float period,float lo,float hi,float exponent,float outscale){vec2 q=(p-c)*scale+offset;return c+outscale*vec2(maker_component_op(q.x,ox,period,lo,hi,exponent),maker_component_op(q.y,oy,period,lo,hi,exponent));}",
+  "helpers": "float maker_component_op(float x,float op,float period,float lo,float hi,float exponent){if(op<.5)return x;if(op<1.5)return floor(x);if(op<2.5)return fract(x);if(op<3.5)return abs(x);if(op<4.5)return sin(x);if(op<5.5)return cos(x);if(op<6.5){float c=cos(x);return sin(x)/(c<0.0?-max(abs(c),.01):max(abs(c),.01));}if(op<7.5)return atan(x);if(op<8.5)return mod(x,max(period,.001));if(op<9.5)return clamp(x,min(lo,hi),max(lo,hi));if(op>=10.5){if(op<11.5)return log(max(x,1e-6));if(op<12.5)return log2(max(x,1e-6));if(op<13.5)return sign(x)*log(1.0+abs(x));if(op<14.5)return exp(clamp(x,-40.0,40.0));if(op<15.5)return exp2(clamp(x,-40.0,40.0));if(op<16.5){float e=exp(-2.0*min(abs(x),20.0));return sign(x)*(1.0-e)/(1.0+e);}float a=clamp(x,-0.9999,0.9999);return 0.5*log((1.0+a)/(1.0-a));}return sign(x)*pow(min(abs(x),10000.0),exponent);}\nvec2 maker_component_wise_coordinate_transformation_2d(vec2 p,vec2 c,float t,float ox,float oy,float scale,float offset,float period,float lo,float hi,float exponent,float outscale){vec2 q=(p-c)*scale+offset;return c+outscale*vec2(maker_component_op(q.x,ox,period,lo,hi,exponent),maker_component_op(q.y,oy,period,lo,hi,exponent));}",
   "glsl_outputs": {
     "transformed_coordinates": "maker_component_wise_coordinate_transformation_2d({position},{center},{time_offset},{x_operator},{y_operator},{input_scale},{input_offset},{period},{clamp_min},{clamp_max},{exponent},{output_scale})",
     "transformed_x": "maker_component_wise_coordinate_transformation_2d({position},{center},{time_offset},{x_operator},{y_operator},{input_scale},{input_offset},{period},{clamp_min},{clamp_max},{exponent},{output_scale}).x",

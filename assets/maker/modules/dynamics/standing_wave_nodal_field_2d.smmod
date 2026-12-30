@@ -8,7 +8,7 @@
   "header_color": "#B34E70",
   "description": "Standing-Wave Nodal Field 2D",
   "uses": "Mathematical field and contour composition.",
-  "notes": "Idealized rectangular standing-wave basis, not a physical elastic plate solver. Cosine or sine separable modes, swapped indices, configurable signed combination and temporal weight. Equal indices in difference mode can cancel identically. Nodal width is field-value units; gradient magnitude is analytical spatial derivative inside domain.",
+  "notes": "Idealized rectangular standing-wave basis, not a physical elastic plate solver. Cosine or sine separable modes, swapped indices, configurable signed combination and temporal weight. Equal indices in difference mode can cancel identically. Nodal width is field-value units; gradient magnitude is analytical spatial derivative inside domain. Continuous Modes permits fractional mode indices and optional independent sinusoidal excursions. Integer Modes preserves the original standing-wave behavior; excursions are ignored in that mode.",
   "inputs": [
     {
       "id": "position",
@@ -134,6 +134,40 @@
         "Plate Only",
         "Unbounded"
       ]
+    },
+    {
+      "id": "frequency_mode",
+      "name": "Frequency Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Integer Modes",
+        "Continuous Modes"
+      ]
+    },
+    {
+      "id": "mode_m_excursion",
+      "name": "Mode M Excursion",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "mode_n_excursion",
+      "name": "Mode N Excursion",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 16
+    },
+    {
+      "id": "mode_sweep_speed",
+      "name": "Mode Sweep Speed (Hz)",
+      "type": "float",
+      "default": 0.25,
+      "min": -2,
+      "max": 2
     }
   ],
   "outputs": [
@@ -186,15 +220,15 @@
       "semantic_role": ""
     }
   ],
-  "helpers": "\nstruct MakerSpecial416_3 {float field; float magnitude; float nodal_mask; float first_mode; float second_mode; float gradient_magnitude; float domain_mask; float intensity;};\nMakerSpecial416_3 maker_standing_wave_nodal_field_2d(vec2 position,vec2 center,float phase_offset,float time_offset,float width,float height,float mode_m,float mode_n,float orientation,float secondary_weight,float animation_speed,float nodal_width,float basis,float combination,float domain){\nvec2 q=position-center;float c=cos(orientation),s=sin(orientation);q=mat2(c,-s,s,c)*q;vec2 uv=q/vec2(width,height)+.5;float m=floor(mode_m+.5)*3.14159265359,n=floor(mode_n+.5)*3.14159265359;vec4 a=vec4(m*uv.x,n*uv.y,n*uv.x,m*uv.y);vec4 f=basis<.5?cos(a):sin(a),df=basis<.5?-sin(a):cos(a);float v1=f.x*f.y,v2=f.z*f.w;float w=combination>1.5?0.:secondary_weight*(combination<.5?-1.:1.)*cos(phase_offset+(u_time+time_offset)*animation_speed);float v=v1+w*v2;vec2 g=vec2(m*df.x*f.y+w*n*df.z*f.w,n*f.x*df.y+w*m*f.z*df.w)/vec2(width,height);float inside=all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.)))?1.:0.;float mask=domain<.5?inside:1.;return MakerSpecial416_3(v*mask,abs(v)*mask,(1.-smoothstep(0.,nodal_width,abs(v)))*mask,v1*mask,v2*mask,length(g)*mask,inside,v*v*mask);\n}",
+  "helpers": "\nstruct MakerSpecial416_3 {float field; float magnitude; float nodal_mask; float first_mode; float second_mode; float gradient_magnitude; float domain_mask; float intensity;};\nMakerSpecial416_3 maker_standing_wave_nodal_field_2d(vec2 position,vec2 center,float phase_offset,float time_offset,float width,float height,float mode_m,float mode_n,float orientation,float secondary_weight,float animation_speed,float nodal_width,float basis,float combination,float domain,float frequency_mode,float mode_m_excursion,float mode_n_excursion,float mode_sweep_speed){\nvec2 q=position-center;float c=cos(orientation),s=sin(orientation);q=mat2(c,-s,s,c)*q;vec2 uv=q/vec2(width,height)+.5;float m=floor(mode_m+.5)*3.14159265359,n=floor(mode_n+.5)*3.14159265359;\nif(frequency_mode>=0.5){\n float phase=6.283185307179586*fract((u_time+time_offset)*mode_sweep_speed);\n m=clamp(mode_m+mode_m_excursion*sin(phase),0.0,32.0)*3.14159265359;\n n=clamp(mode_n+mode_n_excursion*sin(phase+1.5707963267948966),0.0,32.0)*3.14159265359;\n}vec4 a=vec4(m*uv.x,n*uv.y,n*uv.x,m*uv.y);vec4 f=basis<.5?cos(a):sin(a),df=basis<.5?-sin(a):cos(a);float v1=f.x*f.y,v2=f.z*f.w;float w=combination>1.5?0.:secondary_weight*(combination<.5?-1.:1.)*cos(phase_offset+(u_time+time_offset)*animation_speed);float v=v1+w*v2;vec2 g=vec2(m*df.x*f.y+w*n*df.z*f.w,n*f.x*df.y+w*m*f.z*df.w)/vec2(width,height);float inside=all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.)))?1.:0.;float mask=domain<.5?inside:1.;return MakerSpecial416_3(v*mask,abs(v)*mask,(1.-smoothstep(0.,nodal_width,abs(v)))*mask,v1*mask,v2*mask,length(g)*mask,inside,v*v*mask);\n}",
   "glsl_outputs": {
-    "field": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).field",
-    "magnitude": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).magnitude",
-    "nodal_mask": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).nodal_mask",
-    "first_mode": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).first_mode",
-    "second_mode": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).second_mode",
-    "gradient_magnitude": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).gradient_magnitude",
-    "domain_mask": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).domain_mask",
-    "intensity": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain}).intensity"
+    "field": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).field",
+    "magnitude": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).magnitude",
+    "nodal_mask": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).nodal_mask",
+    "first_mode": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).first_mode",
+    "second_mode": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).second_mode",
+    "gradient_magnitude": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).gradient_magnitude",
+    "domain_mask": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).domain_mask",
+    "intensity": "maker_standing_wave_nodal_field_2d({position},{center},{phase_offset},{time_offset},{width},{height},{mode_m},{mode_n},{orientation},{secondary_weight},{animation_speed},{nodal_width},{basis},{combination},{domain},{frequency_mode},{mode_m_excursion},{mode_n_excursion},{mode_sweep_speed}).intensity"
   }
 }

@@ -1,0 +1,318 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.optics.spherical_faceted_specular_reflector_3d",
+  "name": "Spherical Faceted Specular Reflector 3D",
+  "category": "Optics",
+  "header_color": "#39788D",
+  "description": "Renders a rotating spherical mirror mosaic with individually oriented reflective tiles, procedural panel highlights, and reusable ray intersection and reflection outputs.",
+  "uses": "Connect Color to Output Color for an animated mirror sphere. Feed Hit Distance to a compatible beam integrator to clip light behind the sphere. Surface Position and Reflection Direction can sample a separate procedural environment.",
+  "notes": "Analytic sphere silhouette with quantized mirror normals, not a polygon mesh. No raymarching or texture resources. Hit Distance is -1 on a miss; Hit Mask and Mirror Tile Mask are zero on a miss. Specular Light is linear HDR. Facet subdivisions are rounded; negative RPM reverses rotation.",
+  "inputs": [
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,0.0,-4.0)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(maker_uv,1.25))"
+    },
+    {
+      "id": "sphere_center",
+      "name": "Sphere Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "key_direction",
+      "name": "Key Light Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(-0.7,0.8,-0.7))"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "specular",
+      "name": "Specular Light",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_position",
+      "name": "Surface Position",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "facet_normal",
+      "name": "Facet Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "reflection_direction",
+      "name": "Reflection Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "hit_distance",
+      "name": "Hit Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "hit_mask",
+      "name": "Hit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "tile_mask",
+      "name": "Mirror Tile Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "layout",
+      "name": "Facet Layout",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Square Mosaic",
+        "Triangular Mosaic",
+        "Staggered Latitude Bands"
+      ]
+    },
+    {
+      "id": "subdivisions",
+      "name": "Facet Subdivisions",
+      "type": "float",
+      "default": 12,
+      "min": 3,
+      "max": 36
+    },
+    {
+      "id": "radius",
+      "name": "Sphere Radius",
+      "type": "float",
+      "default": 1.05,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "seam_width",
+      "name": "Seam Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.23
+    },
+    {
+      "id": "tilt",
+      "name": "Facet Tilt Variation (Degrees)",
+      "type": "float",
+      "default": 1.3,
+      "min": 0,
+      "max": 12
+    },
+    {
+      "id": "curvature",
+      "name": "Facet Curvature Blend",
+      "type": "float",
+      "default": 0.03,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "seed",
+      "name": "Facet Seed",
+      "type": "float",
+      "default": 37,
+      "min": 0,
+      "max": 4096
+    },
+    {
+      "id": "rotation_x",
+      "name": "X Rotation (Degrees)",
+      "type": "float",
+      "default": 15,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_y",
+      "name": "Y Rotation (Degrees)",
+      "type": "float",
+      "default": 20,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_z",
+      "name": "Z Rotation (Degrees)",
+      "type": "float",
+      "default": -8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "X Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_y",
+      "name": "Y Rotation Speed (RPM)",
+      "type": "float",
+      "default": 7,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "rpm_z",
+      "name": "Z Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "roughness",
+      "name": "Mirror Roughness",
+      "type": "float",
+      "default": 0.12,
+      "min": 0.025,
+      "max": 1
+    },
+    {
+      "id": "reflectivity",
+      "name": "Reflectivity",
+      "type": "float",
+      "default": 0.96,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "brightness",
+      "name": "Light Intensity",
+      "type": "float",
+      "default": 1.6,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "panel_power",
+      "name": "Environment Panel Intensity",
+      "type": "float",
+      "default": 1.4,
+      "min": 0,
+      "max": 5
+    },
+    {
+      "id": "tint_variation",
+      "name": "Facet Brightness Variation",
+      "type": "float",
+      "default": 0.37,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 4
+    },
+    {
+      "id": "mirror_tint",
+      "name": "Mirror Tint",
+      "type": "color3",
+      "default": [
+        0.7,
+        0.8,
+        0.98
+      ]
+    },
+    {
+      "id": "key_color",
+      "name": "Key Light Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.79,
+        0.61
+      ]
+    },
+    {
+      "id": "accent_color",
+      "name": "Accent Light Color",
+      "type": "color3",
+      "default": [
+        0.3,
+        0.64,
+        1.0
+      ]
+    },
+    {
+      "id": "seam_color",
+      "name": "Seam Color",
+      "type": "color3",
+      "default": [
+        0.014,
+        0.02,
+        0.036
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.006,
+        0.01,
+        0.02
+      ]
+    }
+  ],
+  "helpers": "// Independent geometric spherical tile reflector. Analytic sphere intersection,\n// quantized facet orientations, and a small procedural lighting environment.\nstruct MakerSfsrTile {\n    vec3 normal;\n    float edge;\n    vec3 key;\n};\nstruct MakerSfsrResult {\n    vec3 color;\n    vec3 specular;\n    vec3 surface_position;\n    vec3 facet_normal;\n    vec3 reflection_direction;\n    float hit_distance;\n    float hit_mask;\n    float tile_mask;\n};\nvec3 maker_sfsr_unit(vec3 v,vec3 fallback){\n    // Scale before taking the length to avoid overflow from external inputs.\n    float a=max(abs(v.x),max(abs(v.y),abs(v.z)));\n    if(!(a>1e-12&&a<1e12))return fallback;\n    vec3 w=v/a;\n    return w*inversesqrt(dot(w,w));\n}\nvec3 maker_sfsr_forward(vec3 v,vec3 c,vec3 s){\n    v=vec3(v.x,c.x*v.y-s.x*v.z,s.x*v.y+c.x*v.z);\n    v=vec3(c.y*v.x+s.y*v.z,v.y,-s.y*v.x+c.y*v.z);\n    return vec3(c.z*v.x-s.z*v.y,s.z*v.x+c.z*v.y,v.z);\n}\nvec3 maker_sfsr_inverse(vec3 v,vec3 c,vec3 s){\n    v=vec3(c.z*v.x+s.z*v.y,-s.z*v.x+c.z*v.y,v.z);\n    v=vec3(c.y*v.x-s.y*v.z,v.y,s.y*v.x+c.y*v.z);\n    return vec3(v.x,c.x*v.y+s.x*v.z,-s.x*v.y+c.x*v.z);\n}\nfloat maker_sfsr_hash(vec3 cell,float seed){\n    // Deterministic fractional polynomial hash, constant across each tile.\n    vec3 p=fract((cell+vec3(seed*0.37,seed*0.71,seed*0.19))*vec3(0.1031,0.11369,0.13787));\n    p+=dot(p,p.yzx+19.19);\n    return fract((p.x+p.y)*p.z);\n}\nMakerSfsrTile maker_sfsr_tile(vec3 p,float n,float tile_layout){\n    if(tile_layout>=1.5){\n        // Latitude bands: stagger the azimuth cells of each row and adapt\n        // the number of sectors to its circumference. Longitude wraps.\n        float latitude=asin(clamp(p.y,-1.0,1.0));\n        float y=(latitude/3.14159265359+0.5)*n;\n        float row=min(floor(y),n-1.0);\n        float midlat=3.14159265359*((row+0.5)/n-0.5);\n        float sectors=max(1.0,floor(2.0*n*cos(midlat)+0.5));\n        float longitude=dot(p.xz,p.xz)>1e-12?atan(p.z,p.x):0.0;\n        float u=fract(longitude/6.28318530718+0.5)*sectors+0.5*mod(row,2.0);\n        float col=floor(u);\n        float a=6.28318530718*((col+0.5-0.5*mod(row,2.0))/sectors-0.5);\n        vec3 center=vec3(cos(midlat)*cos(a),sin(midlat),cos(midlat)*sin(a));\n        float fy=fract(min(y,n-1e-6));\n        float fx=fract(u);\n        float edge=min(min(fx,1.0-fx),min(fy,1.0-fy));\n        return MakerSfsrTile(center,edge,vec3(mod(col,sectors),row,7.0));\n    }\n    // Dominant-axis cube chart: each face has a fixed orthogonal chart.\n    // Tile centers projected to the sphere define the planar mirror normals.\n    vec3 a=abs(p),axis,u,v;\n    float face,major;\n    if(a.x>=a.y&&a.x>=a.z){\n        float side=p.x>=0.0?1.0:-1.0;\n        axis=vec3(side,0.0,0.0);u=vec3(0.0,0.0,-side);v=vec3(0.0,1.0,0.0);\n        face=side>0.0?0.0:1.0;major=a.x;\n    }else if(a.y>=a.z){\n        float side=p.y>=0.0?1.0:-1.0;\n        axis=vec3(0.0,side,0.0);u=vec3(1.0,0.0,0.0);v=vec3(0.0,0.0,-side);\n        face=side>0.0?2.0:3.0;major=a.y;\n    }else{\n        float side=p.z>=0.0?1.0:-1.0;\n        axis=vec3(0.0,0.0,side);u=vec3(side,0.0,0.0);v=vec3(0.0,1.0,0.0);\n        face=side>0.0?4.0:5.0;major=a.z;\n    }\n    vec2 chart=(vec2(dot(p,u),dot(p,v))/max(major,1e-6)*0.5+0.5)*n;\n    chart=clamp(chart,vec2(0.0),vec2(n-1e-5));\n    vec2 cell=floor(chart),f=chart-cell;\n    float d=min(min(f.x,1.0-f.x),min(f.y,1.0-f.y));\n    vec2 cell_mid=vec2(0.5);\n    float half_id=0.0;\n    if(tile_layout>=0.5){\n        // Alternate diagonals so adjacent triangles make a balanced mosaic.\n        bool flip=mod(cell.x+cell.y,2.0)>0.5;\n        vec2 q=vec2(f.x,flip?1.0-f.y:f.y);\n        half_id=q.x+q.y>1.0?1.0:0.0;\n        cell_mid=vec2(half_id>0.5?2.0/3.0:1.0/3.0);\n        if(flip)cell_mid.y=1.0-cell_mid.y;\n        d=min(d,abs(q.x+q.y-1.0)*0.70710678);\n    }\n    vec2 t=2.0*(cell+cell_mid)/n-1.0;\n    vec3 normal=normalize(axis+u*t.x+v*t.y);\n    return MakerSfsrTile(normal,d,vec3(cell,2.0*face+half_id));\n}\nfloat maker_sfsr_lobe(vec3 dir,vec3 light,float spread){\n    float c=clamp(dot(dir,light),-1.0,1.0);\n    // Finite angular signal, not a physically normalized BRDF.\n    return exp2(-max(0.0,1.0-c)*spread);\n}\nfloat maker_sfsr_panel(vec3 d,vec3 axis,vec3 up_hint,vec2 extent,float blur){\n    float front=dot(d,axis);\n    if(front<=0.0)return 0.0;\n    vec3 right=normalize(cross(up_hint,axis));\n    vec3 up=cross(axis,right);\n    vec2 xy=abs(vec2(dot(d,right),dot(d,up))/max(front,1e-4));\n    vec2 panel=1.0-smoothstep(extent,extent+vec2(blur),xy);\n    return panel.x*panel.y;\n}\nMakerSfsrResult maker_sfsr_eval(vec3 ray_o,vec3 ray_d,vec3 sphere_center,vec3 key_direction,\n        float time,float tile_layout,float subdivisions,float radius,float seam_width,float tilt,\n        float curvature,float seed,vec3 orientation,vec3 rpm,float roughness,\n        float reflectivity,float brightness,float panel_power,float tint_variation,\n        float exposure,vec3 mirror_tint,vec3 key_color,vec3 accent_color,vec3 seam_color,vec3 background,\n        float resolution_y){\n    vec3 rd=maker_sfsr_unit(ray_d,vec3(0.0,0.0,1.0));\n    background=clamp(background,0.0,1.0);\n    MakerSfsrResult r=MakerSfsrResult(background,vec3(0.0),vec3(0.0),vec3(0.0),rd,-1.0,0.0,0.0);\n    if(!(all(lessThanEqual(abs(ray_o),vec3(10000.0)))&&all(lessThanEqual(abs(sphere_center),vec3(10000.0)))\n       &&all(lessThanEqual(abs(ray_d),vec3(1e10)))&&max(abs(ray_d.x),max(abs(ray_d.y),abs(ray_d.z)))>1e-12&&abs(time)<1e7))return r;\n    float rad=clamp(radius,0.05,8.0);\n    vec3 oc=ray_o-sphere_center;\n    // Closest point formulation avoids subtracting two large squared radii.\n    float along=-dot(oc,rd);\n    vec3 closest=oc+along*rd;\n    float h2=rad*rad-dot(closest,closest);\n    if(h2<0.0)return r;\n    float h=sqrt(max(0.0,h2));\n    float depth=along-h;\n    if(depth<0.0001)depth=along+h;\n    if(depth<0.0001)return r;\n    vec3 hp=ray_o+rd*depth;\n    vec3 geom=maker_sfsr_unit(hp-sphere_center,vec3(0.0,1.0,0.0));\n    vec3 angle=radians(orientation)+6.28318530718*fract(rpm*time/60.0);\n    vec3 c=cos(angle),s=sin(angle);\n    vec3 p=maker_sfsr_inverse(geom,c,s);\n    float n=clamp(floor(subdivisions+0.5),3.0,36.0);\n    MakerSfsrTile tile=maker_sfsr_tile(p,n,tile_layout);\n    vec3 local=tile.normal;\n    if(tilt>0.0){\n        vec3 base=abs(local.y)<0.95?vec3(0.0,1.0,0.0):vec3(1.0,0.0,0.0);\n        vec3 tangent=normalize(cross(base,local)),bitangent=cross(local,tangent);\n        float u=2.0*maker_sfsr_hash(tile.key,seed+1.0)-1.0;\n        float v=2.0*maker_sfsr_hash(tile.key,seed+29.0)-1.0;\n        local=normalize(local+tan(radians(clamp(tilt,0.0,12.0)))*(u*tangent+v*bitangent));\n    }\n    local=normalize(mix(local,p,clamp(curvature,0.0,1.0)));\n    vec3 normal=normalize(maker_sfsr_forward(local,c,s));\n    // Interior camera sees the back of the mirrored shell; orient toward it.\n    if(dot(geom,-rd)<0.0)normal=-normal;\n    vec3 reflected=reflect(rd,normal);\n    float grazing=max(abs(dot(geom,rd)),0.08);\n    float aa=clamp(0.35*n*depth/(max(resolution_y,1.0)*rad*grazing),0.008,0.18);\n    // Zero seam width explicitly disables grout. Otherwise use a smooth\n    // estimated pixel footprint, so high-frequency seams are less aliased.\n    float tile_cover=seam_width<=0.0?1.0:smoothstep(max(0.0,seam_width-aa),seam_width+aa,tile.edge);\n    float rough=clamp(roughness,0.025,1.0);\n    vec3 key=maker_sfsr_unit(key_direction,normalize(vec3(-0.7,0.8,-0.7)));\n    vec3 accent=normalize(vec3(0.85,-0.12,-0.52));\n    float spread=4.0/(rough*rough+0.003);\n    float hot=maker_sfsr_lobe(reflected,key,spread);\n    float rim=maker_sfsr_lobe(reflected,accent,spread*0.65);\n    float blur=0.035+rough*0.42;\n    // Angular softboxes and sky/ground, evaluated without textures or rays.\n    float panel1=maker_sfsr_panel(reflected,normalize(vec3(-0.65,0.45,-1.0)),vec3(0.0,1.0,0.0),vec2(0.24,0.65),blur);\n    float panel2=maker_sfsr_panel(reflected,normalize(vec3(0.7,0.80,0.35)),vec3(0.0,1.0,0.0),vec2(0.62,0.18),blur);\n    float panel3=maker_sfsr_panel(reflected,normalize(vec3(0.25,-0.7,-0.55)),vec3(0.0,1.0,0.0),vec2(0.45,0.28),blur);\n    vec3 lights=key_color*(hot*3.0+panel_power*panel1)\n        +accent_color*(rim*2.0+panel_power*(0.72*panel2+0.39*panel3));\n    float sky=0.075+0.235*smoothstep(-0.85,0.9,reflected.y);\n    float variation=1.0-clamp(tint_variation,0.0,1.0)*maker_sfsr_hash(tile.key,seed+71.0);\n    vec3 tint=mix(vec3(1.0),clamp(mirror_tint,0.0,1.0),0.85)*variation;\n    // Facets facing away from the viewer cannot catch its reflected view.\n    float facing=smoothstep(-0.04,0.035,dot(normal,-rd));\n    vec3 spec=max(lights*tint,0.0)*max(brightness,0.0)*clamp(reflectivity,0.0,1.0)*facing;\n    vec3 ambient=mirror_tint*(0.035+sky*clamp(reflectivity,0.0,1.0));\n    vec3 metal=ambient+spec+(1.0-clamp(reflectivity,0.0,1.0))*mirror_tint*0.10;\n    vec3 lit_rgb=mix(max(seam_color,0.0),metal,tile_cover);\n    r.color=1.0-exp(-max(lit_rgb,0.0)*max(exposure,0.0));\n    r.specular=spec*tile_cover;\n    r.hit_distance=depth;\n    r.hit_mask=1.0;\n    r.tile_mask=tile_cover;\n    r.surface_position=hp;\n    r.facet_normal=normal;\n    r.reflection_direction=reflected;\n    return r;\n}\n",
+  "glsl_outputs": {
+    "color": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).color",
+    "specular": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).specular",
+    "surface_position": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).surface_position",
+    "facet_normal": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).facet_normal",
+    "reflection_direction": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).reflection_direction",
+    "hit_distance": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).hit_distance",
+    "hit_mask": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).hit_mask",
+    "tile_mask": "maker_sfsr_eval({ray_origin},{ray_direction},{sphere_center},{key_direction},{time},{layout},{subdivisions},{radius},{seam_width},{tilt},{curvature},{seed},vec3({rotation_x},{rotation_y},{rotation_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{roughness},{reflectivity},{brightness},{panel_power},{tint_variation},{exposure},{mirror_tint},{key_color},{accent_color},{seam_color},{background},u_resolution.y).tile_mask"
+  }
+}
