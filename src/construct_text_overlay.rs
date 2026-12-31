@@ -32,6 +32,7 @@ pub struct ConstructedTextOverlay {
     pub pixels: Vec<u8>,
     /// Width of each lyrics navigation end cap; zero for other overlays.
     pub lyrics_navigation_width: u32,
+    pub(crate) lyrics_credits: Option<crate::manage_lyrics::presentation::CreditHitboxes>,
 }
 
 pub fn construct(
@@ -196,6 +197,7 @@ pub fn construct_with_fps_warning(
         height,
         pixels,
         lyrics_navigation_width: 0,
+        lyrics_credits: None,
     })
 }
 
@@ -463,6 +465,7 @@ fn construct_message_with_background(
             height,
             pixels,
             lyrics_navigation_width: 0,
+        lyrics_credits: None,
         }
     )
 }
@@ -748,6 +751,10 @@ fn locate_lyrics_font(bold: bool) -> Result<PathBuf, String> {
         }
     }
 
+    static REGULAR:std::sync::OnceLock<PathBuf>=std::sync::OnceLock::new();
+    static BOLD:std::sync::OnceLock<PathBuf>=std::sync::OnceLock::new();
+    let cache=if bold{&BOLD}else{&REGULAR};
+    if let Some(path)=cache.get().filter(|p|p.is_file()){return Ok(path.clone())}
     let fontconfig_pattern = if bold {
         "DejaVu Sans Condensed:style=Bold"
     } else {
@@ -766,6 +773,7 @@ fn locate_lyrics_font(bold: bool) -> Result<PathBuf, String> {
             {
                 let path = PathBuf::from(value);
                 if path.is_file() {
+                    let _=cache.set(path.clone());
                     return Ok(path);
                 }
             }
@@ -791,6 +799,7 @@ fn locate_lyrics_font(bold: bool) -> Result<PathBuf, String> {
     for value in candidates {
         let path = PathBuf::from(value);
         if path.is_file() {
+            let _=cache.set(path.clone());
             return Ok(path);
         }
     }
@@ -983,6 +992,23 @@ pub fn construct_lyrics_panel_with_navigation(
     can_previous: bool,
     can_next: bool,
 ) -> Result<ConstructedTextOverlay, String> {
+    construct_lyrics_panel_detailed(previous,current,next,output_width,output_height,can_previous,can_next,None)
+}
+
+/// All production and diagnostic lyrics overlays consume the same projected state.
+pub(crate) fn construct_lyrics_panel_for_state(
+    state:&crate::manage_lyrics::LyricsState,output_width:u32,output_height:u32,
+)->Result<ConstructedTextOverlay,String>{
+    construct_lyrics_panel_detailed(state.previous.as_deref(),state.current.as_deref(),state.next.as_deref(),
+        output_width,output_height,state.can_go_previous,state.can_go_next,state.panel_details.as_ref())
+}
+
+fn construct_lyrics_panel_detailed(
+    previous:Option<&str>,current:Option<&str>,next:Option<&str>,
+    output_width:u32,output_height:u32,can_previous:bool,can_next:bool,
+    details:Option<&crate::manage_lyrics::presentation::PanelDetails>,
+)->Result<ConstructedTextOverlay,String>{
+    use crate::manage_lyrics::presentation::{CreditHitboxes,CreditRect};
     if output_width == 0 || output_height == 0 {
         return Err("Cannot construct a lyrics panel for a zero-sized viewport".to_string());
     }
@@ -1024,6 +1050,9 @@ pub fn construct_lyrics_panel_with_navigation(
     // lyric would exceed the viewport, reduce only the marquee font size until
     // the complete highlighted line fits between the outer margins.
     let current_text = current.unwrap_or("").trim();
+    if current_text.len()>8192{return Err("Lyrics line exceeds the display size limit".into())}
+    let previous=previous.filter(|text|text.len()<=8192);
+    let next=next.filter(|text|text.len()<=8192);
     let navigation_inset = lyrics_navigation_inset(panel_width, (requested_font_size as u32).saturating_mul(3));
     let available_current_width = panel_width.saturating_sub(outer_padding.max(navigation_inset).saturating_mul(2)).max(1);
     let mut font_size = requested_font_size;
@@ -1063,9 +1092,43 @@ pub fn construct_lyrics_panel_with_navigation(
 
     let surfaces = [
         render_line(&normal_font, previous, LYRICS_CONTEXT_COLOR)?,
-        render_line(&current_font, current, LYRICS_CURRENT_COLOR)?,
+        render_highlighted_lyrics(&current_font,current.unwrap_or(""),details.and_then(|d|d.highlights.as_deref()))?,
         render_line(&next_font, next, LYRICS_CONTEXT_COLOR)?,
     ];
+
+    let mut secondary_surfaces=Vec::new();
+    if let Some(details)=details {
+        for voice in details.secondary.iter().filter(|v|v.text.len()<=8192) {
+            let mut size=font_size.saturating_sub(2).max(12);
+            loop {
+                let font=load_line_font(&voice.text,false,size)?;
+                let (w,_)=font.size_of(voice.text.trim()).map_err(|e|e.to_string())?;
+                if w<=available_current_width||size<=12{
+                    if let Some(surface)=render_highlighted_lyrics(&font,&voice.text,voice.highlights.as_deref())? {
+                        secondary_surfaces.push(surface);
+                    }
+                    break;
+                }
+                size-=1;
+            }
+        }
+    }
+    let mut credit_surfaces=Vec::new();
+    if let Some(credits)=details.and_then(|d|d.credits.as_ref()){
+        // Required credits take precedence over contextual lyrics. Wrap rather
+        // than truncate the contributor name, including at narrow window sizes.
+        let source=crate::manage_localization::runtime_text_or_factory_english("lyrics.unison_credit");
+        let contributor=format!("{} {}",crate::manage_localization::runtime_text_or_factory_english("lyrics.unison_contributor"),credits.contributor);
+        for text in [&source,&contributor]{
+            let mut font=load_line_font(text,false,(font_size.saturating_sub(5)).clamp(12,18))?;
+            font.set_style(FontStyle::UNDERLINE);
+            let max_width=panel_width.saturating_sub(12).max(1);
+            let surface=font.render(text).blended_wrapped(Color::RGBA(122,204,255,255),max_width)
+                .map_err(|e|e.to_string())?.convert_format(PixelFormatEnum::RGBA32).map_err(|e|e.to_string())?;
+            if surface.width()>max_width {return Err("Unison credit cannot fit in the lyric viewport".into())}
+            credit_surfaces.push(surface);
+        }
+    }
 
     let fallback_line_height = normal_font.height().max(1) as u32;
     let line_height = surfaces
@@ -1077,12 +1140,21 @@ pub fn construct_lyrics_panel_with_navigation(
 
     // No feathering: the texture is exactly one lyric row plus modest vertical
     // padding, with a single hard boundary against the shader above it.
-    let panel_height = line_height
-        .saturating_add(padding_y.saturating_mul(2))
-        .min(output_height)
-        .max(1);
-
-    let navigation_inset = lyrics_navigation_inset(panel_width, panel_height);
+    let base_height=line_height.saturating_add(padding_y.saturating_mul(2)).max(1);
+    let credit_height=credit_surfaces.iter().fold(0u32,|h,s|h.saturating_add(s.height().saturating_add(4)));
+    if credit_height>0 && credit_height.saturating_add(base_height)>output_height{
+        // Never display Unison lyrics with clipped mandatory credits.
+        return Err("Viewport too short for linked Unison credits".into())
+    }
+    // Background rows are optional on a vertically constrained viewport.
+    let mut secondary_height=0u32;
+    secondary_surfaces.retain(|s|{
+        let h=s.height().saturating_add(2);
+        if credit_height.saturating_add(base_height).saturating_add(secondary_height).saturating_add(h)>output_height {false}
+        else {secondary_height=secondary_height.saturating_add(h);true}
+    });
+    let panel_height=credit_height.saturating_add(base_height).saturating_add(secondary_height).min(output_height).max(1);
+    let navigation_inset=lyrics_navigation_inset(panel_width,base_height.min(output_height));
 
     let byte_count = usize::try_from(panel_width)
         .ok()
@@ -1093,7 +1165,7 @@ pub fn construct_lyrics_panel_with_navigation(
     let mut pixels = vec![0_u8; byte_count];
     draw_solid_background(&mut pixels, panel_width, panel_height, LYRICS_BACKGROUND_RGBA);
 
-    let text_y = padding_y;
+    let text_y = credit_height.saturating_add(padding_y);
 
     // Reserve the complete centered current lyric first. It is allowed to grow
     // beyond the middle third. Previous/next lyrics retain their nominal thirds,
@@ -1148,14 +1220,70 @@ pub fn construct_lyrics_panel_with_navigation(
 
     // Navigation glyphs live entirely inside the pre-existing text-derived
     // panel height; the 4px bottom progress strip remains untouched.
-    draw_lyrics_navigation_chevrons(&mut pixels, panel_width, panel_height, navigation_inset, can_previous, can_next);
+    let mut row_y=text_y.saturating_add(line_height).saturating_add(2);
+    for surface in &secondary_surfaces {
+        composite_surface_centered_clipped(&mut pixels,panel_width,panel_height,surface,
+            navigation_inset,panel_width.saturating_sub(navigation_inset),row_y)?;
+        row_y=row_y.saturating_add(surface.height()).saturating_add(2);
+    }
+    // Navigation end caps occupy just the lyric/progress area; each credit
+    // above it has its own independent full-width link region.
+    let credit_bytes=(panel_width as usize)*(credit_height as usize)*4;
+    draw_lyrics_navigation_chevrons(&mut pixels[credit_bytes..],panel_width,panel_height.saturating_sub(credit_height),navigation_inset,can_previous,can_next);
+    let lyrics_credits=if let Some(credits)=details.and_then(|d|d.credits.as_ref()){
+        let mut rects=Vec::new();let mut y=0u32;
+        for surface in &credit_surfaces {
+            let h=surface.height().saturating_add(4);
+            composite_surface_centered_full(&mut pixels,panel_width,panel_height,surface,y.saturating_add(2))?;
+            rects.push(CreditRect{x:0,y,width:panel_width,height:h});y=y.saturating_add(h);
+        }
+        if rects.len()!=2{return Err("Missing required Unison link".into())}
+        Some(CreditHitboxes{credits:credits.clone(),song:rects[0],contributor:rects[1]})
+    }else{None};
 
     Ok(ConstructedTextOverlay {
         width: panel_width,
         height: panel_height,
         pixels,
         lyrics_navigation_width: navigation_inset,
+        lyrics_credits,
     })
+}
+
+// The renderer uses a single shaped surface for each line, preserving kerning
+// and alpha coverage; the shared projection chooses safe logical ranges.
+
+fn render_highlighted_lyrics(
+    font:&sdl2::ttf::Font<'_, '_>,text:&str,
+    highlights:Option<&[crate::manage_lyrics::presentation::HighlightRange]>,
+)->Result<Option<sdl2::surface::Surface<'static>>,String>{
+    use crate::manage_lyrics::presentation::HighlightPhase;
+    let trimmed=text.trim();
+    if trimmed.is_empty(){return Ok(None)}
+    let highlights=highlights.filter(|_|crate::manage_lyrics::presentation::logical_highlight_safe(trimmed));
+    let mut surface=font.render(trimmed).blended(if highlights.is_some(){Color::RGBA(180,180,180,255)}else{LYRICS_CURRENT_COLOR})
+        .map_err(|e|e.to_string())?.convert_format(PixelFormatEnum::RGBA32).map_err(|e|e.to_string())?;
+    if let Some(highlights)=highlights{
+        let offset=text.len()-text.trim_start().len();let end=offset+trimmed.len();
+        let width=surface.width() as usize;let height=surface.height() as usize;let pitch=surface.pitch() as usize;
+        let mut colors=vec![[180,180,180];width];
+        for h in highlights{
+            let a=h.range.start.max(offset).min(end)-offset;let b=h.range.end.max(offset).min(end)-offset;
+            if a>=b||!trimmed.is_char_boundary(a)||!trimmed.is_char_boundary(b){continue}
+            let measure=|n:usize|->Result<usize,String>{if n==0{Ok(0)}else if n==trimmed.len(){Ok(width)}
+                else{font.size_of(&trimmed[..n]).map(|(w,_)|(w as usize).min(width)).map_err(|e|e.to_string())}};
+            let (left,right)=(measure(a)?,measure(b)?);
+            if left>=right{continue}
+            let rgb=match h.phase{HighlightPhase::Sung=>[219,139,80],HighlightPhase::Active=>[255,95,31]};
+            colors[left..right].fill(rgb);
+        }
+        surface.with_lock_mut(|pixels|{
+            for y in 0..height{for (x,rgb) in colors.iter().enumerate(){
+                let i=y*pitch+x*4;pixels[i..i+3].copy_from_slice(rgb);
+            }}
+        });
+    }
+    Ok(Some(surface))
 }
 
 fn composite_surface_centered_clipped(
@@ -1266,5 +1394,32 @@ fn draw_solid_background(
             pixels[index + 2] = rgba[2];
             pixels[index + 3] = rgba[3];
         }
+    }
+}
+
+
+#[cfg(test)]
+mod lyrics_panel_batch5_tests{
+    use super::*;
+    use crate::manage_lyrics::{LyricsState,presentation::{PanelDetails,UnisonCredits,HighlightRange,HighlightPhase},timing::TimingGranularity};
+    #[test]
+    #[ignore = "requires SDL_ttf and installed fonts"]
+    fn synthetic_panel_renders_highlights_and_both_link_rows(){
+        let details=PanelDetails{source:"Unison".into(),quality:TimingGranularity::Word,
+            highlights:Some(vec![HighlightRange{range:0..7,phase:HighlightPhase::Active}]),secondary:vec![],
+            credits:Some(UnisonCredits{song_url:"https://unison.betterlyrics.org/song/AbcDEF123_-".into(),
+                contributor:"Synthetic fixture contributor".into(),contributor_url:"https://unison.betterlyrics.org/curator/fixture-key".into()})};
+        let mut state=LyricsState{current:Some("Fixture example".into()),panel_details:Some(details),..Default::default()};
+        let panel=construct_lyrics_panel_for_state(&state,640,360).unwrap();
+        let credits=panel.lyrics_credits.as_ref().unwrap();
+        assert!(credits.song.height>0&&credits.contributor.height>0);
+        assert_eq!(credits.url_at(10.,1.),Some("https://unison.betterlyrics.org/song/AbcDEF123_-"));
+        assert_eq!(credits.url_at(10.,f64::from(credits.contributor.y)+1.),Some("https://unison.betterlyrics.org/curator/fixture-key"));
+        assert!(panel.pixels.chunks_exact(4).any(|p|p==[255,95,31,255]));
+        assert!(panel.pixels.chunks_exact(4).any(|p|p==[180,180,180,255]));
+        assert!(construct_lyrics_panel_for_state(&state,640,12).is_err());
+        state.panel_details=None;
+        let plain=construct_lyrics_panel_for_state(&state,640,360).unwrap();
+        assert!(plain.lyrics_credits.is_none());assert!(plain.height<panel.height);
     }
 }

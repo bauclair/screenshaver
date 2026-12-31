@@ -372,7 +372,7 @@ impl FrameRenderEngine {
                     Err(error) => {
                         crate::logger::warning(
                             &crate::locate_paths::runtime_log_path(),
-                            &format!("[AUDIO_MOTION] LRCMUX timing unavailable; using ungated spectrum: {}", error),
+                            &format!("[AUDIO_MOTION] Lyrics timing unavailable; using ungated spectrum: {}", error),
                         );
                         None
                     }
@@ -992,8 +992,8 @@ impl FrameRenderEngine {
             crate::render_audio_motion::AudioMotionEffect::WooferFromHell => {
                 let spectrum = crate::analyze_audio::shared_audio_motion_spectrum()
                     .read().ok().map(|value| *value).unwrap_or_default();
-                let vocal_timing = crate::manage_lyrics::shared_audio_motion_vocal_timing_state()
-                    .lock().ok().map(|value| value.clone()).unwrap_or_default();
+                let vocal_timing = self.audio_motion_lyrics_manager.as_ref()
+                    .map(|manager| manager.current_vocal_timing_state()).unwrap_or_default();
                 let scale = self.audio_motion_state.update(
                     spectrum, audio_motion_frame_seconds, &vocal_timing);
                 self.postprocess.set_audio_motion_scale(scale);
@@ -1201,6 +1201,7 @@ impl FrameRenderEngine {
         else {
             self.lyrics_overlay = None;
             self.lyrics_panel_height = 0;
+            self.lyrics_overlay_output_size=(0,0);
             return;
         };
 
@@ -1210,39 +1211,31 @@ impl FrameRenderEngine {
                 .map(
                     |state| state.clone()
                 )
-                .unwrap_or_default();
+                .unwrap_or_default().for_presentation();
 
         if state.current.is_none() && state.progress.is_none() {
             self.lyrics_overlay = None;
             self.lyrics_panel_height = 0;
             self.lyrics_overlay_state = state;
+            self.lyrics_overlay_output_size=(0,0);
             return;
         }
 
         let current_size =
             (width, height);
 
-        if self.lyrics_overlay.is_none()
-            || !self.lyrics_overlay_state.same_text(&state)
+        if !self.lyrics_overlay_state.same_text(&state)
             || self.lyrics_overlay_state.can_go_previous != state.can_go_previous
             || self.lyrics_overlay_state.can_go_next != state.can_go_next
             || self.lyrics_overlay_output_size != current_size
         {
-            match crate::construct_text_overlay::construct_lyrics_panel_with_navigation(
-                state.previous.as_deref(),
-                state.current.as_deref(),
-                state.next.as_deref(),
-                width,
-                height,
-                state.can_go_previous,
-                state.can_go_next,
-            )
+            match crate::construct_text_overlay::construct_lyrics_panel_for_state(&state,width,height)
             .and_then(
                 |constructed| {
                     let panel_height = constructed.height;
                     let navigation_width = constructed.lyrics_navigation_width;
-                    crate::display_overlay::OpenGlOverlay::new_from_constructed(
-                        constructed,
+                    crate::display_overlay::OpenGlOverlay::refresh_lyrics(
+                        self.lyrics_overlay.take(),constructed,
                         crate::parse_subtitle_placement::parse(None).placement,
                     ).map(|overlay| (overlay, panel_height, navigation_width))
                 }
@@ -1265,6 +1258,8 @@ impl FrameRenderEngine {
                     self.lyrics_overlay = None;
                     self.lyrics_panel_height = 0;
                     self.lyrics_navigation_width = 0;
+                    self.lyrics_overlay_state=state.clone();
+                    self.lyrics_overlay_output_size=current_size;
                 }
             }
         }
@@ -1283,6 +1278,11 @@ impl FrameRenderEngine {
     /// Bounds of the last successfully rendered lyrics panel, in window-local
     /// coordinates with the origin at the upper-left. None when no panel exists.
     pub(crate) fn lyrics_navigation_width(&self) -> u32 { self.lyrics_navigation_width }
+    pub(crate) fn lyrics_interaction_bounds(&self)->Option<crate::manage_lyrics::presentation::PanelBounds>{
+        let (w,h)=self.lyrics_overlay_output_size;
+        self.lyrics_panel_bounds()?;
+        Some(self.lyrics_overlay.as_ref()?.lyrics_bounds(w,h))
+    }
 
     pub(crate) fn lyrics_panel_bounds(&self) -> Option<(u32, u32, u32, u32)> {
         let (width, height) = self.lyrics_overlay_output_size;

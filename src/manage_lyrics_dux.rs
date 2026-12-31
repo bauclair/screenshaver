@@ -286,6 +286,9 @@ fn normalize(track: &TrackInformation, result: DuxResult, providers: &[String]) 
     // delegated lookup, even if a future implementation returns other data.
     if !result.found || (!result.cached && result.source != "sidecar") || result.source.is_empty() { return None; }
     if result.source != "sidecar" && !providers.contains(&result.source) { return None; }
+    let from_unison=super::presentation::identifies_unison(&result.source,&result.attribution.clone().unwrap_or_default());
+    if from_unison && (!super::settings::UNISON_CREDITS_READY||!providers.iter().any(|p|p=="unison")||
+        result.attribution.as_ref().and_then(super::presentation::validated_credits).is_none()){return None}
     if !recording_matches(track, &result.title, &result.artist, &result.album,
         result.duration_ms as f64 / 1000.0) { return None; }
     let source = result.source;
@@ -318,10 +321,19 @@ fn normalize(track: &TrackInformation, result: DuxResult, providers: &[String]) 
 
 // Ok(None) is a verified cache miss; Err means the socket/API was not
 // available. The caller only waits through a short grace period on a miss.
-pub(super) fn lookup(endpoint: &Endpoint, track: &TrackInformation) -> io::Result<Option<ResolvedLyrics>> {
+pub(super) fn lookup(endpoint: &Endpoint, track: &TrackInformation, policy: &super::settings::LookupPolicy) -> io::Result<Option<ResolvedLyrics>> {
     let uid = unsafe { libc::geteuid() };
-    let providers = enabled_providers(uid).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Dux provider settings unavailable"))?;
-    let result = request(endpoint, track, &providers, Instant::now() + IPC_TIMEOUT)?;
+    if !policy.reuse_dux_cache || policy.online.is_empty() { return Ok(None); }
+    let mut providers = enabled_providers(uid).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Dux provider settings unavailable"))?;
+    // Dux-only cache providers remain available under explicit reuse permission;
+    // disabled direct LRCLIB is also removed from its cache lookup.
+    providers.retain(|id| id != "lrclib" || policy.online.iter().any(|enabled| enabled == "lrclib"));
+    providers.retain(|id| id != "unison" || (super::settings::UNISON_CREDITS_READY && policy.online.iter().any(|p|p=="unison")));
+    if providers.is_empty() { return Ok(None); }
+    let mut requested = track.clone();
+    if !policy.local.enabled { requested.media_url = None; }
+    let result = request(endpoint, &requested, &providers, Instant::now() + IPC_TIMEOUT)?
+        .filter(|result| policy.local.enabled || result.source != "sidecar");
     Ok(result.and_then(|result| normalize(track, result, &providers)))
 }
 
@@ -340,6 +352,14 @@ mod tests {
         }
     }
     fn fixture(s: &str) -> DuxResult { serde_json::from_str(s).unwrap() }
+    #[test]
+    fn unison_cache_replies_require_opt_in_and_linked_credits() {
+        let result=fixture(r#"{"found":true,"cached":true,"source":"unison","title":"Test composition","artist":"Synthetic artist","album":"Fixture","durationMs":61600,"synced":[{"t":1,"e":2,"x":"fixture"}]}"#);
+        assert!(normalize(&track(),result,&["unison".into()]).is_none());
+        let good=||fixture(r#"{"found":true,"cached":true,"source":"unison","title":"Test composition","artist":"Synthetic artist","album":"Fixture","durationMs":61600,"synced":[{"t":1,"e":2,"x":"fixture"}],"attribution":{"name":"Unison","url":"https://unison.betterlyrics.org/song/AbcDEF123_-","contributor":"Fixture","contributor_url":"https://unison.betterlyrics.org/curator/fixture-key"}}"#);
+        assert!(normalize(&track(),good(),&["unison".into()]).is_some());
+        assert!(normalize(&track(),good(),&["lrclib".into()]).is_none());
+    }
     #[test]
     fn dux_request_explicitly_cache_only_and_rounded() {
         let req = request_json(&track(), &["lrclib".into()]);

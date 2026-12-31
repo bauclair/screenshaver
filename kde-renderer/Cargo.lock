@@ -2228,6 +2228,7 @@ dependencies = [
  "notify",
  "pam",
  "pam_unix",
+ "quick-xml",
  "regex",
  "reqwest",
  "rfd",
