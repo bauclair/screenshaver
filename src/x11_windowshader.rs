@@ -571,21 +571,8 @@ fn seek_enabled(runtime: &WallpaperRuntime) -> bool {
         .unwrap_or(false)
 }
 
-fn lyrics_seek_fraction(
-    engine: &FrameRenderEngine, x: i32, y: i32,
-) -> Option<f64> {
-    let (left, top, width, height) = engine.lyrics_panel_bounds()?;
-    if width == 0 || height == 0 { return None; }
-    let x = i64::from(x);
-    let y = i64::from(y);
-    if x < i64::from(left) || x >= i64::from(left) + i64::from(width)
-        || y < i64::from(top) || y >= i64::from(top) + i64::from(height)
-    { return None; }
-    let inset = i64::from(engine.lyrics_navigation_width());
-    let track = i64::from(width).saturating_sub(inset * 2);
-    if track <= 0 || x < i64::from(left) + inset
-        || x >= i64::from(left) + i64::from(width) - inset { return None; }
-    Some(((x - i64::from(left) - inset) as f64 / track as f64).clamp(0.0, 1.0))
+fn lyrics_seek_fraction(engine:&FrameRenderEngine,x:i32,y:i32)->Option<f64>{
+    engine.lyrics_interaction_bounds()?.fraction_at(f64::from(x),f64::from(y))
 }
 
 // 0 = default, 1 = horizontal seek, 2 = enabled navigation hand.
@@ -606,26 +593,17 @@ fn update_lyrics_cursor(display: *mut xlib::Display, window: &mut X11Windowshade
     window.active_cursor = desired;
 }
 
-fn lyrics_cursor_at(engine: &FrameRenderEngine, runtime: &WallpaperRuntime, x: i32, y: i32) -> u8 {
-    if let Some((left, top, width, height)) = engine.lyrics_panel_bounds() {
-        let x = i64::from(x);
-        let y = i64::from(y);
-        let left = i64::from(left);
-        let top = i64::from(top);
-        let width = i64::from(width);
-        let height = i64::from(height);
-        if x >= left && x < left + width && y >= top && y < top + height {
-            let inset = i64::from(engine.lyrics_navigation_width());
-            if inset > 0 && (x < left + inset || x >= left + width - inset) {
-                let previous = x < left + inset;
-                let enabled = runtime.lyrics_navigation_handle.is_some()
-                    && runtime.lyrics_state.as_ref().and_then(|state| state.lock().ok())
-                        .is_some_and(|state| if previous { state.can_go_previous } else { state.can_go_next });
-                return if enabled { 2 } else { 0 };
-            }
+fn lyrics_cursor_at(engine:&FrameRenderEngine,runtime:&WallpaperRuntime,x:i32,y:i32)->u8{
+    if let Some(bounds)=engine.lyrics_interaction_bounds(){
+        let (x,y)=(f64::from(x),f64::from(y));
+        if bounds.credit_url_at(x,y).is_some(){return 2}
+        if let Some(previous)=bounds.navigation_at(x,y){
+            let enabled=runtime.lyrics_navigation_handle.is_some()&&runtime.lyrics_state.as_ref().and_then(|s|s.lock().ok())
+                .is_some_and(|s|if previous{s.can_go_previous}else{s.can_go_next});
+            return if enabled{2}else{0}
         }
     }
-    if seek_enabled(runtime) && lyrics_seek_fraction(engine, x, y).is_some() { 1 } else { 0 }
+    if seek_enabled(runtime)&&lyrics_seek_fraction(engine,x,y).is_some(){1}else{0}
 }
 
 fn refresh_seek_cursor(
@@ -695,35 +673,21 @@ fn drain_x11_events(
                 }
                 xlib::ButtonPress => {
                     let e = event.button;
-                    if e.window == window.window && e.button == 3 {
-                        if let Some((left, top, width, height)) = engine.lyrics_panel_bounds() {
-                            if i64::from(e.x) >= i64::from(left)
-                                && i64::from(e.x) < i64::from(left) + i64::from(width)
-                                && i64::from(e.y) >= i64::from(top)
-                                && i64::from(e.y) < i64::from(top) + i64::from(height)
-                            {
-                                if let Some(handle) = runtime.lyrics_navigation_handle.as_ref() {
-                                    let _ = handle.toggle_playback();
+                    if e.window==window.window{
+                        if let Some(bounds)=engine.lyrics_interaction_bounds(){
+                            let (x,y)=(f64::from(e.x),f64::from(e.y));
+                            if e.button==1{
+                                if let Some(url)=bounds.credit_url_at(x,y){
+                                    crate::manage_lyrics::presentation::open_credit_url(url);
+                                }else if let Some(previous)=bounds.navigation_at(x,y){
+                                    if let Some(handle)=runtime.lyrics_navigation_handle.as_ref(){
+                                        if previous{let _=handle.previous();}else{let _=handle.next();}
+                                    }
+                                }else if seek_enabled(runtime){
+                                    if let (Some(handle),Some(fraction))=(runtime.lyrics_seek_handle.as_ref(),bounds.fraction_at(x,y)){let _=handle.request_fraction(fraction);}
                                 }
-                            }
-                        }
-                    } else if e.window == window.window && e.button == 1 {
-                        if let Some((left, top, width, height)) = engine.lyrics_panel_bounds() {
-                            let inset = engine.lyrics_navigation_width();
-                            let inside = e.x >= left as i32 && e.x < (left + width) as i32
-                                && e.y >= top as i32 && e.y < (top + height) as i32;
-                            if inside && inset > 0 && e.x < (left + inset) as i32 {
-                                if let Some(handle) = runtime.lyrics_navigation_handle.as_ref() {
-                                    let _ = handle.previous();
-                                }
-                            } else if inside && inset > 0 && e.x >= (left + width - inset) as i32 {
-                                if let Some(handle) = runtime.lyrics_navigation_handle.as_ref() {
-                                    let _ = handle.next();
-                                }
-                            } else if seek_enabled(runtime) {
-                                if let (Some(handle), Some(fraction)) = (
-                                    runtime.lyrics_seek_handle.as_ref(), lyrics_seek_fraction(engine, e.x, e.y)
-                                ) { let _ = handle.request_fraction(fraction); }
+                            }else if e.button==3&&bounds.contains(x,y)&&bounds.credit_url_at(x,y).is_none(){
+                                if let Some(handle)=runtime.lyrics_navigation_handle.as_ref(){let _=handle.toggle_playback();}
                             }
                         }
                     }

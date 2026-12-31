@@ -6,9 +6,21 @@ mod dux;
 #[path = "manage_lyrics_timing.rs"]
 pub mod timing;
 pub use timing::{TimedLyrics, TimedLyricsSnapshot};
+#[path = "manage_lyrics_settings.rs"]
+pub mod settings;
+#[path = "manage_lyrics_local.rs"]
+mod local;
+#[path = "manage_lyrics_ttml.rs"]
+mod ttml;
+#[path = "manage_lyrics_providers.rs"]
+mod providers;
+#[path = "manage_lyrics_presentation.rs"]
+pub(crate) mod presentation;
+#[path = "manage_lyrics_vocal.rs"]
+mod vocal;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, OnceLock, mpsc,
+    Arc, Mutex, OnceLock, Weak, mpsc,
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -47,6 +59,12 @@ pub struct LyricsState {
     /// Immutable, provider-independent timing for the current track. Existing
     /// renderers continue reading previous/current/next and progress.
     pub timed_lyrics: Option<Arc<TimedLyricsSnapshot>>,
+    // Built once from the independently selected validated source. Published
+    // atomically alongside the timed result and cleared on every invalidation.
+    pub(crate) vocal_timeline: Option<Arc<vocal::VocalTimeline>>,
+    pub lyrics_offset_ms: i32,
+    pub synchronization_mode: settings::SynchronizationMode,
+    pub(crate) panel_details: Option<presentation::PanelDetails>,
     pub previous: Option<String>,
     pub current: Option<String>,
     pub next: Option<String>,
@@ -69,9 +87,21 @@ pub struct LyricsTrackMetadata {
 }
 
 impl LyricsState {
+    /// Calculate a stable frame key from real media time (not shader time).
+    pub(crate) fn for_presentation(mut self) -> Self {
+        presentation::project_at(&mut self,Instant::now());
+        if let Some(details)=self.panel_details.as_ref().filter(|_|self.current.is_some()){
+            if let Ok(mut status)=provider_status_cell().lock(){
+                if status.as_ref().is_none_or(|(source,quality)|source!=&details.source||*quality!=details.quality){
+                    *status=Some((details.source.clone(),details.quality));
+                }
+            }
+        }
+        self
+    }
     pub fn same_text(&self, other: &Self) -> bool {
         self.previous == other.previous && self.current == other.current
-            && self.next == other.next
+            && self.next == other.next && self.panel_details == other.panel_details
     }
 }
 
@@ -167,11 +197,17 @@ pub struct VocalTimingState {
     pub current_line: Option<String>,
 }
 
-pub type SharedVocalTimingState = Arc<Mutex<VocalTimingState>>;
-
-pub fn shared_audio_motion_vocal_timing_state() -> SharedVocalTimingState {
-    static SHARED: OnceLock<SharedVocalTimingState> = OnceLock::new();
-    Arc::clone(SHARED.get_or_init(|| Arc::new(Mutex::new(VocalTimingState::default()))))
+/// Read only the timing index and playback observation under the state lock.
+/// The renderer never copies the strings or locks during the interval lookup.
+fn vocal_timing_at(state: &SharedLyricsState, now: Instant) -> VocalTimingState {
+    let snapshot = state.try_lock().ok().and_then(|state| {
+        if !state.track_metadata.as_ref().is_some_and(|track| track.playing) {
+            return None;
+        }
+        Some((state.vocal_timeline.clone()?, state.progress.clone()?, state.lyrics_offset_ms))
+    });
+    snapshot.map_or_else(VocalTimingState::default, |(timeline, progress, offset)|
+        timeline.at_clock(&progress, offset, now))
 }
 
 /// A seek request is interpreted by the MPRIS worker, never by the renderer.
@@ -224,17 +260,49 @@ impl LyricsNavigationHandle {
     }
 }
 
+// All process-local consumers follow the same player and share one lookup
+// worker. A visible lyrics panel and any number of Woofer from Hell renderers
+// hold independent leases; dropping one must not stop the others.
 pub struct LyricsManager {
+    shared: Arc<LyricsManagerInner>,
+}
+
+struct LyricsManagerInner {
     state: SharedLyricsState,
-    vocal_timing_state: SharedVocalTimingState,
     seek_sender: mpsc::Sender<SeekRequest>,
     navigation_sender: mpsc::Sender<NavigationRequest>,
     running: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
 
+fn active_manager() -> &'static Mutex<Weak<LyricsManagerInner>> {
+    static ACTIVE: OnceLock<Mutex<Weak<LyricsManagerInner>>> = OnceLock::new();
+    ACTIVE.get_or_init(|| Mutex::new(Weak::new()))
+}
+
 impl LyricsManager {
     pub fn start() -> Result<Self, String> {
+        Self::lease(active_manager(), Self::spawn_inner)
+    }
+
+    fn lease(
+        registry: &Mutex<Weak<LyricsManagerInner>>,
+        create: impl FnOnce() -> Result<Arc<LyricsManagerInner>, String>,
+    ) -> Result<Self, String> {
+        let mut slot = registry.lock()
+            .map_err(|_| "Lyrics manager registry unavailable".to_string())?;
+        if let Some(shared) = slot.upgrade() {
+            if shared.running.load(Ordering::Acquire)
+                && shared.worker.as_ref().is_some_and(|worker| !worker.is_finished()) {
+                return Ok(Self { shared });
+            }
+        }
+        let shared = create()?;
+        *slot = Arc::downgrade(&shared);
+        Ok(Self { shared })
+    }
+
+    fn spawn_inner() -> Result<Arc<LyricsManagerInner>, String> {
         // Verify that the session D-Bus is reachable before reporting a
         // successfully started manager. The worker owns all later MPRIS access.
         PlayerFinder::new().map_err(|error| {
@@ -245,65 +313,53 @@ impl LyricsManager {
         })?;
 
         let state = Arc::new(Mutex::new(LyricsState::default()));
-        let vocal_timing_state = shared_audio_motion_vocal_timing_state();
         let running = Arc::new(AtomicBool::new(true));
         let (seek_sender, seek_receiver) = mpsc::channel::<SeekRequest>();
         let (navigation_sender, navigation_receiver) = mpsc::channel::<NavigationRequest>();
         let worker_state = Arc::clone(&state);
-        let worker_vocal_timing_state = Arc::clone(&vocal_timing_state);
         let worker_running = Arc::clone(&running);
 
         let worker = thread::Builder::new()
             .name("screenshaver-lyrics".to_string())
             .spawn(move || {
-                run_worker(worker_state, worker_vocal_timing_state, worker_running, seek_receiver, navigation_receiver);
+                run_worker(worker_state, worker_running, seek_receiver, navigation_receiver);
             })
             .map_err(|error| format!("Unable to start lyrics worker: {}", error))?;
 
         log_information("[LYRICS] Production lyrics manager started");
 
-        Ok(Self {
+        Ok(Arc::new(LyricsManagerInner {
             state,
-            vocal_timing_state,
             seek_sender,
             navigation_sender,
             running,
             worker: Some(worker),
-        })
+        }))
     }
 
     pub fn seek_handle(&self) -> LyricsSeekHandle {
-        LyricsSeekHandle { sender: self.seek_sender.clone(), state: Arc::clone(&self.state) }
+        LyricsSeekHandle { sender: self.shared.seek_sender.clone(), state: Arc::clone(&self.shared.state) }
     }
 
     pub fn navigation_handle(&self) -> LyricsNavigationHandle {
-        LyricsNavigationHandle { sender: self.navigation_sender.clone(), state: Arc::clone(&self.state) }
+        LyricsNavigationHandle { sender: self.shared.navigation_sender.clone(), state: Arc::clone(&self.shared.state) }
     }
 
     pub fn shared_state(&self) -> SharedLyricsState {
-        Arc::clone(&self.state)
+        Arc::clone(&self.shared.state)
     }
 
     pub fn current_state(&self) -> LyricsState {
-        self.state
-            .lock()
-            .map(|state| state.clone())
-            .unwrap_or_default()
-    }
-
-    pub fn shared_vocal_timing_state(&self) -> SharedVocalTimingState {
-        Arc::clone(&self.vocal_timing_state)
+        self.shared.state.lock().map(|state| state.clone()).unwrap_or_default()
     }
 
     pub fn current_vocal_timing_state(&self) -> VocalTimingState {
-        self.vocal_timing_state
-            .lock()
-            .map(|state| state.clone())
-            .unwrap_or_default()
+        if !self.shared.running.load(Ordering::Acquire) { return VocalTimingState::default(); }
+        vocal_timing_at(&self.shared.state, Instant::now())
     }
 }
 
-impl Drop for LyricsManager {
+impl Drop for LyricsManagerInner {
     fn drop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
 
@@ -421,9 +477,11 @@ struct VocalInterval {
 struct ResolvedLyrics {
     lines: Vec<SynchronizedLine>,
     intervals: Vec<VocalInterval>,
+    vocal_timeline: Option<Arc<vocal::VocalTimeline>>,
     source: String,
     instrumental: bool,
     timed_lyrics: Option<Arc<TimedLyricsSnapshot>>,
+    match_confidence: u8,
 }
 
 impl ResolvedLyrics {
@@ -437,8 +495,8 @@ impl ResolvedLyrics {
             }
             if line.is_break() { continue; }
             if let Some(end) = line.end {
-                // Preserve Batch 1's line endpoint preference. Granular
-                // interval projection can be selected separately in Batch 6.
+                // Legacy interval list is retained only for lookup-policy
+                // compatibility; the vocal index uses the verified spans.
                 intervals.push(VocalInterval { start: line.start, end, text: line.text.clone() });
             } else {
                 for span in &line.spans {
@@ -451,11 +509,23 @@ impl ResolvedLyrics {
         intervals.sort_by_key(|interval| interval.start);
         let source = timed.source.clone();
         let instrumental = timed.instrumental;
+        let vocal_timeline = vocal::VocalTimeline::from_timing(&timed).map(Arc::new);
         Self {
-            lines, intervals, source, instrumental,
+            lines, intervals, vocal_timeline, source, instrumental, match_confidence: 0,
             timed_lyrics: Some(Arc::new(TimedLyricsSnapshot {
                 primary: Arc::new(timed), alternate: None,
             })),
+        }
+    }
+
+    // Preserve the same independently validated timing source when a
+    // primary without bounded intervals borrows an alternate for Audio Motion.
+    // Never transplant or merge individual timestamps across recordings.
+    fn take_vocal_fallback(&mut self, other: &ResolvedLyrics) {
+        if self.vocal_timeline.is_none() && !self.instrumental {
+            if let Some(index) = other.vocal_timeline.as_ref() {
+                self.vocal_timeline = Some(Arc::clone(index));
+            }
         }
     }
 
@@ -481,6 +551,7 @@ struct LookupContext {
     current_generation: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
     deadline: Instant,
+    policy: Option<settings::LookupPolicy>,
 }
 
 impl LookupContext {
@@ -488,6 +559,15 @@ impl LookupContext {
         self.running.load(Ordering::Acquire)
             && self.current_generation.load(Ordering::Acquire) == self.generation
             && Instant::now() < self.deadline
+            && self.policy_current()
+    }
+
+    fn policy_current(&self) -> bool {
+        self.policy.as_ref().is_none_or(|policy| settings::snapshot().preferences.policy() == *policy)
+    }
+
+    fn permits(&self, id: &str) -> bool {
+        self.active() && self.policy.as_ref().is_none_or(|policy| policy.online.iter().any(|p| p == id))
     }
 
     fn timeout(&self) -> Result<Duration, String> {
@@ -511,6 +591,7 @@ impl LookupContext {
 struct SessionCacheEntry {
     identity: TrackIdentity,
     media_url: Option<String>,
+    policy: Option<settings::LookupPolicy>,
     expires: Instant,
     resolved: ResolvedLyrics,
     bytes: usize,
@@ -531,28 +612,39 @@ impl SessionCache {
         self.bytes = self.entries.iter().map(|entry| entry.bytes).sum();
     }
 
+    #[cfg(test)]
     fn get(&mut self, track: &TrackInformation, now: Instant) -> Option<ResolvedLyrics> {
+        self.get_with_policy(track, None, now)
+    }
+    fn get_with_policy(&mut self, track: &TrackInformation, policy: Option<&settings::LookupPolicy>, now: Instant) -> Option<ResolvedLyrics> {
         self.remove_expired(now);
-        let i = self.entries.iter().position(|entry| entry.identity == track.identity && entry.media_url == track.media_url)?;
+        let i = self.entries.iter().position(|entry| entry.identity == track.identity && entry.media_url == track.media_url && entry.policy.as_ref() == policy)?;
         let entry = self.entries.remove(i)?;
         let result = entry.resolved.clone();
         self.entries.push_back(entry);
         Some(result)
     }
 
+    #[cfg(test)]
     fn insert(&mut self, track: &TrackInformation, lyrics: &ResolvedLyrics, ttl: Duration, now: Instant) {
+        self.insert_with_policy(track, None, lyrics, ttl, now)
+    }
+    fn insert_with_policy(&mut self, track: &TrackInformation, policy: Option<&settings::LookupPolicy>, lyrics: &ResolvedLyrics, ttl: Duration, now: Instant) {
         self.remove_expired(now);
         // Dux is the authoritative cache for its results. Never reuse a Dux
         // hit for another lookup when its desktop session is no longer live.
-        if lyrics.source.starts_with("Dux/") { return; }
+        if lyrics.source.starts_with("Dux/") || lyrics.source.starts_with("Local ") { return; }
         let bytes = lyrics.lines.iter().map(|l| l.text.len() + std::mem::size_of::<SynchronizedLine>()).sum::<usize>()
             .saturating_add(lyrics.intervals.iter().map(|i| i.text.len() + std::mem::size_of::<VocalInterval>()).sum::<usize>())
             .saturating_add(track.identity.title.len() + track.identity.artist.len() + track.identity.album.len())
             .saturating_add(track.media_url.as_ref().map_or(0, String::len))
             .saturating_add(lyrics.source.len() + std::mem::size_of::<SessionCacheEntry>())
-            .saturating_add(lyrics.timed_lyrics.as_ref().map_or(0, |timed| timed.estimated_bytes()));
+            .saturating_add(lyrics.timed_lyrics.as_ref().map_or(0, |timed| timed.estimated_bytes()))
+            .saturating_add(lyrics.vocal_timeline.as_ref().map_or(0, |timeline| timeline.estimated_bytes()))
+            .saturating_add(policy.map_or(0, |p| p.online.iter().map(|s| s.capacity()+std::mem::size_of::<String>()).sum::<usize>()
+                 + p.local.directory.as_ref().map_or(0, |p| p.as_os_str().as_encoded_bytes().len())));
         if bytes > Self::MAX_BYTES { return; }
-        if let Some(i) = self.entries.iter().position(|entry| entry.identity == track.identity && entry.media_url == track.media_url) {
+        if let Some(i) = self.entries.iter().position(|entry| entry.identity == track.identity && entry.media_url == track.media_url && entry.policy.as_ref() == policy) {
             if let Some(old) = self.entries.remove(i) { self.bytes = self.bytes.saturating_sub(old.bytes); }
         }
         while self.entries.len() >= Self::MAX_ENTRIES || self.bytes.saturating_add(bytes) > Self::MAX_BYTES {
@@ -560,7 +652,7 @@ impl SessionCache {
             self.bytes = self.bytes.saturating_sub(old.bytes);
         }
         self.entries.push_back(SessionCacheEntry {
-            identity: track.identity.clone(), media_url: track.media_url.clone(),
+            identity: track.identity.clone(), media_url: track.media_url.clone(), policy: policy.cloned(),
             expires: now + ttl, resolved: lyrics.clone(), bytes,
         });
         self.bytes += bytes;
@@ -575,10 +667,12 @@ fn session_cache() -> &'static Mutex<SessionCache> {
 // Network lookups must never run on the MPRIS polling/seek thread.
 // A single retrieval worker prevents unbounded requests when tracks change rapidly.
 struct RetrievedTrack {
+    local_stamp: local::LocalStamp,
+    policy: settings::LookupPolicy,
     generation: u64,
     identity: TrackIdentity,
     lines: Vec<SynchronizedLine>,
-    intervals: Vec<VocalInterval>,
+    vocal_timeline: Option<Arc<vocal::VocalTimeline>>,
     timed_lyrics: Option<Arc<TimedLyricsSnapshot>>,
 }
 
@@ -588,30 +682,47 @@ fn start_track_retrieval(
     current_generation: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
     sender: mpsc::Sender<RetrievedTrack>,
+    policy: settings::LookupPolicy,
 ) -> Result<JoinHandle<()>, String> {
     thread::Builder::new()
         .name("screenshaver-lyric-retrieval".into())
         .spawn(move || {
             let context = LookupContext {
                 generation, current_generation, running,
-                deadline: Instant::now() + RETRIEVAL_BUDGET,
+                deadline: Instant::now() + RETRIEVAL_BUDGET, policy: Some(policy),
             };
+            let local_stamp=local::stamp(&track,&context.policy.as_ref().expect("production lookup policy").local);
             let result = retrieve_track(&track, &context);
             // An expired deadline may still have yielded useful data; only
             // obsolete generations/shutdown must suppress publication.
             if !context.running.load(Ordering::Acquire)
-                || context.current_generation.load(Ordering::Acquire) != generation { return; }
+                || context.current_generation.load(Ordering::Acquire) != generation || !context.policy_current() { return; }
             let _ = sender.send(RetrievedTrack {
-                generation, identity: track.identity, lines: result.lines, intervals: result.intervals,
-                timed_lyrics: result.timed_lyrics,
+                local_stamp, policy: context.policy.clone().expect("production lookup policy"),
+                generation, identity: track.identity, lines: result.lines,
+                vocal_timeline: result.vocal_timeline, timed_lyrics: result.timed_lyrics,
             });
         })
         .map_err(|error| format!("Unable to start lyric retrieval: {}", error))
 }
 
+fn guarded_clock_position(
+    anchor: &mut Option<(Duration, Instant)>,
+    position: Duration,
+    observed: Instant,
+    now: Instant,
+    playing: bool,
+) -> Duration {
+    if playing {
+        position.saturating_add(now.saturating_duration_since(observed))
+    } else {
+        *anchor = Some((position, now));
+        position
+    }
+}
+
 fn run_worker(
     state: Arc<Mutex<LyricsState>>,
-    vocal_timing_state: Arc<Mutex<VocalTimingState>>,
     running: Arc<AtomicBool>,
     seek_receiver: mpsc::Receiver<SeekRequest>,
     navigation_receiver: mpsc::Receiver<NavigationRequest>,
@@ -622,15 +733,14 @@ fn run_worker(
     let mut active_player: Option<Player> = None;
     let mut current_track: Option<TrackInformation> = None;
     let mut synchronized_lines: Vec<SynchronizedLine> = Vec::new();
-    let mut vocal_intervals: Vec<VocalInterval> = Vec::new();
     let mut last_line_index: Option<usize> = None;
-    let mut last_vocal_interval_index: Option<usize> = None;
     // Firefox/regular YouTube can keep reporting Playing while MPRIS Position
     // collapses to zero and mpris:length disappears.  Keep the last trustworthy
     // nonzero position and its monotonic observation time so lyrics can continue
     // across that specific broken-MPRIS state.
     let mut last_trusted_position: Option<(Duration, Instant)> = None;
     let mut fallback_clock_active = false;
+    let mut awaiting_navigation_metadata = false;
     let mut last_seekability_poll = Instant::now() - METADATA_POLL_INTERVAL;
     let mut player_can_seek = false;
     let (retrieval_tx, retrieval_rx) = mpsc::channel::<RetrievedTrack>();
@@ -638,9 +748,47 @@ fn run_worker(
     let current_generation = Arc::new(AtomicU64::new(retrieval_generation));
     let mut retrieval_worker: Option<JoinHandle<()>> = None;
     let mut queued_retrieval: Option<(TrackInformation, u64)> = None;
+    let mut preferences = settings::snapshot().preferences;
+    let mut last_preferences_poll = Instant::now() - METADATA_POLL_INTERVAL;
+    let mut observed_local = None;
+    let mut local_track_key = None;
 
 
     while running.load(Ordering::SeqCst) {
+        if last_preferences_poll.elapsed() >= METADATA_POLL_INTERVAL {
+            last_preferences_poll = Instant::now();
+            let next = settings::snapshot().preferences;
+            let policy_changed = next.policy() != preferences.policy();
+            let offset_changed = next.offset_ms != preferences.offset_ms;
+            let new_local = current_track.as_ref().map(|track| local::stamp(track, &next.local));
+            let new_key = current_track.as_ref().map(|track| (track.identity.clone(), track.media_url.clone()));
+            let file_changed = local_track_key == new_key && observed_local != new_local;
+            observed_local = new_local;
+            local_track_key = new_key;
+            preferences = next;
+            if let Ok(mut snap) = state.lock() {
+                snap.lyrics_offset_ms = preferences.offset_ms;
+                snap.synchronization_mode = preferences.synchronization_mode;
+            }
+            if policy_changed || file_changed {
+                retrieval_generation = retrieval_generation.wrapping_add(1);
+                current_generation.store(retrieval_generation, Ordering::Release);
+                queued_retrieval = current_track.clone().map(|track| (track, retrieval_generation));
+                clear_timed_lyrics(&state);
+                synchronized_lines.clear();
+                last_line_index = None;
+                publish_display_line_state(&state, &[], None);
+            } else if offset_changed {
+                // Force immediate reprojection without changing media position or fetching again.
+                let progress = state.lock().ok().and_then(|snap| snap.progress.clone());
+                if let Some(progress) = progress {
+                    let pos = settings::lyric_position(progress.position, preferences.offset_ms);
+                    let active = pos.and_then(|p| find_active_line(&synchronized_lines, p));
+                    last_line_index = active;
+                    publish_display_line_state(&state, &synchronized_lines, active);
+                }
+            }
+        }
         // Process navigation independently of lyrics downloads.
         // Coalesce queued navigation clicks into one command per iteration.
         let mut pending_navigation = None;
@@ -660,6 +808,12 @@ fn run_worker(
                 if let Err(error) = result {
                     log_warning(&format!("[LYRICS] MPRIS navigation rejected: {}", error));
                 } else {
+                    if let Ok(mut snapshot) = state.lock() { snapshot.progress = None; }
+                    if matches!(command, NavigationRequest::Previous | NavigationRequest::Next) {
+                        awaiting_navigation_metadata = true;
+                        last_trusted_position = None;
+                        fallback_clock_active = false;
+                    }
                     last_metadata_poll = Instant::now() - METADATA_POLL_INTERVAL;
                     last_position_poll = Instant::now() - POSITION_POLL_INTERVAL;
                 }
@@ -691,6 +845,7 @@ fn run_worker(
                                 } else {
                                     // Do not claim success in the displayed clock; the
                                     // next position poll reconciles actual player state.
+                                    if let Ok(mut snapshot) = state.lock() { snapshot.progress = None; }
                                     last_position_poll = Instant::now() - POSITION_POLL_INTERVAL;
                         last_seekability_poll = Instant::now() - METADATA_POLL_INTERVAL;
                                     last_trusted_position = None;
@@ -732,9 +887,7 @@ fn run_worker(
                                 clear_timed_lyrics(&state);
                                 queued_retrieval = None;
                                 synchronized_lines.clear();
-                                vocal_intervals.clear();
                                 last_line_index = None;
-                                last_vocal_interval_index = None;
                                 last_trusted_position = None;
                                 fallback_clock_active = false;
                                 set_track_metadata(&state, None, false);
@@ -743,7 +896,6 @@ fn run_worker(
                                     snapshot.seekable = false;
                                 }
                                 publish_state(&state, LyricsState::default());
-                                publish_vocal_timing_state(&vocal_timing_state, VocalTimingState::default());
                                 // Allow the existing discovery/initialization path to
                                 // load the new player's track and start retrieval.
                                 last_player_scan = Instant::now() - PLAYER_SCAN_INTERVAL;
@@ -760,9 +912,13 @@ fn run_worker(
                         }
                         if let Some(progress) = snapshot.progress.as_mut() {
                             if progress.playing {
-                                progress.position = progress.position.saturating_add(progress.observed_at.elapsed());
+                                progress.position = progress.position.saturating_add(
+                                    progress.observed_at.elapsed().min(vocal::MAX_CLOCK_AGE));
                                 progress.observed_at = Instant::now();
                                 progress.playing = false;
+                                if fallback_clock_active {
+                                    last_trusted_position = Some((progress.position, progress.observed_at));
+                                }
                             }
                         }
                     }
@@ -780,9 +936,7 @@ fn run_worker(
                     clear_timed_lyrics(&state);
                     queued_retrieval = None;
                     synchronized_lines.clear();
-                    vocal_intervals.clear();
                     last_line_index = None;
-                    last_vocal_interval_index = None;
                     last_trusted_position = None;
                     fallback_clock_active = false;
                     if let Ok(mut snapshot) = state.lock() {
@@ -795,7 +949,6 @@ fn run_worker(
                         } else { snapshot.progress = None; }
                     }
                     publish_state(&state, LyricsState::default());
-                    publish_vocal_timing_state(&vocal_timing_state, VocalTimingState::default());
                     last_player_scan = Instant::now() - PLAYER_SCAN_INTERVAL;
                 }
                 Err(error) => {
@@ -811,14 +964,11 @@ fn run_worker(
                     clear_timed_lyrics(&state);
                     queued_retrieval = None;
                     synchronized_lines.clear();
-                    vocal_intervals.clear();
                     last_line_index = None;
-                    last_vocal_interval_index = None;
                     last_trusted_position = None;
                     fallback_clock_active = false;
                     if let Ok(mut snapshot) = state.lock() { snapshot.progress = None; }
     publish_state(&state, LyricsState::default());
-                    publish_vocal_timing_state(&vocal_timing_state, VocalTimingState::default());
                     last_player_scan = Instant::now() - PLAYER_SCAN_INTERVAL;
                 }
             }
@@ -840,10 +990,9 @@ fn run_worker(
                         queued_retrieval = Some((track.clone(), retrieval_generation));
                         set_track_metadata(&state, Some(&track), true);
                         current_track = Some(track);
+                        awaiting_navigation_metadata = false;
                         synchronized_lines.clear();
-                        vocal_intervals.clear();
                         last_line_index = None;
-                        last_vocal_interval_index = None;
                         active_player = Some(player);
                         last_trusted_position = None;
                         fallback_clock_active = false;
@@ -851,14 +1000,6 @@ fn run_worker(
                         last_position_poll = Instant::now() - POSITION_POLL_INTERVAL;
                         if let Ok(mut snapshot) = state.lock() { snapshot.progress = None; snapshot.seekable = false; }
                     publish_state(&state, LyricsState::default());
-                        publish_vocal_timing_state(
-                            &vocal_timing_state,
-                            VocalTimingState {
-                                available: !vocal_intervals.is_empty(),
-                                active: false,
-                                current_line: None,
-                            },
-                        );
                     }
                     Err(error) => {
                         log_warning(&format!("[LYRICS] Playing player could not be used: {}", error));
@@ -876,16 +1017,23 @@ fn run_worker(
                 (active_player.as_ref(), current_track.as_mut())
             {
                 match read_track_information(player, Some(track)) {
-                    Ok(observed_track) => {
+                    Ok(mut observed_track) => {
+                        awaiting_navigation_metadata = false;
+                        // Some MPRIS players temporarily omit xesam:url while
+                        // continuing playback. Retain a known URL for the same
+                        // recording; a genuinely different supplied URL reloads.
+                        if observed_track.identity == track.identity && observed_track.media_url.is_none() {
+                            observed_track.media_url = track.media_url.clone();
+                        }
                         if observed_track.identity == track.identity
-                            && (observed_track.art_url != track.art_url || observed_track.media_url != track.media_url)
+                            && observed_track.media_url == track.media_url && observed_track.art_url != track.art_url
                         {
                             track.art_url = observed_track.art_url.clone();
                             track.media_url = observed_track.media_url.clone();
                             let playing = player.get_playback_status().ok() == Some(PlaybackStatus::Playing);
                             set_track_metadata(&state, Some(track), playing);
                         }
-                        if observed_track.identity != track.identity {
+                        if observed_track.identity != track.identity || observed_track.media_url != track.media_url {
                             log_information(&format!(
                                 "[LYRICS] Track change detected on '{}': '{}' by '{}'",
                                 player.identity(),
@@ -900,22 +1048,12 @@ fn run_worker(
                             clear_timed_lyrics(&state);
                             queued_retrieval = Some((track.clone(), retrieval_generation));
                             synchronized_lines.clear();
-                            vocal_intervals.clear();
                             last_line_index = None;
-                            last_vocal_interval_index = None;
                             last_trusted_position = None;
                             fallback_clock_active = false;
                             last_seekability_poll = Instant::now() - METADATA_POLL_INTERVAL;
                             if let Ok(mut snapshot) = state.lock() { snapshot.progress = None; snapshot.seekable = false; }
                     publish_state(&state, LyricsState::default());
-                            publish_vocal_timing_state(
-                                &vocal_timing_state,
-                                VocalTimingState {
-                                    available: !vocal_intervals.is_empty(),
-                                    active: false,
-                                    current_line: None,
-                                },
-                            );
                         }
                     }
                     Err(error) => log_warning(&format!(
@@ -930,26 +1068,35 @@ fn run_worker(
         // may finish after a track change and must never replace current lyrics.
         while let Ok(result) = retrieval_rx.try_recv() {
             if result.generation != retrieval_generation
+                || result.policy != settings::snapshot().preferences.policy()
                 || current_track.as_ref().is_none_or(|track| track.identity != result.identity)
             { continue; }
+            if let Some(track)=current_track.as_ref() {
+                let stamp=local::stamp(track,&result.policy.local);
+                if stamp!=result.local_stamp {
+                    retrieval_generation=retrieval_generation.wrapping_add(1);
+                    current_generation.store(retrieval_generation,Ordering::Release);
+                    queued_retrieval=Some((track.clone(),retrieval_generation));
+                    continue;
+                }
+                observed_local=Some(stamp);
+                local_track_key=Some((track.identity.clone(),track.media_url.clone()));
+            }
             synchronized_lines = result.lines;
-            vocal_intervals = result.intervals;
+            if let Ok(mut status) = provider_status_cell().lock() {
+                *status=result.timed_lyrics.as_ref().map(|timed|(timed.primary.source.clone(),timed.primary.granularity));
+            }
             if let Ok(mut snapshot) = state.lock() {
                 snapshot.timed_lyrics = result.timed_lyrics;
+                snapshot.vocal_timeline = result.vocal_timeline;
             }
             last_line_index = None;
-            last_vocal_interval_index = None;
-            publish_vocal_timing_state(&vocal_timing_state, VocalTimingState {
-                available: !vocal_intervals.is_empty(), active: false, current_line: None,
-            });
             if let Some((position, at)) = last_trusted_position {
                 let effective = if fallback_clock_active { position.saturating_add(at.elapsed()) } else { position };
-                let active = find_active_line(&synchronized_lines, effective);
+                let lyric_pos = settings::lyric_position(effective, preferences.offset_ms);
+                let active = lyric_pos.and_then(|p| find_active_line(&synchronized_lines, p));
                 publish_display_line_state(&state, &synchronized_lines, active);
                 last_line_index = active;
-                let vocal = find_active_vocal_interval(&vocal_intervals, effective);
-                publish_vocal_interval_state(&vocal_timing_state, &vocal_intervals, vocal);
-                last_vocal_interval_index = vocal;
             }
         }
         // Never wait for a previous HTTP request: queue the newest track and
@@ -959,7 +1106,7 @@ fn run_worker(
         }
         if retrieval_worker.is_none() {
             if let Some((track, generation)) = queued_retrieval.take() {
-                match start_track_retrieval(track.clone(), generation, Arc::clone(&current_generation), Arc::clone(&running), retrieval_tx.clone()) {
+                match start_track_retrieval(track.clone(), generation, Arc::clone(&current_generation), Arc::clone(&running), retrieval_tx.clone(), preferences.policy()) {
                     Ok(worker) => retrieval_worker = Some(worker),
                     Err(error) => log_warning(&format!("[LYRICS] {}", error)),
                 }
@@ -987,7 +1134,14 @@ fn run_worker(
                 let position_result = player.get_position();
 
                 if let Ok(reported_position) = position_result {
+                    if awaiting_navigation_metadata {
+                        // Only re-anchor on confirmed metadata. Retry normally
+                        // on the next worker iteration; no fabricated clock.
+                        thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
                     let now = Instant::now();
+                    let playing = player.get_playback_status().ok() == Some(PlaybackStatus::Playing);
 
                     // A normal nonzero MPRIS position is always authoritative.
                     // It also ends any temporary fallback immediately.
@@ -1024,9 +1178,7 @@ fn run_worker(
                                     ));
                                 }
                                 fallback_clock_active = true;
-                                if player.get_playback_status().ok() == Some(PlaybackStatus::Playing) {
-                                    trusted_position.saturating_add(trusted_at.elapsed())
-                                } else { trusted_position }
+                                guarded_clock_position(&mut last_trusted_position, trusted_position, trusted_at, now, playing)
                             } else {
                                 reported_position
                             }
@@ -1048,27 +1200,17 @@ fn run_worker(
                                 position: effective_position,
                                 duration: track.duration,
                                 observed_at: now,
-                                playing: player.get_playback_status().ok() == Some(PlaybackStatus::Playing),
+                                playing,
                             });
                         }
                     }
 
-                    let active = find_active_line(&synchronized_lines, effective_position);
+                    let lyric_pos = settings::lyric_position(effective_position, preferences.offset_ms);
+                    let active = lyric_pos.and_then(|p| find_active_line(&synchronized_lines, p));
                     if active != last_line_index {
                         last_line_index = active;
                         publish_display_line_state(
                             &state, &synchronized_lines, active,
-                        );
-                    }
-
-                    let vocal_active =
-                        find_active_vocal_interval(&vocal_intervals, effective_position);
-                    if vocal_active != last_vocal_interval_index {
-                        last_vocal_interval_index = vocal_active;
-                        publish_vocal_interval_state(
-                            &vocal_timing_state,
-                            &vocal_intervals,
-                            vocal_active,
                         );
                     }
                 }
@@ -1078,10 +1220,10 @@ fn run_worker(
         thread::sleep(Duration::from_millis(10));
     }
 
+    clear_timed_lyrics(&state);
     set_track_metadata(&state, None, false);
     if let Ok(mut snapshot) = state.lock() { snapshot.progress = None; }
     publish_state(&state, LyricsState::default());
-    publish_vocal_timing_state(&vocal_timing_state, VocalTimingState::default());
 }
 
 fn publish_display_line_state(
@@ -1096,6 +1238,10 @@ fn publish_display_line_state(
     publish_state(state, LyricsState {
         track_metadata: None,
         timed_lyrics: None, // publish_state preserves the current track's immutable timing
+        vocal_timeline: None,
+        lyrics_offset_ms: 0,
+        synchronization_mode: settings::SynchronizationMode::Line,
+        panel_details: None,
         previous: active.checked_sub(1).and_then(|i| originals.get(i)).map(|l| l.text.clone()),
         current: originals.get(active).map(|l| l.text.clone()),
         next: originals.get(active + 1).map(|l| l.text.clone()),
@@ -1106,8 +1252,18 @@ fn publish_display_line_state(
     });
 }
 
+fn provider_status_cell() -> &'static Mutex<Option<(String, timing::TimingGranularity)>> {
+    static STATUS: OnceLock<Mutex<Option<(String, timing::TimingGranularity)>>> = OnceLock::new();
+    STATUS.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn current_provider_status() -> Option<(String, timing::TimingGranularity)> {
+    provider_status_cell().lock().ok().and_then(|status| status.clone())
+}
+
 fn clear_timed_lyrics(state: &SharedLyricsState) {
-    if let Ok(mut state) = state.lock() { state.timed_lyrics = None; }
+    if let Ok(mut status)=provider_status_cell().lock() { *status=None; }
+    if let Ok(mut state) = state.lock() { state.timed_lyrics = None; state.vocal_timeline = None; state.previous=None; state.current=None; state.next=None; state.panel_details=None; }
 }
 
 fn set_track_metadata(
@@ -1121,7 +1277,7 @@ fn set_track_metadata(
         let same_track = track.zip(snapshot.track_metadata.as_ref()).is_some_and(|(new, old)|
             new.identity.title == old.title && new.identity.artist == old.artist
             && new.identity.album == old.album && new.duration.as_millis() == old.duration_ms as u128);
-        if !same_track { snapshot.timed_lyrics = None; }
+        if !same_track { snapshot.timed_lyrics = None; snapshot.vocal_timeline = None; snapshot.previous=None; snapshot.current=None; snapshot.next=None; snapshot.panel_details=None; }
         snapshot.track_metadata = track.map(|track| LyricsTrackMetadata {
             art_url: track.art_url.clone(),
             media_url: track.media_url.clone(),
@@ -1139,41 +1295,15 @@ fn publish_state(state: &Arc<Mutex<LyricsState>>, next_state: LyricsState) {
         let mut next_state = next_state;
         next_state.track_metadata = state.track_metadata.clone();
         next_state.timed_lyrics = state.timed_lyrics.clone();
+        next_state.vocal_timeline = state.vocal_timeline.clone();
+        next_state.lyrics_offset_ms = state.lyrics_offset_ms;
+        next_state.synchronization_mode = state.synchronization_mode;
         next_state.progress = state.progress.take();
         next_state.seekable = state.seekable;
         next_state.can_go_previous = state.can_go_previous;
         next_state.can_go_next = state.can_go_next;
         *state = next_state;
     }
-}
-
-fn publish_vocal_timing_state(
-    state: &Arc<Mutex<VocalTimingState>>,
-    next_state: VocalTimingState,
-) {
-    if let Ok(mut state) = state.lock() {
-        *state = next_state;
-    }
-}
-
-fn publish_vocal_interval_state(
-    state: &Arc<Mutex<VocalTimingState>>,
-    intervals: &[VocalInterval],
-    active: Option<usize>,
-) {
-    let current_line =
-        active
-            .and_then(|index| intervals.get(index))
-            .map(|interval| interval.text.clone());
-
-    publish_vocal_timing_state(
-        state,
-        VocalTimingState {
-            available: !intervals.is_empty(),
-            active: active.is_some(),
-            current_line,
-        },
-    );
 }
 
 fn find_playing_player() -> Result<Option<Player>, String> {
@@ -1261,16 +1391,28 @@ fn recording_matches(track: &TrackInformation, title: &str, artist: &str, album:
         && (duration_seconds == 0.0 || (duration_seconds - track.duration.as_secs_f64()).abs() <= 8.0)
 }
 
+fn match_confidence(track: &TrackInformation, title: &str, artist: &str, album: &str, duration: f64) -> u8 {
+    u8::from(!title.trim().is_empty() && !track.identity.title.trim().is_empty())
+    + u8::from(!artist.trim().is_empty() && !track.identity.artist.trim().is_empty())
+    + u8::from(!album.trim().is_empty() && !track.identity.album.trim().is_empty())
+    + u8::from(duration > 0.0)
+    + u8::from(duration > 0.0 && (duration-track.duration.as_secs_f64()).abs() <= 2.0)
+}
+
 fn log_resolved(result: &ResolvedLyrics) {
     if !result.source.is_empty() {
         let primary = result.timed_lyrics.as_ref().map_or("none", |timing| timing.primary.granularity.label());
         let alternate = result.timed_lyrics.as_ref().and_then(|timing| timing.alternate.as_ref())
             .map_or("none", |timing| timing.granularity.label());
-        log_information(&format!("[LYRICS] Lyrics provider: {}; synchronized lines={}; vocal intervals={}; instrumental={}; timing={}; alternate timing={}",
-            result.source, result.lines.len(), result.intervals.len(), result.instrumental, primary, alternate));
+        let (vocal_source, active_ranges, uncertain_ranges) = result.vocal_timeline.as_deref()
+            .map_or(("none",0,0), |index| index.diagnostic());
+        log_information(&format!("[LYRICS] Lyrics provider: {}; synchronized lines={}; vocal intervals={}; instrumental={}; timing={}; alternate timing={}; vocal source={}; verified ranges={}; uncertain ranges={}",
+            result.source, result.lines.len(), result.intervals.len(), result.instrumental, primary, alternate,
+            vocal_source, active_ranges, uncertain_ranges));
     }
 }
 
+#[cfg(test)]
 fn prefer_dux(
     local: impl FnOnce() -> Option<ResolvedLyrics>,
     fallback: impl FnOnce() -> ResolvedLyrics,
@@ -1278,22 +1420,44 @@ fn prefer_dux(
     local().unwrap_or_else(fallback)
 }
 
+fn retrieve_with_policy(
+    policy: &settings::LookupPolicy,
+    local: impl FnOnce() -> Option<ResolvedLyrics>,
+    dux: impl FnOnce() -> Option<ResolvedLyrics>,
+    direct: impl FnOnce() -> ResolvedLyrics,
+) -> ResolvedLyrics {
+    if policy.local.enabled {
+        if let Some(result) = local() { return result; }
+    }
+    // Offline means local-only even if a Dux cache is available.
+    if policy.online.is_empty() { return ResolvedLyrics::default(); }
+    if policy.reuse_dux_cache {
+        if let Some(result) = dux() { return result; }
+    }
+    direct()
+}
+
 fn retrieve_track(track: &TrackInformation, context: &LookupContext) -> ResolvedLyrics {
     if !context.active() { return ResolvedLyrics::default(); }
-    let cached = session_cache().lock().ok().and_then(|mut cache| cache.get(track, Instant::now()));
+    let policy = context.policy.clone().unwrap_or_else(|| settings::snapshot().preferences.policy());
+    let cached = if policy.online.is_empty() { None } else {
+        session_cache().lock().ok().and_then(|mut cache| cache.get_with_policy(track, Some(&policy), Instant::now()))
+    };
     let had_cached = cached.is_some();
-    let lyrics = prefer_dux(
+    let lyrics = retrieve_with_policy(
+        &policy,
+        || if context.active() { local::lookup(track, &policy.local) } else { None },
         || {
+            if !context.active() { return None; }
             let endpoint = dux::discover()?;
-            // A cache hit is sufficient to serve both consumers. Never query an
-            // online provider merely to enrich a Dux cache hit; if no reliable
-            // vocal intervals exist, the existing Audio Motion FFT fallback applies.
-            match dux::lookup(&endpoint, track) {
-                Ok(Some(lyrics)) => return Some(lyrics),
+            match dux::lookup(&endpoint, track, &policy) {
+                Ok(Some(lyrics)) if context.active() => return Some(lyrics),
                 Ok(None) if !had_cached && context.wait(DUX_CACHE_GRACE) => {
-                    if let Ok(Some(lyrics)) = dux::lookup(&endpoint, track) { return Some(lyrics); }
+                    if let Ok(Some(lyrics)) = dux::lookup(&endpoint, track, &policy) {
+                        if context.active() { return Some(lyrics); }
+                    }
                 }
-                Ok(None) => {}
+                Ok(_) => {}
                 Err(error) => {
                     log_information(&format!("[LYRICS] Dux cache unavailable; using configured providers: {error}"));
                     return None;
@@ -1308,24 +1472,85 @@ fn retrieve_track(track: &TrackInformation, context: &LookupContext) -> Resolved
                 log_information("[LYRICS] Direct provider session-cache hit");
                 return lyrics;
             }
-            let (lyrics, ttl) = resolve_direct(
-                || retrieve_lrclib(track, context),
-                || if context.active() { retrieve_lrcmux(track, context) }
-                    else { ProviderOutcome::Unavailable("Obsolete or expired lyrics lookup".into()) },
-            );
+            let (lyrics, ttl) = resolve_ordered(&policy, |id| {
+                if !context.permits(id) { return ProviderOutcome::Unavailable("Obsolete or disabled lyrics lookup".into()); }
+                match id { "lrclib" => retrieve_lrclib(track, context), "lrcmux" => retrieve_lrcmux(track, context), "better_lyrics" => providers::retrieve_better(track, context), "unison" => providers::retrieve_unison(track, context), _ => ProviderOutcome::Miss }
+            });
             if let Some(ttl) = ttl.filter(|_| context.active()) {
-                if let Ok(mut cache) = session_cache().lock() { cache.insert(track, &lyrics, ttl, Instant::now()); }
+                if let Ok(mut cache) = session_cache().lock() { cache.insert_with_policy(track, Some(&policy), &lyrics, ttl, Instant::now()); }
             }
             lyrics
         },
     );
-    log_resolved(&lyrics);
-    lyrics
+    if context.policy_current() { log_resolved(&lyrics); lyrics } else { ResolvedLyrics::default() }
+}
+
+fn precision(result: &ResolvedLyrics) -> u8 {
+    use timing::TimingGranularity::*;
+    match result.timed_lyrics.as_ref().map(|t| t.primary.granularity) {
+        Some(Syllable) => 4, Some(Word) => 3, Some(Segment) => 2, Some(Line) => 1, _ => 0,
+    }
+}
+
+/// Only accepted matches enter the selection. Prefer confidence before precision,
+/// and preserve configured order for ties. The early-batch vocal enrichment
+/// exception remains: one further enabled provider if explicit vocal ends lack.
+fn resolve_ordered(policy: &settings::LookupPolicy, mut fetch: impl FnMut(&str) -> ProviderOutcome)
+    -> (ResolvedLyrics, Option<Duration>) {
+    let mut best: Option<ResolvedLyrics> = None;
+    let mut alternate_rank: Option<(u8,u8)> = None;
+    let mut temporary_failure = false;
+    for id in &policy.online {
+        match fetch(id) {
+            ProviderOutcome::Found(candidate) => {
+                if let Some(primary) = &mut best {
+                    if !candidate.instrumental {
+                        let replace = policy.selection_mode == settings::SelectionMode::HighestPrecision
+                            && (candidate.match_confidence, precision(&candidate)) > (primary.match_confidence, precision(primary));
+                        if replace {
+                            let old = std::mem::replace(primary, candidate);
+                            alternate_rank=Some((old.match_confidence,precision(&old)));
+                            primary.attach_alternate(&old);
+                            primary.take_vocal_fallback(&old);
+                            if primary.intervals.is_empty() { primary.intervals = old.intervals; }
+                        } else {
+                            let rank=(candidate.match_confidence,precision(&candidate));
+                            if alternate_rank.is_none_or(|previous|rank>previous) {
+                                primary.attach_alternate(&candidate);
+                                alternate_rank=Some(rank);
+                            }
+                            primary.take_vocal_fallback(&candidate);
+                            if primary.intervals.is_empty() { primary.intervals = candidate.intervals; }
+                        }
+                    }
+                } else { best = Some(candidate); }
+                if let Some(primary) = &best {
+                    if primary.instrumental || (policy.selection_mode == settings::SelectionMode::FirstSuitable && !primary.intervals.is_empty()) {
+                        break;
+                    }
+                }
+            }
+            ProviderOutcome::Miss => {},
+            ProviderOutcome::Unavailable(error) => {
+                temporary_failure = true;
+                log_warning(&format!("[LYRICS] {error}"));
+            }
+        }
+    }
+    match best {
+        Some(result) => {
+            let ttl = if temporary_failure { 60 } else if result.intervals.is_empty() && !result.instrumental { 120 } else { 900 };
+            (result, Some(Duration::from_secs(ttl)))
+        }
+        None if temporary_failure => (ResolvedLyrics::default(), None),
+        None => (ResolvedLyrics::default(), Some(Duration::from_secs(30))),
+    }
 }
 
 // LRCLIB remains first for display. If it succeeds without explicit vocal
 // intervals, LRCMUX may enrich the result after independent recording matching.
 // If LRCLIB misses, the single LRCMUX result supplies both display and timing.
+#[cfg(test)]
 fn resolve_direct(
     lrclib: impl FnOnce() -> ProviderOutcome,
     lrcmux: impl FnOnce() -> ProviderOutcome,
@@ -1341,6 +1566,7 @@ fn resolve_direct(
         (ProviderOutcome::Found(mut primary), ProviderOutcome::Found(secondary)) => {
             if !secondary.instrumental { primary.attach_alternate(&secondary); }
             if !secondary.instrumental && !secondary.intervals.is_empty() {
+                primary.take_vocal_fallback(&secondary);
                 primary.intervals = secondary.intervals;
                 primary.source.push_str(" + LRCMUX vocal timing");
                 (primary, Some(Duration::from_secs(900)))
@@ -1397,7 +1623,9 @@ fn normalize_lrclib(track: &TrackInformation, result: LrclibResponse) -> Provide
     };
     timed.source = "LRCLIB".into();
     timed.attribution = timing::LyricsAttribution { name: "LRCLIB".into(), url: "https://lrclib.net/".into(), ..Default::default() };
-    ProviderOutcome::Found(ResolvedLyrics::from_timing(timed))
+    let mut resolved = ResolvedLyrics::from_timing(timed);
+    resolved.match_confidence = match_confidence(track,&result.track_name,&result.artist_name,&result.album_name,result.duration);
+    ProviderOutcome::Found(resolved)
 }
 
 fn retrieve_lrcmux(track: &TrackInformation, context: &LookupContext) -> ProviderOutcome {
@@ -1413,6 +1641,7 @@ fn normalize_lrcmux(track: &TrackInformation, result: LrcmuxResponse) -> Provide
     if !recording_matches(track, &result.track.title, &result.track.artist, &result.track.album, result.track.duration as f64) {
         return ProviderOutcome::Miss;
     }
+    let confidence = match_confidence(track,&result.track.title,&result.track.artist,&result.track.album,result.track.duration as f64);
     let (source, upstream_source, attribution) = match result.meta.source {
         Some(source) if !source.id.is_empty() => (
             format!("LRCMUX/{}", source.id),
@@ -1449,7 +1678,7 @@ fn normalize_lrcmux(track: &TrackInformation, result: LrcmuxResponse) -> Provide
         }
     }
     match timed.validated(track_limit(track)) {
-        Some(timed) => ProviderOutcome::Found(ResolvedLyrics::from_timing(timed)),
+        Some(timed) => { let mut resolved=ResolvedLyrics::from_timing(timed); resolved.match_confidence=confidence; ProviderOutcome::Found(resolved) },
         None => ProviderOutcome::Miss,
     }
 }
@@ -1462,6 +1691,7 @@ fn find_active_line(lines: &[SynchronizedLine], position: Duration) -> Option<us
     lines.partition_point(|line| line.timestamp <= position).checked_sub(1)
 }
 
+#[cfg(test)]
 fn find_active_vocal_interval(
     intervals: &[VocalInterval],
     position: Duration,
@@ -1509,6 +1739,7 @@ fn query_lrclib(track: &TrackInformation, context: &LookupContext) -> Result<Opt
     // One bounded retry for temporary failures. Rate limiting is not retried
     // immediately, regardless of Retry-After, so fallback can run promptly.
     for attempt in 0..2 {
+        if !context.permits("lrclib") { return Err("LRCLIB disabled or obsolete".into()); }
         let timeout = context.timeout()?;
         match client.get(LRCLIB_GET_URL).query(&query).timeout(timeout).send() {
             Ok(response) => {
@@ -1535,6 +1766,7 @@ fn query_lrcmux(track: &TrackInformation, context: &LookupContext) -> Result<Opt
         ("duration", track.duration.as_secs().to_string()),
     ];
     if !track.identity.album.trim().is_empty() { query.push(("album", track.identity.album.clone())); }
+    if !context.permits("lrcmux") { return Err("LRCMUX disabled or obsolete".into()); }
     let response = client.get(LRCMUX_GET_URL).query(&query).timeout(context.timeout()?).send()
         .map_err(|error| format!("LRCMUX request failed: {}", error.without_url()))?;
     let status = response.status();
@@ -1572,6 +1804,8 @@ mod retrieval_batch1_tests {
             intervals: if with_intervals { vec![VocalInterval { start: Duration::from_secs(2), end: Duration::from_secs(4), text: "test line".into() }] } else { Vec::new() },
             instrumental: false,
             timed_lyrics: None,
+            vocal_timeline: None,
+            match_confidence: 0,
         }
     }
     #[test]
@@ -1657,7 +1891,7 @@ mod retrieval_batch1_tests {
         assert!(!recording_matches(&track, "Fixture", "Test artist", "Test album", 100.0));
         let generation = Arc::new(AtomicU64::new(1));
         let context = LookupContext { generation: 1, current_generation: Arc::clone(&generation),
-            running: Arc::new(AtomicBool::new(true)), deadline: Instant::now() + Duration::from_secs(1) };
+            running: Arc::new(AtomicBool::new(true)), deadline: Instant::now() + Duration::from_secs(1), policy: None };
         assert!(context.timeout().is_ok());
         generation.store(2, Ordering::Release);
         assert!(context.timeout().is_err());
@@ -1788,5 +2022,297 @@ mod timing_batch2_tests {
         let result = ResolvedLyrics::from_timing(timing::parse_lrc("[00:01]test\n[00:01]\n[00:02]\n[00:03]next", Duration::from_secs(10)).unwrap());
         assert_eq!(result.lines[find_active_line(&result.lines, ms(1000)).unwrap()].text, "test");
         assert!(result.lines[find_active_line(&result.lines, ms(2500)).unwrap()].text.is_empty());
+    }
+}
+
+
+#[cfg(test)]
+mod settings_batch3_tests {
+    use super::*;
+    use std::cell::RefCell;
+    fn track() -> TrackInformation {
+        TrackInformation { art_url:None,media_url:None,duration:Duration::from_secs(60),
+            identity:TrackIdentity{title:"Fixture".into(),artist:"Synthetic".into(),album:"Tests".into(),duration_milliseconds:60000} }
+    }
+    fn lyric(source:&str, confidence:u8, quality:timing::TimingGranularity, ends:bool)->ResolvedLyrics {
+        let mut timed=timing::parse_lrc("[00:01]<00:01>fixture<00:02>",Duration::from_secs(60)).unwrap();
+        timed.source=source.into();
+        timed.granularity=quality;
+        if !ends { timed.lines[0].end=None; timed.lines[0].spans[0].end=None; }
+        let mut result=ResolvedLyrics::from_timing(timed);
+        result.match_confidence=confidence;
+        result
+    }
+    #[test]
+    fn offline_never_calls_dux_or_online_and_local_hit_short_circuits() {
+        let mut prefs=settings::LyricsPreferences::default();
+        prefs.providers.iter_mut().for_each(|p|p.enabled=false);
+        let policy=prefs.policy();
+        let result=retrieve_with_policy(&policy,||None,||panic!("Dux offline"),||panic!("online offline"));
+        assert!(result.lines.is_empty());
+        let local=lyric("Local LRC",5,timing::TimingGranularity::Line,false);
+        let result=retrieve_with_policy(&policy,||Some(local),||panic!("Dux offline"),||panic!("online offline"));
+        assert_eq!(result.source,"Local LRC");
+        let policy=settings::LyricsPreferences::default().policy();
+        let result=retrieve_with_policy(&policy,||Some(lyric("Local LRC",5,timing::TimingGranularity::Line,false)),
+            ||panic!("local takes precedence"),||panic!("local takes precedence"));
+        assert_eq!(result.source,"Local LRC");
+    }
+    #[test]
+    fn dux_cache_precedes_direct_and_can_be_disabled() {
+        let mut prefs=settings::LyricsPreferences::default();
+        let result=retrieve_with_policy(&prefs.policy(),||None,
+            ||Some(lyric("Dux/lrclib",5,timing::TimingGranularity::Line,false)),||panic!("Dux must suppress HTTP"));
+        assert_eq!(result.source,"Dux/lrclib");
+        prefs.reuse_dux_cache=false;
+        let result=retrieve_with_policy(&prefs.policy(),||None,||panic!("Dux disabled"),
+            ||lyric("LRCLIB",5,timing::TimingGranularity::Line,false));
+        assert_eq!(result.source,"LRCLIB");
+    }
+    #[test]
+    fn ordered_selection_skips_disabled_providers() {
+        let mut prefs=settings::LyricsPreferences::default();
+        prefs.providers.reverse(); prefs.providers.iter_mut().find(|p|p.id=="lrclib").unwrap().enabled=false;
+        let calls=RefCell::new(Vec::new());
+        let (result,_)=resolve_ordered(&prefs.policy(),|id|{
+            calls.borrow_mut().push(id.to_string());
+            ProviderOutcome::Found(lyric(id,5,timing::TimingGranularity::Word,true))
+        });
+        assert_eq!(*calls.borrow(),vec!["lrcmux"]);
+        assert_eq!(result.source,"lrcmux");
+    }
+    #[test]
+    fn priority_and_precision_rank_confidence_then_granularity() {
+        let mut prefs=settings::LyricsPreferences::default();
+        let run=|prefs:&settings::LyricsPreferences, second_quality| resolve_ordered(&prefs.policy(),|id| {
+            ProviderOutcome::Found(lyric(id, if id=="lrclib" {5} else {second_quality},
+                if id=="lrclib" {timing::TimingGranularity::Line} else {timing::TimingGranularity::Word},true))
+        }).0;
+        assert_eq!(run(&prefs,5).source,"lrclib");
+        prefs.selection_mode=settings::SelectionMode::HighestPrecision;
+        assert_eq!(run(&prefs,3).source,"lrclib");
+        let result=run(&prefs,5);
+        assert_eq!(result.source,"lrcmux");
+        assert_eq!(result.timed_lyrics.unwrap().alternate.as_ref().unwrap().source,"lrclib");
+    }
+    #[test]
+    fn three_providers_keep_the_strongest_independent_alternate() {
+        let mut prefs=settings::LyricsPreferences::default();
+        prefs.selection_mode=settings::SelectionMode::HighestPrecision;
+        prefs.providers.iter_mut().find(|p|p.id=="better_lyrics").unwrap().enabled=true;
+        let (result,_)=resolve_ordered(&prefs.policy(),|id| {
+            let (confidence,quality)=match id {
+                "lrclib" => (5,timing::TimingGranularity::Line),
+                "lrcmux" => (5,timing::TimingGranularity::Word),
+                _ => (3,timing::TimingGranularity::Segment),
+            };
+            ProviderOutcome::Found(lyric(id,confidence,quality,true))
+        });
+        assert_eq!(result.source,"lrcmux");
+        assert_eq!(result.timed_lyrics.unwrap().alternate.as_ref().unwrap().source,"lrclib");
+    }
+    #[test]
+    fn cache_partitioned_by_policy_and_no_local_cache() {
+        let t=track(); let a=settings::LyricsPreferences::default().policy();
+        let mut prefs=settings::LyricsPreferences::default();prefs.providers.reverse();let b=prefs.policy();
+        let now=Instant::now();let mut cache=SessionCache::default();
+        cache.insert_with_policy(&t,Some(&a),&lyric("LRCLIB",5,timing::TimingGranularity::Line,true),Duration::from_secs(30),now);
+        assert!(cache.get_with_policy(&t,Some(&b),now).is_none());
+        assert!(cache.get_with_policy(&t,Some(&a),now).is_some());
+        cache.insert_with_policy(&t,Some(&b),&lyric("Local LRC",5,timing::TimingGranularity::Line,true),Duration::from_secs(30),now);
+        assert!(cache.get_with_policy(&t,Some(&b),now).is_none());
+    }
+}
+
+#[cfg(test)]
+mod vocal_batch6_integration_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn ms(value: u64) -> Duration { Duration::from_millis(value) }
+    fn track() -> TrackInformation {
+        TrackInformation {
+            identity: TrackIdentity { title: "Synthetic composition".into(), artist: "Fixture".into(),
+                album: "Tests".into(), duration_milliseconds: 60000 },
+            duration: ms(60000), art_url: None, media_url: None,
+        }
+    }
+    fn bounded(source: &str, start: u64, end: u64) -> ResolvedLyrics {
+        ResolvedLyrics::from_timing(TimedLyrics {
+            source: source.into(),
+            lines: vec![timing::TimedLyricLine {
+                start: ms(start), end: Some(ms(end)), text: "fixture".into(), ..Default::default()
+            }], ..Default::default()
+        }.validated(ms(60000)).unwrap())
+    }
+    fn state_for(track: &TrackInformation, result: ResolvedLyrics, now: Instant, pos: u64) -> SharedLyricsState {
+        let state = Arc::new(Mutex::new(LyricsState::default()));
+        set_track_metadata(&state, Some(track), true);
+        {
+            let mut snap = state.lock().unwrap();
+            snap.timed_lyrics = result.timed_lyrics;
+            snap.vocal_timeline = result.vocal_timeline;
+            snap.progress = Some(TrackProgress { position: ms(pos), duration: track.duration, observed_at: now, playing: true });
+        }
+        state
+    }
+    #[test]
+    fn timing_works_without_any_visible_lyric_projection_and_clears_atomically() {
+        let now = Instant::now();
+        let track = track();
+        let result = bounded("fixture",1000,2000);
+        let state = state_for(&track,result,now,1500);
+        assert!(state.lock().unwrap().current.is_none());
+        assert!(vocal_timing_at(&state,now).active);
+        // Display preference and legacy publication do not dictate audio timing.
+        state.lock().unwrap().synchronization_mode = settings::SynchronizationMode::Line;
+        publish_display_line_state(&state,&[],None);
+        assert!(vocal_timing_at(&state,now).active);
+        // Offset is shared, with no second offset or lookup.
+        state.lock().unwrap().lyrics_offset_ms = 600;
+        assert!(!vocal_timing_at(&state,now).active);
+        state.lock().unwrap().lyrics_offset_ms = 0;
+        assert!(vocal_timing_at(&state,now).active);
+        set_track_metadata(&state,Some(&track),false);
+        assert!(!vocal_timing_at(&state,now).available);
+        set_track_metadata(&state,Some(&track),true);
+        assert!(vocal_timing_at(&state,now).active);
+        clear_timed_lyrics(&state); // policy/local-file invalidation
+        assert!(!vocal_timing_at(&state,now).available);
+
+        let state = state_for(&track,bounded("fixture",1000,2000),now,1500);
+        let mut next = track.clone();
+        next.identity.title = "Different recording".into();
+        set_track_metadata(&state,Some(&next),true);
+        assert!(!vocal_timing_at(&state,now).available);
+    }
+
+    #[test]
+    fn independently_matched_alternate_supplies_vocals_without_unioning_providers() {
+        let mut primary = ResolvedLyrics::from_timing(timing::parse_lrc("[00:01]primary",ms(60000)).unwrap());
+        assert!(primary.vocal_timeline.is_none());
+        primary.match_confidence = 5;
+        let alternate = bounded("alternate",3000,4000);
+        let (result,_) = resolve_ordered(&settings::LyricsPreferences::default().policy(),|id| {
+            ProviderOutcome::Found(if id=="lrclib" { primary.clone() } else { alternate.clone() })
+        });
+        let now = Instant::now();
+        let state = state_for(&track(),result,now,3500);
+        assert!(vocal_timing_at(&state,now).active);
+        state.lock().unwrap().progress.as_mut().unwrap().position = ms(1500);
+        assert!(!vocal_timing_at(&state,now).active);
+
+        // A primary with explicit intervals stays authoritative; even
+        // when a second source was independently matched, do not union them.
+        let mut prefs=settings::LyricsPreferences::default();
+        prefs.selection_mode=settings::SelectionMode::HighestPrecision;
+        let (result,_) = resolve_ordered(&prefs.policy(),|id| ProviderOutcome::Found(
+            if id=="lrclib" { bounded("primary",1000,2000) } else { alternate.clone() }));
+        let state = state_for(&track(),result,now,3500);
+        let result = vocal_timing_at(&state,now);
+        assert!(result.available && !result.active);
+    }
+
+    #[test]
+    fn local_ttml_offline_support_and_no_match_never_call_network() {
+        struct FixtureDir(std::path::PathBuf);
+        impl Drop for FixtureDir { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+        let dir = FixtureDir(std::env::temp_dir().join(format!("screenshaver-vocal-batch6-{}",std::process::id())));
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let file = dir.0.join("synthetic.ttml");
+        std::fs::write(&file,r#"<tt><body><p begin="1s" end="4s"><span begin="0s" end="0.5s">one</span> <span begin="1s" end="1.5s">two</span></p></body></tt>"#).unwrap();
+        let mut track=track();
+        track.media_url=Some(reqwest::Url::from_file_path(dir.0.join("synthetic.flac")).unwrap().to_string());
+        let mut prefs=settings::LyricsPreferences::default();
+        prefs.providers.iter_mut().for_each(|p|p.enabled=false);
+        let policy=prefs.policy();
+        let result=retrieve_with_policy(&policy,||local::lookup(&track,&policy.local),
+            ||panic!("offline lookup must not use Dux"),||panic!("offline lookup must not use HTTP"));
+        assert_eq!(result.source,"Local TTML");
+        let now=Instant::now();
+        let state=state_for(&track,result,now,1250);
+        assert!(vocal_timing_at(&state,now).active);
+        state.lock().unwrap().progress.as_mut().unwrap().position=ms(1750);
+        let gap=vocal_timing_at(&state,now);
+        assert!(gap.available && !gap.active);
+        std::fs::remove_file(file).unwrap();
+        let result=retrieve_with_policy(&policy,||local::lookup(&track,&policy.local),
+            ||panic!("offline lookup must not use Dux"),||panic!("offline lookup must not use HTTP"));
+        assert!(result.vocal_timeline.is_none());
+        assert!(!vocal_timing_at(&state_for(&track,result,now,1250),now).available);
+    }
+
+    #[test]
+    fn guarded_fallback_clock_does_not_include_paused_time() {
+        let now=Instant::now();
+        let mut anchor=Some((ms(10000),now));
+        let frozen=guarded_clock_position(&mut anchor,ms(10000),now,now+ms(5000),false);
+        assert_eq!(frozen,ms(10000));
+        let (position,observed)=anchor.unwrap();
+        assert_eq!(guarded_clock_position(&mut anchor,position,observed,now+ms(5100),true),ms(10100));
+    }
+
+    #[test]
+    fn woofer_uses_existing_fft_energy_and_ungated_fallback() {
+        use crate::render_audio_motion::AudioMotionState;
+        use crate::analyze_audio::AudioMotionSpectrum;
+        let now=Instant::now();
+        let state=state_for(&track(),bounded("test",1000,2000),now,1500);
+        let active=vocal_timing_at(&state,now);
+        state.lock().unwrap().progress.as_mut().unwrap().position=ms(3000);
+        let silence=vocal_timing_at(&state,now);
+        assert!(active.available && active.active && silence.available && !silence.active);
+        let unknown=VocalTimingState::default();
+        let spectrum=AudioMotionSpectrum{inside_1k_3k:0.8,outside_1k_3k:0.15};
+        let mut singing=AudioMotionState::default();
+        let mut instrumental=AudioMotionState::default();
+        let mut ungated=AudioMotionState::default();
+        for _ in 0..180 {
+            singing.update(spectrum,1.0/60.0,&active);
+            instrumental.update(spectrum,1.0/60.0,&silence);
+            ungated.update(spectrum,1.0/60.0,&unknown);
+        }
+        assert!(singing.scale()>instrumental.scale());
+        assert!((singing.scale()-ungated.scale()).abs()<0.001);
+        // An expired timing snapshot always allows the established ungated FFT
+        // behavior; a vocal timestamp alone cannot create motion in silence.
+        let mut a=AudioMotionState::default();
+        let mut b=a;
+        let stale=vocal_timing_at(&state,now+ms(251));
+        assert_eq!(a.update(spectrum,1.0/60.0,&stale),b.update(spectrum,1.0/60.0,&unknown));
+        assert_eq!(AudioMotionState::default().update(AudioMotionSpectrum::default(),1.0/60.0,&active),1.0);
+    }
+
+    #[test]
+    fn multiple_consumer_leases_share_one_worker_and_drop_only_on_last_lease() {
+        let registry=Mutex::new(Weak::<LyricsManagerInner>::new());
+        let starts=Cell::new(0);
+        let spawn=|| {
+            starts.set(starts.get()+1);
+            let running=Arc::new(AtomicBool::new(true));
+            let worker_running=running.clone();
+            let (seek_sender,_)=mpsc::channel();
+            let (navigation_sender,_)=mpsc::channel();
+            let worker=thread::spawn(move|| {
+                while worker_running.load(Ordering::Acquire) { thread::sleep(ms(1)); }
+            });
+            Ok(Arc::new(LyricsManagerInner {
+                state:Arc::new(Mutex::new(LyricsState::default())), running,
+                seek_sender,navigation_sender,worker:Some(worker)
+            }))
+        };
+        let visible=LyricsManager::lease(&registry,spawn).unwrap();
+        let audio=LyricsManager::lease(&registry,||panic!("duplicate worker")).unwrap();
+        assert!(Arc::ptr_eq(&visible.shared_state(),&audio.shared_state()));
+        let running=audio.shared.running.clone();
+        drop(visible);
+        assert!(running.load(Ordering::Acquire));
+        assert_eq!(starts.get(),1);
+        drop(audio);
+        assert!(!running.load(Ordering::Acquire));
+        assert!(registry.lock().unwrap().upgrade().is_none());
+        let next=LyricsManager::lease(&registry,spawn).unwrap();
+        assert_eq!(starts.get(),2);
+        drop(next);
     }
 }

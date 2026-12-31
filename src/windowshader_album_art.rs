@@ -78,7 +78,7 @@ impl WindowAlbumArt {
                 let (width, height) = image.dimensions();
                 match OpenGlOverlay::new_from_constructed(
                     crate::construct_text_overlay::ConstructedTextOverlay {
-                        width, height, pixels: image.into_raw(), lyrics_navigation_width: 0,
+                        width, height, pixels: image.into_raw(), lyrics_navigation_width: 0, lyrics_credits: None,
                     },
                     SubtitlePlacement { horizontal: SubtitleHorizontalPosition::Left, vertical: SubtitleVerticalPosition::Top },
                 ) {
