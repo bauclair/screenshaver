@@ -3032,6 +3032,10 @@ fn compose_target_frame_overlays(
                 if let Some(progress) = lyrics_state.progress.as_ref() {
                     overlay.display_progress_bottom_edge(target_width, progress.fraction());
                 }
+                album_art.draw_lyrics_provider(
+                    lyrics_state.panel_details.as_ref().map(|d| d.source.as_str()),
+                    &overlay.lyrics_bounds(target_width, target_height), target_width, target_height,
+                );
             }
         }
     }

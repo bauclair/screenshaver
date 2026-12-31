@@ -809,6 +809,9 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
             "screenshaver.lighting.orbiting_point_light_array_3d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
             "screenshaver.fractals.affine_fold_carpet_accumulation_2d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
             "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d"=>node_safety_profile(node).map_or(262144,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::BOY=>boy_surface_work_profile(graph,node).map_or(8192,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::MORIN=>morin_surface_work_profile(graph,node).map_or(12288,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::PRISM=>prism_work_profile(graph,node).map_or(8192,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.generalized_enneper_surface_field_3d"=>generalized_enneper_work_profile(graph,node).map_or(360000,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.domain_fold_3d"=>20u64.saturating_add(total.saturating_mul(8)),
             _=>8u64.saturating_add(total),
@@ -1249,6 +1252,9 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fields.analytical_optical_caustic_field" => (262144, 1),
         "screenshaver.lighting.diffraction_grating_spectrum" => (65536, 1),
         "screenshaver.geometry.enneper_surface_mapping_3d" => (8192, 1),
+        crate::maker_compiler::meshes::BOY => (8192, 1),
+        crate::maker_compiler::meshes::MORIN => (12288, 1),
+        crate::maker_compiler::meshes::PRISM => (8192, 1),
         crate::maker_compiler::meshes::RASTER => (4096, 1),
         "screenshaver.geometry.dini_surface_mapping_3d" => (8192, 1),
         "screenshaver.geometry.projective_surface_mapping_3d" => (8192, 1),
@@ -1726,6 +1732,59 @@ fn generalized_enneper_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->O
     let sample=1400+200*order;
     Some(((if direct{steps*sample}else{0})+(if field||!direct{sample}else{0}),1))
 }
+// Ordinary surface-map and mesh-capture paths do not execute the sextic ray solver.
+fn boy_surface_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!=crate::maker_compiler::meshes::BOY {return None}
+    let reachable=graph.output_reachable_ids();
+    let mut direct=0u64;let mut ordinary=false;
+    let mut used=std::collections::HashSet::new();
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        if matches!(c.from_port,5|6){direct+=1;}else{ordinary=true;}
+    }
+    // Typical root isolation takes only a few interval visits, with a cheap
+    // sphere miss for background pixels; this is an estimated work score,
+    // not a worst-case instruction count. The shader retains fixed loop caps.
+    Some((2048*direct+if ordinary||direct==0{384}else{0},1))
+}
+// Morin's degree-eight analytic intersection is only used by direct Color/Mask.
+fn morin_surface_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!=crate::maker_compiler::meshes::MORIN {return None}
+    let reachable=graph.output_reachable_ids();
+    let mut direct=0u64;let mut ordinary=false;
+    let mut used=std::collections::HashSet::new();
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        if matches!(c.from_port,5|6){direct+=1;}else{ordinary=true;}
+    }
+    // Estimated normal render workload, not a worst-case GPU instruction count.
+    // Geometry capture and callable differential outputs never enter the solver.
+    Some((2304*direct+if ordinary||direct==0{384}else{0},1))
+}
+// The prism renderer has a bounded sector loop and no raymarch. Charge
+// direct shading and edge-cage sampling separately; mesh capture is fixed size.
+fn prism_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!=crate::maker_compiler::meshes::PRISM{return None}
+    let value=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+    let family=value("family",2.0).round().clamp(0.,2.) as u64;
+    let mut order=value("order",5.0).round().clamp(3.,20.) as u64;
+    if family==2 {order=match order{3|4=>5,6=>7,10=>11,_=>order};}
+    let mode=value("mode",2.0).round().clamp(0.,3.) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut used=std::collections::HashSet::new();
+    let mut work=0u64;
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        work=work.saturating_add(match c.from_port{
+            0|8=>128+60*order,
+            1..=4=>180+order*match mode{0=>70,2=>170,_=>120},
+            5..=7=>128,
+            9=>256,
+            _=>8192,
+        });
+    }
+    Some((work.max(128),1))
+}
 fn geodesic_surface_wave_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     if n.module_id!="screenshaver.dynamics.geodesic_surface_wave_field_3d" {return None;}
     let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(2.0).round().clamp(1.0,4.0) as u64;
@@ -2147,7 +2206,7 @@ fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u6
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||encapsulation_work_profile(n).map(|(w,f,m,b)|(w,f.max(m).max(b)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||encapsulation_work_profile(n).map(|(w,f,m,b)|(w,f.max(m).max(b)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||boy_surface_work_profile(graph,n)).or_else(||morin_surface_work_profile(graph,n)).or_else(||prism_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         let profile=if spatial && n.module_id==crate::maker_compiler::meshes::ROTATE && crate::maker_compiler::meshes::input_wire(graph,id).is_some(){(profile.0.saturating_add(128),profile.1)}else{profile};
         let profile=if spatial && crate::maker_compiler::volumes::input_wire(graph,id).is_some(){
             let samples=local_light_volume_work_profile(graph,n).map(|(_,d,_)|d).or_else(||chromatic_volume_work_profile(graph,n).map(|(_,d)|d)).unwrap_or(64);
@@ -8760,6 +8819,9 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
             crate::maker_compiler::meshes::RASTER => "maker.geometry.indexed_mesh_rasterizer_3d",
+            crate::maker_compiler::meshes::BOY => "maker.geometry.boys_surface_mapping_3d",
+            crate::maker_compiler::meshes::MORIN => "maker.geometry.morin_surface_mapping_3d",
+            crate::maker_compiler::meshes::PRISM => "maker.geometry.generalized_prism_antiprism_retroprism_field_3d",
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
             "screenshaver.fields.plasma_globe_discharge_field_2d" => "maker.fields.plasma_globe_discharge_field_2d",
             "screenshaver.coordinates.iterative_inversion_fold_3d" => "maker.coordinates.iterative_inversion_fold_3d",
@@ -9663,7 +9725,7 @@ mod callable_quality_regression {
     fn caustic_batch_callable_filter_and_lattice_export(){
         use crate::maker_compiler::{EDGE_FILTER_ID,INSTANCE_LATTICE_ID,fragment_source,fragment_source_for_export,ExportFormat};
         let _=crate::maker_library::initialize();
-        assert_eq!(crate::maker_library::get().modules.len(),777);
+        assert_eq!(crate::maker_library::get().modules.len(),780);
         let mut graph=Graph::blank();let out=graph.nodes[0].id;
         let source=graph.add("screenshaver.noise.rotating_gradient_noise_2d",[0.0;2]).unwrap();
         graph.node_mut(source).unwrap().parameters.insert("frequency".into(),serde_json::json!(8.0));
@@ -10454,6 +10516,7 @@ mod callable_quality_regression {
         };
         check("Cosine Palette", true, true, false);
         check("Modular Cardioid Web", true, true, true);
+        check("Generalized Prism, Antiprism & Retroprism Field 3D", true, true, true);
         check("Vortex Smoke Ring Density Field 3D", true, true, true);
         check("Supernova Remnant & Pulsar Field 3D", false, true, true);
         check("3-Axis Rotation", false, true, true);

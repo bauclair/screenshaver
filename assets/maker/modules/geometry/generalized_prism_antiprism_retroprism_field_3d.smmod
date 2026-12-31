@@ -1,0 +1,277 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.generalized_prism_antiprism_retroprism_field_3d",
+  "name": "Generalized Prism, Antiprism & Retroprism Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Constructs regular polygon and star prisms, antiprisms and crossed antiprisms with exact ring geometry, triangulated faces and original polyhedron edges.",
+  "uses": "Connect Color to Output Color for direct rendering, Edge Cage Distance to spatial field consumers, or Mesh 3D to Indexed Mesh Rasterizer 3D.",
+  "notes": "Default: uniform pentagrammic retroprism {5/3}. Coprime densities are chosen nearest to the requested value; crossed orders 3, 4, 6 and 10 advance to the next valid order. Effective Winding Step is retrograde for crossed geometry. Filled caps use nonzero winding. Wire modes use the original edges; Mesh 3D uses flat triangles with cap fan spokes and the rasterizer appearance controls. Radius is ring circumradius; thickness and vertex radius are its fractions. Edge Cage Distance is a capsule and vertex sphere union, not a signed distance to faces. Signed RPM rotates X, Y, then Z.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Geometry Family",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Prism",
+        "Antiprism",
+        "Crossed Antiprism (Retroprism)"
+      ]
+    },
+    {
+      "id": "order",
+      "name": "Polygon Order",
+      "type": "float",
+      "default": 5,
+      "min": 3,
+      "max": 20
+    },
+    {
+      "id": "density",
+      "name": "Star Density",
+      "type": "float",
+      "default": 2,
+      "min": 1,
+      "max": 9
+    },
+    {
+      "id": "proportions",
+      "name": "Proportions",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Uniform",
+        "Manual"
+      ]
+    },
+    {
+      "id": "height",
+      "name": "Manual Height / Radius",
+      "type": "float",
+      "default": 1,
+      "min": 0.08,
+      "max": 4
+    },
+    {
+      "id": "radius",
+      "name": "Circumradius",
+      "type": "float",
+      "default": 0.32,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "mode",
+      "name": "Display Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Shaded Faces",
+        "Wireframe",
+        "Faces and Wireframe",
+        "Ball and Stick"
+      ]
+    },
+    {
+      "id": "tube",
+      "name": "Edge Thickness",
+      "type": "float",
+      "default": 0.014,
+      "min": 0.002,
+      "max": 0.09
+    },
+    {
+      "id": "vertex",
+      "name": "Vertex Radius",
+      "type": "float",
+      "default": 0.039,
+      "min": 0.003,
+      "max": 0.15
+    },
+    {
+      "id": "cap_color",
+      "name": "End Face Color",
+      "type": "color3",
+      "default": [
+        0.96,
+        0.55,
+        0.19
+      ]
+    },
+    {
+      "id": "face_color",
+      "name": "Lateral Face Color",
+      "type": "color3",
+      "default": [
+        0.19,
+        0.51,
+        0.86
+      ]
+    },
+    {
+      "id": "edge_color",
+      "name": "Edge Color",
+      "type": "color3",
+      "default": [
+        0.88,
+        0.94,
+        1
+      ]
+    },
+    {
+      "id": "vertex_color",
+      "name": "Vertex Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.33,
+        0.16
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.012,
+        0.018,
+        0.036
+      ]
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 28,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 10,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 3,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Edge Cage Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Visible Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "surface_z",
+      "name": "Visible Surface Z",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "effective_order",
+      "name": "Effective Polygon Order",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "effective_step",
+      "name": "Effective Winding Step",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "edge_count",
+      "name": "Edge Count",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "helpers": "// Regular prism, antiprism and crossed antiprism, independently constructed\n// from ring vertices, directed polygon steps, and explicit triangle faces.\nconst float maker_prism_pi=3.141592653589793;\nstruct MakerPrismSpec {\n    int family;int order;int density;int jump;\n    float height;vec2 stepRot;vec2 jumpRot;vec2 capRot;vec2 phaseRot;\n};\nvec2 maker_prism_turn(vec2 a,vec2 b){return vec2(a.x*b.x-a.y*b.y,a.x*b.y+a.y*b.x);}\nvec2 maker_prism_cs(float a){return vec2(cos(a),sin(a));}\nbool maker_prism_coprime(int a,int b){\n    // Inputs are <=20; Euclid needs fewer than eight iterations.\n    for(int i=0;i<8;i++){if(b==0)break;int r=a-(a/b)*b;a=b;b=r;}\n    return a==1;\n}\nMakerPrismSpec maker_prism_setup(float family,float order,float density,float proportions,float height){\n    int f=int(clamp(floor(family+0.5),0.0,2.0)),n=int(clamp(floor(order+0.5),3.0,20.0));\n    // A regular crossed antiprism requires n/3 < density < n/2,\n    // coprime with n. The only infeasible orders in [3,20] are 3,4,6,10.\n    if(f==2){if(n<5)n=5;else if(n==6)n=7;else if(n==10)n=11;}\n    int requested=int(clamp(floor(density+0.5),1.0,9.0)),chosen=1,best=100;\n    for(int k=1;k<=9;k++){\n        if(2*k>=n||(f==2&&3*k<=n))continue;\n        if(!maker_prism_coprime(n,k))continue;\n        int error=int(abs(float(k-requested)));\n        if(error<best){best=error;chosen=k;}\n    }\n    int jump=f==2?n-chosen:chosen;\n    float angle=2.0*maker_prism_pi/float(n),halfJump=0.5*angle*float(jump);\n    float side=2.0*sin(halfJump);\n    float strut=f==0?0.0:2.0*sin(0.5*halfJump);\n    float uniformH=sqrt(max(1e-8,side*side-strut*strut));\n    float h=proportions<0.5?uniformH:clamp(height,0.08,4.0);\n    return MakerPrismSpec(f,n,chosen,jump,h,maker_prism_cs(angle),maker_prism_cs(angle*float(jump)),maker_prism_cs(angle*float(chosen)),maker_prism_cs(f==0?0.0:halfJump));\n}\nmat3 maker_prism_rotation(vec3 angle,vec3 rpm,float time){\n    vec3 a=radians(mod(angle+360.0*fract(rpm*time/60.0),360.0));\n    vec3 c=cos(a),s=sin(a);\n    return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_prism_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nvec3 maker_prism_top(MakerPrismSpec s,vec2 a){return vec3(a,0.5*s.height);}\nvec3 maker_prism_bottom(MakerPrismSpec s,vec2 a){return vec3(maker_prism_turn(a,s.phaseRot),-0.5*s.height);}\nvec2 maker_prism_ring(MakerPrismSpec s,int i){return maker_prism_cs(2.0*maker_prism_pi*float(i)/float(s.order));}\nfloat maker_prism_sdseg(vec3 p,vec3 a,vec3 b){\n    vec3 v=b-a,d=p-a;return length(d-v*clamp(dot(d,v)/max(dot(v,v),1e-10),0.0,1.0));\n}\n// Callable field: closed capsules and optional larger vertex spheres,\n// independently of the displayed faces. The union is conservative outside.\nfloat maker_prism_cage(vec3 world,MakerPrismSpec s,mat3 rot,float radius,float tube,float vertex){\n    float size=max(radius,0.001);vec3 p=maker_prism_inverse(rot,world/size);\n    float result=1e10;vec2 a=vec2(1,0);\n    for(int i=0;i<20;i++){\n        if(i>=s.order)break;\n        vec2 b=maker_prism_turn(a,s.jumpRot);\n        vec3 t0=maker_prism_top(s,a),t1=maker_prism_top(s,b),b0=maker_prism_bottom(s,a),b1=maker_prism_bottom(s,b);\n        result=min(result,min(maker_prism_sdseg(p,t0,t1),maker_prism_sdseg(p,b0,b1))-tube);\n        result=min(result,maker_prism_sdseg(p,t0,b0)-tube);\n        if(s.family!=0)result=min(result,maker_prism_sdseg(p,t1,b0)-tube);\n        result=min(result,min(length(p-t0),length(p-b0))-max(tube,vertex));\n        a=maker_prism_turn(a,s.stepRot);\n    }\n    return size*result;\n}\nstruct MakerPrismHit {vec3 base;vec3 normal;float z;float mask;};\nfloat maker_prism_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nvoid maker_prism_take(float z,vec3 n,vec3 color,inout MakerPrismHit h){\n    if(z<=h.z)return;\n    h=MakerPrismHit(color,n,z,1.0);\n}\nvoid maker_prism_triangle(vec2 p,vec3 a,vec3 b,vec3 c,vec3 color,inout MakerPrismHit h){\n    vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,ap=p-a.xy;\n    float det=maker_prism_cross(ab,ac);\n    if(abs(det)<1e-9)return;\n    float v=maker_prism_cross(ap,ac)/det,w=maker_prism_cross(ab,ap)/det,u=1.0-v-w;\n    if(min(u,min(v,w))<-0.000001)return;\n    float z=dot(vec3(u,v,w),vec3(a.z,b.z,c.z));\n    if(z<=h.z)return;\n    vec3 n=normalize(cross(b-a,c-a));if(n.z<0.0)n=-n;\n    maker_prism_take(z,n,color,h);\n}\nvoid maker_prism_sphere(vec2 p,vec3 c,float r,vec3 color,inout MakerPrismHit h){\n    vec2 d=p-c.xy;float q=r*r-dot(d,d);if(q<0.0)return;\n    float dz=sqrt(q),z=c.z+dz;if(z<=h.z)return;\n    maker_prism_take(z,vec3(d,dz)/max(r,1e-8),color,h);\n}\nvoid maker_prism_tube(vec2 p,vec3 a,vec3 b,float r,vec3 color,inout MakerPrismHit h){\n    // Reject misses in the projected capsule first; exact cylinder body and\n    // rounded ends are intersected analytically, with nearest forward depth.\n    vec3 v=b-a;vec2 d=p-a.xy;float ax=dot(v.xy,v.xy),l2=dot(v,v);\n    float u=ax>1e-10?dot(d,v.xy)/ax:0.0;\n    vec2 close=d-v.xy*clamp(u,0.0,1.0);\n    if(dot(close,close)>r*r)return;\n    if(ax>1e-10&&l2>1e-10){\n        vec2 perp=d-u*v.xy;float q=r*r-dot(perp,perp);\n        if(q>=0.0){\n            float dz=sqrt(max(0.0,q)*l2/ax);\n            float z0=a.z+u*v.z;\n            float t=u+dz*v.z/l2;\n            if(t>=0.0&&t<=1.0){\n                float z=z0+dz;\n                if(z>h.z)maker_prism_take(z,normalize(vec3(p,z)-a-v*t),color,h);\n            }else{\n                t=u-dz*v.z/l2;\n                if(t>=0.0&&t<=1.0){\n                    float z=z0-dz;\n                    if(z>h.z)maker_prism_take(z,normalize(vec3(p,z)-a-v*t),color,h);\n                }\n            }\n        }\n    }\n    maker_prism_sphere(p,a,r,color,h);maker_prism_sphere(p,b,r,color,h);\n}\nstruct MakerPrismRender {vec3 color;float mask;vec3 normal;float surface_z;};\nMakerPrismRender maker_prism_render(vec2 view,MakerPrismSpec s,mat3 rot,float radius,float mode,float tube,float vertex,\n                                  vec3 capColor,vec3 faceColor,vec3 edgeColor,vec3 vertexColor,vec3 background){\n    float size=max(radius,0.001);vec2 p=view/size;\n    float bound=sqrt(1.0+0.25*s.height*s.height)+max(tube,vertex);\n    if(dot(p,p)>bound*bound)return MakerPrismRender(background,0.0,vec3(0),0.0);\n    MakerPrismHit h=MakerPrismHit(background,vec3(0,0,1),-1e10,0.0);\n    bool faces=mode<0.5||(mode>1.5&&mode<2.5),edges=mode>0.5,balls=mode>2.5;\n    vec3 centerT=rot*vec3(0,0,0.5*s.height),centerB=-centerT;\n    vec2 a=vec2(1,0);\n    for(int i=0;i<20;i++){\n        if(i>=s.order)break;\n        vec2 b=maker_prism_turn(a,s.jumpRot);\n        vec3 t0=rot*maker_prism_top(s,a),t1=rot*maker_prism_top(s,b),\n             b0=rot*maker_prism_bottom(s,a),b1=rot*maker_prism_bottom(s,b);\n        if(faces){\n            // Fan union exactly implements nonzero-winding filled regular\n            // star caps. No fan spokes are drawn in the direct wire modes.\n            maker_prism_triangle(p,centerT,t0,t1,capColor,h);\n            maker_prism_triangle(p,centerB,b1,b0,capColor,h);\n            maker_prism_triangle(p,t0,t1,b0,faceColor,h);\n            maker_prism_triangle(p,t1,b1,b0,faceColor,h);\n        }\n        if(edges){\n            maker_prism_tube(p,t0,t1,tube,edgeColor,h);\n            maker_prism_tube(p,b0,b1,tube,edgeColor,h);\n            maker_prism_tube(p,t0,b0,tube,edgeColor,h);\n            if(s.family!=0)maker_prism_tube(p,t1,b0,tube,edgeColor,h);\n        }\n        if(balls){\n            // A tiny positive depth tie bias keeps equal-radius vertex colors\n            // visible at capsule endpoints, without changing geometry.\n            float r=max(tube,vertex);\n            maker_prism_sphere(p,t0,r+0.000001,vertexColor,h);\n            maker_prism_sphere(p,b0,r+0.000001,vertexColor,h);\n        }\n        a=maker_prism_turn(a,s.stepRot);\n    }\n    if(h.mask<0.5)return MakerPrismRender(background,0.0,vec3(0),0.0);\n    vec3 light=normalize(vec3(-0.5,0.75,0.9)),halfway=normalize(light+vec3(0,0,1));\n    float diffuse=max(0.0,dot(h.normal,light)),spec=pow(max(0.0,dot(h.normal,halfway)),32.0);\n    vec3 lit=clamp(h.base*(0.28+0.72*diffuse)+0.22*spec,0.0,1.0);\n    return MakerPrismRender(lit,1.0,h.normal,size*h.z);\n}\n// Custom indexed atlas: cap vertices/centers are shared within each planar\n// cap; the two side triangles per sector have individual flat normals.\n// At order 20, 162 position/normal records and 80 triangles fit the existing\n// 169-vertex/288-triangle atlas. Unused records are explicitly invalid.\nvoid maker_prism_side(MakerPrismSpec s,int tri,out vec3 a,out vec3 b,out vec3 c){\n    int i=tri/2;vec2 r=maker_prism_ring(s,i),j=maker_prism_turn(r,s.jumpRot);\n    vec3 t0=maker_prism_top(s,r),t1=maker_prism_top(s,j),b0=maker_prism_bottom(s,r),b1=maker_prism_bottom(s,j);\n    if(tri-2*i==0){a=t0;b=t1;c=b0;}else{a=t1;b=b1;c=b0;}\n}\nvec4 maker_prism_mesh_vertex(MakerPrismSpec s,mat3 rot,float radius,int index,bool normal){\n    int n=s.order,m=2*n+2;\n    if(index<0||index>=m+6*n)return vec4(0);\n    vec3 p,v;\n    if(index<n){p=maker_prism_top(s,maker_prism_ring(s,index));v=vec3(0,0,1);}\n    else if(index<2*n){p=maker_prism_bottom(s,maker_prism_ring(s,index-n));v=vec3(0,0,-1);}\n    else if(index<m){float z=index==2*n?1.0:-1.0;p=vec3(0,0,z*0.5*s.height);v=vec3(0,0,z);}\n    else{\n        int k=index-m,t=k/3,j=k-3*t;vec3 a,b,c;maker_prism_side(s,t,a,b,c);\n        p=j==0?a:(j==1?b:c);v=normalize(cross(b-a,c-a));\n    }\n    return vec4(normal?rot*v:radius*(rot*p),1.0);\n}\nvec4 maker_prism_mesh_index(MakerPrismSpec s,int i){\n    int n=s.order;if(i<0||i>=4*n)return vec4(0);\n    if(i<2*n){\n        int j=i<n?i:i-n,k=j+s.density;if(k>=n)k-=n;\n        if(i<n)return vec4(float(2*n),float(j),float(k),1);\n        return vec4(float(2*n+1),float(k+n),float(j+n),1);\n    }\n    int a=2*n+2+3*(i-2*n);return vec4(float(a),float(a+1),float(a+2),1);\n}\nvec4 maker_prism_atlas(MakerPrismSpec s,mat3 rot,float radius,int slot){\n    if(slot<169)return maker_prism_mesh_vertex(s,rot,radius,slot,false);\n    if(slot<338)return maker_prism_mesh_vertex(s,rot,radius,slot-169,true);\n    if(slot<626)return maker_prism_mesh_index(s,slot-338);\n    if(slot<642){\n        int start=(slot-626)*18;vec2 lo=vec2(1e20),hi=vec2(-1e20);\n        for(int j=0;j<18;j++){\n            vec4 ix=maker_prism_mesh_index(s,start+j);if(ix.w<0.5)continue;\n            vec3 a=maker_prism_mesh_vertex(s,rot,radius,int(ix.x),false).xyz,\n                 b=maker_prism_mesh_vertex(s,rot,radius,int(ix.y),false).xyz,\n                 c=maker_prism_mesh_vertex(s,rot,radius,int(ix.z),false).xyz;\n            lo=min(lo,min(a.xy,min(b.xy,c.xy)));hi=max(hi,max(a.xy,max(b.xy,c.xy)));\n        }\n        return vec4(lo,hi);\n    }\n    return vec4(0);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_prism_cage({position},maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},{tube},{vertex})",
+    "color": "maker_prism_render({view_position},maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},{mode},{tube},{vertex},{cap_color},{face_color},{edge_color},{vertex_color},{background}).color",
+    "mask": "maker_prism_render({view_position},maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},{mode},{tube},{vertex},{cap_color},{face_color},{edge_color},{vertex_color},{background}).mask",
+    "normal": "maker_prism_render({view_position},maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},{mode},{tube},{vertex},{cap_color},{face_color},{edge_color},{vertex_color},{background}).normal",
+    "surface_z": "maker_prism_render({view_position},maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},{mode},{tube},{vertex},{cap_color},{face_color},{edge_color},{vertex_color},{background}).surface_z",
+    "effective_order": "float(maker_prism_setup({family},{order},{density},{proportions},{height}).order)",
+    "effective_step": "float(maker_prism_setup({family},{order},{density},{proportions},{height}).jump)",
+    "edge_count": "float(maker_prism_setup({family},{order},{density},{proportions},{height}).order)*(maker_prism_setup({family},{order},{density},{proportions},{height}).family==0?3.0:4.0)"
+  }
+}
