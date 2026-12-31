@@ -521,7 +521,11 @@ fn render_shared_engine_frame(
         );
 
     if wallpaper_window.windowed {
-        album_art.draw(track, wallpaper_window.width.max(0) as u32, wallpaper_window.height.max(0) as u32);
+        let (width, height) = (wallpaper_window.width.max(0) as u32, wallpaper_window.height.max(0) as u32);
+        album_art.draw(track, width, height);
+        if let Some(bounds) = engine.lyrics_interaction_bounds() {
+            album_art.draw_lyrics_provider(engine.lyrics_presented_source(), &bounds, width, height);
+        }
     }
 
     let status_text = crate::renderer_status::enabled()

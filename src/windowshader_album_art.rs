@@ -51,6 +51,8 @@ pub(crate) struct WindowAlbumArt {
     album: Option<String>,
     year: Option<String>,
     tooltip: Option<((u32, u32), Vec<OpenGlOverlay>)>,
+    // Separate from artwork: the provider hover must work even without a cover.
+    lyrics_tooltip: Option<((u32, u32), String, Option<OpenGlOverlay>)>,
     overlay: Option<OpenGlOverlay>,
 }
 
@@ -111,6 +113,40 @@ impl WindowAlbumArt {
         }
     }
 
+    /// Draw an informational tooltip above the actual lyrics panel. All
+    /// windowshader backends already publish pointer coordinates through set_pointer.
+    /// Use the selected, presented provider, never the independent vocal gate.
+    pub(crate) fn draw_lyrics_provider(
+        &mut self, source: Option<&str>,
+        bounds: &crate::manage_lyrics::presentation::PanelBounds,
+        width: u32, height: u32,
+    ) {
+        let Some(source) = source.filter(|s| !s.trim().is_empty()) else {
+            self.lyrics_tooltip = None;
+            return;
+        };
+        if bounds.width != width || bounds.surface_height != height { return; }
+        let Some(pointer) = POINTER.with(|slot| slot.get()).filter(|&(x,y)| bounds.contains(x,y)) else { return };
+        let size = (width, height);
+        if self.lyrics_tooltip.as_ref().is_none_or(|(old_size, old_source, _)| *old_size != size || old_source.as_str() != source) {
+            use crate::parse_subtitle_placement::*;
+            let provider = lyrics_provider_name(source);
+            let label = crate::manage_localization::runtime_text_with_params(
+                "windowshader.lyrics.provider", &[("value", provider.as_str())]);
+            // Cache failed constructions too, so a very small window cannot
+            // trigger font loading or GL allocation on every frame.
+            let row = OpenGlOverlay::new_message(&label, SubtitlePlacement {
+                horizontal: SubtitleHorizontalPosition::Left,
+                vertical: SubtitleVerticalPosition::Top,
+            }, width, height).ok();
+            self.lyrics_tooltip = Some((size, source.to_owned(), row));
+        }
+        let Some((_, _, Some(row))) = self.lyrics_tooltip.as_ref() else { return };
+        if let Some((left, top)) = lyrics_tooltip_position(bounds, pointer, row.tooltip_row_height()) {
+            row.display_tooltip_row(width, height, left, top);
+        }
+    }
+
     fn draw_tooltip(&mut self, track: &LyricsTrackMetadata, width: u32, height: u32, bounds: [f32; 4]) {
         if self.tooltip.as_ref().is_none_or(|(size, _)| *size != (width, height)) {
             use crate::parse_subtitle_placement::*;
@@ -148,6 +184,50 @@ impl WindowAlbumArt {
             top += row.tooltip_row_height();
         }
     }
+}
+
+// Keep provider branding distinct from the acquisition route (Dux cache
+// or LRCMUX). The source name is bounded, plain text, never interpreted as markup.
+fn lyrics_provider_name(source: &str) -> String {
+    fn provider_id(id: &str) -> &str {
+        match id {
+            "lrclib" => "LRCLIB",
+            "betterlyrics" | "better_lyrics" => "Better Lyrics",
+            "unison" => "Unison",
+            "lyricsplus" => "LyricsPlus",
+            "kugou" => "KuGou",
+            "deezer" => "Deezer",
+            "youtubemusic" | "youtube_music" => "YouTube Music",
+            _ => id,
+        }
+    }
+    let label = match source {
+        "Local LRC" => crate::manage_localization::runtime_text("lyrics.local_source"),
+        "Local TTML" => crate::manage_localization::runtime_text("lyrics.local_ttml_source"),
+        _ => {
+            if let Some(id) = source.strip_prefix("Dux/") {
+                format!("Dux Shell / {}", provider_id(id))
+            } else if let Some(id) = source.strip_prefix("LRCMUX/") {
+                format!("LRCMUX / {}", provider_id(id))
+            } else {
+                source.to_owned()
+            }
+        }
+    };
+    label.chars().filter(|c| !c.is_control()).take(96).collect()
+}
+
+fn lyrics_tooltip_position(
+    bounds: &crate::manage_lyrics::presentation::PanelBounds,
+    pointer: (f64, f64), row_height: f32,
+) -> Option<(f32, f32)> {
+    if !bounds.contains(pointer.0, pointer.1) || !row_height.is_finite() || row_height <= 0.0 {
+        return None;
+    }
+    let panel_top = bounds.surface_height.saturating_sub(bounds.panel_height) as f32;
+    let top = panel_top - row_height - 6.0;
+    // No overlap with lyrics, progress bar or mandatory linked credits.
+    (top >= 0.0).then_some((pointer.0 as f32, top))
 }
 
 fn has_artwork_lookup_metadata(track: &LyricsTrackMetadata) -> bool {
@@ -539,6 +619,32 @@ mod tests {
         assert!(has_artwork_lookup_metadata(&track));
         track.media_url = Some("spotify:ad:example".into());
         assert!(!has_artwork_lookup_metadata(&track));
+    }
+
+    #[test]
+    fn lyrics_provider_names_identify_the_acquisition_route() {
+        assert_eq!(lyrics_provider_name("LRCLIB"), "LRCLIB");
+        assert_eq!(lyrics_provider_name("Better Lyrics"), "Better Lyrics");
+        assert_eq!(lyrics_provider_name("Dux/lrclib"), "Dux Shell / LRCLIB");
+        assert_eq!(lyrics_provider_name("Dux/lyricsplus"), "Dux Shell / LyricsPlus");
+        assert_eq!(lyrics_provider_name("Dux/betterlyrics"), "Dux Shell / Better Lyrics");
+        assert_eq!(lyrics_provider_name("LRCMUX/deezer"), "LRCMUX / Deezer");
+        assert_eq!(lyrics_provider_name("Unison"), "Unison");
+    }
+
+    #[test]
+    fn lyrics_provider_hover_uses_panel_bounds_and_leaves_room_for_credits() {
+        let bounds = crate::manage_lyrics::presentation::PanelBounds {
+            width: 640, surface_height: 360, panel_height: 80,
+            navigation_width: 32, credits: None,
+        };
+        assert_eq!(lyrics_tooltip_position(&bounds, (75.0, 280.0), 30.0), Some((75.0, 244.0)));
+        assert_eq!(lyrics_tooltip_position(&bounds, (0.0, 359.9), 30.0), Some((0.0, 244.0)));
+        assert!(lyrics_tooltip_position(&bounds, (75.0, 279.9), 30.0).is_none());
+        assert!(lyrics_tooltip_position(&bounds, (640.0, 300.0), 30.0).is_none());
+        assert!(lyrics_tooltip_position(&bounds, (0.0, 360.0), 30.0).is_none());
+        assert!(lyrics_tooltip_position(&bounds, (75.0, 300.0), 300.0).is_none());
+        assert!(lyrics_tooltip_position(&bounds, (f64::NAN, 300.0), 30.0).is_none());
     }
 
     #[test]

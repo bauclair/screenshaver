@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.boys_surface_mapping_3d",
+  "name": "Boy's Surface Mapping 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "A smooth, self-intersecting immersion of the real projective plane using the classical Boy surface sextic.",
+  "uses": "Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D for reusable indexed geometry.",
+  "notes": "Signed RPM rotates X, then Y, then Z. Direct rendering uses bounded sextic root isolation and an optional object-space contour grid. Mesh 3D uses the fixed Maker mesh resolution; its appearance is controlled by the rasterizer. Normal is local to a parameter branch; the surface is non-orientable. Area Scale is measured on the unit sphere chart, not the square input domain. Not a signed distance field.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "size",
+      "name": "Size",
+      "type": "float",
+      "default": 0.27,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Contour Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.007,
+      "min": 0.001,
+      "max": 0.035
+    },
+    {
+      "id": "surface",
+      "name": "Surface Color",
+      "type": "color3",
+      "default": [
+        0.15,
+        0.55,
+        0.86
+      ]
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.78,
+        0.93,
+        1.0
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.015,
+        0.024,
+        0.05
+      ]
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 25,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 10,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 3,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    }
+  ],
+  "outputs": [
+    {
+      "id": "point",
+      "name": "Point",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "area_scale",
+      "name": "Area Scale",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "validity",
+      "name": "Validity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "parameter_coordinates",
+      "name": "Projective Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "helpers": "// Classical Apery sextic Boy immersion, with an antipodal hemisphere chart.\n// Original implementation from the mathematical equations; no shader assets reused.\nconst float maker_boy_sqrt2=1.4142135623730951;\nmat3 maker_boy_rotation(vec3 angle,vec3 rpm,float time){\n    vec3 a=radians(mod(angle+360.0*fract(rpm*time/60.0),360.0));\n    vec3 c=cos(a),s=sin(a);\n    return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*\n           mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*\n           mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_boy_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nvec3 maker_boy_chart(vec2 p){\n    vec2 s=clamp(2.0*p,vec2(-1),vec2(1));\n    vec2 d=s*sqrt(max(vec2(0),1.0-0.5*s.yx*s.yx));\n    float r=dot(d,d);\n    return vec3(2.0*d,1.0-r)/(1.0+r);\n}\nvec3 maker_boy_immersion(vec3 q){\n    float xx=q.x*q.x,yy=q.y*q.y,r=xx+yy;\n    float den=1.0-maker_boy_sqrt2*q.z*q.y*(3.0*xx-yy)/max(r,1e-16);\n    return vec3((maker_boy_sqrt2*(xx-yy)+2.0*q.x*q.z)/3.0,\n                (2.0*maker_boy_sqrt2*q.x*q.y-2.0*q.y*q.z)/3.0,r)/den-vec3(0,0,1);\n}\nvec3 maker_boy_point(vec2 p,float size,mat3 rot){\n    return size*rot*maker_boy_immersion(maker_boy_chart(p));\n}\nstruct MakerBoyDifferential {vec3 normal;float area;float valid;};\nMakerBoyDifferential maker_boy_diff(vec2 p,float size,mat3 rot){\n    vec3 q=maker_boy_chart(p);\n    vec3 a=normalize(cross(abs(q.z)<0.9?vec3(0,0,1):vec3(0,1,0),q)),b=cross(q,a);\n    float h=0.001;\n    vec3 du=(maker_boy_immersion(normalize(q+h*a))-maker_boy_immersion(normalize(q-h*a)))/(2.0*h);\n    vec3 dv=(maker_boy_immersion(normalize(q+h*b))-maker_boy_immersion(normalize(q-h*b)))/(2.0*h);\n    vec3 n=cross(du,dv);float m=length(n);\n    float valid=(m>1e-7&&all(lessThanEqual(abs(p),vec2(0.500001))))?1.0:0.0;\n    return MakerBoyDifferential(m>1e-7?rot*(n/m):vec3(0),size*size*m,valid);\n}\n// The polynomial is evaluated in the uncentered coordinates of the sextic.\nfloat maker_boy_sextic(vec3 p){\n    float x=p.x,y=p.y,z=p.z,xx=x*x,yy=y*y,s=xx+yy,a=(1.0-z)*z,b=z*z;\n    return 64.0*a*a*a-48.0*a*a*(3.0*s+2.0*b)\n      +12.0*a*(27.0*s*s-24.0*b*s+36.0*maker_boy_sqrt2*y*z*(yy-3.0*xx)+4.0*b*b)\n      +(9.0*s-2.0*b)*(-81.0*s*s-72.0*b*s+108.0*maker_boy_sqrt2*x*z*(xx-3.0*yy)+4.0*b*b);\n}\n// Bernstein coefficients of the ray-restricted sextic. Sign variations\n// bound the number of roots in a subinterval, without uniform ray marching.\nstruct MakerBoyB4 {vec4 lo;float hi;};\nstruct MakerBoyB6 {vec4 lo;vec3 hi;};\nvec3 maker_boy_b11(vec2 a,vec2 b){\n    return vec3(a.x*b.x,0.5*(a.x*b.y+a.y*b.x),a.y*b.y);\n}\nMakerBoyB4 maker_boy_b22(vec3 a,vec3 b){\n    return MakerBoyB4(vec4(a.x*b.x,0.5*(a.x*b.y+a.y*b.x),\n       (a.x*b.z+4.0*a.y*b.y+a.z*b.x)/6.0,0.5*(a.y*b.z+a.z*b.y)),a.z*b.z);\n}\nMakerBoyB4 maker_boy_add4(MakerBoyB4 a,MakerBoyB4 b){return MakerBoyB4(a.lo+b.lo,a.hi+b.hi);}\nMakerBoyB6 maker_boy_b24(vec3 a,MakerBoyB4 b){\n    vec4 v=b.lo;float w=b.hi;\n    return MakerBoyB6(vec4(a.x*v.x,(2.0*a.y*v.x+4.0*a.x*v.y)/6.0,\n       (a.z*v.x+8.0*a.y*v.y+6.0*a.x*v.z)/15.0,\n       (4.0*a.z*v.y+12.0*a.y*v.z+4.0*a.x*v.w)/20.0),\n       vec3((6.0*a.z*v.z+8.0*a.y*v.w+a.x*w)/15.0,\n       (4.0*a.z*v.w+2.0*a.y*w)/6.0,a.z*w));\n}\nMakerBoyB6 maker_boy_coeff(vec3 p,vec3 q){\n    vec2 x=vec2(p.x,q.x),y=vec2(p.y,q.y),z=vec2(p.z,q.z);\n    vec3 xx=maker_boy_b11(x,x),yy=maker_boy_b11(y,y),s=xx+yy,\n       a=maker_boy_b11(1.0-z,z),b=maker_boy_b11(z,z);\n    MakerBoyB4 v=maker_boy_add4(maker_boy_b22(a,64.0*a-144.0*s-96.0*b),\n                               maker_boy_b22(s,324.0*s-288.0*b));\n    v=maker_boy_add4(v,maker_boy_b22(maker_boy_b11(y,z),432.0*maker_boy_sqrt2*(yy-3.0*xx)));\n    v=maker_boy_add4(v,maker_boy_b22(b,48.0*b));\n    MakerBoyB4 w=maker_boy_add4(maker_boy_b22(s,-81.0*s-72.0*b),\n                               maker_boy_b22(maker_boy_b11(x,z),108.0*maker_boy_sqrt2*(xx-3.0*yy)));\n    w=maker_boy_add4(w,maker_boy_b22(b,4.0*b));\n    MakerBoyB6 l=maker_boy_b24(a,v),r=maker_boy_b24(9.0*s-2.0*b,w);\n    return MakerBoyB6(l.lo+r.lo,l.hi+r.hi);\n}\nvoid maker_boy_count(float v,inout float prev,inout int n){\n    if(v!=0.0){if(prev!=0.0&&sign(v)!=sign(prev))n++;prev=v;}\n}\nint maker_boy_variations(MakerBoyB6 b){\n    float prev=0.0;int n=0;\n    maker_boy_count(b.lo.x,prev,n);maker_boy_count(b.lo.y,prev,n);\n    maker_boy_count(b.lo.z,prev,n);maker_boy_count(b.lo.w,prev,n);\n    maker_boy_count(b.hi.x,prev,n);maker_boy_count(b.hi.y,prev,n);\n    maker_boy_count(b.hi.z,prev,n);return n;\n}\nvoid maker_boy_split(MakerBoyB6 b,float t,out MakerBoyB6 l,out MakerBoyB6 r){\n    // de Casteljau subdivision; explicit vectors avoid dynamically indexed\n    // local arrays, so the same solver also works in legacy GLSL ES hosts.\n    vec4 a=mix(b.lo,vec4(b.lo.yzw,b.hi.x),t);\n    vec2 d=mix(b.hi.xy,b.hi.yz,t);\n    vec4 e=mix(a,vec4(a.yzw,d.x),t);\n    float f=mix(d.x,d.y,t);\n    vec4 g=mix(e,vec4(e.yzw,f),t);\n    vec3 h=mix(g.xyz,g.yzw,t);\n    vec2 i=mix(h.xy,h.yz,t);\n    float j=mix(i.x,i.y,t);\n    l=MakerBoyB6(vec4(b.lo.x,a.x,e.x,g.x),vec3(h.x,i.x,j));\n    r=MakerBoyB6(vec4(j,i.y,h.z,g.w),vec3(f,d.y,b.hi.z));\n}\nMakerBoyB6 maker_boy_restrict(MakerBoyB6 b,float left,float span){\n    MakerBoyB6 unused,right,sub;\n    if(left>0.0)maker_boy_split(b,left,unused,right);else right=b;\n    if(left+span<1.0){maker_boy_split(right,span/(1.0-left),sub,unused);return sub;}\n    return right;\n}\nfloat maker_boy_eval(MakerBoyB6 b,float t){\n    float u=1.0-t,u2=u*u,t2=t*t,u3=u2*u,t3=t2*t;\n    return dot(b.lo,vec4(u3*u3,6.0*u3*u2*t,15.0*u2*u2*t2,20.0*u3*t3))\n       +dot(b.hi,vec3(15.0*u2*t2*t2,6.0*u*t3*t2,t3*t3));\n}\nfloat maker_boy_intersect(vec3 ro,vec3 rd){\n    // Conservative bounding sphere, centered on the translated sextic.\n    float d=dot(ro,rd),h=d*d-dot(ro,ro)+5.30;\n    if(h<=0.0)return -1.0;\n    vec2 range=vec2(max(0.0,-d-sqrt(h)),-d+sqrt(h));\n    if(range.y<=range.x)return -1.0;\n    vec3 shift=vec3(0,0,1);\n    MakerBoyB6 full=maker_boy_coeff(ro+rd*range.x+shift,ro+rd*range.y+shift);\n    // Stackless near-to-far depth-first traversal of a dyadic interval tree.\n    // left/span are exact binary fractions; restrict the original\n    // coefficients rather than re-evaluating the cancellation-prone sextic.\n    float left=0.0,span=1.0;\n    for(int stepIndex=0;stepIndex<64;stepIndex++){\n        if(left>=1.0)break;\n        MakerBoyB6 b=maker_boy_restrict(full,left,span);\n        vec2 r=mix(vec2(range.x),vec2(range.y),vec2(left,left+span));\n        if(b.lo.x==0.0)return r.x;\n        int v=maker_boy_variations(b);\n        if(v==1&&sign(b.lo.x)!=sign(b.hi.z)){\n            float lo=0.0,hi=1.0;\n            for(int j=0;j<19;j++){\n                float mid=0.5*(lo+hi),f=maker_boy_eval(b,mid);\n                if(sign(f)==sign(b.lo.x))lo=mid;else hi=mid;\n            }\n            return mix(r.x,r.y,0.5*(lo+hi));\n        }\n        if(v>0){\n            if(r.y-r.x<0.00025||span<=0.00006103515625){\n                // Multiple or tangent root: local orientation may be ambiguous.\n                return 0.5*(r.x+r.y);\n            }\n            span*=0.5;continue;\n        }\n        if(b.hi.z==0.0)return r.y;\n        left+=span;\n        // Ascend past completed sibling pairs to the next unvisited interval.\n        for(int j=0;j<14;j++){\n            if(span>=1.0||mod(left,2.0*span)!=0.0)break;\n            span*=2.0;\n        }\n    }\n    return -1.0;\n}\nstruct MakerBoyRender {vec3 color;float mask;};\nMakerBoyRender maker_boy_render(vec2 p,float size,mat3 rot,float mode,float divisions,float width,\n                                vec3 surface,vec3 wire,vec3 background){\n    float scale=max(size,0.001);\n    vec3 ro=maker_boy_inverse(rot,vec3(p/scale,3.0)),rd=maker_boy_inverse(rot,vec3(0,0,-1));\n    float ray=maker_boy_intersect(ro,rd);\n    if(ray<0.0)return MakerBoyRender(background,0.0);\n    vec3 local=ro+rd*ray,xyz=local+vec3(0,0,1);\n    float h=0.0007;\n    vec3 g=vec3(maker_boy_sextic(xyz+vec3(h,0,0))-maker_boy_sextic(xyz-vec3(h,0,0)),\n                maker_boy_sextic(xyz+vec3(0,h,0))-maker_boy_sextic(xyz-vec3(0,h,0)),\n                maker_boy_sextic(xyz+vec3(0,0,h))-maker_boy_sextic(xyz-vec3(0,0,h)));\n    float gm=length(g);vec3 n=gm>1e-12?normalize(rot*g):vec3(0,0,1);\n    if(n.z<0.0)n=-n;\n    vec3 light=normalize(vec3(-0.55,0.75,0.9)),halfway=normalize(light+vec3(0,0,1));\n    float diffuse=max(0.0,dot(n,light)),spec=pow(max(0.0,dot(n,halfway)),32.0);\n    vec3 lit=surface*(0.25+0.70*diffuse)+0.36*spec+0.12*surface*pow(1.0-n.z,2.0);\n    float lines=0.0;\n    if(mode>0.5){\n        // Three object-space slicing families form a continuous surface\n        // contour grid, independent of the chart seam or normal sign.\n        float freq=max(2.0,floor(divisions+0.5))*0.5;\n        vec3 f=abs(fract((local+vec3(0.037,0.071,0.113))*freq+0.5)-0.5)/freq;\n        float d=min(f.x,min(f.y,f.z));\n        lines=1.0-smoothstep(max(width,0.0001),max(width,0.0001)*1.6,d);\n    }\n    vec3 col=mode<0.5?lit:(mode<1.5?mix(background,wire,lines):mix(lit,wire,lines));\n    return MakerBoyRender(clamp(col,0.0,1.0),mode>0.5&&mode<1.5?lines:1.0);\n}\n",
+  "glsl_outputs": {
+    "point": "maker_boy_point({position},{size},maker_boy_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time))",
+    "normal": "maker_boy_diff({position},{size},maker_boy_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).normal",
+    "area_scale": "maker_boy_diff({position},{size},maker_boy_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).area",
+    "validity": "maker_boy_diff({position},{size},maker_boy_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).valid",
+    "parameter_coordinates": "maker_boy_chart({position})",
+    "color": "maker_boy_render({position},{size},maker_boy_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{surface},{wire},{background}).color",
+    "mask": "maker_boy_render({position},{size},maker_boy_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{surface},{wire},{background}).mask"
+  }
+}

@@ -385,6 +385,6 @@ mod legacy_port_layout_tests {
    assert!(node.output_port(node.output_count()).is_none());
    assert!(Node::module_output_type(m,node.output_count()).is_none());
   }
-  assert_eq!(official,777);
+  assert_eq!(official,780);
  }
 }

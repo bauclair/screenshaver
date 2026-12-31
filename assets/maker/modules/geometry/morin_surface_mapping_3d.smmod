@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.morin_surface_mapping_3d",
+  "name": "Morin Surface Mapping 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Fourfold self-intersecting sphere immersion using the canonical Morin open halfway model and its degree-eight algebraic surface.",
+  "uses": "Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D for reusable indexed geometry.",
+  "notes": "Signed RPM rotates X, then Y, then Z. Surface Detail controls direct root-refinement precision; the contour grid is in object space. Mesh 3D uses the fixed Maker mesh resolution and rasterizer appearance controls. Local branch normals are not unique at intersections. Area Scale is measured relative to the unit sphere. This is the halfway surface, not a full sphere eversion or a signed distance field.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "size",
+      "name": "Size",
+      "type": "float",
+      "default": 0.24,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Contour Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "surface_detail",
+      "name": "Surface Detail",
+      "type": "float",
+      "default": 19,
+      "min": 14,
+      "max": 22
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.007,
+      "min": 0.001,
+      "max": 0.035
+    },
+    {
+      "id": "surface",
+      "name": "Surface Color",
+      "type": "color3",
+      "default": [
+        0.32,
+        0.64,
+        0.82
+      ]
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.78,
+        0.93,
+        1.0
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.015,
+        0.024,
+        0.05
+      ]
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 32,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -18,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 8,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 3,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    }
+  ],
+  "outputs": [
+    {
+      "id": "point",
+      "name": "Point",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "area_scale",
+      "name": "Area Scale",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "validity",
+      "name": "Validity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "parameter_coordinates",
+      "name": "Sphere Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    }
+  ],
+  "helpers": "// Canonical open halfway immersion of S^2 (Apery, Tohoku Math. J. 44, 1992).\n// Implementation from mathematical equations; no external shader source.\nconst float maker_morin_sqrt2=1.4142135623730951;\nmat3 maker_morin_rotation(vec3 angle,vec3 rpm,float time){\n    vec3 a=radians(mod(angle+360.0*fract(rpm*time/60.0),360.0));\n    vec3 c=cos(a),s=sin(a);\n    return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*\n           mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*\n           mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_morin_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nvec3 maker_morin_chart(vec2 p){\n    vec2 uv=clamp(p+0.5,vec2(0),vec2(1));\n    float lon=6.283185307179586*uv.x,lat=3.141592653589793*(uv.y-0.5);\n    if(uv.y<=0.0)return vec3(0,0,-1);\n    if(uv.y>=1.0)return vec3(0,0,1);\n    float r=cos(lat);\n    return vec3(r*cos(lon),r*sin(lon),sin(lat));\n}\nvec3 maker_morin_immersion(vec3 q){\n    float r=length(q.xy);\n    float den=1.0-2.0*maker_morin_sqrt2*q.z*q.x*q.y/max(r,1e-12);\n    return vec3(0.5*(maker_morin_sqrt2*r+q.z)*q.x,\n                0.5*(maker_morin_sqrt2*r-q.z)*q.y,r*r)/den-vec3(0,0,1);\n}\nvec3 maker_morin_point(vec2 p,float size,mat3 rot){\n    return size*rot*maker_morin_immersion(maker_morin_chart(p));\n}\nstruct MakerMorinDifferential {vec3 normal;float area;float valid;};\nMakerMorinDifferential maker_morin_diff(vec2 p,float size,mat3 rot){\n    vec3 q=maker_morin_chart(p);\n    vec3 a=normalize(cross(abs(q.z)<0.9?vec3(0,0,1):vec3(0,1,0),q)),b=cross(q,a);\n    float h=0.001;\n    vec3 du=(maker_morin_immersion(normalize(q+h*a))-maker_morin_immersion(normalize(q-h*a)))/(2.0*h);\n    vec3 dv=(maker_morin_immersion(normalize(q+h*b))-maker_morin_immersion(normalize(q-h*b)))/(2.0*h);\n    vec3 n=cross(du,dv);float m=length(n);\n    float valid=(m>1e-7&&all(lessThanEqual(abs(p),vec2(0.500001))))?1.0:0.0;\n    return MakerMorinDifferential(m>1e-7?rot*(n/m):vec3(0),size*size*m,valid);\n}\n// Analytic gradient of the degree-eight polynomial, in uncentered coordinates.\n// A, B, C, D and E are all quadratic in XYZ.\nvec3 maker_morin_gradient(vec3 p){\n    float x=p.x,y=p.y,z=p.z;\n    float a=z*(1.0-z),b=2.0*dot(p.xy,p.xy),c=2.0*(y*y-x*x),d=2.0*z*z,e=4.0*x*y;\n    float ad=a-d,ad3=ad*ad*ad,bb=b*b,cc=c*c,dd=d*d;\n    float k=a*a+4.0*a*d-3.0*dd+5.0*bb-11.0*cc;\n    float pa=4.0*ad3+2.0*d*(bb-2.0*cc)+2.0*b*d*(2.0*a+4.0*d)\n        +b*(-12.0*a*a+10.0*a*b-4.0*bb)-22.0*c*d*e;\n    float pb=4.0*a*d*b+2.0*d*k+20.0*bb*d+4.0*dd*b\n        -4.0*a*a*a+10.0*a*a*b-12.0*a*bb+16.0*bb*b+4.0*c*d*e;\n    float pc=-8.0*a*d*c-44.0*b*d*c+22.0*dd*c+2.0*d*e*(2.0*b-11.0*a-d);\n    float pd=-4.0*ad3+2.0*a*(bb-2.0*cc)+2.0*b*k+2.0*b*d*(4.0*a-6.0*d)\n        +2.0*d*(2.0*bb+11.0*cc)+2.0*c*e*(2.0*b-11.0*a-2.0*d);\n    float pe=2.0*c*d*(2.0*b-11.0*a-d);\n    return vec3(4.0*x*(pb-pc)+4.0*y*pe,4.0*y*(pb+pc)+4.0*x*pe,(1.0-2.0*z)*pa+4.0*z*pd);\n}\n// Degree-2 Bernstein factors, multiplied into quartics and then octics.\n// All operations are explicit vectors/scalars for legacy GLSL ES 100.\nstruct MakerMorinB4 {vec4 lo;float hi;};\nstruct MakerMorinB8 {vec4 lo;vec4 mid;float hi;};\nvec3 maker_morin_b11(vec2 a,vec2 b){\n    return vec3(a.x*b.x,0.5*(a.x*b.y+a.y*b.x),a.y*b.y);\n}\nMakerMorinB4 maker_morin_b22(vec3 a,vec3 b){\n    return MakerMorinB4(vec4(a.x*b.x,0.5*(a.x*b.y+a.y*b.x),\n       (a.x*b.z+4.0*a.y*b.y+a.z*b.x)/6.0,0.5*(a.y*b.z+a.z*b.y)),a.z*b.z);\n}\nMakerMorinB4 maker_morin_add4(MakerMorinB4 a,MakerMorinB4 b){return MakerMorinB4(a.lo+b.lo,a.hi+b.hi);}\nMakerMorinB4 maker_morin_mul4(MakerMorinB4 a,float k){return MakerMorinB4(k*a.lo,k*a.hi);}\nMakerMorinB8 maker_morin_add8(MakerMorinB8 a,MakerMorinB8 b){return MakerMorinB8(a.lo+b.lo,a.mid+b.mid,a.hi+b.hi);}\nMakerMorinB8 maker_morin_b44(MakerMorinB4 a,MakerMorinB4 b){\n    float c0=(a.lo.x*b.lo.x);\n    float c1=(4.0*a.lo.x*b.lo.y+4.0*a.lo.y*b.lo.x)/8.0;\n    float c2=(6.0*a.lo.x*b.lo.z+16.0*a.lo.y*b.lo.y+6.0*a.lo.z*b.lo.x)/28.0;\n    float c3=(4.0*a.lo.x*b.lo.w+24.0*a.lo.y*b.lo.z+24.0*a.lo.z*b.lo.y+4.0*a.lo.w*b.lo.x)/56.0;\n    float c4=(a.lo.x*b.hi+16.0*a.lo.y*b.lo.w+36.0*a.lo.z*b.lo.z+16.0*a.lo.w*b.lo.y+a.hi*b.lo.x)/70.0;\n    float c5=(4.0*a.lo.y*b.hi+24.0*a.lo.z*b.lo.w+24.0*a.lo.w*b.lo.z+4.0*a.hi*b.lo.y)/56.0;\n    float c6=(6.0*a.lo.z*b.hi+16.0*a.lo.w*b.lo.w+6.0*a.hi*b.lo.z)/28.0;\n    float c7=(4.0*a.lo.w*b.hi+4.0*a.hi*b.lo.w)/8.0;\n    float c8=(a.hi*b.hi);\n    return MakerMorinB8(vec4(c0,c1,c2,c3),vec4(c4,c5,c6,c7),c8);\n}\nMakerMorinB8 maker_morin_coeff(vec3 p,vec3 q){\n    vec2 x=vec2(p.x,q.x),y=vec2(p.y,q.y),z=vec2(p.z,q.z);\n    vec3 xx=maker_morin_b11(x,x),yy=maker_morin_b11(y,y);\n    vec3 a=maker_morin_b11(1.0-z,z),b=2.0*(xx+yy),c=2.0*(yy-xx),\n         d=2.0*maker_morin_b11(z,z),e=4.0*maker_morin_b11(x,y);\n    MakerMorinB4 ad2=maker_morin_b22(a-d,a-d),bb=maker_morin_b22(b,b),\n        cc=maker_morin_b22(c,c),dd=maker_morin_b22(d,d);\n    MakerMorinB8 p8=maker_morin_b44(ad2,ad2);\n    p8=maker_morin_add8(p8,maker_morin_b44(maker_morin_b22(a,d),\n        maker_morin_add4(maker_morin_mul4(bb,2.0),maker_morin_mul4(cc,-4.0))));\n    MakerMorinB4 k=maker_morin_add4(maker_morin_b22(a,2.0*a+8.0*d),maker_morin_mul4(dd,-6.0));\n    k=maker_morin_add4(k,maker_morin_add4(maker_morin_mul4(bb,10.0),maker_morin_mul4(cc,-22.0)));\n    p8=maker_morin_add8(p8,maker_morin_b44(maker_morin_b22(b,d),k));\n    p8=maker_morin_add8(p8,maker_morin_b44(dd,maker_morin_add4(maker_morin_mul4(bb,2.0),maker_morin_mul4(cc,11.0))));\n    k=maker_morin_add4(maker_morin_b22(a,-4.0*a+5.0*b),maker_morin_mul4(bb,-4.0));\n    p8=maker_morin_add8(p8,maker_morin_b44(maker_morin_b22(a,b),k));\n    p8=maker_morin_add8(p8,maker_morin_b44(bb,maker_morin_mul4(bb,4.0)));\n    p8=maker_morin_add8(p8,maker_morin_b44(maker_morin_b22(c,d),maker_morin_b22(e,4.0*b-22.0*a-2.0*d)));\n    return p8;\n}\nvoid maker_morin_count(float v,inout float prev,inout int n){\n    if(v!=0.0){if(prev!=0.0&&sign(v)!=sign(prev))n++;prev=v;}\n}\nint maker_morin_variations(MakerMorinB8 b){\n    float prev=0.0;int n=0;\n    maker_morin_count(b.lo.x,prev,n);maker_morin_count(b.lo.y,prev,n);\n    maker_morin_count(b.lo.z,prev,n);maker_morin_count(b.lo.w,prev,n);\n    maker_morin_count(b.mid.x,prev,n);maker_morin_count(b.mid.y,prev,n);\n    maker_morin_count(b.mid.z,prev,n);maker_morin_count(b.mid.w,prev,n);\n    maker_morin_count(b.hi,prev,n);return n;\n}\nvoid maker_morin_split(MakerMorinB8 b,float t,out MakerMorinB8 l,out MakerMorinB8 r){\n    vec4 a=mix(b.lo,vec4(b.lo.yzw,b.mid.x),t);\n    vec4 m=mix(b.mid,vec4(b.mid.yzw,b.hi),t);\n    vec4 c=mix(a,vec4(a.yzw,m.x),t);\n    vec3 d=mix(m.xyz,m.yzw,t);\n    vec4 e=mix(c,vec4(c.yzw,d.x),t);\n    vec2 f=mix(d.xy,d.yz,t);\n    vec4 g=mix(e,vec4(e.yzw,f.x),t);\n    float h=mix(f.x,f.y,t);\n    vec4 i=mix(g,vec4(g.yzw,h),t);\n    vec3 j=mix(i.xyz,i.yzw,t);\n    vec2 k=mix(j.xy,j.yz,t);\n    float v=mix(k.x,k.y,t);\n    l=MakerMorinB8(vec4(b.lo.x,a.x,c.x,e.x),vec4(g.x,i.x,j.x,k.x),v);\n    r=MakerMorinB8(vec4(v,k.y,j.z,i.w),vec4(h,f.y,d.z,m.w),b.hi);\n}\nMakerMorinB8 maker_morin_restrict(MakerMorinB8 b,float left,float span){\n    MakerMorinB8 unused,right,sub;\n    if(left>0.0)maker_morin_split(b,left,unused,right);else right=b;\n    if(left+span<1.0){maker_morin_split(right,span/(1.0-left),sub,unused);return sub;}\n    return right;\n}\nfloat maker_morin_eval(MakerMorinB8 b,float t){\n    float u=1.0-t,u2=u*u,t2=t*t,u4=u2*u2,t4=t2*t2;\n    return dot(b.lo,vec4(u4*u4,8.0*u4*u2*u*t,28.0*u4*u2*t2,56.0*u4*u*t2*t))\n        +dot(b.mid,vec4(70.0*u4*t4,56.0*u2*u*t4*t,28.0*u2*t4*t2,8.0*u*t4*t2*t))\n        +b.hi*t4*t4;\n}\nfloat maker_morin_interval(vec3 ro,vec3 rd,vec2 range,float detail){\n    vec3 shift=vec3(0,0,1);\n    MakerMorinB8 full=maker_morin_coeff(ro+rd*range.x+shift,ro+rd*range.y+shift);\n    // Stackless near-to-far depth-first traversal of a dyadic interval tree.\n    // left/span are exact binary fractions; restrict the original\n    // coefficients of the current short segment (better FP32 conditioning).\n    float left=0.0,span=1.0;\n    for(int stepIndex=0;stepIndex<80;stepIndex++){\n        if(left>=1.0)break;\n        MakerMorinB8 b=maker_morin_restrict(full,left,span);\n        vec2 r=mix(vec2(range.x),vec2(range.y),vec2(left,left+span));\n        if(b.lo.x==0.0)return r.x;\n        int v=maker_morin_variations(b);\n        if(v==1&&sign(b.lo.x)!=sign(b.hi)){\n            float lo=0.0,hi=1.0;\n            for(int j=0;j<22;j++){\n                if(float(j)>=detail)break;\n                float mid=0.5*(lo+hi),f=maker_morin_eval(b,mid);\n                if(sign(f)==sign(b.lo.x))lo=mid;else hi=mid;\n            }\n            return mix(r.x,r.y,0.5*(lo+hi));\n        }\n        if(v>0){\n            if(r.y-r.x<0.00007||span<=0.0000152587890625){\n                // Multiple or tangent root: local orientation may be ambiguous.\n                return 0.5*(r.x+r.y);\n            }\n            span*=0.5;continue;\n        }\n        if(b.hi==0.0)return r.y;\n        left+=span;\n        // Ascend past completed sibling pairs to the next unvisited interval.\n        for(int j=0;j<16;j++){\n            if(span>=1.0||mod(left,2.0*span)!=0.0)break;\n            span*=2.0;\n        }\n    }\n    return -1.0;\n}\nfloat maker_morin_intersect(vec3 ro,vec3 rd,float detail){\n    // Analytic conservative bounds: radial <=2.2 and |z-1|<=1.\n    float d=dot(ro,rd),h=d*d-dot(ro,ro)+6.0;\n    if(h<=0.0)return -1.0;\n    vec2 range=vec2(max(0.0,-d-sqrt(h)),-d+sqrt(h));\n    if(abs(rd.z)>1e-7){\n        vec2 plane=(vec2(-1.0001,1.0001)-ro.z)/rd.z;\n        range=vec2(max(range.x,min(plane.x,plane.y)),min(range.y,max(plane.x,plane.y)));\n    }else if(abs(ro.z)>1.0001)return -1.0;\n    if(range.y<=range.x)return -1.0;\n    // The degree-eight polynomial is cancellation-sensitive at multiple\n    // roots. Form coefficients on short, independent ray intervals to\n    // reduce roundoff carried from distant extrema, then isolate nearest.\n    float count=clamp(ceil((range.y-range.x)/0.75),1.0,8.0);\n    float width=(range.y-range.x)/count;\n    for(int i=0;i<8;i++){\n        if(float(i)>=count)break;\n        float lo=range.x+width*float(i);\n        float hi=i==7?range.y:min(range.y,lo+width);\n        float hit=maker_morin_interval(ro,rd,vec2(lo,hi),detail);\n        if(hit>=0.0)return hit;\n    }\n    return -1.0;\n}\nstruct MakerMorinRender {vec3 color;float mask;};\nMakerMorinRender maker_morin_render(vec2 p,float size,mat3 rot,float mode,float detail,float divisions,float width,\n                                vec3 surface,vec3 wire,vec3 background){\n    float scale=max(size,0.001);\n    vec3 ro=maker_morin_inverse(rot,vec3(p/scale,3.0)),rd=maker_morin_inverse(rot,vec3(0,0,-1));\n    float ray=maker_morin_intersect(ro,rd,clamp(floor(detail+0.5),14.0,22.0));\n    if(ray<0.0)return MakerMorinRender(background,0.0);\n    vec3 local=ro+rd*ray,xyz=local+vec3(0,0,1);\n    vec3 g=maker_morin_gradient(xyz);\n    float gm=length(g);vec3 n=gm>1e-12?normalize(rot*g):vec3(0,0,1);\n    if(n.z<0.0)n=-n;\n    vec3 light=normalize(vec3(-0.55,0.75,0.9)),halfway=normalize(light+vec3(0,0,1));\n    float diffuse=max(0.0,dot(n,light)),spec=pow(max(0.0,dot(n,halfway)),32.0);\n    vec3 lit=surface*(0.25+0.70*diffuse)+0.36*spec+0.12*surface*pow(1.0-n.z,2.0);\n    float lines=0.0;\n    if(mode>0.5){\n        // Three object-space slicing families form a continuous surface\n        // contour grid, independent of the chart seam or normal sign.\n        float freq=max(2.0,floor(divisions+0.5))*0.5;\n        vec3 f=abs(fract((local+vec3(0.037,0.071,0.113))*freq+0.5)-0.5)/freq;\n        float d=min(f.x,min(f.y,f.z));\n        lines=1.0-smoothstep(max(width,0.0001),max(width,0.0001)*1.6,d);\n    }\n    vec3 col=mode<0.5?lit:(mode<1.5?mix(background,wire,lines):mix(lit,wire,lines));\n    return MakerMorinRender(clamp(col,0.0,1.0),mode>0.5&&mode<1.5?lines:1.0);\n}\n",
+  "glsl_outputs": {
+    "point": "maker_morin_point({position},{size},maker_morin_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time))",
+    "normal": "maker_morin_diff({position},{size},maker_morin_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).normal",
+    "area_scale": "maker_morin_diff({position},{size},maker_morin_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).area",
+    "validity": "maker_morin_diff({position},{size},maker_morin_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).valid",
+    "parameter_coordinates": "maker_morin_chart({position})",
+    "color": "maker_morin_render({position},{size},maker_morin_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{surface_detail},{grid_divisions},{wire_width},{surface},{wire},{background}).color",
+    "mask": "maker_morin_render({position},{size},maker_morin_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{surface_detail},{grid_divisions},{wire_width},{surface},{wire},{background}).mask"
+  }
+}

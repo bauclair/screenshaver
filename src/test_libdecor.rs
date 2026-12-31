@@ -679,6 +679,10 @@ mod rust_gl_diagnostic {
                         if let Some(progress) = lyrics.progress.as_ref() {
                             overlay.display_progress_bottom_edge(width as u32, progress.fraction());
                         }
+                        r.album_art.draw_lyrics_provider(
+                            lyrics.panel_details.as_ref().map(|d| d.source.as_str()),
+                            &overlay.lyrics_bounds(width as u32, height as u32), width as u32, height as u32,
+                        );
                         let error = unsafe { gl::GetError() };
                         if error != gl::NO_ERROR {
                             eprintln!("[LIBDECOR LYRICS] GL error: 0x{error:04x}");

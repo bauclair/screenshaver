@@ -23,11 +23,17 @@ pub fn run()->Result<(),String>{
     let mut panel:Option<crate::display_overlay::OpenGlOverlay>=None;
     let mut cached:Option<(crate::manage_lyrics::LyricsState,u32,u32)>=None;
     let start=Instant::now();
+    let mut provider_hover=crate::windowshader_album_art::WindowAlbumArt::default();
+    let mut pointer:Option<(i32,i32)>=None;
+    crate::windowshader_album_art::set_pointer(None);
     'render: loop {
         for event in events.poll_iter(){
             match event {
                 Event::Quit{..}|Event::KeyDown{keycode:Some(Keycode::Escape),..}=>break 'render,
+                Event::MouseMotion{x,y,..}=>{pointer=Some((x,y));}
+                Event::Window{win_event:sdl2::event::WindowEvent::Leave,..}=>{pointer=None;}
                 Event::MouseButtonDown{x,y,mouse_btn,..}=>{
+                    pointer=Some((x,y));
                     if let (Some(overlay),Some((old,w,h)))=(panel.as_ref(),cached.as_ref()){
                         let (lw,lh)=window.size();
                         let (dw,dh)=window.drawable_size();
@@ -62,9 +68,20 @@ pub fn run()->Result<(),String>{
             if scene_resolution>=0{gl::Uniform2f(scene_resolution,w as f32,h as f32);}
             gl::BindVertexArray(vao);gl::DrawArrays(gl::TRIANGLES,0,3);
         }
-        if let Some(panel)=panel.as_ref(){panel.display_bottom_edge(w,h);if let Some(p)=state.progress.as_ref(){panel.display_progress_bottom_edge(w,p.fraction());}}
+        if let Some(panel)=panel.as_ref(){
+            panel.display_bottom_edge(w,h);
+            if let Some(p)=state.progress.as_ref(){panel.display_progress_bottom_edge(w,p.fraction());}
+            let (lw,lh)=window.size();
+            crate::windowshader_album_art::set_pointer(pointer.filter(|_|lw>0&&lh>0).map(|(x,y)|(
+                f64::from(x)*f64::from(w)/f64::from(lw), f64::from(y)*f64::from(h)/f64::from(lh)
+            )));
+            provider_hover.draw_lyrics_provider(state.panel_details.as_ref().map(|d|d.source.as_str()),
+                &panel.lyrics_bounds(w,h),w,h);
+        }
         window.gl_swap_window();
     }
+    crate::windowshader_album_art::set_pointer(None);
+    drop(provider_hover);
     drop(panel);unsafe{gl::UseProgram(0);gl::BindVertexArray(0);gl::DeleteVertexArrays(1,&vao);gl::DeleteProgram(program);}
     Ok(())
 }

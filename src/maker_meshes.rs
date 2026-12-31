@@ -9,6 +9,9 @@ use std::collections::{HashMap,HashSet};
 
 pub(crate) const PORT_TYPE:&str="mesh3d";
 pub(crate) const PORT_ID:&str="indexed_mesh3d";
+pub(crate) const PRISM:&str="screenshaver.geometry.generalized_prism_antiprism_retroprism_field_3d";
+pub(crate) const MORIN:&str="screenshaver.geometry.morin_surface_mapping_3d";
+pub(crate) const BOY:&str="screenshaver.geometry.boys_surface_mapping_3d";
 pub(crate) const ENNEPER:&str="screenshaver.geometry.enneper_surface_mapping_3d";
 pub(crate) const PETAL:&str="screenshaver.geometry.generalized_petal_surface_mapping_3d";
 pub(crate) const RULED:&str="screenshaver.fields.generalized_ruled_surface_mapping_3d";
@@ -17,7 +20,7 @@ pub(crate) const WAVE:&str="screenshaver.fields.gerstner_wave_surface_mapping_3d
 pub(crate) const ROTATE:&str=super::particles3d::ROTATE;
 pub(crate) const RASTER:&str="screenshaver.geometry.indexed_mesh_rasterizer_3d";
 // WAVE and ROTATE already belong to the height and particle registries.
-pub(super) const MODULES:[&str;5]=[ENNEPER,PETAL,RULED,MOBIUS,RASTER];
+pub(super) const MODULES:[&str;8]=[ENNEPER,PETAL,RULED,MOBIUS,RASTER,BOY,MORIN,PRISM];
 pub(super) const WIDTH:u32=672;
 pub(super) const PHYSICAL:BufferContract=BufferContract{payload:BufferPayload::IndexedMesh,domain:BufferDomain::MeshAtlas,size:BufferSize::Fixed{width:WIDTH,height:1}};
 pub(super) const IN:PortDeclaration=PortDeclaration{id:PORT_ID,contract:ResourceContract::Mesh3D,binding:Binding::MeshSample};
@@ -27,7 +30,7 @@ const ROTATE_PORTS:[PortDeclaration;4]=[super::particles3d::IN,super::particles3
 pub(super) fn declarations(m:&Module)->&'static [PortDeclaration]{
     if m.trust!=Trust::Official{return &[]}
     match m.id.as_str(){
-        ENNEPER|PETAL|RULED|MOBIUS=>&[OUT],
+        ENNEPER|PETAL|RULED|MOBIUS|BOY|MORIN|PRISM=>&[OUT],
         WAVE=>&WAVE_PORTS,
         ROTATE=>&ROTATE_PORTS,
         RASTER=>&[IN],_=>&[]
@@ -38,7 +41,7 @@ pub(crate) fn input_slot(m:&Module)->Option<usize>{
     resources::port_id(m,Direction::Input,PORT_ID).filter(|p|p.declaration==IN).map(|p|p.slot)
 }
 fn output_slot(m:&Module)->Option<usize>{
-    if !matches!(m.id.as_str(),ENNEPER|PETAL|RULED|MOBIUS|WAVE|ROTATE){return None}
+    if !matches!(m.id.as_str(),ENNEPER|PETAL|RULED|MOBIUS|WAVE|ROTATE|BOY|MORIN|PRISM){return None}
     resources::port_id(m,Direction::Output,PORT_ID).filter(|p|p.declaration==OUT).map(|p|p.slot)
 }
 pub(crate) fn input_wire(g:&Graph,id:NodeId)->Option<Connection>{input_slot(g.node(id)?.resolved_definition()?).and_then(|slot|g.input_connection(id,slot))}
@@ -97,12 +100,20 @@ pub(super) fn capture_source(g:&Graph,id:NodeId,stage:&resources::ResourceStage)
   if(slot<338){{vec4 record=texelFetch(iChannel{channel},ivec2(slot,0),0);vec3 p={rotation};fragColor=record.w>0.5?(slot<169?maker_mesh_position_record(p):maker_mesh_normal_record(p)):vec4(0);}}
   else if(slot<626)fragColor=texelFetch(iChannel{channel},ivec2(slot,0),0);
   else if(slot<642){{
-    ivec2 start=maker_mesh_group_start(slot-626);vec2 lo=vec2(1e20),hi=vec2(-1e20);
-    for(int j=0;j<16;j++){{int v=maker_mesh_vertex(start+ivec2(j%4,j/4));vec4 record=texelFetch(iChannel{channel},ivec2(v,0),0);
-      vec3 p={rotation};if(record.w>0.5&&maker_mesh_finite(p)){{lo=min(lo,p.xy);hi=max(hi,p.xy);}}
+    vec2 lo=vec2(1e20),hi=vec2(-1e20);
+    for(int j=0;j<18;j++){{
+      vec4 indices=texelFetch(iChannel{channel},ivec2(338+(slot-626)*18+j,0),0);if(indices.w<0.5)continue;
+      for(int k=0;k<3;k++){{
+        int v=int(indices[k]+0.5);if(v<0||v>168)continue;
+        vec4 record=texelFetch(iChannel{channel},ivec2(v,0),0);
+        vec3 p={rotation};if(record.w>0.5&&maker_mesh_finite(p)){{lo=min(lo,p.xy);hi=max(hi,p.xy);}}
+      }}
     }}fragColor=vec4(lo,hi);
   }}else fragColor=vec4(0);
 "#));
+    }else if m.id==PRISM{
+        let expr=super::substitute("maker_prism_atlas(maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
     }else{
         vars.insert("position".into(),if m.id==RULED{"uv".into()}else{"(uv-vec2(0.5))".into()});
         let point=super::substitute(m.glsl_outputs.first().ok_or_else(||tr("maker.resource.plan"))?,&vars)?;
@@ -204,8 +215,141 @@ mod tests{
         crate::maker_ui::rendering_admission_with_limit(g,96,72,u64::MAX).unwrap();s
     }
     #[test]
+    fn boy_surface_direct_and_mesh_exports(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let boy=g.add(BOY,[0.,0.]).unwrap();
+        let n=g.node(boy).unwrap();
+        assert_eq!(n.definition().outputs.len(),7);
+        assert_eq!(n.callable_spec(),Some((2,"field2d")));
+        assert_eq!(n.legacy_output_count(),8);
+        assert_eq!(output_slot(n.definition()),Some(8));
+        for key in ["rpm_x","rpm_y","rpm_z"]{
+            let p=n.definition().parameters.iter().find(|p|p.id==key).unwrap();
+            assert_eq!((p.min,p.max),(-120.,120.));
+        }
+        wire(&mut g,boy,"color",out,"color");
+        crate::maker_ui::candidate_admission(&g).unwrap();
+        let (work,_)=crate::maker_ui::safety_work(&g).unwrap();
+        assert!(work>=2048);
+        for mode in [0,1,2]{
+            g.node_mut(boy).unwrap().parameters.insert("render_mode".into(),json!(mode));
+            for format in ExportFormat::ALL{
+                let src=fragment_source_for_file_export(&g,"",format).unwrap();
+                assert!(src.contains("maker_boy_render")&&src.contains("maker_boy_intersect"));
+                assert!(!src.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&src);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&src).unwrap();
+                }
+            }
+        }
+        let saved=crate::maker::project_graph_to_wire(&g);
+        let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+        assert_eq!(fragment_source(&g).unwrap(),fragment_source(&restored).unwrap());
+        let (mesh,_,_,_)=demo(BOY,false);
+        check(&mesh,1);
+        for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            assert!(fragment_source_for_file_export(&mesh,"",format).is_err());
+        }
+    }
+    #[test]
+    fn morin_surface_direct_and_mesh_exports(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let morin=g.add(MORIN,[0.,0.]).unwrap();
+        let n=g.node(morin).unwrap();
+        assert_eq!(n.definition().outputs.len(),7);
+        assert_eq!(n.callable_spec(),Some((2,"field2d")));
+        assert_eq!(n.legacy_output_count(),8);
+        assert_eq!(output_slot(n.definition()),Some(8));
+        for key in ["rpm_x","rpm_y","rpm_z"]{
+            let p=n.definition().parameters.iter().find(|p|p.id==key).unwrap();
+            assert_eq!((p.min,p.max),(-120.,120.));
+        }
+        wire(&mut g,morin,"color",out,"color");
+        crate::maker_ui::candidate_admission(&g).unwrap();
+        let (work,_)=crate::maker_ui::safety_work(&g).unwrap();
+        assert!(work>=2304);
+        let detail=g.node(morin).unwrap().definition().parameters.iter().find(|p|p.id=="surface_detail").unwrap();
+        assert_eq!((detail.min,detail.max),(14.,22.));
+        for mode in [0,1,2]{
+            g.node_mut(morin).unwrap().parameters.insert("render_mode".into(),json!(mode));
+            for format in ExportFormat::ALL{
+                let src=fragment_source_for_file_export(&g,"",format).unwrap();
+                assert!(src.contains("maker_morin_render")&&src.contains("maker_morin_intersect"));
+                assert!(!src.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&src);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&src).unwrap();
+                }
+            }
+        }
+        let saved=crate::maker::project_graph_to_wire(&g);
+        let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+        assert_eq!(fragment_source(&g).unwrap(),fragment_source(&restored).unwrap());
+        let (mesh,_,_,_)=demo(MORIN,false);
+        check(&mesh,1);
+        for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            assert!(fragment_source_for_file_export(&mesh,"",format).is_err());
+        }
+    }
+    #[test]
+    fn prism_retroprism_direct_distance_and_mesh_exports(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let prism=g.add(PRISM,[0.,0.]).unwrap();
+        let n=g.node(prism).unwrap();
+        assert_eq!(n.definition().outputs.len(),8);
+        assert_eq!(n.callable_spec(),Some((0,"field3d")));
+        assert_eq!(n.legacy_output_count(),9);
+        assert_eq!(output_slot(n.definition()),Some(9));
+        for key in ["rpm_x","rpm_y","rpm_z"]{
+            let p=n.definition().parameters.iter().find(|p|p.id==key).unwrap();
+            assert_eq!((p.min,p.max),(-120.,120.));
+        }
+        wire(&mut g,prism,"color",out,"color");
+        crate::maker_ui::candidate_admission(&g).unwrap();
+        assert!(crate::maker_ui::safety_work(&g).unwrap().0>0);
+        for (family,order,density,mode) in [(2,5,2,2),(0,7,2,0),(1,7,2,1),(2,7,3,3)]{
+            let n=g.node_mut(prism).unwrap();
+            for (key,v) in [("family",family),("order",order),("density",density),("mode",mode)]{
+                n.parameters.insert(key.into(),json!(v));
+            }
+            for format in ExportFormat::ALL{
+                let src=fragment_source_for_file_export(&g,"",format).unwrap();
+                assert!(src.contains("maker_prism_render")&&src.contains("maker_prism_tube"));
+                assert!(!src.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&src);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&src).unwrap();
+                }
+            }
+        }
+        let saved=crate::maker::project_graph_to_wire(&g);
+        let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+        assert_eq!(fragment_source(&g).unwrap(),fragment_source(&restored).unwrap());
+        let mut field=Graph::blank();let out=field.nodes[0].id;
+        let source=field.add(PRISM,[0.,0.]).unwrap();
+        let probe=field.add("screenshaver.test.universal_test",[0.,0.]).unwrap();
+        wire(&mut field,source,"callable_field",probe,"field3d");
+        wire(&mut field,probe,"preview_color",out,"color");
+        let callable=fragment_source(&field).unwrap();
+        assert!(callable.contains("return maker_prism_cage(maker_position,"));
+        let (mesh,_,_,_)=demo(PRISM,false);
+        assert!(check(&mesh,1).contains("fragColor=maker_prism_atlas"));
+        let (rotated,_,_,_)=demo(PRISM,true);
+        assert!(check(&rotated,2).contains("338+(slot-626)*18+j"));
+        for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            assert!(fragment_source_for_file_export(&mesh,"",format).is_err());
+        }
+    }
+    #[test]
     fn batch18_registry_and_compatibility(){
-        for id in [ENNEPER,PETAL,RULED,MOBIUS,WAVE]{
+        for id in [ENNEPER,PETAL,RULED,MOBIUS,WAVE,BOY,MORIN]{
             let (mut g,a,b,r)=demo(id,true);let r=r.unwrap();check(&g,2);
             let n=g.node(a).unwrap();
             assert_eq!(output_slot(n.definition()).unwrap(),n.legacy_output_count()+usize::from(id==WAVE));
@@ -348,7 +492,7 @@ void main(){
             }
         }
         eprintln!("BATCH18_NATIVE_GL raw positions, normals, topology and bounds verified");
-        for source in [ENNEPER,PETAL,RULED,MOBIUS,WAVE]{
+        for source in [ENNEPER,PETAL,RULED,MOBIUS,WAVE,BOY,MORIN,PRISM]{
             let (g,_,_,_)=demo(source,true);let mut frames=Vec::new();
             crate::maker_preview::render_mp4_frames(&g,96,72,3,2,|_,p|{frames.push(p.to_vec());Ok(())}).unwrap_or_else(|e|panic!("{source}: {e}"));
             assert!(frames[0].chunks_exact(4).all(|p|p[3]==255));

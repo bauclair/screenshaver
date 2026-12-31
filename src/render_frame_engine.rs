@@ -1284,6 +1284,12 @@ impl FrameRenderEngine {
         Some(self.lyrics_overlay.as_ref()?.lyrics_bounds(w,h))
     }
 
+    /// Provider selected for the last rendered lyrics panel, not for Audio Motion.
+    pub(crate) fn lyrics_presented_source(&self) -> Option<&str> {
+        self.lyrics_overlay.as_ref()?;
+        self.lyrics_overlay_state.panel_details.as_ref().map(|details| details.source.as_str())
+    }
+
     pub(crate) fn lyrics_panel_bounds(&self) -> Option<(u32, u32, u32, u32)> {
         let (width, height) = self.lyrics_overlay_output_size;
         if self.lyrics_overlay.is_none() || self.lyrics_panel_height == 0
