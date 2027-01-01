@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.optics.dielectric_encapsulation_tracer_3d",
+  "name": "Dielectric Encapsulation Tracer 3D",
+  "category": "Optics",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#4586A9",
+  "terminal": false,
+  "description": "Renders an opaque, independently supplied spatial object embedded inside an analytically intersected transparent dielectric solid, with refraction, internal reflections, absorption and optional RGB dispersion.",
+  "uses": "Connect Color to Output Color for a standalone glass sculpture. Optionally connect a signed Field 3D to Interior Field 3D, a position-dependent color to Interior Surface Color or Interior Emission, and a direction-dependent RGB field to Background Color Field. Supply both camera ray inputs to use an external camera.",
+  "notes": "Unwired interior uses a sphere; disable Interior Object to render empty glass. The enclosure and inclusion rotate together; signed RPM rotates about X, Y and Z. Cube and sphere use Width only; the other shapes use all dimensions. Input geometry and material are evaluated in scaled inclusion-local coordinates. Keep the inclusion inside the enclosure; the trace is clipped to each analytical interior segment. Use a conservative signed distance and reduce Step Multiplier for warped fields. Interior Hit Mask indicates any traced wavelength hits the inclusion. Optical Thickness and RGB Transmittance describe the first green path segment, not total multipath transmission. Spectral Separation is zero when either outer wavelength has no exit. Edge Glow is a stylized boundary mask (rim on sphere). Up to 48 interior steps per segment, two extra reflections, and three wavelength paths only when dispersion is enabled. This is a representative RGB transport approximation, not full spectral lighting or caustics.",
+  "inputs": [
+    {
+      "id": "interior",
+      "name": "Interior Field 3D",
+      "type": "field3d",
+      "semantic_role": "",
+      "default": "maker_dec_builtin_inclusion"
+    },
+    {
+      "id": "material",
+      "name": "Interior Surface Color",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "emission_field",
+      "name": "Interior Emission",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "background",
+      "name": "Background Color Field",
+      "type": "vec3",
+      "semantic_role": "color",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "ray_origin",
+      "name": "Ray Origin",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0,0.0,-5.2)"
+    },
+    {
+      "id": "ray_direction",
+      "name": "Ray Direction",
+      "type": "vec3",
+      "semantic_role": "direction3d",
+      "default": "normalize(vec3(maker_uv,1.6))"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "interior_hit",
+      "name": "Interior Hit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "enclosure_hit",
+      "name": "Enclosure Hit Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "thickness",
+      "name": "Optical Thickness",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "separation",
+      "name": "Spectral Separation",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "edge",
+      "name": "Edge Glow",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "trans",
+      "name": "RGB Transmittance",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "shape",
+      "name": "Enclosure Shape",
+      "type": "choice",
+      "default": 4,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Cube",
+        "Rectangular Solid",
+        "Sphere",
+        "Triangular Prism",
+        "Octahedron"
+      ],
+      "step": 1
+    },
+    {
+      "id": "width",
+      "name": "Width",
+      "type": "float",
+      "default": 3.1,
+      "min": 0.3,
+      "max": 8
+    },
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "default": 3.1,
+      "min": 0.3,
+      "max": 8
+    },
+    {
+      "id": "depth",
+      "name": "Depth",
+      "type": "float",
+      "default": 3.1,
+      "min": 0.3,
+      "max": 8
+    },
+    {
+      "id": "enabled",
+      "name": "Interior Object",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Disabled",
+        "Enabled"
+      ],
+      "step": 1
+    },
+    {
+      "id": "offset_x",
+      "name": "Interior Offset X",
+      "type": "float",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "offset_y",
+      "name": "Interior Offset Y",
+      "type": "float",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "offset_z",
+      "name": "Interior Offset Z",
+      "type": "float",
+      "default": 0,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "scale",
+      "name": "Interior Scale",
+      "type": "float",
+      "default": 0.8,
+      "min": 0.05,
+      "max": 3
+    },
+    {
+      "id": "ior",
+      "name": "Glass IOR",
+      "type": "float",
+      "default": 1.48,
+      "min": 1,
+      "max": 2.6
+    },
+    {
+      "id": "dispersion",
+      "name": "Dispersion Strength",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 0.22
+    },
+    {
+      "id": "absorption",
+      "name": "Absorption",
+      "type": "float",
+      "default": 0.4,
+      "min": 0,
+      "max": 3
+    },
+    {
+      "id": "tint",
+      "name": "Glass Tint",
+      "type": "color3",
+      "default": [
+        0.65,
+        0.9,
+        0.83
+      ]
+    },
+    {
+      "id": "base",
+      "name": "Interior Color",
+      "type": "color3",
+      "default": [
+        0.86,
+        0.48,
+        0.16
+      ]
+    },
+    {
+      "id": "mirror",
+      "name": "Interior Reflectivity",
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "emit_strength",
+      "name": "Interior Emission Strength",
+      "type": "float",
+      "default": 0.12,
+      "min": 0,
+      "max": 4
+    },
+    {
+      "id": "edge_color",
+      "name": "Edge Color",
+      "type": "color3",
+      "default": [
+        0.65,
+        0.85,
+        0.9
+      ]
+    },
+    {
+      "id": "edge_strength",
+      "name": "Edge Glow Strength",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "edge_width",
+      "name": "Edge Width",
+      "type": "float",
+      "default": 0.055,
+      "min": 0.005,
+      "max": 0.3
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 14,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 24,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 2.5,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -20,
+      "max": 20
+    },
+    {
+      "id": "steps",
+      "name": "Interior Ray Steps",
+      "type": "float",
+      "default": 24,
+      "min": 8,
+      "max": 48,
+      "step": 1
+    },
+    {
+      "id": "bounces",
+      "name": "Internal Reflections",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "step": 1
+    },
+    {
+      "id": "epsilon",
+      "name": "Hit Threshold",
+      "type": "float",
+      "default": 0.003,
+      "min": 0.0001,
+      "max": 0.025
+    },
+    {
+      "id": "step_scale",
+      "name": "Step Multiplier",
+      "type": "float",
+      "default": 0.75,
+      "min": 0.15,
+      "max": 1
+    },
+    {
+      "id": "max_dist",
+      "name": "Maximum Distance",
+      "type": "float",
+      "default": 20,
+      "min": 2,
+      "max": 50
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 3
+    }
+  ],
+  "helpers": "/* Independent convex dielectric interface transport with a separate opaque inclusion.\n   All geometric coordinates are in the enclosure's rotating local frame.\n   The outside environment receives a world-space direction. */\nstruct maker_dec_Hit { float near_t; float far_t; vec3 near_n; vec3 far_n; bool valid; };\nstruct maker_dec_Path { vec3 color; float included; float thickness; vec3 trans; vec3 exit_dir; float exited; };\nstruct maker_dec_Result { vec3 color; float interior_hit; float enclosure_hit; float thickness; float separation; float edge; vec3 trans; };\nstruct maker_dec_Config {\n    vec3 h; int shape; vec3 offset; float scale; int steps; int bounces; float eps; float step_scale;\n    float absorption; vec3 tint; vec3 base; float mirror; float emission; bool enabled;\n    mat3 rotation; vec3 light; float max_dist;\n};\n\nvec3 maker_dec_unit(vec3 v, vec3 fallback) {\n    float d=dot(v,v); return d>1e-16 ? v*inversesqrt(d) : fallback;\n}\nmat3 maker_dec_rotation(vec3 a) {\n    vec3 c=cos(a), s=sin(a);\n    mat3 x=mat3(1,0,0, 0,c.x,s.x, 0,-s.x,c.x);\n    mat3 y=mat3(c.y,0,-s.y, 0,1,0, s.y,0,c.y);\n    mat3 z=mat3(c.z,s.z,0, -s.z,c.z,0, 0,0,1);\n    return z*y*x;\n}\nvoid maker_dec_clip(vec3 o,vec3 d,vec3 n,float limit,inout maker_dec_Hit h) {\n    float den=dot(n,d), gap=limit-dot(n,o);\n    if(abs(den)<1e-8) { if(gap<0.0)h.valid=false; return; }\n    float t=gap/den;\n    if(den<0.0 && t>h.near_t) { h.near_t=t; h.near_n=normalize(n); }\n    if(den>0.0 && t<h.far_t) { h.far_t=t; h.far_n=normalize(n); }\n}\nmaker_dec_Hit maker_dec_bounds(vec3 o,vec3 d,vec3 h,int shape) {\n    maker_dec_Hit r=maker_dec_Hit(-1e8,1e8,vec3(0,0,-1),vec3(0,0,1),true);\n    if(shape==2) {\n        float b=dot(o,d), c=dot(o,o)-h.x*h.x, disc=b*b-c;\n        if(disc<0.0) { r.valid=false; return r; }\n        float root=sqrt(max(disc,0.0));\n        // Stable quadratic roots for off-axis rays and distant origins.\n        float q=-b-(b>=0.0?root:-root);\n        float t0=abs(q)>1e-8?q:-b, t1=abs(q)>1e-8?c/q:-b;\n        r.near_t=min(t0,t1); r.far_t=max(t0,t1);\n        r.near_n=maker_dec_unit(o+r.near_t*d,vec3(0,0,-1));\n        r.far_n=maker_dec_unit(o+r.far_t*d,vec3(0,0,1));\n    } else if(shape==4) {\n        for(int i=0;i<8;++i) {\n            vec3 s=1.0-2.0*mod(floor(vec3(float(i),float(i)*0.5,float(i)*0.25)),2.0);\n            maker_dec_clip(o,d,s/h,1.0,r);\n        }\n    } else if(shape==3) {\n        maker_dec_clip(o,d,vec3(0,-1.0/h.y,0),1.0,r);\n        maker_dec_clip(o,d,vec3(2.0/h.x,1.0/h.y,0),1.0,r);\n        maker_dec_clip(o,d,vec3(-2.0/h.x,1.0/h.y,0),1.0,r);\n        maker_dec_clip(o,d,vec3(0,0,1),h.z,r);\n        maker_dec_clip(o,d,vec3(0,0,-1),h.z,r);\n    } else {\n        maker_dec_clip(o,d,vec3(1,0,0),h.x,r);\n        maker_dec_clip(o,d,vec3(-1,0,0),h.x,r);\n        maker_dec_clip(o,d,vec3(0,1,0),h.y,r);\n        maker_dec_clip(o,d,vec3(0,-1,0),h.y,r);\n        maker_dec_clip(o,d,vec3(0,0,1),h.z,r);\n        maker_dec_clip(o,d,vec3(0,0,-1),h.z,r);\n    }\n    r.valid=r.valid && r.far_t>max(r.near_t,0.0);\n    return r;\n}\nvoid maker_dec_gap(float gap,inout vec2 v) {\n    if(gap<v.x){v.y=v.x;v.x=gap;}else v.y=min(v.y,gap);\n}\nfloat maker_dec_edge_mask(vec3 p,vec3 d,vec3 n,vec3 h,int shape,float width) {\n    if(shape==2)return pow(clamp(1.0-abs(dot(d,n)),0.0,1.0),3.0);\n    vec2 gaps=vec2(1e8);\n    if(shape==4) {\n        float inv_len=1.0/length(1.0/h);\n        for(int i=0;i<8;++i) {\n            vec3 s=1.0-2.0*mod(floor(vec3(float(i),float(i)*0.5,float(i)*0.25)),2.0);\n            maker_dec_gap(max(0.0,1.0-dot(s/h,p))*inv_len,gaps);\n        }\n    } else if(shape==3) {\n        maker_dec_gap(max(0.0,h.y+p.y),gaps);\n        vec3 f=vec3(2.0/h.x,1.0/h.y,0);\n        maker_dec_gap(max(0.0,1.0-dot(f,p))/length(f),gaps);\n        f.x=-f.x;\n        maker_dec_gap(max(0.0,1.0-dot(f,p))/length(f),gaps);\n        maker_dec_gap(max(0.0,h.z-p.z),gaps);\n        maker_dec_gap(max(0.0,h.z+p.z),gaps);\n    } else {\n        vec3 e=h-abs(p);\n        maker_dec_gap(max(0.0,e.x),gaps);maker_dec_gap(max(0.0,e.y),gaps);maker_dec_gap(max(0.0,e.z),gaps);\n    }\n    return 1.0-smoothstep(0.0,max(width,1e-5),gaps.y);\n}\nvec3 maker_dec_default_env(vec3 p) {\n    p=maker_dec_unit(p,vec3(0,0,1));\n    vec3 result=mix(vec3(0.022,0.035,0.048),vec3(0.33,0.43,0.47),smoothstep(-0.65,0.75,p.y));\n    float a=pow(max(0.0,dot(p,normalize(vec3(-0.7,0.8,0.1)))),20.0);\n    float b=pow(max(0.0,dot(p,normalize(vec3(0.8,0.3,-0.5)))),44.0);\n    return result+vec3(0.8,0.98,0.86)*a+vec3(0.8,0.57,0.31)*b;\n}\nvec3 maker_dec_background(vec3 p){return max(vec3(0),MAKER_DEC_BACKGROUND);}\nfloat maker_dec_inclusion(vec3 position){return MAKER_DEC_FIELD;}\nvec3 maker_dec_material(vec3 position,vec3 base){return max(vec3(0),MAKER_DEC_MATERIAL);}\nvec3 maker_dec_emission(vec3 position,vec3 base){return max(vec3(0),MAKER_DEC_EMISSION);}\nfloat maker_dec_field(vec3 p,maker_dec_Config c){return maker_dec_inclusion((p-c.offset)/c.scale)*c.scale;}\nvec3 maker_dec_normal(vec3 p,vec3 fallback,maker_dec_Config c){\n    float e=max(c.eps*1.5,0.00015);\n    vec3 n=vec3(\n        maker_dec_field(p+vec3(e,0,0),c)-maker_dec_field(p-vec3(e,0,0),c),\n        maker_dec_field(p+vec3(0,e,0),c)-maker_dec_field(p-vec3(0,e,0),c),\n        maker_dec_field(p+vec3(0,0,e),c)-maker_dec_field(p-vec3(0,0,e),c));\n    return maker_dec_unit(n,fallback);\n}\nfloat maker_dec_fresnel(float cos_i,float eta_i,float eta_t){\n    cos_i=clamp(cos_i,0.0,1.0);\n    float sin_t2=(eta_i/eta_t)*(eta_i/eta_t)*max(0.0,1.0-cos_i*cos_i);\n    if(sin_t2>=1.0)return 1.0;\n    float cos_t=sqrt(max(0.0,1.0-sin_t2));\n    float rs=(eta_i*cos_i-eta_t*cos_t)/max(eta_i*cos_i+eta_t*cos_t,1e-6);\n    float rp=(eta_t*cos_i-eta_i*cos_t)/max(eta_t*cos_i+eta_i*cos_t,1e-6);\n    return clamp(0.5*(rs*rs+rp*rp),0.0,1.0);\n}\nvec3 maker_dec_attenuation(float length_inside,maker_dec_Config c){\n    return exp(-max(0.0,length_inside)*c.absorption*(vec3(0.15)+1.0-clamp(c.tint,0.0,1.0)));\n}\nmaker_dec_Path maker_dec_transport(vec3 o,vec3 d,maker_dec_Hit host,maker_dec_Config c,float ior){\n    maker_dec_Path r=maker_dec_Path(vec3(0),0.0,0.0,vec3(1),vec3(0),0.0);\n    vec3 throughput=vec3(1);\n    float bias=min(c.eps*2.0,min(c.h.x,min(c.h.y,c.h.z))*0.01);\n    if(host.near_t>=0.0) {\n        vec3 n=host.near_n;\n        float f=maker_dec_fresnel(-dot(d,n),1.0,ior);\n        r.color+=f*maker_dec_background(c.rotation*reflect(d,n));\n        throughput*=1.0-f;\n        o+=d*host.near_t;\n        d=refract(d,n,1.0/ior);\n        if(dot(d,d)<1e-12)return r;\n        d=normalize(d);\n        o+=d*bias;\n    }\n    for(int bounce=0;bounce<3;++bounce) {\n        if(bounce>c.bounces || max(throughput.r,max(throughput.g,throughput.b))<0.005)break;\n        maker_dec_Hit bounds=maker_dec_bounds(o,d,c.h,c.shape);\n        if(!bounds.valid)break;\n        float end_t=min(bounds.far_t,c.max_dist);\n        float travelled=end_t;\n        bool hit=false;\n        vec3 p=o;\n        if(c.enabled){\n            float t=0.0;\n            for(int i=0;i<48;++i){\n                if(i>=c.steps || t>=end_t)break;\n                p=o+t*d;\n                float dist=maker_dec_field(p,c);\n                if(dist<=c.eps){hit=true;travelled=t;break;}\n                // Keep the next query inside the analytically known interval.\n                t+=max(dist*c.step_scale,c.eps*0.25);\n            }\n        }\n        vec3 attenuation=maker_dec_attenuation(travelled,c);\n        if(bounce==0){r.thickness=travelled;r.trans=attenuation;}\n        throughput*=attenuation;\n        if(hit){\n            vec3 n=maker_dec_normal(p,-d,c);\n            if(dot(n,d)>0.0)n=-n;\n            vec3 wn=c.rotation*n, wd=c.rotation*d, reflected=reflect(wd,wn);\n            vec3 q=(p-c.offset)/c.scale;\n            vec3 base=maker_dec_material(q,c.base);\n            float lambert=max(dot(wn,c.light),0.0);\n            vec3 body=base*(0.23+0.77*lambert);\n            vec3 finish=mix(body,maker_dec_background(reflected),c.mirror);\n            finish+=c.emission*maker_dec_emission(q,base);\n            r.color+=throughput*finish;r.included=1.0;break;\n        }\n        if(end_t<bounds.far_t)break;\n        p=o+d*bounds.far_t;\n        vec3 n=bounds.far_n;\n        float f=maker_dec_fresnel(dot(d,n),ior,1.0);\n        vec3 out_dir=refract(d,-n,ior);\n        if(dot(out_dir,out_dir)>1e-12 && f<1.0){\n            out_dir=normalize(c.rotation*out_dir);\n            r.color+=throughput*(1.0-f)*maker_dec_background(out_dir);\n            if(r.exited<0.5){r.exit_dir=out_dir;r.exited=1.0;}\n        }\n        throughput*=f;\n        d=maker_dec_unit(reflect(d,n),-n);\n        o=p+d*bias;\n    }\n    return r;\n}\nmaker_dec_Result maker_dec_eval(vec3 origin,vec3 direction,float time, float shape,vec3 size,vec3 offset,float scale,float enabled,\n    float ior,float dispersion,float absorption,vec3 tint,vec3 base,float mirror,float emission,\n    vec3 edge_color,float edge_strength,float edge_width,vec3 angles,vec3 rpm,float steps,float bounces,float epsilon,float step_scale,float max_dist,float exposure){\n    maker_dec_Result r=maker_dec_Result(vec3(0),0.0,0.0,0.0,0.0,0.0,vec3(1));\n    vec3 a=radians(angles)+6.28318530718*fract(time*rpm/60.0);\n    mat3 rotation=maker_dec_rotation(a);\n    vec3 d=maker_dec_unit(direction,vec3(0,0,1));\n    vec3 o=vec3(dot(rotation[0],origin),dot(rotation[1],origin),dot(rotation[2],origin));\n    vec3 v=vec3(dot(rotation[0],d),dot(rotation[1],d),dot(rotation[2],d));\n    int form=int(clamp(floor(shape+0.5),0.0,4.0));\n    vec3 h=max(abs(size)*0.5,vec3(0.1));\n    if(form==0 || form==2)h=vec3(h.x);\n    maker_dec_Hit host=maker_dec_bounds(o,v,h,form);\n    if(!host.valid || max(host.near_t,0.0)>max_dist){r.color=maker_dec_background(d)*exposure;return r;}\n    r.enclosure_hit=1.0;\n    vec3 en=o+max(host.near_t,0.0)*v;\n    if(host.near_t>=0.0)r.edge=maker_dec_edge_mask(en,v,host.near_n,h,form,edge_width);\n    maker_dec_Config c=maker_dec_Config(h,form,offset,max(scale,0.01),int(clamp(floor(steps+0.5),8.0,48.0)),\n        int(clamp(floor(bounces+0.5),0.0,2.0)),clamp(epsilon,0.0001,0.025),clamp(step_scale,0.15,1.0),\n        max(0.0,absorption),tint,base,clamp(mirror,0.0,1.0),max(0.0,emission),enabled>0.5,\n        rotation,normalize(vec3(-0.65,0.8,-0.45)),max_dist);\n    float mid=clamp(ior,1.0,2.6);\n    maker_dec_Path green=maker_dec_transport(o,v,host,c,mid);\n    r.color=green.color;r.thickness=green.thickness;r.trans=green.trans;r.interior_hit=green.included;\n    if(dispersion>0.00001){\n        maker_dec_Path red=maker_dec_transport(o,v,host,c,max(1.0,mid-dispersion*0.5));\n        maker_dec_Path blue=maker_dec_transport(o,v,host,c,min(2.8,mid+dispersion*0.5));\n        r.color=vec3(red.color.r,green.color.g,blue.color.b);\n        r.interior_hit=max(green.included,max(red.included,blue.included));\n        if(red.exited>0.5 && blue.exited>0.5)r.separation=length(red.exit_dir-blue.exit_dir);\n    }\n    r.color=max(vec3(0),(r.color+max(edge_strength,0.0)*r.edge*edge_color)*exposure);\n    return r;\n}\n",
+  "glsl_outputs": {
+    "color": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).color",
+    "interior_hit": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).interior_hit",
+    "enclosure_hit": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).enclosure_hit",
+    "thickness": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).thickness",
+    "separation": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).separation",
+    "edge": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).edge",
+    "trans": "{aesthetic_prefix}eval({ray_origin},{ray_direction},{time},{shape},vec3({width},{height},{depth}),vec3({offset_x},{offset_y},{offset_z}),{scale},{enabled},{ior},{dispersion},{absorption},{tint},{base},{mirror},{emit_strength},{edge_color},{edge_strength},{edge_width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{steps},{bounces},{epsilon},{step_scale},{max_dist},{exposure}).trans"
+  }
+}

@@ -8,14 +8,24 @@ static THUMBNAIL_ID: AtomicU64=AtomicU64::new(0);
 use crate::maker_graph::Graph;
 use crate::manage_localization::{runtime_text, runtime_text_with_params};
 const VERT:&str="#version 330 core\nconst vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));\nvoid main(){gl_Position=vec4(p[gl_VertexID],0,1);}";
-// Runtime policy, not a hardware profile. Initial draws retain the old budget.
+// Explicit legacy and dense-Hilbert admission retain the old ceiling.
 const INITIAL_WORK:u64=500_000_000;
-// A dense Hilbert curve needs a bounded first draw even in native preview.
-const HILBERT_INITIAL_WORK:u64=96_000_000;
+// Live preview prioritizes image resolution. Pace submissions independently
+// of resolution. Only an explicitly accepted optimization can use the
+// 16 ms soft resizing threshold; the independent 33.333 ms guard is unchanged.
+const NATIVE_PREVIEW_SOFT_MS:f64=16.0;
+const NATIVE_PREVIEW_TARGET_MS:f64=13.0;
+const NATIVE_PREVIEW_RECOVER_MS:f64=11.0;
+const NATIVE_PREVIEW_RECOVER_FRAMES:u8=30;
+fn paced_live_interval(ms:f64)->Duration {
+    Duration::from_secs_f64(ms*0.004).max(LIVE_FRAME_INTERVAL)
+}
+
 #[path = "maker_murmuration.rs"]
 pub(crate) mod murmuration;
 mod trace { include!("maker_render_trace.rs"); }
-// Native-first live preview is the production default. Explicit 0 restores the legacy budget.
+// Native raster/live admission is the production default. Explicit 0 retains
+// the legacy admission ceiling and disables the native raster paths.
 fn native_preview_enabled()->bool { std::env::var("SCREENSHAVER_MAKER_NATIVE_PREVIEW").as_deref()!=Ok("0") }
 fn hardware_size(target:(i32,i32))->(i32,i32){
     let mut tex=0;let mut viewport=[0i32;2];
@@ -23,10 +33,13 @@ fn hardware_size(target:(i32,i32))->(i32,i32){
     let scale=1.0f64.min(tex.min(viewport[0]).max(1) as f64/target.0 as f64).min(tex.min(viewport[1]).max(1) as f64/target.1 as f64);
     ((target.0 as f64*scale).floor().max(1.0) as i32,(target.1 as f64*scale).floor().max(1.0) as i32)
 }
-fn identity(graph:&Graph)->serde_json::Value {
+pub(crate) fn identity(graph:&Graph)->serde_json::Value {
     let nodes:Vec<_>=graph.nodes.iter().map(|n|serde_json::json!([n.id,n.module_id,n.parameters,n.invalid_reason])).collect();
     let edges:Vec<_>=graph.connections.iter().map(|c|(c.from,c.from_port,c.to,c.to_port)).collect();
     serde_json::json!([nodes,edges])
+}
+fn render_identity(graph:&Graph,variant:Option<(&str,&str)>)->serde_json::Value {
+    match variant {Some((_,sha))=>serde_json::json!([identity(graph),sha]),None=>identity(graph)}
 }
 const SPUR_GEARS: &str = "screenshaver.patterns.spur_gear_train_2d";
 const POLYTOPE_120: &str = "screenshaver.geometry.polytope_120_cell_3d";
@@ -75,6 +88,8 @@ fn raster_node(graph: &Graph) -> Option<&crate::maker_graph::Node> {
         None
     }
 }
+
+pub(crate) fn uses_native_raster(graph:&Graph)->bool{raster_node(graph).is_some()}
 
 fn dense_hilbert(graph: &Graph) -> bool {
     graph.output_reachable_ids().into_iter().any(|id| graph.node(id).is_some_and(|node| {
@@ -140,10 +155,69 @@ pub(crate) fn localize_candidate_frame_error(error: &str) -> String {
     }
 }
 
-struct Adaptive { key:serde_json::Value, target:(i32,i32), hardware:(i32,i32), work:u64, limit:u64, size:(i32,i32), low:u8, reduced:bool, reported_limit:bool, dense_hilbert:bool }
+struct Adaptive { key:serde_json::Value, target:(i32,i32), hardware:(i32,i32), work:u64, limit:u64, size:(i32,i32), low:u8, reduced:bool, reported_limit:bool, dense_hilbert:bool, allow_recovery:bool }
 impl Adaptive {
+    // Recovery is opt-in. Native and bounded policies retain their own
+    // soft thresholds only within that explicitly authorized session.
+    fn resolution_first(&self)->bool { self.limit==u64::MAX && !self.dense_hilbert }
+
+    fn for_view(key:serde_json::Value,target:(i32,i32),hardware:(i32,i32),
+                work:u64,limit:u64,dense_hilbert:bool,allow_recovery:bool)->Self {
+        // No estimate-based initial downscale. Admission still checks this
+        // exact hardware-supported size before any compilation or draw.
+        Self { key,target,hardware,work,limit,size:hardware,low:0,reduced:false,
+            reported_limit:false,dense_hilbert,allow_recovery }
+    }
+
+    fn matches_view(&self,key:&serde_json::Value,target:(i32,i32),allow_recovery:bool)->bool {
+        &self.key==key && self.target==target && self.allow_recovery==allow_recovery
+    }
+
+    fn observe_native(&mut self,ms:f64)->Result<(),String>{
+        let old=self.size;
+        let scale=self.size.0 as f64/self.target.0 as f64;
+        if ms>NATIVE_PREVIEW_SOFT_MS {
+            self.low=0;
+            // Approximate pixel-bound work. A subsequent measurement
+            // corrects for fixed per-pass work/nonlinear shader costs.
+            let shrink=(NATIVE_PREVIEW_TARGET_MS/ms).sqrt().clamp(0.75,0.95);
+            let next=bounded_size(self.target,self.work,self.limit,scale*shrink);
+            let next=(next.0.min(self.hardware.0),next.1.min(self.hardware.1));
+            if next==old || next.0<self.target.0.min(32) || next.1<self.target.1.min(32){
+                return Err(runtime_text("maker.preview.status.minimum_workload"))
+            }
+            self.size=next;self.reduced=true;
+        }else if ms<=NATIVE_PREVIEW_RECOVER_MS && self.size!=self.hardware {
+            self.low=self.low.saturating_add(1);
+            if self.low>=NATIVE_PREVIEW_RECOVER_FRAMES {
+                self.low=0;
+                // At <=11ms, a 12% linear increase predicts <=13.8ms
+                // for pixel-bound work, with headroom below the soft limit.
+                let next=bounded_size(self.target,self.work,self.limit,scale*1.12);
+                self.size=(next.0.min(self.hardware.0),next.1.min(self.hardware.1));
+                // Rounding on narrow panes must not make recovery stall.
+                if self.size==old && old!=self.hardware{
+                    let factor=(f64::from(old.0+1)/f64::from(self.target.0))
+                        .max(f64::from(old.1+1)/f64::from(self.target.1));
+                    let next=bounded_size(self.target,self.work,self.limit,factor+1e-8);
+                    self.size=(next.0.min(self.hardware.0),next.1.min(self.hardware.1));
+                }
+                if self.size==self.hardware{self.reduced=false;}
+            }
+        }else{self.low=0;}
+        if old!=self.size{
+            self.reported_limit=false;
+            crate::maker::operational_log(format_args!("[MAKER ADAPTIVE] {}x{} -> {}x{} gpu_ms={ms:.3}",old.0,old.1,self.size.0,self.size.1));
+        }
+        Ok(())
+    }
+
     fn observe(&mut self,ms:f64)->Result<(),String>{
         if ms>33.333{return Err(runtime_text_with_params("maker.preview.status.draw_limit", &[("ms", &format!("{ms:.2}"))]))}
+        // Ordinary review never changes image resolution in response to timing.
+        // Keep the hard timing guard above this authorization check.
+        if !self.allow_recovery{return Ok(())}
+        if self.resolution_first(){return self.observe_native(ms)}
         let old=self.size;
         let scale=self.size.0 as f64/self.target.0 as f64;
         if ms>8.0 {
@@ -179,20 +253,62 @@ impl Adaptive {
         Ok(())
     }
 }
+// Keep the timing with the completed texture: adaptive recovery can change
+// the next draw's dimensions before the previous image has been presented.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LiveGpuFrame {
+    pub(crate) ms: f64,
+    pub(crate) size: (i32, i32),
+    completed_at: Instant,
+}
+
+impl LiveGpuFrame {
+    fn is_current(&self, now: Instant) -> bool {
+        self.ms.is_finite() && self.ms >= 0.0 && self.size.0 > 0 && self.size.1 > 0
+            && now.saturating_duration_since(self.completed_at) <= Duration::from_secs(1)
+    }
+}
+
+// Borrow the existing render identity instead of cloning the whole graph.
+// UI selections can change during the egui frame, after GL has rendered.
+#[derive(Clone, Copy)]
+pub(crate) struct LivePreviewTiming<'a> {
+    sample: LiveGpuFrame,
+    render_key: &'a serde_json::Value,
+}
+
+impl LivePreviewTiming<'_> {
+    pub(crate) fn for_graph(self, graph: &Graph,
+        alternative: Option<&crate::maker::optimizer::ValidatedAlternative>) -> Option<LiveGpuFrame> {
+        let key = if let Some(variant) = alternative {
+            // An edited/closed project must not inherit the timing of an old
+            // accepted variant that has not yet been synchronized.
+            if graph.optimization_plan.as_ref() != Some(&variant.plan) || !variant.plan.matches_graph(graph) {
+                return None;
+            }
+            render_identity(&variant.graph, Some(("", &variant.source_sha256)))
+        } else {
+            render_identity(graph, None)
+        };
+        (self.render_key == &key && self.sample.is_current(Instant::now())).then_some(self.sample)
+    }
+}
+
 #[derive(Default)]
 struct LiveFrame {
     depth: u32,
     fbo: u32,
     texture: u32,
     size: (i32, i32),
+    timing: Option<LiveGpuFrame>,
 }
 
 pub struct Preview { rasterized_geometry: bool, feedback: Option<crate::compile_shader::multipass::Runtime>, submitted_flock_rows:i32, flock_live: murmuration::Runtime, flock_candidate: murmuration::Runtime, adaptive:Option<Adaptive>, program:u32, vao:u32, revision:Option<(serde_json::Value,i32,i32)>, source:String, admitted:bool, query:u32, first_pending:bool, first_draw:bool, poll_started:Option<Instant>, last_poll:Instant, stats_at:Instant, samples:u64, max_gpu_ms:f64, pub error:Option<String>, draw_frame: LiveFrame, completed_frame: LiveFrame, fence:gl::types::GLsync, submitted:Instant, next_submission:Option<Instant>, ready:bool, suspended:bool, recoverable_workload:bool }
 impl Preview {
     pub fn new()->Result<Self,String>{unsafe{let mut vao=0;gl::GenVertexArrays(1,&mut vao);Ok(Self{rasterized_geometry:false,feedback:None,submitted_flock_rows:0,flock_live:Default::default(),flock_candidate:Default::default(),adaptive:None,program:0,vao,revision:None,source:String::new(),admitted:false,query:0,first_pending:false,first_draw:false,poll_started:None,last_poll:Instant::now(),stats_at:Instant::now(),samples:0,max_gpu_ms:0.0,error:None,draw_frame:LiveFrame::default(),completed_frame:LiveFrame::default(),fence:std::ptr::null(),submitted:Instant::now(),next_submission:None,ready:false,suspended:false,recoverable_workload:false})}}
-    fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32,role:&str){
+    fn update(&mut self,graph:&Graph,w:i32,h:i32,t:f32,role:&str,variant:Option<(&str,&str)>){
         // Exact render identity, independent of project-local revision counters and layout.
-        let key=(identity(graph),w,h);
+        let key=(render_identity(graph,variant),w,h);
         if self.revision.as_ref()==Some(&key){return}
         self.revision=Some(key);
         self.admitted=false;
@@ -223,7 +339,7 @@ impl Preview {
                     node.definition().helpers,
                     include_str!("../assets/maker/runtime/hilbert_preview/raster.vert")),
                     Some(include_str!("../assets/maker/runtime/hilbert_preview/raster.frag"))),
-                None => (crate::maker_compiler::fragment_source(graph)?, None),
+                None => (match variant {Some((source,_))=>source.to_owned(),None=>crate::maker_compiler::fragment_source(graph)?}, None),
             };
             if self.program==0 || self.source!=source || self.rasterized_geometry!=raster.is_some() {
                 crate::maker::candidate_complexity_gate(&source)?;
@@ -286,15 +402,24 @@ impl Preview {
             // Keep the hard draw/fence limits and reduce the state pass first.
             let reduced_flock = ms > 8.0 && ms <= 33.333
                 && self.flock_live.reduce_live_work(self.submitted_flock_rows);
-            if !reduced_flock {
+            // A proven static buffer may be expensive to populate, but subsequent
+            // frames do not redraw it. Defer only soft downscaling until the next
+            // measured frame; retain all hard draw, fence and workload limits.
+            let warming_spatial_cache=ms>8.0 && ms<=33.333
+                && self.feedback.as_ref().is_some_and(|r|r.populated_spatial_cache());
+            if !reduced_flock && !warming_spatial_cache {
                 if let Some(a)=self.adaptive.as_mut(){
                     if let Err(e)=a.observe(ms){self.suspend_for_workload(&e);return}
                 }
             }
-            if self.adaptive.as_ref().is_some_and(|a| a.dense_hilbert) && ms>8.0 {
-                let interval=Duration::from_secs_f64(ms*0.004).max(LIVE_FRAME_INTERVAL);
-                self.next_submission=Some(self.submitted+interval);
+            // Duty-cycle pacing does not reduce image resolution and applies
+            // equally to every scope, even with recovery disabled.
+            if ms>8.0 {
+                self.next_submission=Some(self.submitted+paced_live_interval(ms));
             }
+            self.draw_frame.timing = Some(LiveGpuFrame {
+                ms, size: self.draw_frame.size, completed_at: now,
+            });
             std::mem::swap(&mut self.draw_frame, &mut self.completed_frame);
             self.ready = true;
             self.samples+=1;self.max_gpu_ms=self.max_gpu_ms.max(ms);
@@ -316,6 +441,18 @@ impl Preview {
     }
 
     pub fn render(&mut self,w:i32,h:i32,scale:f32,rect:egui::Rect,t:f32,graph:&Graph){
+        self.render_with_source(w,h,scale,rect,t,graph,None,false);
+    }
+    pub(crate) fn gpu_idle(&self)->bool{self.fence.is_null()}
+    pub(crate) fn is_suspended(&self)->bool{self.suspended}
+    pub(crate) fn variant_failed(&self,graph:&Graph,sha:&str)->bool{
+        let key=render_identity(graph,Some(("",sha)));
+        self.suspended || (self.revision.as_ref().is_some_and(|(identity,_,_)|*identity==key) && !self.admitted && self.error.is_some())
+            || (self.adaptive.as_ref().is_none() && self.error.is_some() && !self.admitted)
+    }
+    pub(crate) fn render_with_source(&mut self,w:i32,h:i32,scale:f32,rect:egui::Rect,t:f32,graph:&Graph,variant:Option<(&str,&str)>,allow_recovery:bool){
+        // The original and restored plans never implicitly opt into recovery.
+        let allow_recovery=allow_recovery && variant.is_some();
         unsafe{
             gl::Viewport(0,0,w,h);gl::Disable(gl::SCISSOR_TEST);gl::Disable(gl::DEPTH_TEST);
             gl::ClearColor(0.015,0.02,0.04,1.0);gl::Clear(gl::COLOR_BUFFER_BIT);
@@ -330,7 +467,7 @@ impl Preview {
             if pw<=0 || ph<=0{return}
             if self.suspended {
                 let can_retry = self.recoverable_workload && self.fence.is_null()
-                    && self.adaptive.as_ref().is_some_and(|previous| previous.key != identity(graph));
+                    && self.adaptive.as_ref().is_some_and(|previous| previous.key != render_identity(graph,variant));
                 if !can_retry { return; }
                 self.suspended = false;
                 self.recoverable_workload = false;
@@ -344,57 +481,39 @@ impl Preview {
             }
             // A slow draw or its cooldown must not present a cleared preview.
             // The completed texture remains separate from the in-flight draw.
+            let key=render_identity(graph,variant);
             if !self.fence.is_null() || self.next_submission.is_some_and(|deadline| Instant::now() < deadline) {
-                self.present_completed_frame(x, y, pw, ph);
+                // Do not show another candidate's (possibly downscaled) frame
+                // or its resolution warning while waiting for safe submission.
+                if self.adaptive.as_ref().is_some_and(|a|a.matches_view(&key,(pw,ph),allow_recovery)){
+                    self.present_completed_frame(x, y, pw, ph);
+                }else{
+                    self.ready=false;
+                }
                 return;
             }
-            let key=identity(graph);
-            if let Some(a)=self.adaptive.as_mut().filter(|a|a.key==key && a.target!=(pw,ph)) {
-                // Preserve the last admitted pixel budget on resize, never
-                // increase pixel count merely because the divider moved.
-                let old_pixels=a.size.0 as u64*a.size.1 as u64;
-                let budget=a.work.saturating_mul(old_pixels).min(a.limit);
-                let was_full=a.size==a.hardware;
-                a.target=(pw,ph);
-                a.hardware=hardware_size(a.target);
-                let next=if a.limit==u64::MAX && !a.reduced && was_full { a.hardware } else { bounded_size(a.target,a.work,budget,1.0) };
-                a.size=(next.0.min(a.hardware.0),next.1.min(a.hardware.1));
-                a.low=0;a.reported_limit=false;
-            }
-            if self.adaptive.as_ref().is_none_or(|a|a.key!=key){
+            if self.adaptive.as_ref().is_none_or(|a|!a.matches_view(&key,(pw,ph),allow_recovery)){
                 self.admitted=false;self.ready=false;self.revision=None;self.adaptive=None;
                 let (work,mut limit)=match crate::maker_ui::adaptive_preview_work(graph){Ok(v)=>v,Err(e)=>{self.error=Some(e);return}};
                 let hardware=hardware_size((pw,ph));
                 let budgeted_hilbert=raster_node(graph).is_none() && dense_hilbert(graph);
                 let native=native_preview_enabled();
-                if budgeted_hilbert {
+                if budgeted_hilbert || !native {
+                    // Preserve conservative admission for these paths. A
+                    // rejected full-size request is not permission to submit
+                    // an unsafe draw or silently downscale the candidate.
                     limit=limit.min(INITIAL_WORK);
-                } else if native {
+                } else {
                     limit=u64::MAX;
                 }
-                let initial=if budgeted_hilbert {
-                    // Preserve the existing 32-pixel minimum on narrow preview
-                    // panes when it still fits the bounded adaptive ceiling.
-                    let floor=minimum_preview_size((pw,ph));
-                    let min_pixels=floor.0 as u64*floor.1 as u64;
-                    let initial_limit=HILBERT_INITIAL_WORK.max(work.saturating_mul(min_pixels)).min(limit);
-                    let initial=bounded_size((pw,ph),work,initial_limit,1.0);
-                    if work.saturating_mul(min_pixels)<=limit {
-                        (initial.0.max(floor.0),initial.1.max(floor.1))
-                    } else { initial }
-                } else if native {
-                    hardware
-                } else {
-                    bounded_size((pw,ph),work,INITIAL_WORK,1.0)
-                };
-                let size=(initial.0.min(hardware.0),initial.1.min(hardware.1));
-                if size.0<pw.min(32) || size.1<ph.min(32){self.error=Some(runtime_text("maker.preview.status.deferred"));return}
-                if let Err(e)=crate::maker_ui::rendering_admission_with_limit(graph,size.0,size.1,if native || budgeted_hilbert {limit} else {INITIAL_WORK}){self.error=Some(e);return}
-                crate::maker::operational_log(format_args!("[MAKER ADAPTIVE] initial={}x{} target={}x{} work_per_pixel={work} limit={limit}",size.0,size.1,pw,ph));
-                self.adaptive=Some(Adaptive{key,target:(pw,ph),hardware,work,limit,size,low:0,reduced:false,reported_limit:false,dense_hilbert:budgeted_hilbert});
+                if hardware.0<pw.min(32) || hardware.1<ph.min(32){self.error=Some(runtime_text("maker.preview.status.deferred"));return}
+                crate::maker::operational_log(format_args!("[MAKER PREVIEW] full-first={}x{} target={}x{} work_per_pixel={work} limit={limit} recovery_authorized={allow_recovery}",hardware.0,hardware.1,pw,ph));
+                self.adaptive=Some(Adaptive::for_view(key,(pw,ph),hardware,work,limit,budgeted_hilbert,allow_recovery));
+                // update() admits the exact dimensions, caches failures by
+                // render identity/size, and never submits a rejected draw.
             }
             let (rw,rh)=self.adaptive.as_ref().unwrap().size;
-            self.update(graph,rw,rh,t,"live");
+            self.update(graph,rw,rh,t,"live",variant);
             if !self.admitted || self.program==0{return}
             if self.first_draw {
                 trace::snapshot_best_effort(graph,&self.source,rw,rh,t,self.adaptive.as_ref().map_or(0,|a|a.work));
@@ -502,9 +621,20 @@ impl Preview {
             if self.fence.is_null(){self.suspend(&runtime_text("maker.preview.status.fence_creation"));}
         }
     }
+    /// Read-only, non-blocking access to the existing live TIME_ELAPSED
+    /// result. No additional GL query, flush, wait, pacing or safety changes.
+    pub(crate) fn live_timing(&self) -> Option<LivePreviewTiming<'_>> {
+        if self.suspended || !self.admitted || !self.ready || self.error.is_some() {
+            return None;
+        }
+        let sample = self.completed_frame.timing?;
+        if !sample.is_current(Instant::now()) { return None; }
+        Some(LivePreviewTiming { sample, render_key: &self.adaptive.as_ref()?.key })
+    }
+
     pub fn resolution_warning(&self)->Option<String>{
         let a=self.adaptive.as_ref()?;
-        if self.suspended || !self.admitted || self.completed_frame.size.0<=0 || self.completed_frame.size.1<=0 || self.completed_frame.size==a.target{return None}
+        if self.suspended || !self.admitted || !self.ready || self.completed_frame.size.0<=0 || self.completed_frame.size.1<=0 || self.completed_frame.size==a.target{return None}
         let reason=if self.completed_frame.size==a.hardware && a.hardware!=a.target {runtime_text("maker.preview.status.hardware_limit")}else if a.reduced {runtime_text("maker.preview.status.performance")}else if a.limit!=u64::MAX {runtime_text("maker.preview.status.work_budget")}else{runtime_text("maker.preview.status.recovery")};
         Some(runtime_text_with_params("maker.preview.status.resolution", &[
             ("width", &self.completed_frame.size.0.to_string()),
@@ -563,6 +693,18 @@ impl Preview {
         crate::maker::operational_log(format_args!("[MAKER CANDIDATE ACCEPT] TEMPORARY uniformity bypass: showing t=0 frame despite uniform t=0,2,5"));
         Ok(fallback)
     }
+    /// Resource connection discovery uses the same usability gate as the
+    /// gallery, so a few nonuniform pixels cannot prevent trying later times.
+    pub fn resource_candidate_thumbnail_with_source(&mut self,graph:&Graph,source:&str)->Result<Option<Vec<u8>>,String>{
+        for time in [0.0f32,2.0,5.0] {
+            let pixels=self.candidate_thumbnail_at_source(graph,time,false,192,108,source)?
+                .ok_or_else(||"Candidate frame unavailable".to_owned())?;
+            if crate::maker_ui::candidate_thumbnail_usable(&pixels,192,108){
+                return Ok(Some(pixels))
+            }
+        }
+        Ok(None)
+    }
     /// Offscreen frame sampling used only when Motion Activity sorting is selected.
     pub fn motion_activity(&mut self,graph:&Graph)->Result<f32,String>{
         let mut previous:Option<Vec<u8>>=None;
@@ -597,19 +739,32 @@ impl Preview {
         crate::maker::candidate_complexity_gate(frag)?;
         crate::maker::record_activation("worker","before-compile",graph,frag,w,h,time)?;
         let total_started=Instant::now();
-        let (W,H)=(w,h);
         let id=THUMBNAIL_ID.fetch_add(1,Ordering::Relaxed)+1;
         // Source generation is completed by the caller before this GL stage.
         let glsl_ms=0.0;
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin compile size={}x{} t={time:.1} glsl_ms={glsl_ms:.1} bytes={}",w,h,frag.len()));
         let compile_started=Instant::now();
         let (program, mut feedback) = build_preview_program(frag)?;
+        let program_guard=OffscreenProgram(program);
         crate::maker::operational_log(format_args!("[MAKER GL] id={id} compile finished ms={:.1}",compile_started.elapsed().as_secs_f64()*1000.0));
-        if let Err(e)=crate::maker::record_activation("worker","before-draw",graph,frag,w,h,time){unsafe{gl::DeleteProgram(program)};return Err(e)}
+        self.candidate_frame_with_program(graph,time,reject_uniform,w,h,frag,program_guard.0,&mut feedback,id,total_started,false).map(|(pixels,_)|pixels)
+    }
+
+    // Shared offscreen frame path. Ordinary discovery does not allocate or poll
+    // timer queries. Benchmark requests reuse a separately compiled program.
+    fn candidate_frame_with_program(
+        &mut self, graph:&Graph, time:f32, reject_uniform:bool, w:i32, h:i32, frag:&str,
+        program:u32, feedback:&mut Option<crate::compile_shader::multipass::Runtime>,
+        id:u64, total_started:Instant, timed:bool,
+    )->Result<(Option<Vec<u8>>,Option<u64>),String>{
+        let (W,H)=(w,h);
+        crate::maker::record_activation(if timed{"benchmark"}else{"worker"},"before-draw",graph,frag,w,h,time)?;
+
         let masks = match self.flock_candidate.prepare(graph, self.vao, (w, h), time, true) {
             Ok(masks) => masks,
-            Err(error) => { unsafe { gl::DeleteProgram(program); } return Err(error); }
+            Err(error) => return Err(error),
         };
+        let query=if timed{Some(OffscreenTimer::new()?)}else{None};
         unsafe {
             let mut fbo=0;let mut tex=0;
             gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
@@ -648,17 +803,26 @@ impl Preview {
                 }}
                 trace::mark(&format!("worker draw begin {W}x{H}"),true);
                 gl::BindVertexArray(self.vao);
+                if let Some(q)=&query{gl::BeginQuery(gl::TIME_ELAPSED,q.0);}
                 if let Some(feedback) = feedback.as_mut() {
-                    // Every candidate starts at frame zero and receives the same bounded warm-up.
+                    // Ordinary candidates start at frame zero. Benchmarks reuse
+                    // only admitted current-frame paths; legacy feedback is excluded.
                     draw_result = (|| {
-                        for frame in 0..11 {
-                            feedback.advance_feedback((W, H), time + frame as f32 / 30.0)?;
+                        if crate::maker_compiler::resources::active(graph) || feedback.is_particle_cache() {
+                            // Current-frame native resources (including the
+                            // optional internal particle pass) need no simulation warm-up.
+                            feedback.draw(program, (W, H), time)
+                        } else {
+                            for frame in 0..11 {
+                                feedback.advance_feedback((W, H), time + frame as f32 / 30.0)?;
+                            }
+                            feedback.draw(program, (W, H), time + 11.0 / 30.0)
                         }
-                        feedback.draw(program, (W, H), time + 11.0 / 30.0)
                     })();
                 } else {
                     masks.render(program, || gl::DrawArrays(gl::TRIANGLES,0,3));
                 }
+                if query.is_some(){gl::EndQuery(gl::TIME_ELAPSED);}
                 trace::mark("worker draw returned; readback begin",true);
                 crate::maker::operational_log(format_args!("[MAKER GL] id={id} begin readpixels size={}x{}",W,H));
                 let read_started=Instant::now();
@@ -672,9 +836,13 @@ impl Preview {
             gl::Viewport(previous_viewport[0],previous_viewport[1],previous_viewport[2],previous_viewport[3]);
             if previous_scissor{gl::Enable(gl::SCISSOR_TEST)}else{gl::Disable(gl::SCISSOR_TEST)}
             if previous_depth{gl::Enable(gl::DEPTH_TEST)}else{gl::Disable(gl::DEPTH_TEST)}
-            gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteProgram(program);
+            gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);
             draw_result?;
             if !complete{return Err(CANDIDATE_FRAMEBUFFER.into())}
+            let gpu_ns=if let Some(q)=&query{
+                if gl::GetError()!=gl::NO_ERROR{return Err("OpenGL error during timed offscreen frame".into())}
+                Some(q.result()?)
+            }else{None};
             // Reject only essentially uniform output. Preserve dark starfields and
             // predominantly bright compositions with sparse visible structure.
             let first=[pixels[0],pixels[1],pixels[2]];
@@ -684,7 +852,7 @@ impl Preview {
             let required=((W*H) as usize/1000).max(4);
             if reject_uniform {
                 crate::maker::operational_log(format_args!("[MAKER CANDIDATE VARIATION] id={id} t={time:.1} meaningful={meaningful} required={required} first_rgb={first:?}"));
-                if meaningful<required{return Ok(None)}
+                if meaningful<required{return Ok((None,gpu_ns))}
             }
             // OpenGL readback is bottom-up; egui thumbnails are top-down.
             for y in 0..H as usize/2 {
@@ -693,8 +861,51 @@ impl Preview {
                 }
             }
             if total_started.elapsed().as_millis()>=100 {crate::maker::operational_log(format_args!("[MAKER GL] id={id} total_ms={:.1}",total_started.elapsed().as_secs_f64()*1000.0));}
-            Ok(Some(pixels))
+            Ok((Some(pixels),gpu_ns))
         }
+    }
+
+    /// Compile once, warm up once, then measure the exact fixed sample schedule
+    /// on the same offscreen program/runtime. No live preview object is changed.
+    /// Only used by the explicit, supervised Batch-1 identity-control request.
+    pub(crate) fn benchmark_variant(
+        &mut self, graph:&Graph, source:&str, settings:crate::maker::optimizer::BenchmarkSettings,
+    )->Result<crate::maker::optimizer::VariantRun,String>{
+        use crate::maker::optimizer::{elapsed_ns,FrameSample,VariantRun};
+        settings.validate()?;
+        let (w,h)=(settings.width,settings.height);
+        if hardware_size((w,h))!=(w,h){return Err("Benchmark size is not supported by the GPU".into())}
+        crate::maker_ui::rendering_admission(graph,w,h)?;
+        crate::maker::candidate_complexity_gate(source)?;
+        crate::maker::record_activation("benchmark","before-compile",graph,source,w,h,settings.time)?;
+        let started=Instant::now();
+        let (program,mut feedback)=build_preview_program(source)?;
+        let program_guard=OffscreenProgram(program);
+        let compile_ns=elapsed_ns(started);
+        // The ordinary worker deliberately supports feedback warm-up, but
+        // reuse across samples is not a validated comparison for legacy history.
+        if feedback.as_ref().is_some_and(|r| !crate::maker_compiler::resources::active(graph) && !r.is_particle_cache()){
+            return Err("History-dependent multipass benchmark requires a dedicated reset/replay plan".into());
+        }
+        let reviewed_curve_cache=source.contains("maker_geom_ready(ivec2(129,4))")||
+            source.contains("maker_geom_ready(ivec2(193,4))");
+        if reviewed_curve_cache && feedback.as_ref().is_none_or(|r|!r.particle_cache_enabled()){
+            return Err("Reviewed curve cache could not be activated".into())
+        }
+        let mut frame=|time:f32|->Result<FrameSample,String>{
+            let start=Instant::now();
+            let id=THUMBNAIL_ID.fetch_add(1,Ordering::Relaxed)+1;
+            let (pixels,gpu_ns)=self.candidate_frame_with_program(graph,time,false,w,h,source,program_guard.0,&mut feedback,id,start,true)?;
+            if reviewed_curve_cache&&feedback.as_ref().is_none_or(|r|!r.particle_cache_enabled()){
+                return Err("Reviewed curve cache fell back to analytic rendering".into())
+            }
+            Ok(FrameSample{time,gpu_ns:gpu_ns.ok_or("Missing GPU benchmark timing")?,
+                wall_ns:elapsed_ns(start),pixels:pixels.ok_or("Missing benchmark frame")?})
+        };
+        let warmup=frame(settings.time)?;
+        let mut samples=Vec::with_capacity(5);
+        for time in settings.sample_times(){samples.push(frame(time)?);}
+        Ok(VariantRun{compile_ns,warmup,samples})
     }
     /// Diagnostic-only offscreen checks; never changes the live preview program.
     pub(crate) fn analyze_candidate(
@@ -891,6 +1102,55 @@ unsafe fn location(p:u32,n:&str)->i32{unsafe{gl::GetUniformLocation(p,CString::n
 fn uniform_1f(p:u32,n:&str,x:f32){unsafe{gl::Uniform1f(location(p,n),x)}}
 fn uniform_2f(p:u32,n:&str,x:f32,y:f32){unsafe{gl::Uniform2f(location(p,n),x,y)}}
 fn uniform_3f(p:u32,n:&str,v:[f32;3]){unsafe{gl::Uniform3f(location(p,n),v[0],v[1],v[2])}}
+// Primary program ownership is separate from the multipass runtime. Its Drop
+// runs while the worker's GL context is current, including on early errors.
+struct OffscreenProgram(u32);
+impl Drop for OffscreenProgram{
+    fn drop(&mut self){unsafe{gl::DeleteProgram(self.0)}}
+}
+struct OffscreenTimer(u32);
+impl OffscreenTimer{
+    fn new()->Result<Self,String>{
+        if !(gl::GenQueries::is_loaded() && gl::DeleteQueries::is_loaded()
+            && gl::BeginQuery::is_loaded() && gl::EndQuery::is_loaded()
+            && gl::GetQueryiv::is_loaded() && gl::GetQueryObjectiv::is_loaded()
+            && gl::GetQueryObjectui64v::is_loaded()){
+            return Err("GPU timer queries are unavailable".into());
+        }
+        unsafe{
+            let mut bits=0;
+            let mut active=0;
+            gl::GetQueryiv(gl::TIME_ELAPSED,gl::QUERY_COUNTER_BITS,&mut bits);
+            gl::GetQueryiv(gl::TIME_ELAPSED,gl::CURRENT_QUERY,&mut active);
+            if bits<=0 || active!=0{return Err("GPU timer query cannot be started".into())}
+            let mut id=0;
+            gl::GenQueries(1,&mut id);
+            if id==0{return Err("GPU timer query allocation failed".into())}
+            Ok(Self(id))
+        }
+    }
+    fn result(&self)->Result<u64,String>{
+        // Readback already synchronizes the offscreen frame. Do not make an
+        // unbounded GL_QUERY_RESULT wait if a driver still reports unavailable.
+        let started=Instant::now();
+        loop {
+            let mut available=0;
+            unsafe{gl::GetQueryObjectiv(self.0,gl::QUERY_RESULT_AVAILABLE,&mut available);}
+            if available!=0{
+                let mut ns=0;
+                unsafe{gl::GetQueryObjectui64v(self.0,gl::QUERY_RESULT,&mut ns);}
+                if ns==0{return Err("GPU timer returned zero duration".into())}
+                return Ok(ns);
+            }
+            if started.elapsed()>=Duration::from_millis(100){return Err("GPU timer result unavailable".into())}
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+impl Drop for OffscreenTimer{
+    fn drop(&mut self){unsafe{gl::DeleteQueries(1,&self.0)}}
+}
+
 fn build_preview_program(source: &str) -> Result<(u32, Option<crate::compile_shader::multipass::Runtime>), String> {
     if crate::compile_shader::multipass::has_marker(source) {
         crate::compile_shader::multipass::build(VERT, source)
@@ -922,8 +1182,15 @@ pub(crate) fn trace_presentation(stage:&str){trace::mark(stage,false);}
 // as the live preview; never read pixels from the editor's UI framebuffer.
 pub(crate) fn render_mp4_frames(
     graph: &Graph, width: i32, height: i32, frames: u32, fps: u32,
-    mut write_frame: impl FnMut(u32, &[u8]) -> Result<(), String>,
+    write_frame: impl FnMut(u32, &[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
+    render_mp4_frames_with_source(graph,width,height,frames,fps,None,write_frame)
+}
+
+pub(crate) fn render_mp4_frames_with_source(
+    graph:&Graph,width:i32,height:i32,frames:u32,fps:u32,variant:Option<(&str,&str)>,
+    mut write_frame:impl FnMut(u32,&[u8])->Result<(),String>,
+)->Result<(),String>{
     let size = (width, height);
     if hardware_size(size) != size {
         return Err("GPU does not support the MP4 export resolution".into());
@@ -935,11 +1202,11 @@ pub(crate) fn render_mp4_frames(
         // still apply, and each render uses the exact requested resolution.
         let (work, _) = crate::maker_ui::adaptive_preview_work(graph)?;
         preview.adaptive = Some(Adaptive {
-            key: identity(graph), target: size, hardware: size, work,
+            key: render_identity(graph,variant), target: size, hardware: size, work,
             limit: u64::MAX, size, low: 0, reduced: false,
-            reported_limit: false, dense_hilbert: dense_hilbert(graph),
+            reported_limit: false, dense_hilbert: dense_hilbert(graph), allow_recovery: false,
         });
-        preview.update(graph, width, height, 0.0, "mp4");
+        preview.update(graph, width, height, 0.0, "mp4",variant);
         if !preview.admitted || preview.program == 0 {
             return Err(preview.error.clone().unwrap_or_else(|| "Unable to compile MP4 shader".into()));
         }
@@ -1061,5 +1328,166 @@ mod mp4_raster_regression {
         assert!(!source.contains("vec4 maker_cell_vertex(int index)"));
         assert!(!source.contains("#else") && !source.contains("#endif") && !source.contains("maker_cell_min["));
         assert!(source.len() < 64*1024);
+    }
+}
+
+
+#[cfg(test)]
+mod resolution_first_tests {
+    use super::*;
+    fn adaptive(native:bool,allow_recovery:bool)->Adaptive {
+        Adaptive::for_view(serde_json::Value::Null,(800,450),(800,450),
+            100,if native{u64::MAX}else{INITIAL_WORK},false,allow_recovery)
+    }
+    #[test]
+    fn all_live_paths_start_at_hardware_resolution_without_estimate_downscale(){
+        for (limit,dense) in [(u64::MAX,false),(INITIAL_WORK,false),(INITIAL_WORK,true)]{
+            for authorized in [false,true]{
+                let target=(1280,720);
+                let hardware=(1024,576);
+                let a=Adaptive::for_view(serde_json::Value::Null,target,hardware,17_000,limit,dense,authorized);
+                assert_eq!(a.size,hardware);
+                assert!(!a.reduced);
+                assert_eq!(a.low,0);
+                // Even an expensive resource graph is assessed at full size,
+                // with the actual admission ceiling retained for bounded paths.
+                assert_eq!(a.limit,limit);
+            }
+        }
+    }
+    #[test]
+    fn ordinary_review_keeps_full_resolution_and_hard_guard_in_every_scope(){
+        for (native,dense) in [(true,false),(false,false),(false,true)]{
+            let mut a=adaptive(native,false);a.dense_hilbert=dense;
+            for _ in 0..240{
+                for ms in [5.0,8.1,12.0,16.0,18.0,30.0,33.333]{
+                    a.observe(ms).unwrap();assert_eq!(a.size,a.hardware);
+                    assert!(!a.reduced);assert_eq!(a.low,0);
+                }
+            }
+            assert!(a.observe(33.334).is_err());assert_eq!(a.size,a.hardware);
+        }
+        assert_eq!(paced_live_interval(12.0),Duration::from_millis(48));
+        assert_eq!(paced_live_interval(30.0),Duration::from_millis(120));
+    }
+    #[test]
+    fn explicitly_authorized_native_recovery_only_after_measured_need(){
+        let mut a=adaptive(true,true);
+        for _ in 0..120{
+            for ms in [5.0,8.1,12.0,16.0]{
+                a.observe(ms).unwrap();assert_eq!(a.size,a.target);
+                assert!(!a.reduced);assert_eq!(a.low,0);
+            }
+        }
+        a.observe(18.0).unwrap();
+        assert!(a.reduced&&a.size.0<800&&a.size.0>600);
+        let smaller=a.size;
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES-1{a.observe(10.0).unwrap();}
+        assert_eq!(a.size,smaller);
+        a.observe(10.0).unwrap();assert!(a.size.0>smaller.0);
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES*5{a.observe(7.0).unwrap();}
+        assert_eq!(a.size,a.target);assert!(!a.reduced);
+        assert!(a.observe(33.334).is_err());assert_eq!(a.size,a.target);
+    }
+    #[test]
+    fn authorized_bounded_paths_retain_their_limits(){
+        let mut legacy=adaptive(false,true);
+        legacy.observe(9.0).unwrap();assert_eq!(legacy.size,(600,337));
+        let mut hilbert=adaptive(false,true);hilbert.dense_hilbert=true;
+        hilbert.observe(9.0).unwrap();assert_eq!(hilbert.size,(600,337));
+        assert!(hilbert.observe(40.0).is_err());
+    }
+    #[test]
+    fn native_recovery_respects_hardware_and_debounce(){
+        let mut a=adaptive(true,true);a.hardware=(720,405);a.size=(640,360);a.reduced=true;
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES-1{a.observe(10.0).unwrap();}
+        a.observe(12.0).unwrap();a.observe(10.0).unwrap();assert_eq!(a.size,(640,360));
+        for _ in 0..NATIVE_PREVIEW_RECOVER_FRAMES*3{a.observe(10.0).unwrap();}
+        assert_eq!(a.size,a.hardware);assert!(!a.reduced);
+    }
+    #[test]
+    fn new_identity_resize_or_changed_authorization_restarts_at_full_size(){
+        let mut a=adaptive(true,true);
+        a.observe(24.0).unwrap();
+        assert!(a.size.0<a.hardware.0);
+        let key=serde_json::Value::Null;
+        assert!(a.matches_view(&key,a.target,true));
+        assert!(!a.matches_view(&key,a.target,false));
+        assert!(!a.matches_view(&key,(900,500),true));
+        assert!(!a.matches_view(&serde_json::json!("new candidate"),a.target,true));
+        let reset=Adaptive::for_view(key,(900,500),(900,500),100,u64::MAX,false,false);
+        assert_eq!(reset.size,(900,500));assert!(!reset.reduced);assert!(!reset.allow_recovery);
+    }
+}
+
+#[cfg(test)]
+mod live_performance_tests {
+    use super::*;
+    #[test]
+    fn only_fresh_completed_frames_have_valid_timings() {
+        let now=Instant::now();
+        let frame=LiveGpuFrame{ms:7.25,size:(960,540),completed_at:now};
+        assert!(frame.is_current(now));
+        assert!(frame.is_current(now+Duration::from_millis(1000)));
+        assert!(!frame.is_current(now+Duration::from_millis(1001)));
+        for ms in [f64::NAN,f64::INFINITY,-1.0]{
+            assert!(!LiveGpuFrame{ms,..frame}.is_current(now));
+        }
+        assert!(!LiveGpuFrame{size:(0,540),..frame}.is_current(now));
+    }
+    #[test]
+    fn timing_does_not_follow_a_different_shader_but_ignores_layout_edits() {
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::demo();
+        let key=render_identity(&graph,None);
+        let timing=LivePreviewTiming{
+            sample:LiveGpuFrame{ms:6.25,size:(960,540),completed_at:Instant::now()},
+            render_key:&key,
+        };
+        assert_eq!(timing.for_graph(&graph,None).unwrap().size,(960,540));
+        graph.nodes[0].pos=[123.0,456.0];
+        assert!(timing.for_graph(&graph,None).is_some());
+        assert!(timing.for_graph(&Graph::blank(),None).is_none());
+        graph.connections.clear();
+        assert!(timing.for_graph(&graph,None).is_none());
+    }
+    #[test]
+    #[ignore="requires an OpenGL 3.3 context"]
+    fn completed_gl_frame_supplies_live_gpu_timing() {
+        let _=crate::maker_library::initialize();
+        let sdl=sdl2::init().unwrap();
+        let video=sdl.video().unwrap();
+        {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);}
+        let window=video.window("Maker live GPU meter validation",96,64).hidden().opengl().build().unwrap();
+        let _context=window.gl_create_context().unwrap();
+        gl::load_with(|name|video.gl_get_proc_address(name) as *const _);
+        let mut preview=Preview::new().unwrap();
+        let graph=Graph::demo();
+        let rect=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(96.0,64.0));
+        assert!(preview.live_timing().is_none());
+        // Software GL may defer its shader JIT to the first draw, which can
+        // exceed the real live safety budget. Warm the same program through
+        // the existing offscreen path, never relax the production safeguards.
+        preview.update(&graph,96,64,0.0,"live",None);
+        assert!(preview.admitted,"{:?}",preview.error);
+        let program=preview.program;
+        let source=preview.source.clone();
+        let mut feedback=None;
+        preview.candidate_frame_with_program(&graph,0.0,false,96,64,&source,
+            program,&mut feedback,0,Instant::now(),false).unwrap();
+        assert!(preview.live_timing().is_none());
+        preview.render(96,64,1.0,rect,0.0,&graph);
+        let start=Instant::now();
+        while preview.live_timing().is_none()&&!preview.is_suspended()&&start.elapsed()<Duration::from_millis(500){
+            preview.poll_completion();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let timing=preview.live_timing().unwrap_or_else(||panic!("No completed frame: {:?}",preview.error));
+        let sample=timing.for_graph(&graph,None).unwrap();
+        assert!(sample.ms.is_finite()&&sample.ms>=0.0);
+        assert_eq!(sample.size,(96,64));
+        assert!(timing.for_graph(&Graph::blank(),None).is_none());
+        eprintln!("Measured GPU duration: {:.3} ms at {}x{}",sample.ms,sample.size.0,sample.size.1);
+        preview.destroy();
     }
 }

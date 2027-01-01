@@ -1,5 +1,8 @@
 //! Screenshaver Maker: typed node-graph workspace (Batch 03).
 use std::{sync::Arc, time::Instant};
+#[path = "maker_optimization_ui.rs"]
+mod optimization_ui;
+use optimization_ui::{OptimizationJob,OptimizationUi};
 use sdl2::{event::Event, mouse::MouseButton};
 
 use crate::maker_graph::{Connection, Graph, NodeId};
@@ -108,7 +111,15 @@ fn maker_last_discovery_settings()->(usize,usize,usize,usize){
     (min as usize,max as usize,enumerations,candidates)
 }
 
-fn maker_save_discovery_settings(min:usize,max:usize,enumerations:usize,candidates:usize)->Result<(),String>{
+fn maker_last_discovery_scope()->DiscoveryScope{
+    maker_state_path().and_then(|p|std::fs::read_to_string(p).ok())
+        .and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|root|root.pointer("/maker/discovery/connection_scope")
+            .and_then(|scope|scope.as_str()).map(DiscoveryScope::from_storage))
+        .unwrap_or(DiscoveryScope::Conventional)
+}
+
+fn maker_save_discovery_settings(min:usize,max:usize,enumerations:usize,candidates:usize,scope:DiscoveryScope)->Result<(),String>{
     if !(2..=25).contains(&min) || !(2..=25).contains(&max) || min>max {
         return Err("Invalid Maker wire-connection range".into());
     }
@@ -136,6 +147,7 @@ fn maker_save_discovery_settings(min:usize,max:usize,enumerations:usize,candidat
     discovery.insert("max_wire_connections".into(),serde_json::json!(max));
     discovery.insert("max_enumerations".into(),serde_json::json!(enumerations));
     discovery.insert("max_glsl_candidates".into(),serde_json::json!(candidates));
+    discovery.insert("connection_scope".into(),serde_json::json!(scope.storage()));
     let bytes=serde_json::to_vec_pretty(&root).map_err(|e|e.to_string())?;
     use std::io::Write;
     // Unique create_new temp avoids clobbering another writer's temporary file.
@@ -286,6 +298,99 @@ fn visual_metrics(rgba:&[u8], width:usize, height:usize)->VisualMetrics {
     VisualMetrics{interest,complexity,contrast,entropy,vibrancy}
 }
 
+// Compare spatial structure and RGB, not just global entropy/contrast.
+// Store both cell averages and local luminance variation: two different
+// fine textures with the same average color should not be conflated.
+#[derive(Clone)]
+struct ThumbnailSignature { cells:Vec<[u8;4]>, structure:Vec<f32>, structure_support:[f32;2] }
+impl ThumbnailSignature {
+    const COLS:usize=16;
+    const ROWS:usize=9;
+    fn new(rgba:&[u8],width:usize,height:usize)->Option<Self>{
+        if width<Self::COLS||height<Self::ROWS||rgba.len()!=width.checked_mul(height)?.checked_mul(4)?{return None}
+        let mut cells=Vec::with_capacity(Self::COLS*Self::ROWS);
+        for cy in 0..Self::ROWS{
+            for cx in 0..Self::COLS{
+                let mut sum=[0u64;3];let mut count=0u64;let mut lum_sq=0u64;let mut lum_sum=0u64;
+                for y in cy*height/Self::ROWS..(cy+1)*height/Self::ROWS{
+                    for x in cx*width/Self::COLS..(cx+1)*width/Self::COLS{
+                        let pixel=&rgba[(y*width+x)*4..][..3];
+                        for c in 0..3{sum[c]+=pixel[c] as u64;}
+                        let lum=(54*pixel[0] as u64+183*pixel[1] as u64+19*pixel[2] as u64)/256;
+                        lum_sum+=lum;lum_sq+=lum*lum;count+=1;
+                    }
+                }
+                let mean=lum_sum as f64/count as f64;
+                let deviation=(lum_sq as f64/count as f64-mean*mean).max(0.0).sqrt();
+                cells.push([(sum[0]/count) as u8,(sum[1]/count) as u8,(sum[2]/count) as u8,deviation.round() as u8]);
+            }
+        }
+        // Spatially binned directional second differences. Unlike cell RGB,
+        // these are invariant to constant backgrounds, largely insensitive
+        // to smooth gradients, and normalized for changes in contrast.
+        // The deadband removes 8-bit quantization on smooth color ramps.
+        const SX:usize=32;const SY:usize=18;
+        let mut structure=vec![0.0f32;SX*SY*2];
+        let mut response_hist=[[0usize;511];2];
+        let mut samples=0usize;
+        if width>=SX&&height>=SY{
+            for y in 1..height-1{for x in 1..width-1{
+                let center=(y*width+x)*4;
+                let response=|a:usize,b:usize|->usize{
+                    (0..3).map(|c|(2*i32::from(rgba[center+c])-i32::from(rgba[a+c])-i32::from(rgba[b+c])).unsigned_abs().saturating_sub(3)).max().unwrap_or(0) as usize
+                };
+                let cell=((y*SY/height)*SX+x*SX/width)*2;
+                let responses=[response(center-4,center+4),response(center-width*4,center+width*4)];
+                for axis in 0..2{
+                    structure[cell+axis]+=responses[axis] as f32;
+                    response_hist[axis][responses[axis]]+=1;
+                }
+                samples+=1;
+            }}
+        }
+        let total=structure.iter().sum::<f32>();
+        // Do not match two featureless or almost featureless gradients.
+        if total<=(width*height) as f32{structure.clear();}
+        else{for value in &mut structure{*value/=total;}}
+        // Spatial distribution alone can confuse two dense hatch fields
+        // with different line spacing. Include contrast-normalized directional
+        // edge occupancy so genuine changes in texture scale survive.
+        let mut structure_support=[0.0f32;2];
+        if samples>0{
+            for axis in 0..2 {
+                let peak=response_hist[axis].iter().rposition(|&n|n>0).unwrap_or(0);
+                let threshold=(peak*8/100).max(6);
+                structure_support[axis]=response_hist[axis][threshold..].iter().sum::<usize>() as f32/samples as f32;
+            }
+        }
+        Some(Self{cells,structure,structure_support})
+    }
+    fn same_structure(&self,other:&Self)->bool{
+        !self.structure.is_empty()&&self.structure.len()==other.structure.len()
+            &&self.structure_support.iter().zip(other.structure_support).all(|(&a,b)|
+                (a-b).abs()<=0.02+0.25*a.max(b))
+            &&self.structure.iter().zip(&other.structure).map(|(a,b)|(a-b).abs()).sum::<f32>()<=0.28
+    }
+    fn near(&self,other:&Self)->bool{
+        if self.cells.len()!=other.cells.len()||self.cells.is_empty(){return false}
+        let mut difference=0usize;let mut large=0usize;let mut detail=0usize;
+        for (a,b) in self.cells.iter().zip(&other.cells){
+            let max_rgb=(0..3).map(|i|a[i].abs_diff(b[i]) as usize).max().unwrap_or(0);
+            difference+=max_rgb;large+=usize::from(max_rgb>14);
+            detail+=a[3].abs_diff(b[3]) as usize;
+        }
+        let n=self.cells.len();
+        difference<=5*n && large*10<=n && detail<=4*n
+    }
+}
+
+pub(crate) fn candidate_thumbnail_usable(rgba:&[u8],width:usize,height:usize)->bool{
+    visual_metrics_usable(visual_metrics(rgba,width,height))
+}
+fn visual_metrics_usable(visual:VisualMetrics)->bool{
+    visual.contrast>=0.018 && visual.entropy>=0.055 && visual.interest>=0.045
+}
+
 fn candidate_score(candidate:&Candidate, sort:u8)->f32 {
     match sort {
         1=>candidate.visual.complexity,
@@ -303,12 +408,6 @@ fn candidate_score(candidate:&Candidate, sort:u8)->f32 {
 }
 
 #[derive(Clone)]
-pub struct CandidateAnalysis {
-    pub name: String,
-    pub lines: Vec<String>,
-}
-
-#[derive(Clone)]
 struct Candidate {
     name: String,
     parameters: HashMap<NodeId, HashMap<String,Value>>,
@@ -316,10 +415,13 @@ struct Candidate {
     connections: Vec<crate::maker_graph::Connection>,
     texture: egui::TextureHandle,
     visual: VisualMetrics,
+    resource_signature:Option<ThumbnailSignature>,
+    resource_effects:Vec<String>,
     motion: Option<f32>,
     motion_failed: bool,
     connection_candidate: bool,
     uses_callable_field: bool,
+    accepted_plan:std::sync::Arc<std::sync::Mutex<Option<crate::maker::optimizer::AcceptedPlan>>>,
 }
 #[derive(Clone)]
 pub struct CandidateJob {
@@ -399,7 +501,7 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
         let (work, calls) = match edge.from_port {
             0 => (96 * tree_nodes, tree_nodes),
             1 => (ray_cells * (96 * classify + 96 + if rounding { 480 } else { 0 }), ray_cells * classify),
-            p if p == node.definition().outputs.len() => (96 * tree_nodes, tree_nodes),
+            p if node.callable_output_index() == Some(p) => (96 * tree_nodes, tree_nodes),
             _ => (96 * classify, classify),
         };
         local = local.saturating_add(work);
@@ -410,6 +512,23 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
 
 // Each chromatic view step samples up to three independent spatial fields.
 // Charge consumed outputs separately even when GLSL can reuse an identical call.
+// Only Color marches rays; distance/mask/pulse outputs use a single local stencil.
+fn seeded_curved_lattice_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.geometry.seeded_curved_lattice_bond_field_3d" {return None;}
+    let steps=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
+        .unwrap_or(112.0).round().clamp(48.0,144.0) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut direct=false;let mut sample=false;
+    for e in graph.connections.iter().filter(|e|e.from==n.id&&reachable.contains(&e.to)){
+        if e.from_port==7{direct=true}else{sample=true}
+    }
+    // Bounded three-axis stencil with geometric rejection, plus four hit-normal
+    // queries for Color. Inputs are evaluated once outside its march.
+    let stencil=160u64;
+    Some(((if direct{400+stencil*(steps+4)}else{0})+
+        (if sample||!direct{stencil}else{0}),1))
+}
+
 fn axial_lattice_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     if n.module_id!="screenshaver.geometry.axially_modulated_oblique_lattice_field_3d" {return None;}
     let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite())
@@ -447,6 +566,7 @@ fn local_light_volume_work_profile(graph: &Graph, node: &crate::maker_graph::Nod
     let mut ports=std::collections::HashSet::new();
     let outputs=graph.connections.iter().filter(|c|c.from==node.id && ports.insert(c.from_port)).count().max(1) as u64;
     let views=count("samples",32.0,1.0,32.0)*outputs;
+    if crate::maker_compiler::local_light_extinction_only(graph,node.id){return Some((views*192,views,0));}
     let shadow=count("shadow_samples",6.0,0.0,6.0);
     let geom=if graph.input_connection(node.id,1).is_some(){count("geometry_steps",12.0,0.0,12.0)}else{0};
     Some((views*192+views*shadow*48+views*geom*48,views*(1+shadow),views*geom))
@@ -463,14 +583,31 @@ fn atmosphere_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Op
 }
 
 // For repeated field sampling, distinguish field calls from ordinary value inputs.
-fn multi_surface_work_profile(node: &crate::maker_graph::Node)->Option<(u64,u64,u64)>{
+fn multi_surface_work_profile(graph:&Graph,node: &crate::maker_graph::Node)->Option<(u64,u64,u64)>{
     if node.module_id!=crate::maker_compiler::MULTI_SURFACE_ID{return None;}
     let count=|key:&str,default:f64,min:f64,max:f64|node.parameters.get(key)
         .and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default).round().clamp(min,max) as u64;
     let steps=count("steps",96.0,16.0,160.0);
+    if crate::maker_compiler::multi_surface_first_hit(graph,node.id){
+        return Some((128+steps*24+160,steps+12,0));
+    }
     let surfaces=count("surfaces",6.0,1.0,8.0);
     // One SDF per march iteration, at most six refinement and six normal samples per hit.
     Some((128+steps*24+surfaces*160,steps+surfaces*12,surfaces))
+}
+
+// Only inclusion queries are repeated inside the bounded ray intervals.
+fn encapsulation_work_profile(node:&crate::maker_graph::Node)->Option<(u64,u64,u64,u64)>{
+    if node.module_id!=crate::maker_compiler::ENCAPSULATION_ID{return None}
+    let value=|id:&str,default:f64|node.parameters.get(id).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+    let wavelengths=if value("dispersion",0.0)>0.00001{3u64}else{1};
+    let segments=1+value("bounces",0.0).round().clamp(0.0,2.0) as u64;
+    let enabled=value("enabled",1.0)>0.5;
+    let field=if enabled{wavelengths*(segments*value("steps",24.0).round().clamp(8.0,48.0) as u64+6)}else{0};
+    let material=if enabled{wavelengths}else{0};
+    let background=wavelengths*(segments+2);
+    // The convex host has a fixed analytical cost; no exterior SDF march.
+    Some((320+256*wavelengths*segments+32*field,field,material,background))
 }
 
 fn aesthetic_sampling_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<(u64,u64,u64)> {
@@ -504,14 +641,50 @@ fn aesthetic_sampling_profile(graph: &Graph, node: &crate::maker_graph::Node) ->
 // Separate the repeatedly evaluated field inputs from ordinary value inputs.
 fn new_sampling_profile(graph:&Graph,node:&crate::maker_graph::Node)->Option<(u64,u64,u64)>{
     let outputs=graph.connections.iter().filter(|c|c.from==node.id).map(|c|c.from_port).collect::<std::collections::HashSet<_>>().len().max(1) as u64;
+    if crate::maker_compiler::resources::image_source_connected(graph,node.id){
+        let taps=node.definition().inputs.iter().enumerate().filter(|(port,_)|
+            crate::maker_compiler::resources::buffered_input(graph,node.id,*port).is_some()).count() as u64;
+        return node_safety_profile(node).map(|(work,_)|((work+32+16*taps)*outputs,1,0));
+    }
     match node.module_id.as_str(){
+        "screenshaver.output.color" if crate::maker_compiler::resources::buffered_input(graph,node.id,0).is_some()=>Some((24,1,0)),
         crate::maker_compiler::EDGE_FILTER_ID=>{
             let r=node.parameters.get("radius").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(2.0).round().clamp(1.0,3.0) as u64;
             let taps=(2*r+1).pow(2);
-            let has_guide=graph.input_connection(node.id,1).is_some();
+            let has_guide=graph.input_connection(node.id,1).is_some() || crate::maker_compiler::resources::buffered_input(graph,node.id,1).is_some();
             Some(((256+96*taps)*outputs,(1+taps+if has_guide{0}else{5+taps})*outputs,if has_guide{(5+taps)*outputs}else{0}))
         },
         crate::maker_compiler::INSTANCE_LATTICE_ID=>Some((2400*outputs,27*outputs,0)),
+        // Store/capture cost is charged as its own stage. These consumers
+        // still pay for their actual repeated bilinear texture lookups.
+        crate::maker_compiler::resources::HEIGHT_NORMAL_ID if crate::maker_compiler::resources::buffered_input(graph,node.id,0).is_some()=>Some(((19+4*16)*outputs,1,0)),
+        crate::maker_compiler::resources::GRID_ID if crate::maker_compiler::resources::buffered_input(graph,node.id,0).is_some()=>Some((1024+43*16,1,0)),
+        "screenshaver.fields.fiber_optic_splay_2d" if crate::maker_compiler::resources::buffered_input(graph,node.id,3).is_some()=>Some(((3072+6*16)*outputs,1,0)),
+        "screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d" if crate::maker_compiler::resources::buffered_input(graph,node.id,1).is_some()=>Some(((384+16)*outputs,1,0)),
+        // These profiles are selected only with a new buffer wire; legacy
+        // evaluation and admission scores remain unchanged.
+        "screenshaver.coordinates.vector_coordinate_displacement_2d"|
+        "screenshaver.coordinates.rgb_to_vector_transformation_2d"|
+        "screenshaver.compositing.masked_color_blend"|
+        "screenshaver.compositing.scalar_field_compositor"|
+        "screenshaver.color.cosine_palette"|
+        "screenshaver.lighting.luminous_edge_extraction"|
+        "screenshaver.geometry.bouncing_text_block_3d"=>{
+            let taps=node.definition().inputs.iter().enumerate().filter(|(port,_)|
+                crate::maker_compiler::resources::buffered_input(graph,node.id,*port).is_some()).count() as u64;
+            if taps==0{None}else{node_safety_profile(node).map(|(work,_)|((work+16*taps)*outputs,1,0))}
+        },
+        "screenshaver.fields.surface_gradient_optical_response_2d"|
+        "screenshaver.lighting.directional_light"|
+        "screenshaver.lighting.fresnel_rim"|
+        "screenshaver.lighting.thin_film_interference_rgb_response"|
+        "screenshaver.optics.spectral_thin_film_interference_response"|
+        "screenshaver.lighting.spherical_harmonic_environment_lighting"=>{
+            let taps=node.definition().inputs.iter().enumerate().filter(|(port,_)|
+                crate::maker_compiler::resources::buffered_input(graph,node.id,*port).is_some()).count() as u64;
+            // Charge conservatively for bilinear reads and normal renormalization.
+            if taps==0{None}else{node_safety_profile(node).map(|(work,_)|((work+32*taps)*outputs,1,0))}
+        },
         _=>None
     }
 }
@@ -520,6 +693,8 @@ fn new_sampling_profile(graph:&Graph,node:&crate::maker_graph::Node)->Option<(u6
 // large fan-out graphs from overflowing the score. This is a qualification
 // heuristic, not a claim about actual GPU instructions or compilation time.
 pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
+    let projected=crate::maker_compiler::output_aware_graph(graph);
+    let graph=projected.as_ref();
     if graph.output_reachable_ids().iter().any(|id|graph.node(*id).is_some_and(|n|n.unresolved())){return u64::MAX;}
     use std::collections::{HashMap,HashSet};
     fn cost(graph:&Graph,id:NodeId,cache:&mut HashMap<NodeId,u64>,visiting:&mut HashSet<NodeId>)->u64 {
@@ -538,10 +713,17 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
         // Conservative weighted factors approximate optimizer expansion pressure.
         let value=match kind {
             crate::maker_compiler::MULTI_SURFACE_ID => {
-                let (work,field,materials)=multi_surface_work_profile(node).unwrap_or((5248,256,8));
+                let (work,field,materials)=multi_surface_work_profile(graph,node).unwrap_or((5248,256,8));
                 work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(field))
                     .saturating_add(inputs.iter().skip(1).take(4).copied().fold(0u64,u64::saturating_add).saturating_mul(materials))
                     .saturating_add(inputs.iter().skip(5).copied().fold(0u64,u64::saturating_add))
+            },
+            crate::maker_compiler::ENCAPSULATION_ID => {
+                let (work,field,material,background)=encapsulation_work_profile(node).unwrap_or((30000,450,3,15));
+                work.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(field))
+                    .saturating_add(inputs.iter().skip(1).take(2).copied().fold(0u64,u64::saturating_add).saturating_mul(material))
+                    .saturating_add(inputs.get(3).copied().unwrap_or(0).saturating_mul(background))
+                    .saturating_add(inputs.iter().skip(4).copied().fold(0u64,u64::saturating_add))
             },
             crate::maker_compiler::CAUSTIC_ID => 512u64.saturating_add(total),
             crate::maker_compiler::EDGE_FILTER_ID | crate::maker_compiler::INSTANCE_LATTICE_ID => {
@@ -616,7 +798,28 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
                 60u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(20))
                     .saturating_add(total.saturating_sub(inputs.first().copied().unwrap_or(0))),
             "screenshaver.geometry.beveled_polygon_stack_field_3d" | "screenshaver.fractals.kaleidoscopic_ifs_transformation_3d"=>node_safety_profile(node).map_or(1536,|(work,_)|work).saturating_add(total),
+            "screenshaver.optics.spectrally_dispersed_ribbon_field_2d"=>node_safety_profile(node).map_or(2800,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.seeded_curved_lattice_bond_field_3d"=>seeded_curved_lattice_work_profile(graph,node).map_or(24080,|(work,_)|work).saturating_add(total),
+            "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d"=>total.saturating_add(640),
+            "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d"=>node_safety_profile(node).map_or(3400,|(work,_)|work).saturating_add(total),
+            "screenshaver.dynamics.advected_liquid_jet_field_3d"=>node_safety_profile(node).map_or(7600,|(work,_)|work).saturating_add(total),
+            "screenshaver.optics.spherical_faceted_specular_reflector_3d"=>total.saturating_add(1728),
+            "screenshaver.volumetrics.analytical_volumetric_beam_array_3d"=>node_safety_profile(node).map_or(7200,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::delaunay::ID=>node_safety_profile(node).map_or(20500,|(work,_)|work).saturating_add(total),
+            "screenshaver.lighting.orbiting_point_light_array_3d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
+            "screenshaver.fractals.affine_fold_carpet_accumulation_2d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
             "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d"=>node_safety_profile(node).map_or(262144,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::BOY=>boy_surface_work_profile(graph,node).map_or(8192,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::MORIN=>morin_surface_work_profile(graph,node).map_or(12288,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::PRISM=>prism_work_profile(graph,node).map_or(8192,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.hyperbolic_honeycomb_field_3d"=>hyperbolic_honeycomb_work_profile(graph,node).map_or(6500,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::ROLLER|crate::maker_compiler::meshes::ARCHIM|
+            "screenshaver.geometry.pinwheel_substitution_tiling_2d"=>geometry_batch3_work_profile(graph,node).map_or(6000,|(work,_)|work).saturating_add(total),
+            crate::maker_compiler::meshes::KLEIN|crate::maker_compiler::meshes::CATENOID|crate::maker_compiler::meshes::COSTA|crate::maker_compiler::meshes::DUPIN|
+            "screenshaver.geometry.constant_width_curve_accumulation_2d"=>geometry_batch2_work_profile(graph,node).map_or(16384,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.poncelet_billiard_accumulation_2d"|
+            "screenshaver.geometry.hopf_fibration_fiber_field_3d"|
+            crate::maker_compiler::meshes::JITTERBUG=>geometry_batch1_work_profile(graph,node).map_or(6400,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.generalized_enneper_surface_field_3d"=>generalized_enneper_work_profile(graph,node).map_or(360000,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.domain_fold_3d"=>20u64.saturating_add(total.saturating_mul(8)),
             _=>8u64.saturating_add(total),
@@ -634,8 +837,34 @@ pub(crate) const MAX_COMPILE_COST:u64=100_000;
 // Keep the historical expanded-work estimate separately as a runtime risk guard.
 const MAX_ESTIMATED_RUNTIME_WORK:u64=50_000_000;
 const MAX_CONNECTION_GPU_JOBS:usize=32; // bounded per discovery batch
+// Pause automatic continuation after consecutive completed batches with no
+// visually accepted thumbnail. This is a yield guard, not proof of exhaustion.
+const MAX_EMPTY_DISCOVERY_BATCHES:usize=3;
+
+#[derive(Clone,Copy,Debug,Default)]
+struct DiscoveryYieldGuard {
+    last_usable:usize,
+    consecutive_empty:usize,
+}
+impl DiscoveryYieldGuard {
+    // Call only when the batch's GPU replies have all been accounted for.
+    // GLSL-capable includes uniform/low-interest renders; subtract those.
+    // Count accepted renders, not gallery length (which has a storage cap).
+    fn completed_batch(&mut self,capable:usize,uniform:usize)->bool{
+        let usable=capable.saturating_sub(uniform);
+        if usable>self.last_usable {
+            self.consecutive_empty=0;
+        }else{
+            self.consecutive_empty=self.consecutive_empty.saturating_add(1);
+        }
+        self.last_usable=usable;
+        self.consecutive_empty>=MAX_EMPTY_DISCOVERY_BATCHES
+    }
+}
 const DEFAULT_MAX_CANDIDATES:usize=250;
 pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
+    let projected=crate::maker_compiler::output_aware_graph(graph);
+    let graph=projected.as_ref();
     if graph.output_reachable_ids().iter().any(|id|graph.node(*id).is_some_and(|n|n.unresolved())){return u64::MAX;}
     let reachable=graph.output_reachable_ids();
     let mut score=0u64;
@@ -643,8 +872,16 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
         let definition=node.definition();
         score=score.saturating_add(16)
             .saturating_add(definition.glsl_outputs.iter().map(|s|s.len() as u64).sum::<u64>())
-            .saturating_add(definition.helpers.len() as u64);
+            .saturating_add(if node.module_id==crate::maker_compiler::MULTI_SURFACE_ID && crate::maker_compiler::multi_surface_first_hit(graph,node.id){crate::maker_compiler::MSI_FIRST_HIT_HELPER.len() as u64}else{definition.helpers.len() as u64});
+        if matches!(node.module_id.as_str(),crate::maker_compiler::meshes::ROLLER|crate::maker_compiler::meshes::ARCHIM){
+            if let Some(port)=crate::maker_compiler::resources::port_id(definition,crate::maker_compiler::resources::Direction::Output,crate::maker_compiler::meshes::PORT_ID){
+                if graph.connections.iter().any(|c|c.from==node.id&&c.from_port==port.slot&&reachable.contains(&c.to)){
+                    score=score.saturating_add(crate::maker_compiler::meshes::extra_capture_helpers(&node.module_id).len() as u64);
+                }
+            }
+        }
         score=score.saturating_add(match node.module_id.as_str() {
+            crate::maker_compiler::delaunay::ID=>crate::maker_compiler::delaunay::estimated_source(node),
             crate::maker_compiler::DEFOCUS_ID=>5_000,
             crate::maker_compiler::CAUSTIC_ID=>15_000,
             "screenshaver.fields.competitive_cellular_automaton_field_2d"=>4_500,
@@ -660,6 +897,51 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
             "screenshaver.geometry.domain_fold_3d"=>1_000,
             _=>0,
         });
+    }
+    // Include private native preparation source in the existing source
+    // complexity ceiling instead of treating it as free.
+    if crate::maker_compiler::resources::curve_cache_nodes(graph).is_some(){
+        score=score.saturating_add(12_000);
+    }
+    for node in graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&n.module_id==crate::maker_compiler::spatial_acceleration::CVI){
+        if crate::maker_compiler::spatial_acceleration::polygon_source(graph,node).is_some(){
+            score=score.saturating_add(6_000);
+        }
+    }
+    if crate::maker_compiler::meshes::active(graph){
+        let count=graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&crate::maker_compiler::meshes::input_wire(graph,n.id).is_some()).count() as u64;
+        score=score.saturating_add(count.saturating_mul((crate::maker_compiler::meshes::RASTER_GLSL.len()+crate::maker_compiler::meshes::CAPTURE_GLSL.len()+512) as u64));
+    }
+    if crate::maker_compiler::volumes::active(graph){
+        let count=graph.nodes.iter().filter(|n|reachable.contains(&n.id)&&crate::maker_compiler::volumes::input_wire(graph,n.id).is_some()).count() as u64;
+        score=score.saturating_add(count.saturating_mul((crate::maker_compiler::volumes::SAMPLE_GLSL.len()+crate::maker_compiler::volumes::CAPTURE_GLSL.len()+128) as u64));
+    }
+    if crate::maker_compiler::particles3d::active_in(graph,&reachable){
+        score=score.saturating_add(crate::maker_compiler::particles3d::GLSL.len() as u64);
+        score=score.saturating_add(crate::maker_compiler::particles3d::helpers(graph,&reachable).len() as u64);
+    }
+    if crate::maker_compiler::particles2d::active_in(graph,&reachable){
+        score=score.saturating_add(crate::maker_compiler::particles2d::GLSL.len() as u64);
+        score=score.saturating_add(crate::maker_compiler::particles2d::helpers(graph,&reachable).len() as u64);
+    }
+    if crate::maker_compiler::curves3d::active_in(graph,&reachable){
+        score=score.saturating_add(crate::maker_compiler::curves3d::GLSL.len() as u64);
+        for node in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
+            match crate::maker_compiler::curves3d::helper(graph,node.id,node.definition()){
+                Ok(Some(helper))=>score=score.saturating_add(helper.len() as u64),
+                Ok(None)=>{},Err(_)=>return u64::MAX,
+            }
+        }
+    }
+    if crate::maker_compiler::curves::active_in(graph,&reachable){
+        score=score.saturating_add(crate::maker_compiler::curves::GLSL.len() as u64);
+        for node in graph.nodes.iter().filter(|n|reachable.contains(&n.id)){
+            match crate::maker_compiler::curves::helper(graph,node.id,node.definition()){
+                Ok(Some(helper))=>score=score.saturating_add(helper.len() as u64),
+                Ok(None)=>{},
+                Err(_)=>return u64::MAX,
+            }
+        }
     }
     score
 }
@@ -764,6 +1046,16 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.trochoidal_curve_accumulation_2d" => (22528, 1),
         "screenshaver.geometry.spirographic_gear_curve_field_2d" => (73856, 1),
         "screenshaver.geometry.spirographic_gear_curve_field_3d" => (2300000, 1),
+        "screenshaver.optics.spectrally_dispersed_ribbon_field_2d" => (2800, 1),
+        "screenshaver.geometry.seeded_curved_lattice_bond_field_3d" => (24080, 1),
+        "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d" => (640, 1),
+        "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d" => (3400, 1),
+        "screenshaver.dynamics.advected_liquid_jet_field_3d" => (7600, 1),
+        "screenshaver.optics.spherical_faceted_specular_reflector_3d" => (1728, 1), // constant-work sphere, facet selection and analytic illumination
+        "screenshaver.volumetrics.analytical_volumetric_beam_array_3d" => (7200, 1),
+        crate::maker_compiler::delaunay::ID => (20500, 1),
+        "screenshaver.lighting.orbiting_point_light_array_3d" => (4096, 1),
+        "screenshaver.fractals.affine_fold_carpet_accumulation_2d" => (4096, 1),
         "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" => (262144, 1),
         "screenshaver.geometry.generalized_enneper_surface_field_3d" => (360000, 1),
         "screenshaver.fields.nonlinear_reaction_advection_feedback_field_2d" => (1024, 1),
@@ -975,6 +1267,19 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.fields.analytical_optical_caustic_field" => (262144, 1),
         "screenshaver.lighting.diffraction_grating_spectrum" => (65536, 1),
         "screenshaver.geometry.enneper_surface_mapping_3d" => (8192, 1),
+        crate::maker_compiler::meshes::BOY => (8192, 1),
+        crate::maker_compiler::meshes::MORIN => (12288, 1),
+        crate::maker_compiler::meshes::PRISM => (8192, 1),
+        "screenshaver.geometry.poncelet_billiard_accumulation_2d" => (6400, 1),
+        "screenshaver.geometry.hopf_fibration_fiber_field_3d" => (2400, 1),
+        crate::maker_compiler::meshes::JITTERBUG => (2200, 1),
+        "screenshaver.geometry.hyperbolic_honeycomb_field_3d" => (6500, 1),
+        crate::maker_compiler::meshes::ROLLER|crate::maker_compiler::meshes::ARCHIM => (6000, 1),
+        "screenshaver.geometry.pinwheel_substitution_tiling_2d" => (1100, 1),
+        crate::maker_compiler::meshes::KLEIN|crate::maker_compiler::meshes::CATENOID => (16384, 1),
+        crate::maker_compiler::meshes::COSTA => (12000, 1),
+        "screenshaver.geometry.constant_width_curve_accumulation_2d" => (6400, 1),
+        crate::maker_compiler::meshes::RASTER => (4096, 1),
         "screenshaver.geometry.dini_surface_mapping_3d" => (8192, 1),
         "screenshaver.geometry.projective_surface_mapping_3d" => (8192, 1),
         "screenshaver.geometry.regular_polytope_spatial_projection_field_3d" => (131072, 1),
@@ -1027,6 +1332,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => (24000, 1),
         "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => (5120, 160),
         "screenshaver.materials.procedural_surface_relief_normal_3d" => (256, 5),
+        crate::maker_compiler::ENCAPSULATION_ID => (30000, 450),
         "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => (32768, 460),
         "screenshaver.optics.sdf_optical_thickness_sampler_3d" => (1536, 48),
         "screenshaver.materials.multilayer_interference_material_response" => (4096, 1),
@@ -1450,6 +1756,181 @@ fn generalized_enneper_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->O
     let sample=1400+200*order;
     Some(((if direct{steps*sample}else{0})+(if field||!direct{sample}else{0}),1))
 }
+// Ordinary surface-map and mesh-capture paths do not execute the sextic ray solver.
+fn boy_surface_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!=crate::maker_compiler::meshes::BOY {return None}
+    let reachable=graph.output_reachable_ids();
+    let mut direct=0u64;let mut ordinary=false;
+    let mut used=std::collections::HashSet::new();
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        if matches!(c.from_port,5|6){direct+=1;}else{ordinary=true;}
+    }
+    // Typical root isolation takes only a few interval visits, with a cheap
+    // sphere miss for background pixels; this is an estimated work score,
+    // not a worst-case instruction count. The shader retains fixed loop caps.
+    Some((2048*direct+if ordinary||direct==0{384}else{0},1))
+}
+// Morin's degree-eight analytic intersection is only used by direct Color/Mask.
+fn morin_surface_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!=crate::maker_compiler::meshes::MORIN {return None}
+    let reachable=graph.output_reachable_ids();
+    let mut direct=0u64;let mut ordinary=false;
+    let mut used=std::collections::HashSet::new();
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        if matches!(c.from_port,5|6){direct+=1;}else{ordinary=true;}
+    }
+    // Estimated normal render workload, not a worst-case GPU instruction count.
+    // Geometry capture and callable differential outputs never enter the solver.
+    Some((2304*direct+if ordinary||direct==0{384}else{0},1))
+}
+// The prism renderer has a bounded sector loop and no raymarch. Charge
+// direct shading and edge-cage sampling separately; mesh capture is fixed size.
+fn prism_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!=crate::maker_compiler::meshes::PRISM{return None}
+    let value=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+    let family=value("family",2.0).round().clamp(0.,2.) as u64;
+    let mut order=value("order",5.0).round().clamp(3.,20.) as u64;
+    if family==2 {order=match order{3|4=>5,6=>7,10=>11,_=>order};}
+    let mode=value("mode",2.0).round().clamp(0.,3.) as u64;
+    let reachable=graph.output_reachable_ids();
+    let mut used=std::collections::HashSet::new();
+    let mut work=0u64;
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        work=work.saturating_add(match c.from_port{
+            0|8=>128+60*order,
+            1..=4=>180+order*match mode{0=>70,2=>170,_=>120},
+            5..=7=>128,
+            9=>256,
+            _=>8192,
+        });
+    }
+    Some((work.max(128),1))
+}
+// Batch 1 geometry estimates: polynomial caustic setup, bounded trajectory
+// accumulation, interval-culled torus hits, and eight analytic triangles.
+// These are calibrated work scores, not wall-clock predictions. GLSL retains
+// independent loop caps. Charge distinct reachable ports, not duplicate wires.
+fn geometry_batch1_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let reachable=graph.output_reachable_ids();
+    let value=|key:&str,max:f64,min:f64|n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).unwrap_or(max).round().clamp(min,max) as u64;
+    let mut used=std::collections::HashSet::new();
+    let mut work=0u64;
+    let (direct,field)=match n.module_id.as_str(){
+        "screenshaver.geometry.poncelet_billiard_accumulation_2d"=>{
+            let edges=value("sides",12.,3.)*value("layers",16.,1.);
+            (192+32*edges,128+24*edges)
+        }
+        "screenshaver.geometry.hopf_fibration_fiber_field_3d"=>{
+            let count=value("count",24.,2.);
+            // Sphere, plane slab and inner-hole rejection keep most fibers
+            // from entering the at-most-32-step local tube trace.
+            (200+85*count,64+42*count)
+        }
+        crate::maker_compiler::meshes::JITTERBUG=>{
+            let cost=match value("mode",3.,0.){0=>56,1=>112,2=>168,_=>192};
+            (224+8*cost,96+8*72)
+        }
+        _=>return None
+    };
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        work=work.saturating_add(match n.module_id.as_str(){
+            "screenshaver.geometry.poncelet_billiard_accumulation_2d"=>match c.from_port{1|2|7|8=>direct,_=>field},
+            "screenshaver.geometry.hopf_fibration_fiber_field_3d"=>match c.from_port{1..=5|11|12=>direct,_=>field},
+            _=>match c.from_port{1..=5|9|10=>direct,8=>256,6=>64,_=>field},
+        });
+    }
+    Some((work.max(128),1))
+}
+// Geometry Batch 2: direct tessellated rendering is materially more costly
+// than a single parametric point/Jacobian or the fixed native mesh capture.
+// Budget distinct reachable outputs; estimates are not GPU timings.
+fn geometry_batch2_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let reachable=graph.output_reachable_ids();
+    let value=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).unwrap_or(max).round().clamp(min,max) as u64;
+    let mut used=std::collections::HashSet::new();
+    let mut work=0u64;
+    let id=n.module_id.as_str();
+    if id==crate::maker_compiler::meshes::DUPIN{
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if used.insert(c.from_port){work=work.saturating_add(if matches!(c.from_port,5|6|7|9|10){1800}else if c.from_port==8{256}else{96});}
+        }
+    }else if id==crate::maker_compiler::meshes::COSTA{
+        let sub=1+value("detail",0.,2.);
+        let direct=1800+900*sub*sub;
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if !used.insert(c.from_port){continue}
+            work=work.saturating_add(if matches!(c.from_port,4|5|8|9){direct}else if c.from_port==7{256}else{384});
+        }
+    }else if matches!(id,crate::maker_compiler::meshes::KLEIN|crate::maker_compiler::meshes::CATENOID){
+        let sub=2+2*value("detail",0.,2.);
+        let direct=1100+sub*sub*180;
+        let mesh=if id==crate::maker_compiler::meshes::KLEIN{7}else{8};
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if !used.insert(c.from_port){continue}
+            work=work.saturating_add(if matches!(c.from_port,4|5)||c.from_port==mesh+1||c.from_port==mesh+2{direct}else if c.from_port==mesh{256}else{96});
+        }
+    }else if id=="screenshaver.geometry.constant_width_curve_accumulation_2d"{
+        let arcs=(3+2*value("order",0.,4.))*value("layers",1.,16.);
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if used.insert(c.from_port){work=work.saturating_add(160+32*arcs);}
+        }
+    }else{return None}
+    Some((work.max(96),1))
+}
+// Batch 3: containment descent, analytic or clipped convex fields, and
+// fixed-record captures have distinct workload profiles.
+fn geometry_batch3_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let reachable=graph.output_reachable_ids();
+    let value=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).unwrap_or(max).round().clamp(min,max) as u64;
+    let mut used=std::collections::HashSet::new();
+    let mut work=0u64;
+    let id=n.module_id.as_str();
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        let cost=match id{
+            "screenshaver.geometry.pinwheel_substitution_tiling_2d"=>64+120*value("depth",0.,8.),
+            crate::maker_compiler::meshes::ROLLER=>{
+                let oloid=value("shape",0.,1.)==0;
+                match c.from_port{1..=4|7|8=>if oloid{6000}else{380},6=>256,_=>if oloid{800}else{64}}
+            }
+            crate::maker_compiler::meshes::ARCHIM=>match c.from_port{1..=5|9|10=>3200,8=>256,6=>32,_=>320},
+            _=>return None
+        };
+        work=work.saturating_add(cost);
+    }
+    if !matches!(id,"screenshaver.geometry.pinwheel_substitution_tiling_2d"|crate::maker_compiler::meshes::ROLLER|crate::maker_compiler::meshes::ARCHIM){return None}
+    Some((work.max(96),1))
+}
+// A single spatial sample folds to one chamber. Direct rays reuse the
+// transformed quadratic coefficients across samples; detail controls the
+// bounded trace, and large cutoffs require more reflections near the rim.
+fn hyperbolic_honeycomb_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    if n.module_id!="screenshaver.geometry.hyperbolic_honeycomb_field_3d"{return None}
+    let value=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).unwrap_or(max).clamp(min,max);
+    let quality=value("quality",0.,2.).round() as u64;
+    let extent=value("extent",0.4,0.92);
+    let travel=value("travel",0.,0.45);
+    let cut=value("cutaway",0.,0.9);
+    let mode=value("mode",0.,4.).round() as u64;
+    let field=160+((extent-0.4)*220.+travel*100.) as u64;
+    let step_cost=30+((extent-0.4)*36.) as u64+if mode==1||mode==4{8}else{0};
+    let direct=4*field+(48+24*quality)*step_cost*(100-(cut*30.) as u64)/100;
+    let reachable=graph.output_reachable_ids();
+    let mut used=std::collections::HashSet::new();let mut work=0u64;
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if !used.insert(c.from_port){continue}
+        work=work.saturating_add(match c.from_port{1..=4|9|10=>direct,_=>field});
+    }
+    Some((work.max(field),1))
+}
 fn geodesic_surface_wave_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     if n.module_id!="screenshaver.dynamics.geodesic_surface_wave_field_3d" {return None;}
     let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(2.0).round().clamp(1.0,4.0) as u64;
@@ -1540,9 +2021,142 @@ fn supernova_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64
     if age || work==0 {work+=32;}
     Some((work,1))
 }
+// Stream construction is bounded independently from the legacy distance
+// scan. Only a connected stream activates this profile; mixed-use producers
+// retain the original distance estimate in addition to point construction.
+fn spatial_particle_work_profile(graph:&Graph,n:&crate::maker_graph::Node,reachable:&std::collections::HashSet<NodeId>)->Option<(u64,u64)>{
+    use crate::maker_compiler::{particles3d,particles2d,curves3d};
+    let input=particles3d::input_wire(graph,n.id);
+    let output=particles3d::output_slot(n.definition()).filter(|&p|graph.connections.iter().any(|c|c.from==n.id&&c.from_port==p&&reachable.contains(&c.to)));
+    if input.is_none()&&output.is_none(){return None}
+    let count=particles3d::capacity(graph,n.id);
+    let other=particles2d::output_slot(n.definition());
+    let ordinary=graph.connections.iter().any(|c|c.from==n.id&&Some(c.from_port)!=output&&Some(c.from_port)!=other&&reachable.contains(&c.to));
+    let has_curve=curves3d::input_wires(graph,n.id)[0].is_some();
+    let build=if output.is_some(){match n.module_id.as_str(){
+        particles3d::BEZIER if input.is_none() => if has_curve{129*48+count*160}else{2048+count*480},
+        particles3d::SPHERES if input.is_none() =>512+count*96,
+        particles3d::ROTATE=>512+count*200,
+        particles3d::ENVELOPE=>256+count*32,
+        _=>256+count*8,
+    }}else{0};
+    let eval=if ordinary{match (n.module_id.as_str(),input.is_some()){
+        (particles3d::BEZIER,true)=>256+count*112,
+        (particles3d::SPHERES,true)=>256+count*80,
+        (particles3d::BEZIER,false) if has_curve=>129*48+count*160,
+        _=>node_safety_profile(n).map_or(524288,|(w,_)|w)
+    }}else{0};
+    let planar=particle_stream_work_profile(graph,n,reachable).map_or(0,|(w,_)|w);
+    Some((512+build+eval+planar,1))
+}
+fn particle_stream_work_profile(graph:&Graph,n:&crate::maker_graph::Node,reachable:&std::collections::HashSet<NodeId>)->Option<(u64,u64)>{
+    use crate::maker_compiler::particles2d;
+    let input=particles2d::input_wire(graph,n.id);
+    let output=particles2d::output_slot(n.definition()).filter(|&p|graph.connections.iter().any(|c|c.from==n.id&&c.from_port==p&&reachable.contains(&c.to)));
+    if input.is_none()&&output.is_none(){return None}
+    let count=particles2d::capacity(graph,n.id);
+    let ordinary=graph.connections.iter().any(|c|c.from==n.id&&Some(c.from_port)!=output&&reachable.contains(&c.to));
+    let build=if output.is_some(){match n.module_id.as_str(){
+        "screenshaver.fields.independent_floating_particle_field_2d"|"screenshaver.patterns.perspective_streak_field_2d" if input.is_none()=>512+count*64,
+        "screenshaver.animation.particle_lifetime_envelope"=>256+count*32,
+        "screenshaver.fields.periodic_vortex_vector_field_2d"=>512+count*240,
+        _=>256+count*4,
+    }}else{0};
+    let eval=if ordinary{match (n.module_id.as_str(),input.is_some()){
+        ("screenshaver.fields.independent_floating_particle_field_2d",true)=>256+count*56,
+        ("screenshaver.patterns.perspective_streak_field_2d",true)=>256+count*220,
+        _=>node_safety_profile(n).map_or(524288,|(w,_)|w)
+    }}else{0};
+    Some((512+build+eval,1))
+}
+fn curve_stream_work_profile(graph:&Graph,n:&crate::maker_graph::Node,reachable:&std::collections::HashSet<NodeId>)->Option<(u64,u64)>{
+    use crate::maker_compiler::{curves,curves3d};
+    let has_path=curves3d::input_wires(graph,n.id).iter().any(Option::is_some);
+    let output3=curves3d::output_slot(n.definition()).filter(|&p|graph.connections.iter().any(|c|c.from==n.id&&c.from_port==p&&reachable.contains(&c.to)));
+    if has_path||output3.is_some(){
+        let ordinary=graph.connections.iter().any(|c|c.from==n.id&&Some(c.from_port)!=output3&&reachable.contains(&c.to));
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(64.0).round().clamp(1.0,64.0) as u64;
+        let construct=if output3.is_some()&&!has_path{
+            match n.module_id.as_str(){
+                "screenshaver.fields.viviani_curve_field_3d"=>129*48,
+                "screenshaver.geometry.cyclic_spline_path_3d"=>129*64,
+                _=>129*20,
+            }
+        }else{0};
+        let eval=if has_path&&ordinary{
+            match n.module_id.as_str(){
+                "screenshaver.geometry.parametric_bridge_tube_field_3d"=>128*48,
+                "screenshaver.geometry.curve_stitching_field_3d"=>128+count*96,
+                "screenshaver.particles.bezier_curve_particle_system_3d"=>129*48+count*160,
+                _=>0
+            }
+        }else if ordinary{node_safety_profile(n).map_or(524288,|(w,_)|w)}else{0};
+        return Some((512+construct+eval,1))
+    }
+    if let Some(port)=curves::output_slot(n.definition()){
+        if graph.connections.iter().any(|c|c.from==n.id&&c.from_port==port&&reachable.contains(&c.to)){
+            let samples=n.parameters.get("segments").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(128.0).round().clamp(16.0,128.0) as u64+1;
+            let unit=match n.module_id.as_str(){
+                "screenshaver.geometry.bezier_curve_field_2d"=>32,
+                "screenshaver.geometry.trochoidal_curve_field_2d"=>64,
+                _=>96,
+            };
+            let old=if graph.connections.iter().any(|c|c.from==n.id&&c.from_port!=port&&reachable.contains(&c.to)){
+                node_safety_profile(n).map_or(524288,|(w,_)|w)
+            }else{0};
+            return Some((old+512+samples*unit,1));
+        }
+    }
+    let rails=curves::input_wires(graph,n.id).iter().flatten().count() as u64;
+    if rails==0{return None}
+    let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(64.0).round().clamp(2.0,64.0) as u64;
+    let base=if n.module_id=="screenshaver.geometry.curve_stitching_field_2d"{128+count*64}else{node_safety_profile(n)?.0};
+    Some((base+rails*(256+count*32),1))
+}
+// Mirror the audited shader loop limits using the f32 values sent to GLSL.
+// Missing/invalid values are conservatively charged at the maximum rather
+// than being interpreted as zero. The units retain existing calibration anchors.
+fn bounded_particle_count(n:&crate::maker_graph::Node,key:&str,max:u64)->u64{
+    n.parameters.get(key).and_then(|v|v.as_f64()).map(|v|v as f32)
+        .filter(|v|v.is_finite()).map(|v|(v+0.5).floor().clamp(1.0,max as f32) as u64).unwrap_or(max)
+}
 fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
-    let local=if n.module_id==crate::maker_compiler::DEFOCUS_ID {
+    let local=if n.module_id=="screenshaver.geometry.poncelet_billiard_accumulation_2d" {
+        let sides=n.parameters.get("sides").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(12.).round().clamp(3.,12.) as u64;
+        let layers=n.parameters.get("layers").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(16.).round().clamp(1.,16.) as u64;
+        192+32*sides*layers
+    } else if n.module_id=="screenshaver.geometry.hopf_fibration_fiber_field_3d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(24.).round().clamp(2.,24.) as u64;
+        200+85*count
+    } else if n.module_id==crate::maker_compiler::meshes::JITTERBUG {
+        let mode=n.parameters.get("mode").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(3.).round().clamp(0.,3.) as u64;
+        224+8*match mode{0=>56,1=>112,2=>168,_=>192}
+    } else if n.module_id=="screenshaver.optics.spectrally_dispersed_ribbon_field_2d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(32.0).round().clamp(1.0,3.0) as u64;
+        // At most three local lanes and five spectral basis bands per lane.
+        160+count*880
+    } else if n.module_id=="screenshaver.dynamics.radial_surface_runoff_droplet_field_2d" {
+        let num=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        // Three neighboring angular cells, at most three unique radial slots per cell.
+        let drops=if num("mode",2.0)>=1.5{num("drops",5.0).round().clamp(1.0,3.0) as u64}else{0};
+        1100+3*drops*240
+    } else if n.module_id=="screenshaver.dynamics.advected_liquid_jet_field_3d" {
+        let num=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        let count=num("count",16.0).round().clamp(6.0,24.0) as u64;
+        let drops=if num("mode",1.0)>=1.5{num("droplets",6.0).round().clamp(1.0,12.0) as u64}else{0};
+        320+240*count+96*drops
+    } else if n.module_id=="screenshaver.volumetrics.analytical_volumetric_beam_array_3d" {
+        let num=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        let count=num("count",9.0).round().clamp(1.0,16.0) as u64;
+        // Bound analytic interval evaluations without counting this as a raymarch.
+        let intervals=if num("divergence",0.5)>0.0{3}else{1};
+        let halo=if num("halo_gain",0.32)>0.0{1}else{0};
+        let haze=if num("haze_variation",0.4)>0.0{36}else{0};
+        160+count*(72+haze+intervals*(52+42*halo))
+    } else if n.module_id==crate::maker_compiler::delaunay::ID {
+        crate::maker_compiler::delaunay::estimated_work(n)
+    } else if n.module_id==crate::maker_compiler::DEFOCUS_ID {
         let samples=n.parameters.get("samples").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(24.0).round().clamp(8.0,48.0) as u64;
         128+samples*42
     } else if n.module_id=="screenshaver.optics.optical_lens_ghost_anamorphic_flare_2d" {
@@ -1557,6 +2171,12 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     } else if n.module_id=="screenshaver.materials.multilayer_interference_material_response" {
         let pairs=n.parameters.get("pairs").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(6.0).round().clamp(1.0,6.0) as u64;
         256+pairs*640
+    } else if n.module_id=="screenshaver.lighting.orbiting_point_light_array_3d" {
+        let count=n.parameters.get("count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(6.0).round().clamp(1.0,16.0) as u64;
+        128+248*count
+    } else if n.module_id=="screenshaver.fractals.affine_fold_carpet_accumulation_2d" {
+        let depth=n.parameters.get("depth").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(7.0).round().clamp(1.0,16.0) as u64;
+        128+248*depth
     } else if n.module_id=="screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" {
         let value=|k:&str,d:f64,lo:f64,hi:f64| n.parameters.get(k).and_then(|v|v.as_f64())
             .filter(|v|v.is_finite()).unwrap_or(d).round().clamp(lo,hi) as u64;
@@ -1574,9 +2194,21 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
         192+nodes*64
     } else if n.module_id=="screenshaver.coordinates.iterative_coordinate_fold_2d" {
         fold_iteration_work(n.parameters.get("iterations").and_then(|v|v.as_f64()))
+    } else if n.module_id=="screenshaver.fields.independent_floating_particle_field_2d" {
+        // The old 12544-unit charge corresponds to 64 particles, not 256.
+        128+194*bounded_particle_count(n,"count",256)
+    } else if n.module_id=="screenshaver.patterns.perspective_streak_field_2d" {
+        // Retain the historical 16384-unit maximum for 64 streaks.
+        128+254*bounded_particle_count(n,"density",64)
+    } else if n.module_id=="screenshaver.fields.animated_layered_particle_field" {
+        // Only the layer count changes the loop bound (not grid density).
+        32+48*bounded_particle_count(n,"layers",8)
+    } else if n.module_id=="screenshaver.geometry.animated_smooth_sphere_union_field_3d" {
+        // Retain the historical 32768-unit maximum for 32 spheres.
+        128+1020*bounded_particle_count(n,"sphere_count",32)
     } else if n.module_id == "screenshaver.particles.bezier_curve_particle_system_3d" {
-        let count = n.parameters.get("count").and_then(|value| value.as_f64()).unwrap_or(24.0);
-        1152 + 96 * count.round().clamp(1.0, 64.0) as u64
+        // Keep the previous estimate despite the more efficient table access.
+        1152+96*bounded_particle_count(n,"count",64)
     } else if n.module_id == "screenshaver.geometry.deforming_hilbert_curve_3d"
         && n.parameters.get("order").and_then(|v| v.as_f64()).is_some_and(|order| order >= 3.5)
     {
@@ -1666,7 +2298,33 @@ pub(crate) fn safety_work(graph:&Graph)->Result<(u64,Vec<(NodeId,u64,u64)>),Stri
 // Only live preview uses the audited edge correction. Worker admission stays
 // conservative until separate discovery regression testing is completed.
 fn safety_work_mode(graph:&Graph,live:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),String> {
+    let projected=crate::maker_compiler::output_aware_graph(graph);
+    let graph=projected.as_ref();
     let out=graph.nodes.iter().find(|n|n.definition().terminal).ok_or_else(|| maker_text("maker.audit.safety_output", "Missing output"))?.id;
+    if crate::maker_compiler::resources::active(graph){
+        let mut total=0u64;let mut details=Vec::new();
+        let mut roots=crate::maker_compiler::resources::capture_roots(graph)?;
+        roots.push(out);
+        let cache=crate::maker_compiler::resources::curve_cache_nodes(graph);
+        for root in roots{
+            let (mut cost,mut stage)=safety_work_stage(graph,live,root,true)?;
+            if let Some((curve,particle))=cache{
+                // The fixed record pass replaces only the two audited stage
+                // contributions. Keep all shading/downstream work and count
+                // both texture records, depth, coverage and the bounds reads.
+                if stage.iter().any(|(id,_,_)|*id==particle){
+                    let count=crate::maker_compiler::particles3d::capacity(graph,particle);
+                    for (id,calls,units) in &mut stage{
+                        let replacement=if *id==curve{0}else if *id==particle{(384+count*80).saturating_mul(*calls)}else{continue};
+                        cost=cost.saturating_sub(*units).saturating_add(replacement);*units=replacement;
+                    }
+                }
+            }
+            total=total.saturating_add(cost);details.append(&mut stage);
+        }
+        details.sort_by(|a,b|b.2.cmp(&a.2).then_with(||a.0.cmp(&b.0)));
+        return Ok((total,details))
+    }
     safety_work_mode_from(graph,live,out)
 }
 
@@ -1683,21 +2341,44 @@ pub(crate) fn validate_caustic_geometry_budget(graph:&Graph,node:&crate::maker_g
 }
 
 fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(NodeId,u64,u64)>),String> {
+    safety_work_stage(graph,live,out,false)
+}
+fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u64,Vec<(NodeId,u64,u64)>),String> {
     fn visit(graph:&Graph,id:NodeId,seen:&mut std::collections::HashSet<NodeId>,
-        active:&mut std::collections::HashSet<NodeId>,order:&mut Vec<NodeId>)->Result<(),String>{
+        active:&mut std::collections::HashSet<NodeId>,order:&mut Vec<NodeId>,spatial:bool)->Result<(),String>{
         if seen.contains(&id){return Ok(())}
         if !active.insert(id){return Err(maker_text("maker.audit.safety_cycle", "Rendering deferred: cyclic safety dependency"))}
         if graph.node(id).is_none(){return Err(maker_text("maker.audit.safety_dependency", "Rendering deferred: missing safety dependency"))}
-        for c in graph.connections.iter().filter(|c|c.to==id){visit(graph,c.from,seen,active,order)?;}
+        for c in graph.connections.iter().filter(|c|c.to==id){
+            if spatial && crate::maker_compiler::resources::is_resource_edge(graph,c){continue}
+            visit(graph,c.from,seen,active,order,spatial)?;
+        }
         active.remove(&id);seen.insert(id);order.push(id);Ok(())
     }
     let mut order=Vec::new();
-    visit(graph,out,&mut std::collections::HashSet::new(),&mut std::collections::HashSet::new(),&mut order)?;
+    visit(graph,out,&mut std::collections::HashSet::new(),&mut std::collections::HashSet::new(),&mut order,spatial)?;
+    let reachable=order.iter().copied().collect::<std::collections::HashSet<_>>();
     let mut profiles=HashMap::new();
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g))).or_else(||multi_surface_work_profile(n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||encapsulation_work_profile(n).map(|(w,f,m,b)|(w,f.max(m).max(b)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||boy_surface_work_profile(graph,n)).or_else(||morin_surface_work_profile(graph,n)).or_else(||prism_work_profile(graph,n)).or_else(||geometry_batch1_work_profile(graph,n)).or_else(||geometry_batch2_work_profile(graph,n)).or_else(||geometry_batch3_work_profile(graph,n)).or_else(||hyperbolic_honeycomb_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=if spatial && n.module_id==crate::maker_compiler::meshes::ROTATE && crate::maker_compiler::meshes::input_wire(graph,id).is_some(){(profile.0.saturating_add(128),profile.1)}else{profile};
+        let profile=if spatial && crate::maker_compiler::volumes::input_wire(graph,id).is_some(){
+            let samples=local_light_volume_work_profile(graph,n).map(|(_,d,_)|d).or_else(||chromatic_volume_work_profile(graph,n).map(|(_,d)|d)).unwrap_or(64);
+            (profile.0.saturating_add(samples.saturating_mul(32)),profile.1)
+        }else{profile};
+        let polygon_layers=|source:NodeId|graph.node(source).and_then(|n|n.parameters.get("layers")).and_then(|v|v.as_f64())
+            .filter(|v|v.is_finite()).unwrap_or(16.0).round().clamp(1.0,16.0) as u64;
+        let profile=if let Some(source)=crate::maker_compiler::spatial_acceleration::polygon_source(graph,n){
+            (profile.0.saturating_add(96*polygon_layers(source)),profile.1)
+        }else if n.module_id==crate::maker_compiler::spatial_acceleration::POLYGON{
+            let mut outgoing=graph.connections.iter().filter(|c|c.from==id&&reachable.contains(&c.to)).peekable();
+            if outgoing.peek().is_some()&&outgoing.all(|c|c.to_port==0&&graph.node(c.to).is_some_and(|target|
+                crate::maker_compiler::spatial_acceleration::polygon_source(graph,target)==Some(id))){
+                (48*polygon_layers(id),profile.1)
+            }else{profile}
+        }else{profile};
         amplified |= profile.1!=1 || n.definition().inputs.iter().any(|p|p.ty.starts_with("field"));
         profiles.insert(id,profile);
     }
@@ -1709,6 +2390,7 @@ fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(No
         let contribution=local.saturating_mul(count);
         total=total.saturating_add(contribution);details.push((id,count,contribution));
         for c in graph.connections.iter().filter(|c|c.to==id){
+            if spatial && crate::maker_compiler::resources::is_resource_edge(graph,c){continue}
             let entry=counts.entry(c.from).or_insert(0);
             // Field Traversal's position is a value argument, evaluated once
             // per invocation. Its seed remains sampled inside the 16-step loop.
@@ -1719,10 +2401,14 @@ fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(No
                     match c.to_port {0=>field,1 if graph.node(id).is_some_and(|n|n.module_id==crate::maker_compiler::EDGE_FILTER_ID)=>guide,_=>1}
                 },
                 Some(crate::maker_compiler::MULTI_SURFACE_ID) => {
-                    let (_,field,materials)=graph.node(id).and_then(multi_surface_work_profile).unwrap_or((5248,256,8));
+                    let (_,field,materials)=graph.node(id).and_then(|n|multi_surface_work_profile(graph,n)).unwrap_or((5248,256,8));
                     match c.to_port {0=>field,1..=4=>materials,_=>1}
                 },
                 Some("screenshaver.geometry.adaptive_sdf_voxelization_field_3d") if c.to_port != 0 => 1,
+                Some(crate::maker_compiler::ENCAPSULATION_ID) => {
+                    let (_,field,material,background)=graph.node(id).and_then(encapsulation_work_profile).unwrap_or((30000,450,3,15));
+                    match c.to_port {0=>field,1|2=>material,3=>background,_=>1}
+                },
                 Some("screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" |
                      "screenshaver.materials.procedural_surface_relief_normal_3d" |
                      "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" |
@@ -1759,6 +2445,18 @@ fn safety_work_mode_from(graph:&Graph,live:bool,out:NodeId)->Result<(u64,Vec<(No
 }
 // Provisional conservative threshold; calibration requires real GPU measurements.
 const MAX_FRAME_WORK:u64=500_000_000;
+// The fixed atlas does not shrink with adaptive preview. Also enforce the
+// capture budget before generating native file exports (including non-preview).
+pub(crate) fn validate_volume_capture_budget(graph:&Graph)->Result<(),String>{
+    if !crate::maker_compiler::volumes::active(graph){return Ok(())}
+    let mut fixed=0u64;
+    for (root,(w,h),volume) in crate::maker_compiler::resources::capture_sizes(graph,1,1)?{
+        if volume{fixed=fixed.saturating_add(safety_work_stage(graph,false,root,true)?.0.saturating_mul(w as u64).saturating_mul(h as u64));}
+    }
+    if fixed>MAX_FRAME_WORK{return Err(runtime_text_or_factory_english("maker.volume.fixed_work"))}
+    Ok(())
+}
+
 // Expanded live-preview allowance is limited to known ordinary, non-amplified
 // official modules. Discovery and callable graphs retain the original ceiling.
 pub(crate) fn adaptive_preview_work(graph:&Graph)->Result<(u64,u64),String>{
@@ -1769,7 +2467,7 @@ pub(crate) fn adaptive_preview_work(graph:&Graph)->Result<(u64,u64),String>{
     let ordinary=graph.nodes.iter().filter(|n|reachable.contains(&n.id)).all(|n|
         n.module_id.starts_with("screenshaver.") && n.definition().category!="Test" &&
         !n.definition().inputs.iter().any(|p|p.ty.starts_with("field")) &&
-        safety_profile(&n.module_id).is_some_and(|(_,m)|m==1));
+        (safety_profile(&n.module_id).is_some_and(|(_,m)|m==1)||curve_stream_work_profile(graph,n,&reachable).is_some_and(|(_,m)|m==1)||particle_stream_work_profile(graph,n,&reachable).is_some_and(|(_,m)|m==1)||spatial_particle_work_profile(graph,n,&reachable).is_some_and(|(_,m)|m==1)));
     Ok((work,if ordinary{5_000_000_000}else{MAX_FRAME_WORK}))
 }
 pub(crate) fn rendering_admission(graph:&Graph,w:i32,h:i32)->Result<(),String>{
@@ -1781,9 +2479,32 @@ pub(crate) fn rendering_admission_with_limit(graph:&Graph,w:i32,h:i32,limit:u64)
 fn rendering_admission_impl(graph:&Graph,w:i32,h:i32,limit:u64,live:bool)->Result<(),String>{
     graph.validate_renderable()?;
     if w<=0 || h<=0{return Err(maker_text("maker.audit.preview_dimensions", "Preview dimensions unavailable"))}
+    crate::maker_compiler::resources::validate_size(graph,w,h)?;
     if graph_source_cost(graph)>MAX_COMPILE_COST{return Err(maker_text("maker.audit.source_budget", "Rendering deferred: source complexity budget"))}
     let (work,details)=safety_work_mode(graph,live)?;
-    let frame=work.saturating_mul(w as u64).saturating_mul(h as u64);
+    let frame=if crate::maker_compiler::volumes::active(graph)||crate::maker_compiler::meshes::active(graph){
+        let out=graph.nodes.iter().find(|n|n.definition().terminal).unwrap().id;
+        let mut total=safety_work_stage(graph,live,out,true)?.0.saturating_mul(w as u64).saturating_mul(h as u64);
+        let mut fixed=0u64;
+        for (root,(pw,ph),volume) in crate::maker_compiler::resources::capture_sizes(graph,w as u32,h as u32)?{
+            let cost=safety_work_stage(graph,live,root,true)?.0.saturating_mul(pw as u64).saturating_mul(ph as u64);
+            if volume{fixed=fixed.saturating_add(cost);}
+            total=total.saturating_add(cost);
+        }
+        if fixed>MAX_FRAME_WORK{return Err(runtime_text_or_factory_english("maker.volume.fixed_work"))}
+        total
+    }else{
+        // Optional native prepass is bounded and charged once, while the
+        // existing analytic fallback estimate remains the safety floor.
+        let output_graph=crate::maker_compiler::output_aware_graph(graph);
+        work.saturating_mul(w as u64).saturating_mul(h as u64)
+            .saturating_add(crate::maker_compiler::particles2d::cache_fixed_work(&output_graph))
+            .saturating_add(crate::maker_compiler::particles3d::cache_fixed_work(&output_graph))
+            .saturating_add(crate::maker_compiler::geometry_cache::cache_fixed_work(&output_graph))
+            .saturating_add(if crate::maker_compiler::resources::curve_cache_nodes(&output_graph).is_some(){
+                crate::maker_compiler::curves3d::CACHE_FIXED_WORK
+            }else{0})
+    };
     if frame>limit{
         let breakdown=details.iter().take(4).map(|(id,count,cost)|{
             let name=graph.node(*id).map(|n|n.display_name()).unwrap_or("Unknown");
@@ -1812,6 +2533,15 @@ pub(crate) fn candidate_admission(graph:&Graph)->Result<(),String> {
 
 fn graph_preflight(graph:&Graph)->Result<(),String> {
     graph.validate_renderable()?;
+    if crate::maker_compiler::resources::active(graph){
+        if crate::maker_compiler::resources::temporal_active(graph){
+            return Err(runtime_text_or_factory_english("maker.resource.temporal_discovery_deferred"));
+        }
+        if !maker_expanded_discovery::meaningful_graph(graph){
+            return Err(runtime_text_or_factory_english("maker.resource.discovery_equivalent"));
+        }
+        crate::maker_compiler::resources::validate_size(graph,192,108)?;
+    }
     crate::maker_compiler::validate_defocus_graph(graph)?;
     crate::maker_compiler::validate_caustic_graph(graph)?;
     if graph.nodes.iter().any(|node|graph.output_reachable_ids().contains(&node.id)&&node.module_id==crate::maker_compiler::CAUSTIC_ID){
@@ -1840,6 +2570,8 @@ const DEFAULT_MAX_ENUMERATIONS:usize=50_000;
 const CANDIDATES_EVALUATED:usize=1_000;
 const CANDIDATES_RETAINED:usize=500;
 const MAX_RAW_GRAPHS:usize=12_000;
+// Bounded opt-in reservoir for the heavier native plan validation.
+const MAX_RESOURCE_RAW_GRAPHS:usize=2_048;
 const CPU_STAGE_BATCH:usize=256;
 
 #[derive(Clone,Copy,PartialEq,Eq)]
@@ -1937,6 +2669,8 @@ fn graph_semantic_penalty(graph:&Graph)->u32 {
         let Some(target)=graph.node(c.to) else {return score};
         let Some(from)=source.output_port(c.from_port) else {return score};
         let Some(to)=target.input_port(c.to_port) else {return score};
+        // Native contracts are exact, not ordinary semantic-role strings.
+        if from.ty==crate::maker_compiler::resources::PORT_TYPE && to.ty==from.ty{return score}
         score.saturating_add(semantic_pair_penalty(&from.semantic_role,&to.semantic_role))
     })
 }
@@ -1970,6 +2704,8 @@ fn callable_sampling_penalty(graph:&Graph)->u32 {
 // Only a time-dependent module on the reachable output path counts; declaring
 // u_time in the shader header alone is not evidence of animation.
 fn graph_time_dependency_hint(graph:&Graph)->bool {
+    let projected=crate::maker_compiler::output_aware_graph(graph);
+    let graph=projected.as_ref();
     let reachable=graph.output_reachable_ids();
     graph.nodes.iter().any(|n|reachable.contains(&n.id) && {
         let m=n.definition();
@@ -2063,6 +2799,230 @@ fn select_diverse_gpu_indices(graphs:&[CompactCandidate],ranked:&[(u32,u64,usize
     chosen.into_iter().map(|position|pool[position].2).collect()
 }
 
+// Ignore incidental ordinary wiring and node instance IDs when classifying
+// resource compositions. Distinct node types, resource routes and terminal
+// producer ports matter; slight variations remain available as a fallback.
+fn current_discovery_resource_edge(base:&Graph,c:&crate::maker_graph::Connection)->bool{
+    use crate::maker_compiler::resources::{self as r,Direction,Binding,FrameRead};
+    base.node(c.to).and_then(|node|node.resolved_definition()).and_then(|module|
+        r::port_at(module,Direction::Input,c.to_port)).is_some_and(|p|
+            !matches!(p.declaration.binding,Binding::Sample{timing:FrameRead::Previous,..}|Binding::ImageSource{timing:FrameRead::Previous}))
+}
+pub(crate) fn graph_has_current_discovery_resource(graph:&Graph)->bool{
+    if !graph.connections.iter().any(|c|current_discovery_resource_edge(graph,c)){return false}
+    let reachable=graph.output_reachable_ids();
+    graph.connections.iter().any(|c|reachable.contains(&c.to)&&current_discovery_resource_edge(graph,c))
+}
+// Identity follows the complete active visual path, not just its terminal
+// effect. A source remains the same artistic contribution when another
+// renderer, palette, or artistic transform is inserted after it.
+#[derive(Default,Debug,Clone)]
+struct ResourceEffectProfile { primary:String,source:String,effects:Vec<String> }
+impl ResourceEffectProfile {
+    fn reservoir_key(&self)->&str {
+        if self.source.is_empty(){&self.primary}else{&self.source}
+    }
+}
+fn resource_effect_profile(base:&Graph,connections:&[crate::maker_graph::Connection])->ResourceEffectProfile{
+    let mut queue=std::collections::VecDeque::new();
+    let mut visited=std::collections::HashSet::new();
+    let mut effects=std::collections::BTreeSet::new();
+    let mut primary=String::new();
+    let mut source=String::new();
+    let mut source_is_resource=false;
+    let mut fallback=String::new();
+    let mut spatial_fallback=String::new();
+    let resource_edges:Vec<_>=connections.iter().filter(|c|current_discovery_resource_edge(base,c)).collect();
+    let resource_consumers:std::collections::HashSet<_>=resource_edges.iter().map(|c|c.to).collect();
+    let resource_producers:std::collections::HashSet<_>=resource_edges.iter().map(|c|c.from).collect();
+    if let Some(output)=base.nodes.iter().find(|n|n.module_id=="screenshaver.output.color"){
+        queue.push_back(output.id);
+    }
+    while let Some(id)=queue.pop_front(){
+        if !visited.insert(id){continue}
+        let Some(node)=base.node(id) else{continue};
+        let module=node.definition();
+        if !module.terminal{
+            if fallback.is_empty(){fallback=node.module_id.clone();}
+            let utility=matches!(module.category.as_str(),"Color"|"Math"|"Camera"|"Animation"|"Coordinates"|"Noise"|"Compositing");
+            // Renderers are shared machinery. Attribute the visible scene to
+            // the actual contributing sources, not to the chosen integrator.
+            let renderer=matches!(node.module_id.as_str(),
+                "screenshaver.geometry.indexed_mesh_rasterizer_3d"|
+                "screenshaver.fields.sdf_raymarch"|
+                "screenshaver.fields.volume_density_ray_integrator"|
+                "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d"|
+                "screenshaver.volumetrics.volumetric_local_light_integrator_3d"|
+                "screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d");
+            let spatial_effect=resource_consumers.contains(&id)&&(module.category=="Coordinates"
+                ||node.module_id=="screenshaver.compositing.anisotropic_edge_preserving_filter_2d");
+            let visual_compositor=matches!(node.module_id.as_str(),
+                "screenshaver.compositing.twisted_slit_scan_2d"|
+                "screenshaver.compositing.optical_feedback_chamber_2d"|
+                "screenshaver.compositing.persistent_trail_accumulation_2d"|
+                "screenshaver.compositing.anisotropic_edge_preserving_filter_2d");
+            // Noise producing a real sampled resource is a visual source.
+            // Ordinary noise used for modulation remains shared support.
+            let resource_noise=module.category=="Noise"&&resource_producers.contains(&id);
+            if !renderer&&(!utility||visual_compositor||resource_noise){
+                if primary.is_empty(){primary=node.module_id.clone();}
+                effects.insert(node.module_id.clone());
+                // The raw reservoirs group on an upstream visual source:
+                // favor actual resource producers, then upstream traversal
+                // order. Every contributing identity is still quota-checked.
+                let produces_resource=resource_producers.contains(&id);
+                if produces_resource||!source_is_resource{
+                    source=node.module_id.clone();
+                    source_is_resource=produces_resource;
+                }
+            }else if spatial_effect&&spatial_fallback.is_empty(){
+                spatial_fallback=node.module_id.clone();
+            }
+        }
+        // Traverse only the path contributing to Output Color. Disconnected
+        // randomly selected library inventory must never consume diversity.
+        let mut upstream:Vec<_>=connections.iter().filter(|c|c.to==id).map(|c|(c.to_port,c.from,c.from_port)).collect();
+        upstream.sort_unstable();
+        queue.extend(upstream.into_iter().map(|(_,from,_)|from));
+    }
+    if primary.is_empty(){
+        primary=if spatial_fallback.is_empty(){fallback}else{spatial_fallback};
+    }
+    if effects.is_empty()&&!primary.is_empty(){effects.insert(primary.clone());}
+    ResourceEffectProfile{primary,source,effects:effects.into_iter().collect()}
+}
+
+type ResourceComposition=(String,Vec<(String,usize,String,usize)>);
+fn resource_composition(base:&Graph,candidate:&CompactCandidate)->ResourceComposition{
+    let mut root=String::new();
+    let mut routes=Vec::new();
+    for c in &candidate.connections{
+        let (Some(from),Some(to))=(base.node(c.from),base.node(c.to)) else{continue};
+        if to.definition().terminal{root=format!("{}:{}",from.module_id,c.from_port);}
+        if current_discovery_resource_edge(base,c){
+            routes.push((from.module_id.clone(),c.from_port,to.module_id.clone(),c.to_port));
+        }
+    }
+    routes.sort_unstable();
+    (root,routes)
+}
+
+// A small gallery may keep four examples of an effect. Its allowance grows
+// with genuine gallery diversity, but a single module never gets more than
+// sixteen slots. This is a thumbnail coverage policy, not graph admission.
+const RESOURCE_MODULE_BATCH_LIMIT:usize=8;
+fn resource_effect_limit(retained:usize)->usize{(4+retained/8).min(16)}
+fn resource_effect_counts<'a>(effects:impl IntoIterator<Item=&'a Vec<String>>)->HashMap<String,usize>{
+    let mut counts=HashMap::new();
+    for modules in effects{for id in modules{*counts.entry(id.clone()).or_insert(0)+=1;}}
+    counts
+}
+fn saturated_resource_effect<'a>(effects:&'a [String],counts:&HashMap<String,usize>,limit:usize)->Option<&'a str>{
+    effects.iter().find(|id|counts.get(*id).copied().unwrap_or(0)>=limit).map(String::as_str)
+}
+fn shared_resource_effect(a:&[String],b:&[String])->bool{
+    a.iter().any(|id|b.binary_search(id).is_ok())
+}
+
+#[derive(Default)]
+struct ResourceDiversityHistory {
+    attempted_effects:HashMap<String,usize>,
+    attempted_compositions:HashMap<ResourceComposition,usize>,
+    retained_effects:HashMap<String,usize>,
+    retained_count:usize,
+}
+impl ResourceDiversityHistory{
+    fn set_gallery(&mut self,candidates:&[Candidate]){
+        self.retained_count=candidates.iter().filter(|c|!c.resource_effects.is_empty()).count();
+        self.retained_effects=resource_effect_counts(candidates.iter().map(|c|&c.resource_effects));
+    }
+}
+
+// Prevent a dominant effect from occupying the entire raw reservoir before
+// qualification. Keep the same global bound, preferentially displace an
+// overrepresented visual-source bucket, and use deterministic reservoir
+// sampling within equally represented buckets.
+#[derive(Default)]
+struct ResourceReservoirBucket {seen:u64,slots:Vec<usize>}
+#[derive(Default)]
+struct ResourceReservoir {buckets:std::collections::BTreeMap<String,ResourceReservoirBucket>}
+impl ResourceReservoir{
+    fn offer(&mut self,key:&str,graph:CompactCandidate,pool:&mut Vec<CompactCandidate>,capacity:usize){
+        if capacity==0{return}
+        let bucket=self.buckets.entry(key.to_owned()).or_default();
+        bucket.seen+=1;
+        let seen=bucket.seen;
+        let own=bucket.slots.len();
+        if pool.len()<capacity{
+            bucket.slots.push(pool.len());pool.push(graph);return
+        }
+        let Some((donor,max_count))=self.buckets.iter()
+            .map(|(id,b)|(id,b.slots.len()))
+            .max_by(|a,b|a.1.cmp(&b.1).then_with(||b.0.cmp(a.0)))
+            .map(|(id,count)|(id.clone(),count)) else{return};
+        if own<max_count.saturating_sub(1)||own==0{
+            let slots=&mut self.buckets.get_mut(&donor).expect("reservoir donor exists").slots;
+            let pick=(seen.wrapping_mul(0x9E3779B97F4A7C15)%(slots.len() as u64)) as usize;
+            let slot=slots.swap_remove(pick);
+            pool[slot]=graph;
+            self.buckets.get_mut(key).expect("reservoir bucket exists").slots.push(slot);
+        }else if let Some(position)=reservoir_slot(seen,own){
+            let slot=self.buckets[key].slots[position];
+            pool[slot]=graph;
+        }
+    }
+}
+
+fn select_resource_gpu_indices(base:&Graph,graphs:&[CompactCandidate],ranked:&[(u32,u64,usize)],limit:usize,history:&mut ResourceDiversityHistory)->Vec<usize>{
+    let signatures:Vec<_>=ranked.iter().map(|&(_,_,i)|resource_composition(base,&graphs[i])).collect();
+    let profiles:Vec<_>=ranked.iter().map(|&(_,_,i)|resource_effect_profile(base,&graphs[i].connections)).collect();
+    let families:Vec<_>=ranked.iter().map(|&(_,_,i)|maker_expanded_discovery::candidate_families(base,&graphs[i])).collect();
+    let keys:Vec<_>=ranked.iter().map(|&(_,_,i)|graphs[i].key()).collect();
+    let mut covered=std::collections::BTreeSet::new();
+    let mut by_root=HashMap::<&str,usize>::new();
+    let mut batch_effects=HashMap::<String,usize>::new();
+    let mut chosen=Vec::<usize>::new();let mut used=vec![false;ranked.len()];let mut callable=0;
+    // Maintain maximal structural overlap incrementally instead of comparing
+    // against every selected graph again on every selection round.
+    let mut overlaps=vec![0usize;ranked.len()];
+    let gallery_limit=resource_effect_limit(history.retained_count);
+    for _ in 0..limit.min(ranked.len()){
+        let best=ranked.iter().enumerate().filter(|(p,_)|{
+            !used[*p]&&saturated_resource_effect(&profiles[*p].effects,&history.retained_effects,gallery_limit).is_none()
+                &&saturated_resource_effect(&profiles[*p].effects,&batch_effects,RESOURCE_MODULE_BATCH_LIMIT).is_none()
+        }).min_by_key(|(p,entry)|{
+            let (semantic,hash,i)=**entry;
+            let composition=&signatures[*p];
+            let profile=&profiles[*p];
+            let retained=profile.effects.iter().map(|id|history.retained_effects.get(id).copied().unwrap_or(0)).max().unwrap_or(0);
+            let attempted=profile.effects.iter().map(|id|history.attempted_effects.get(id).copied().unwrap_or(0)).max().unwrap_or(0);
+            let composition_count=history.attempted_compositions.get(composition).copied().unwrap_or(0);
+            let root_count=*by_root.get(composition.0.as_str()).unwrap_or(&0);
+            let new_family=families[*p].iter().any(|ty|!covered.contains(ty));
+            (retained,attempted,!new_family,composition_count,root_count,callable<8&&!graphs[i].callable,
+                semantic.saturating_add((overlaps[*p] as u32).saturating_mul(2)),hash,i)
+        }).map(|(p,_)|p);
+        let Some(p)=best else{break};
+        used[p]=true;chosen.push(p);
+        covered.extend(families[p].iter().copied());
+        *history.attempted_compositions.entry(signatures[p].clone()).or_insert(0)+=1;
+        *by_root.entry(signatures[p].0.as_str()).or_insert(0)+=1;
+        for id in &profiles[p].effects{
+            *history.attempted_effects.entry(id.clone()).or_insert(0)+=1;
+            *batch_effects.entry(id.clone()).or_insert(0)+=1;
+        }
+        for (i,key) in keys.iter().enumerate(){if !used[i]{overlaps[i]=overlaps[i].max(shared_connection_count(&keys[p],key));}}
+        callable+=usize::from(graphs[ranked[p].2].callable);
+    }
+    if !chosen.is_empty()||!ranked.is_empty(){
+        let mut top:Vec<_>=batch_effects.iter().collect();
+        top.sort_unstable_by(|a,b|b.1.cmp(a.1).then_with(||a.0.cmp(b.0)));
+        top.truncate(5);
+        crate::maker::operational_log(format_args!("[MAKER RESOURCE EFFECT BALANCE] eligible={} selected={} gallery={} per_effect_limit={} batch_effects={:?}",ranked.len(),chosen.len(),history.retained_count,gallery_limit,top));
+    }
+    chosen.into_iter().map(|p|ranked[p].2).collect()
+}
+
 // A callable is counted only when a real graph edge uses a field-typed port.
 fn graph_has_callable_edge(graph:&Graph)->bool {
     graph.connections.iter().any(|c| {
@@ -2091,7 +3051,199 @@ fn reservoir_slot(ordinal:u64,capacity:usize)->Option<usize>{
 // Output descriptors are temporary; unused reverse adjacency is not allocated.
 struct IndexedPort { node:usize, port:usize, descriptor:crate::maker_module::Port }
 struct IndexedEdge { key:(NodeId,usize,NodeId,usize), rank:u64 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Hash,PartialOrd,Ord,serde::Serialize,serde::Deserialize)]
+#[serde(rename_all="snake_case")]
+enum DiscoveryScope { Conventional, Spatial, CurrentResources }
+impl DiscoveryScope {
+    fn resource(self)->bool{self!=Self::Conventional}
+    fn storage(self)->&'static str{match self{
+        Self::Conventional=>"conventional",Self::Spatial=>"spatial",Self::CurrentResources=>"current_resources",
+    }}
+    fn from_storage(value:&str)->Self{match value{
+        "spatial"=>Self::Spatial,"current_resources"=>Self::CurrentResources,_=>Self::Conventional,
+    }}
+    fn label(self)->String{match self{
+        Self::Conventional=>maker_text("maker.discovery.connections_conventional","Conventional"),
+        Self::Spatial=>maker_text("maker.resource.discovery_scope","Explore Render Buffer 2D"),
+        Self::CurrentResources=>maker_text("maker.discovery.connections_current_resources","All current-frame resources"),
+    }}
+}
+impl From<bool> for DiscoveryScope {
+    fn from(resource:bool)->Self{if resource{Self::Spatial}else{Self::Conventional}}
+}
+// Lifetime display totals belong to Maker, not to the current inventory,
+// tab, search, or inventory-specific DFS checkpoint. Explicit zero entries
+// are retained so an old checkpoint cannot resurrect a reset counter.
+type DiscoveryTotalKey=(DiscoveryScope,usize,usize);
+#[derive(serde::Serialize,serde::Deserialize)]
+struct DiscoveryTotalsRecord {
+    scope:DiscoveryScope,
+    min_wires:usize,
+    max_wires:usize,
+    examined:u64,
+}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct DiscoveryTotalsFile { version:u32, totals:Vec<DiscoveryTotalsRecord> }
+
+#[derive(Default)]
+struct DiscoveryTotals {
+    counts:BTreeMap<DiscoveryTotalKey,u64>,
+    path:Option<std::path::PathBuf>,
+    dirty:bool,
+    load_error:Option<String>,
+    save_error:Option<String>,
+}
+impl DiscoveryTotals {
+    fn load()->Self{
+        match maker_state_path(){
+            Some(path)=>Self::open_at(path.with_file_name("discovery_totals.json")),
+            None=>{
+                let mut totals=Self::default();
+                totals.load_error=Some("HOME is not set; discovery_totals.json unavailable".into());
+                totals
+            },
+        }
+    }
+    fn open_at(path:std::path::PathBuf)->Self{
+        let mut totals=Self::default();
+        totals.path=Some(path.clone());
+        match std::fs::read(&path){
+            Ok(bytes)=>{
+                let restored=(||->Result<BTreeMap<DiscoveryTotalKey,u64>,String>{
+                    let file:DiscoveryTotalsFile=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
+                    if file.version!=1{return Err("Unsupported discovery totals version".into())}
+                    let mut counts=BTreeMap::new();
+                    for record in file.totals{
+                        let (min,max)=(record.min_wires,record.max_wires);
+                        if !(2..=25).contains(&min) || !(3..=25).contains(&max) || min>max{
+                            return Err("Invalid discovery totals wire range".into())
+                        }
+                        if counts.insert((record.scope,min,max),record.examined).is_some(){
+                            return Err("Duplicate discovery totals entry".into())
+                        }
+                    }
+                    Ok(counts)
+                })();
+                match restored {
+                    Ok(counts)=>totals.counts=counts,
+                    Err(error)=>totals.load_error=Some(format!("{}: {error}; preserving existing file",path.display())),
+                }
+            },
+            Err(error) if error.kind()==std::io::ErrorKind::NotFound=>{
+                // Import every recoverable range, even if it has not yet been
+                // selected in this session. Old randomized-only and discarded
+                // inventory totals that were never written cannot be recovered.
+                if let Some(dir)=path.parent(){
+                    totals.counts.extend(maker_discovery::ProductionEnumeration::recover_examined_totals(dir));
+                }
+                totals.dirty=!totals.counts.is_empty();
+                totals.flush_progress();
+            },
+            Err(error)=>totals.load_error=Some(format!("{}: {error}; preserving existing file",path.display())),
+        }
+        if let Some(error)=totals.load_error.as_ref(){
+            crate::maker::operational_log(format_args!("[MAKER DISCOVERY TOTALS] {error}"));
+        }
+        totals
+    }
+    fn observe(&mut self,key:DiscoveryTotalKey,checkpoint_start:u64,delta:u64){
+        let before=self.counts.get(&key).copied();
+        let after=before.unwrap_or(checkpoint_start).saturating_add(delta);
+        if before!=Some(after){
+            self.counts.insert(key,after);
+            self.dirty=true;
+            // One compact atomic replacement per changed CPU discovery slice.
+            // As with the existing canonical checkpoints, avoid a synchronous
+            // disk barrier on each UI frame; flush durably on reset/shutdown.
+            self.flush_progress();
+        }
+    }
+    fn total(&self,key:DiscoveryTotalKey)->u64{self.counts.get(&key).copied().unwrap_or(0)}
+    fn error(&self)->Option<&str>{self.load_error.as_deref().or(self.save_error.as_deref())}
+    fn flush_progress(&mut self){
+        if self.path.is_none() || self.load_error.is_some(){return}
+        if let Err(error)=self.flush(false){
+            if self.save_error.as_deref()!=Some(error.as_str()){
+                crate::maker::operational_log(format_args!("[MAKER DISCOVERY TOTALS] {error}"));
+            }
+            self.save_error=Some(error);
+        }
+    }
+    fn flush(&mut self,durable:bool)->Result<(),String>{
+        if let Some(error)=self.load_error.as_ref(){return Err(error.clone())}
+        let Some(path)=self.path.as_ref() else{return Ok(())}; // isolated in-memory tests
+        let parent=path.parent().ok_or("Invalid discovery totals path")?;
+        if self.dirty {
+            let file=DiscoveryTotalsFile{version:1,totals:self.counts.iter().map(|(&(scope,min_wires,max_wires),&examined)|
+                DiscoveryTotalsRecord{scope,min_wires,max_wires,examined}).collect()};
+            let bytes=serde_json::to_vec(&file).map_err(|e|e.to_string())?;
+            std::fs::create_dir_all(parent).map_err(|e|format!("{}: {e}",path.display()))?;
+            use std::io::Write;
+            let mut temporary=None;
+            for attempt in 0..16u32{
+                let candidate=parent.join(format!(".discovery_totals.tmp-{}-{attempt}",std::process::id()));
+                match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate){
+                    Ok(file)=>{temporary=Some((candidate,file));break},
+                    Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>continue,
+                    Err(e)=>return Err(format!("{}: {e}",path.display())),
+                }
+            }
+            let (temp_path,mut file)=temporary.ok_or("Unable to allocate discovery totals temporary file")?;
+            let result=(||->std::io::Result<()>{
+                file.write_all(&bytes)?;
+                if durable{file.sync_all()?;}
+                drop(file);
+                std::fs::rename(&temp_path,path)?;
+                Ok(())
+            })();
+            if let Err(error)=result{
+                let _=std::fs::remove_file(&temp_path);
+                return Err(format!("{}: {error}",path.display()))
+            }
+            self.dirty=false;
+        }
+        if durable && path.exists(){
+            std::fs::File::open(path).and_then(|file|file.sync_all()).map_err(|e|format!("{}: {e}",path.display()))?;
+            std::fs::File::open(parent).and_then(|dir|dir.sync_all()).map_err(|e|format!("{}: {e}",parent.display()))?;
+        }
+        self.save_error=None;
+        Ok(())
+    }
+    fn reset_with_checkpoint(&mut self,key:DiscoveryTotalKey,
+        reset_checkpoint:impl FnOnce()->Result<(),String>)->Result<(),String>{
+        self.flush(true)?;
+        reset_checkpoint()?;
+        self.reset(key)
+    }
+    fn reset(&mut self,key:DiscoveryTotalKey)->Result<(),String>{
+        // Do not allow a failed save to appear as a successful reset.
+        // With an existing malformed totals file, refuse destructive writes.
+        self.flush(true)?;
+        let before=self.counts.insert(key,0);
+        self.dirty=true;
+        if let Err(error)=self.flush(true){
+            if let Some(before)=before{self.counts.insert(key,before);}else{self.counts.remove(&key);}
+            self.dirty=true;
+            self.save_error=Some(error.clone());
+            return Err(error)
+        }
+        Ok(())
+    }
+    fn finish(&mut self){
+        if self.path.is_none() || self.load_error.is_some(){return}
+        if let Err(error)=self.flush(true){
+            crate::maker::operational_log(format_args!("[MAKER DISCOVERY TOTALS] shutdown flush failed: {error}"));
+        }
+    }
+}
+impl Drop for DiscoveryTotals {
+    fn drop(&mut self){self.finish();}
+}
 struct ConnectionFeasibility {
+    resource_scope:bool,
+    expanded_scope:bool,
+    exclusions:HashMap<(NodeId,usize),Vec<usize>>,
+    current_resource_inputs:std::collections::HashSet<(NodeId,usize)>,
     node_ids:Vec<NodeId>,
     inputs:Vec<IndexedPort>,
     edges:Vec<IndexedEdge>,
@@ -2112,13 +3264,13 @@ impl ConnectionFeasibility {
         let mut by_type=HashMap::<String,Vec<usize>>::new();
         let mut output_counts=vec![0usize;node_ids.len()];
         for (i,node) in graph.nodes.iter().enumerate(){
-            for port in 0..node.input_count(){
+            for port in 0..node.legacy_input_count(){
                 if let Some(descriptor)=node.input_port(port){
                     node_inputs[i].push(inputs.len());inputs.push(IndexedPort{node:i,port,descriptor});
                 }
             }
             if node.definition().terminal {continue}
-            for port in 0..node.output_count(){
+            for port in 0..node.legacy_output_count(){
                 if let Some(descriptor)=node.output_port(port){
                     by_type.entry(descriptor.ty.clone()).or_default().push(outputs.len());
                     outputs.push(IndexedPort{node:i,port,descriptor});output_counts[i]+=1;
@@ -2159,7 +3311,7 @@ impl ConnectionFeasibility {
             incoming[i].sort_unstable_by_key(|&id|(edges[id].rank,edges[id].key));
         }
         let reachable_nodes=potential.iter().filter(|&&v|v).count();let feasible_pairs=edges.len();
-        Self{node_ids,inputs,edges,incoming,node_inputs,potential,raw_pairs,typed_pairs,feasible_pairs,reachable_nodes,excluded_nodes:graph.nodes.len()-reachable_nodes}
+        Self{resource_scope:false,expanded_scope:false,exclusions:HashMap::new(),current_resource_inputs:Default::default(),node_ids,inputs,edges,incoming,node_inputs,potential,raw_pairs,typed_pairs,feasible_pairs,reachable_nodes,excluded_nodes:graph.nodes.len()-reachable_nodes}
     }
     fn reachable_input_count(&self)->usize {self.inputs.iter().filter(|p|self.potential[p.node]).count()}
 }
@@ -2187,7 +3339,46 @@ impl CompactCandidate {
         key.sort_unstable();key
     }
 }
+// Discovery quality only: preserve explicit user-authored connections and
+// canonical enumeration/checkpoint compatibility. Reject known mask-as-distance
+// misuse and redundant material wires when the compiler would elide them.
+fn discovery_output_conflict(base:&Graph,candidate:&CompactCandidate)->bool {
+    for c in candidate.connections.iter().filter(|c|c.to_port==0) {
+        let Some(target)=base.node(c.to) else{continue};
+        if matches!(target.module_id.as_str(),
+            "screenshaver.volumetrics.volumetric_local_light_integrator_3d"|
+            "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d")
+            && base.node(c.from).is_some_and(|n|n.module_id=="screenshaver.geometry.bilinear_surface_intersection"
+                && n.resolved_definition().and_then(|m|m.outputs.get(c.from_port)).is_some_and(|p|p.id=="hit")){
+            return true
+        }
+        if matches!(target.module_id.as_str(),
+            crate::maker_compiler::MULTI_SURFACE_ID|"screenshaver.fields.sdf_raymarch")
+            && base.node(c.from).and_then(|n|n.resolved_definition())
+                .and_then(|m|m.outputs.get(c.from_port)).is_some_and(|p|p.semantic_role=="mask"){
+            return true
+        }
+    }
+    // Don't materialize the usual candidate. Check for the specific
+    // potentially dead input before using the compiler's audited projection.
+    if candidate.connections.iter().any(|c|crate::maker_compiler::multi_surface_dead_input(base,c)){
+        let graph=candidate.materialize(base);
+        if matches!(crate::maker_compiler::output_aware_graph(&graph),std::borrow::Cow::Owned(_)){
+            return true
+        }
+    }
+    false
+}
+
 struct ConnectionSearch {
+    resource_scope:bool,
+    scope:DiscoveryScope,
+    resource_complete:usize,
+    resource_yields:usize,
+    resource_diversity:ResourceDiversityHistory,
+    resource_raw_reservoir:ResourceReservoir,
+    resource_callable_reservoir:ResourceReservoir,
+    enumeration_exhausted:bool,
     base:Option<Graph>,
     canonical:Option<maker_discovery::ProductionEnumeration>,
     callable_ports:std::collections::HashSet<(NodeId,usize)>,
@@ -2195,6 +3386,7 @@ struct ConnectionSearch {
     callable_time_hints:usize,
     enumeration_start:u64,
     batch_number:u64,
+    yield_guard:DiscoveryYieldGuard,
     max_enumerations:usize,
     min_wire_connections:usize,
     max_wire_connections:usize,
@@ -2229,17 +3421,18 @@ struct ConnectionSearch {
     max_source_cost:u64,
 }
 impl ConnectionSearch {
-    fn new(graph:&Graph,max_enumerations:usize,min_wire_connections:usize,max_wire_connections:usize,batch_number:u64)->Option<Self>{
+    fn new(graph:&Graph,max_enumerations:usize,min_wire_connections:usize,max_wire_connections:usize,batch_number:u64,scope:impl Into<DiscoveryScope>)->Option<Self>{
+        let scope=scope.into();let resource_scope=scope.resource();
         let output=graph.nodes.iter().find(|n|n.definition().terminal)?.id;
         let mut base=graph.clone();
         let test_ids:std::collections::HashSet<NodeId>=base.nodes.iter()
-            .filter(|n|n.definition().category.eq_ignore_ascii_case("Test"))
+            .filter(|n|n.definition().category.eq_ignore_ascii_case("Test")||(scope!=DiscoveryScope::CurrentResources && n.module_id==crate::maker_compiler::meshes::RASTER))
             .map(|n|n.id).collect();
         base.nodes.retain(|n|!test_ids.contains(&n.id));
         base.connections.retain(|c|!test_ids.contains(&c.from)&&!test_ids.contains(&c.to));
         base.connections.clear();base.revision=graph.revision.wrapping_add(1);
         let callable_ports=base.nodes.iter().flat_map(|n|(0..n.output_count()).filter_map(move |p|n.output_port(p).filter(|port|port.ty=="field2d" || port.ty=="field3d").map(|_|(n.id,p)))).collect();
-        Some(Self{base:Some(base),canonical:None,callable_ports,constant_normal_candidates:0,callable_time_hints:0,enumeration_start:0,batch_number,max_enumerations,min_wire_connections,max_wire_connections,discovery_error:None,seen:Default::default(),raw:Vec::new(),callable_raw:Vec::new(),callable_seen:0,callable_qualified:0,callable_admissible:0,qualified:Vec::new(),scores:Vec::new(),raw_seen:0,selected_jobs:Vec::new(),gpu_started:false,output,
+        Some(Self{resource_scope,scope,resource_complete:0,resource_yields:0,resource_diversity:Default::default(),resource_raw_reservoir:Default::default(),resource_callable_reservoir:Default::default(),enumeration_exhausted:false,base:Some(base),canonical:None,callable_ports,constant_normal_candidates:0,callable_time_hints:0,enumeration_start:0,batch_number,yield_guard:DiscoveryYieldGuard::default(),max_enumerations,min_wire_connections,max_wire_connections,discovery_error:None,seen:Default::default(),raw:Vec::new(),callable_raw:Vec::new(),callable_seen:0,callable_qualified:0,callable_admissible:0,qualified:Vec::new(),scores:Vec::new(),raw_seen:0,selected_jobs:Vec::new(),gpu_started:false,output,
             examined:0,generated:0,incomplete:0,duplicates:0,stage:DiscoveryStage::Feasibility,
             cursor:0,workers:discovery_threads(),started:Instant::now(),cpu_started:discovery_cpu_seconds(),
             reports:Vec::new(),peak_rss_kib:discovery_rss_kib(),deferred_complexity:0,min_runtime_cost:u64::MAX,max_runtime_cost:0,min_source_cost:u64::MAX,max_source_cost:0})
@@ -2261,7 +3454,11 @@ impl ConnectionSearch {
             DiscoveryStage::Feasibility=>{
                 let Some(base)=self.base.clone() else {return};
                 let index_started=Instant::now();
-                let index=ConnectionFeasibility::build(&base,self.output,maker_discovery::seed());
+                let index=match self.scope {
+                    DiscoveryScope::Conventional=>ConnectionFeasibility::build(&base,self.output,maker_discovery::seed()),
+                    DiscoveryScope::Spatial=>maker_resource_discovery::build(&base,self.output,maker_discovery::seed()),
+                    DiscoveryScope::CurrentResources=>maker_expanded_discovery::build(&base,self.output,maker_discovery::seed()),
+                };
                 crate::maker::operational_log(format_args!("[MAKER ICE PRODUCTION] index_build_ms={:.2}",index_started.elapsed().as_secs_f64()*1000.0));
                 crate::maker::operational_log(format_args!("[MAKER FEASIBILITY] raw_pairs={} type_compatible={} feasible={} reachable_nodes={} excluded_nodes={}",
                     index.raw_pairs,index.typed_pairs,index.feasible_pairs,index.reachable_nodes,index.excluded_nodes));
@@ -2270,7 +3467,7 @@ impl ConnectionSearch {
                     Ok((canonical,resumed))=>{
                         self.enumeration_start=canonical.examined();
                         crate::maker::operational_log(format_args!("[MAKER DISCOVERY] canonical enumeration {} from state={} digest={:016x}",
-                            if maker_discovery::randomized_mode(){"randomized"}else if resumed {"resumed"} else {"started"},self.enumeration_start,canonical.digest()));
+                            if !self.resource_scope && maker_discovery::randomized_mode(){"randomized"}else if resumed {"resumed"} else {"started"},self.enumeration_start,canonical.digest()));
                         self.canonical=Some(canonical);
                         self.transition(DiscoveryStage::Enumerate,input,output);
                     }
@@ -2284,15 +3481,20 @@ impl ConnectionSearch {
                 let deadline=Instant::now()+std::time::Duration::from_millis(8);
                 let mut batch=0usize;
                 let mut exhausted=false;
+                // Bound sparse searches even if no horizon states are emitted.
+                let yield_limit=(self.max_enumerations/8).max(64);
                 while self.examined<self.max_enumerations
+                    && (!self.resource_scope || self.resource_yields<yield_limit)
                     && batch<128 && Instant::now()<deadline {
+                    let previous_valid=if self.resource_scope {self.canonical.as_ref().map_or(0,|e|e.valid())}else{0};
                     let next=match self.canonical.as_mut() {
                         Some(enumerator)=>enumerator.next_edges(),
                         None=>Err(maker_text("maker.audit.enum_missing", "Canonical enumerator is missing")),
                     };
                     let edges=match next {
-                        Ok(Some(edges))=>edges,
-                        Ok(None)=>{exhausted=true;break},
+                        Ok(maker_discovery::EnumerationStep::Graph(edges))=>edges,
+                        Ok(maker_discovery::EnumerationStep::Exhausted)=>{exhausted=true;break},
+                        Ok(maker_discovery::EnumerationStep::Yield)=>{self.resource_yields+=1;batch+=1;continue},
                         Err(error)=>{
                             self.discovery_error=Some(maker_text("maker.audit.enum_stopped", "Canonical enumeration stopped: {0}").replace("{0}", &error.to_string()));
                             exhausted=true;break;
@@ -2301,19 +3503,39 @@ impl ConnectionSearch {
                     batch+=1;
                     self.examined+=1;
                     // Preserve Stage 2's structural validation boundary.
-                    if (self.min_wire_connections..=self.max_wire_connections).contains(&edges.len()) && edges.iter().any(|e|e.2==self.output && e.3==0) {
+                    let eligible=if self.resource_scope {
+                        self.canonical.as_ref().is_some_and(|e|e.valid()>previous_valid)
+                    }else{edges.iter().any(|e|e.2==self.output && e.3==0)};
+                    if self.resource_scope && eligible {self.resource_complete+=1;}
+                    if (self.min_wire_connections..=self.max_wire_connections).contains(&edges.len()) && eligible {
+                        let base=self.base.as_ref().expect("Discovery base retained");
+                        let graph=CompactCandidate::from_edges(edges,base,&self.callable_ports);
+                        if discovery_output_conflict(base,&graph){continue;}
                         self.raw_seen+=1;
-                        let graph=CompactCandidate::from_edges(edges,self.base.as_ref().expect("Discovery base retained"),&self.callable_ports);
+                        let resource_profile=if self.resource_scope{Some(resource_effect_profile(base,&graph.connections))}else{None};
+                        // Do not let a source that already filled its gallery
+                        // allowance occupy raw/callable slots or CPU admission
+                        // work. Enumeration itself still visits/checkpoints it.
+                        if resource_profile.as_ref().is_some_and(|p|
+                            saturated_resource_effect(&p.effects,&self.resource_diversity.retained_effects,
+                                resource_effect_limit(self.resource_diversity.retained_count)).is_some()){
+                            continue;
+                        }
+                        let resource_primary=resource_profile.as_ref().map(ResourceEffectProfile::reservoir_key);
                         if graph.callable {
                             self.callable_seen+=1;
                             // Dedicated reservoir prevents noncallable graphs from evicting every callable.
                             const CALLABLE_RESERVOIR:usize=2_000;
-                            if let Some(slot)=reservoir_slot(self.callable_seen,CALLABLE_RESERVOIR) {
+                            if let Some(primary)=resource_primary{
+                                self.resource_callable_reservoir.offer(primary,graph.clone(),&mut self.callable_raw,CALLABLE_RESERVOIR);
+                            }else if let Some(slot)=reservoir_slot(self.callable_seen,CALLABLE_RESERVOIR) {
                                 if slot==self.callable_raw.len(){self.callable_raw.push(graph.clone());}
                                 else {self.callable_raw[slot]=graph.clone();}
                             }
                         }
-                        if let Some(slot)=reservoir_slot(self.raw_seen,MAX_RAW_GRAPHS){
+                        if let Some(primary)=resource_primary{
+                            self.resource_raw_reservoir.offer(primary,graph,&mut self.raw,MAX_RESOURCE_RAW_GRAPHS);
+                        }else if let Some(slot)=reservoir_slot(self.raw_seen,MAX_RAW_GRAPHS){
                             if slot==self.raw.len(){self.raw.push(graph)}
                             else {self.raw[slot]=graph}
                         }
@@ -2326,15 +3548,22 @@ impl ConnectionSearch {
                         exhausted=true;
                     }
                 }
-                if exhausted || self.examined>=self.max_enumerations {
+                self.enumeration_exhausted=exhausted;
+                if exhausted || self.examined>=self.max_enumerations || (self.resource_scope&&self.resource_yields>=yield_limit) {
                     // Merge callable snapshots before validation, deduplicating in the normal stage.
                     let callable_stored=self.callable_raw.len();
                     self.raw.append(&mut self.callable_raw);
                     crate::maker::operational_log(format_args!("[MAKER CALLABLE ENUMERATION] emitted={} output_connected={} callable_seen={} callable_stored={}",
                         self.examined,self.raw_seen,self.callable_seen,callable_stored));
+                    if self.resource_scope {
+                        crate::maker::operational_log(format_args!("[MAKER RESOURCE ENUMERATION] states={} complete={} incomplete_or_equivalent={} stored={}",self.examined,self.resource_complete,self.examined.saturating_sub(self.resource_complete),self.raw.len()));
+                    }
                     if let Some(stats)=self.canonical.as_ref().and_then(|e|e.random_stats()){crate::maker::operational_log(format_args!("[MAKER RCD RESULT] {stats}"));}
                     let input=self.examined;let output=self.raw.len();
-                    self.canonical=None;
+                    // Resource batches share the same immutable inventory;
+                    // retain the already indexed, checkpointed lane schedule
+                    // for automatic continuation instead of rebuilding it.
+                    if !self.resource_scope{self.canonical=None;}
                     self.transition(DiscoveryStage::Validate,input,output);
                 }
             }
@@ -2395,16 +3624,30 @@ impl ConnectionSearch {
                     // graphs, selected from their own semantic-ranked pool rather than the global top 1024.
                     let callable_ranked:Vec<_>=self.scores.iter().copied()
                         .filter(|(_,_,i)|self.raw[*i].callable).collect();
-                    let mut chosen=select_diverse_gpu_indices(&self.raw,&callable_ranked,8);
+                    let chosen=if self.resource_scope{
+                        select_resource_gpu_indices(base,&self.raw,&self.scores,MAX_CONNECTION_GPU_JOBS,&mut self.resource_diversity)
+                    }else{
+                    let mut chosen=Vec::new();
+                    for i in select_diverse_gpu_indices(&self.raw,&callable_ranked,8){
+                        if !chosen.contains(&i)&&chosen.len()<MAX_CONNECTION_GPU_JOBS{chosen.push(i);}
+                    }
                     let regular=select_diverse_gpu_indices(&self.raw,&self.scores,MAX_CONNECTION_GPU_JOBS);
                     for index in regular {
                         if chosen.len()>=MAX_CONNECTION_GPU_JOBS {break;}
                         if !chosen.contains(&index) {chosen.push(index);}
                     }
+                    chosen
+                    };
                     let callable_selected=chosen.iter().filter(|&&i|self.raw[i].callable).count();
                     crate::maker::operational_log(format_args!("[MAKER CALLABLE PIPELINE] enumerated={} preflight_passed={} admission_passed={} gpu_selected={}",
                         self.callable_seen,self.callable_qualified,self.callable_admissible,callable_selected));
                     let selected=chosen.len();
+                    if self.resource_scope{
+                        let compositions:Vec<_>=chosen.iter().map(|&i|resource_composition(base,&self.raw[i])).collect();
+                        let roots:std::collections::HashSet<_>=compositions.iter().map(|c|&c.0).collect();
+                        let distinct:std::collections::HashSet<_>=compositions.iter().collect();
+                        crate::maker::operational_log(format_args!("[MAKER RESOURCE DIVERSITY] selected={selected} distinct_roots={} distinct_compositions={} bounded_yields={} exhausted={}",roots.len(),distinct.len(),self.resource_yields,self.enumeration_exhausted));
+                    }
                     let mut counts=std::collections::BTreeMap::<usize,usize>::new();
                     let mut overlap_sum=0usize;
                     let selected_keys:Vec<_>=chosen.iter().map(|&i|self.raw[i].key()).collect();
@@ -2614,7 +3857,7 @@ impl WireSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EditAction { Parameter, ColorReset, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, Center, Zoom, ZoomFit }
+enum EditAction { Parameter, ColorReset, Alias, Wire, AddModule, AddModules, RemoveModule, RemoveOrphans, Clear, Optimize, ShaderOptimization, Center, Zoom, ZoomFit }
 
 impl EditAction {
     fn key(self, redo: bool) -> &'static str {
@@ -2639,6 +3882,8 @@ impl EditAction {
             (Self::Clear, true) => "maker.history.redo_clear",
             (Self::Optimize, false) => "maker.history.undo_optimize",
             (Self::Optimize, true) => "maker.history.redo_optimize",
+            (Self::ShaderOptimization,false)=>"maker.optimize.undo",
+            (Self::ShaderOptimization,true)=>"maker.optimize.redo",
             (Self::Center, false) => "maker.history.undo_center",
             (Self::Center, true) => "maker.history.redo_center",
             (Self::Zoom, false) => "maker.history.undo_zoom",
@@ -2654,6 +3899,7 @@ enum EditState {
     ColorPalette { node: NodeId, previous: Vec<(String, Option<Value>)> },
     Alias { node: NodeId, previous: Option<Value> },
     Wires(WireSnapshot),
+    ShaderOptimization{previous:Option<crate::maker::optimizer::AcceptedPlan>},
     Graph { previous: Graph, orphan_pending: bool },
     Layout { positions: Vec<(NodeId, [f32; 2])>, pan: egui::Vec2, min: [f32; 2], max: [f32; 2] },
     Pan(egui::Vec2),
@@ -2763,6 +4009,10 @@ impl EditState {
                         .map(|wire| graph.saved_wire_message("maker.project.unresolved_wire", wire)));
                 history_change_list(removed, added)
             }
+            Self::ShaderOptimization{previous}=>{
+                if previous.is_some(){maker_text("maker.optimize.undo_restore","Restore previous optimization plan")}
+                else{maker_text("maker.optimize.undo_original","Restore original shader")}
+            },
             Self::Graph { previous, .. } => {
                 let removed = graph.nodes.iter().filter(|node| previous.node(node.id).is_none())
                     .map(|node| history_node_label(graph, node.id));
@@ -2905,6 +4155,11 @@ fn exchange_graph_edit(graph: &mut Graph, previous: &mut Graph, action: EditActi
     std::mem::swap(graph, previous);
 }
 
+fn commit_optimization(graph:&mut Graph,history:&mut EditHistory,next:Option<crate::maker::optimizer::AcceptedPlan>){
+    if graph.optimization_plan==next{return}
+    let previous=std::mem::replace(&mut graph.optimization_plan,next);
+    history.push(EditAction::ShaderOptimization,EditState::ShaderOptimization{previous});
+}
 fn commit_wire(
     graph: &mut Graph,
     history: &mut EditHistory,
@@ -2942,11 +4197,35 @@ fn wire_drop_port(
 
 // A tab owns its entire editable workspace, including discovery and undo history.
 // Inactive tabs retain their GPU thumbnail texture handles and canonical DFS checkpoints.
+type ThumbnailPlanLink=(String,std::sync::Arc<std::sync::Mutex<Option<crate::maker::optimizer::AcceptedPlan>>>);
+// Bind the intent to the exact graph and gallery entry, so a thumbnail
+// activation can never overwrite an Optimize request from the same UI pass.
+struct CandidateOpenRequest {
+    graph:Graph,
+    link:ThumbnailPlanLink,
+    optimize:Option<(usize,String)>,
+}
+fn retain_candidate_request(slot:&mut Option<CandidateOpenRequest>,request:CandidateOpenRequest){
+    if slot.as_ref().is_some_and(|old|old.optimize.is_some()) && request.optimize.is_none(){return}
+    *slot=Some(request);
+}
+fn update_thumbnail_plan(link:&ThumbnailPlanLink,graph:&Graph){
+    let (identity,cell)=link;
+    if let Ok(mut stored)=cell.lock(){
+        // Cheap common path: no serialization or hashing on ordinary
+        // discovery/preview frames. Only a changed plan needs identity proof.
+        if *stored!=graph.optimization_plan && *identity==crate::maker::optimizer::authored_sha(graph){
+            *stored=graph.optimization_plan.clone();
+        }
+    }
+}
+
 struct MakerProjectTab {
     graph: Graph,
     project_name: String,
     thumbnail_workspace: bool,
     thumbnail_hash: Option<String>,
+    thumbnail_plan_link:Option<ThumbnailPlanLink>,
     project_path: Option<std::path::PathBuf>,
     saved_graph_snapshot: serde_json::Value,
     selected: Option<NodeId>,
@@ -2969,6 +4248,7 @@ struct MakerProjectTab {
     max_wire_connections: usize,
     min_wire_connections: usize,
     max_enumerations: usize,
+    resource_discovery: DiscoveryScope,
     max_candidates: usize,
     candidates: Vec<Candidate>,
     candidate_jobs: Vec<CandidateJob>,
@@ -2984,23 +4264,24 @@ struct MakerProjectTab {
     candidate_glsl_capable: usize,
     candidate_rejections: usize,
     candidate_uniform: usize,
+    candidate_visual_duplicates:usize,
+    candidate_effect_saturation:usize,
     candidate_glsl_errors: usize,
     candidate_render_errors: usize,
-    analysis_request: Option<usize>,
-    analysis: Option<CandidateAnalysis>,
     pending_glsl_export: Option<(usize,bool)>,
 
 }
 impl MakerProjectTab {
     fn blank(epoch:u64)->Self {
         let graph=Graph::blank();
-        let saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&graph));
+        let saved_graph_snapshot=crate::maker::project_edit_snapshot(&graph);
         let (min_wire_connections,max_wire_connections,max_enumerations,max_candidates)=maker_last_discovery_settings();
         Self {
             graph: graph,
             project_name: "Untitled".into(),
             thumbnail_workspace: false,
             thumbnail_hash: None,
+            thumbnail_plan_link:None,
             project_path: None,
             saved_graph_snapshot: saved_graph_snapshot,
             selected: None,
@@ -3023,6 +4304,7 @@ impl MakerProjectTab {
             max_wire_connections: max_wire_connections,
             min_wire_connections: min_wire_connections,
             max_enumerations: max_enumerations,
+            resource_discovery: maker_last_discovery_scope(),
             max_candidates: max_candidates,
             candidates: Vec::new(),
             candidate_jobs: Vec::new(),
@@ -3038,10 +4320,10 @@ impl MakerProjectTab {
             candidate_glsl_capable: 0,
             candidate_rejections: 0,
             candidate_uniform: 0,
+            candidate_visual_duplicates:0,
+            candidate_effect_saturation:0,
             candidate_glsl_errors: 0,
             candidate_render_errors: 0,
-            analysis_request: None,
-            analysis: None,
             pending_glsl_export: None,
         }
     }
@@ -3064,6 +4346,7 @@ pub struct MakerUi {
     project_name: String,
     thumbnail_workspace: bool,
     thumbnail_hash: Option<String>,
+    thumbnail_plan_link:Option<ThumbnailPlanLink>,
     project_dialog: Option<MakerProjectBrowser>,
     examine_module: Option<String>,
     glsl_export_dialog: Option<(String,String,bool,String,bool,ExportFormat)>,
@@ -3109,6 +4392,7 @@ pub struct MakerUi {
     max_wire_connections: usize,
     min_wire_connections: usize,
     max_enumerations: usize,
+    resource_discovery: DiscoveryScope,
     max_candidates: usize,
     candidates: Vec<Candidate>,
     candidate_jobs: Vec<CandidateJob>,
@@ -3119,6 +4403,7 @@ pub struct MakerUi {
     delete_project_confirm: bool,
     orphan_restore_pending: bool,
     candidate_notice: String,
+    discovery_totals: DiscoveryTotals,
     library_expanded: HashMap<String,bool>,
     library_search: String,
     library_feedback_only: bool,
@@ -3130,10 +4415,11 @@ pub struct MakerUi {
     candidate_glsl_capable: usize,
     candidate_rejections: usize,
     candidate_uniform: usize,
+    candidate_visual_duplicates:usize,
+    candidate_effect_saturation:usize,
     candidate_glsl_errors: usize,
     candidate_render_errors: usize,
-    analysis_request: Option<usize>,
-    analysis: Option<CandidateAnalysis>,
+    optimization: OptimizationUi,
     pending_clipboard: Option<String>,
     pending_clipboard_is_glsl: bool,
     pending_clipboard_is_module: bool,
@@ -3148,6 +4434,7 @@ impl MakerUi {
         std::mem::swap(&mut self.project_name, &mut tab.project_name);
         std::mem::swap(&mut self.thumbnail_workspace, &mut tab.thumbnail_workspace);
         std::mem::swap(&mut self.thumbnail_hash, &mut tab.thumbnail_hash);
+        std::mem::swap(&mut self.thumbnail_plan_link,&mut tab.thumbnail_plan_link);
         std::mem::swap(&mut self.project_path, &mut tab.project_path);
         std::mem::swap(&mut self.saved_graph_snapshot, &mut tab.saved_graph_snapshot);
         std::mem::swap(&mut self.selected, &mut tab.selected);
@@ -3173,6 +4460,7 @@ impl MakerUi {
         std::mem::swap(&mut self.max_wire_connections, &mut tab.max_wire_connections);
         std::mem::swap(&mut self.min_wire_connections, &mut tab.min_wire_connections);
         std::mem::swap(&mut self.max_enumerations, &mut tab.max_enumerations);
+        std::mem::swap(&mut self.resource_discovery, &mut tab.resource_discovery);
         std::mem::swap(&mut self.max_candidates, &mut tab.max_candidates);
         std::mem::swap(&mut self.candidates, &mut tab.candidates);
         std::mem::swap(&mut self.candidate_jobs, &mut tab.candidate_jobs);
@@ -3188,16 +4476,17 @@ impl MakerUi {
         std::mem::swap(&mut self.candidate_glsl_capable, &mut tab.candidate_glsl_capable);
         std::mem::swap(&mut self.candidate_rejections, &mut tab.candidate_rejections);
         std::mem::swap(&mut self.candidate_uniform, &mut tab.candidate_uniform);
+        std::mem::swap(&mut self.candidate_visual_duplicates,&mut tab.candidate_visual_duplicates);
+        std::mem::swap(&mut self.candidate_effect_saturation,&mut tab.candidate_effect_saturation);
         std::mem::swap(&mut self.candidate_glsl_errors, &mut tab.candidate_glsl_errors);
         std::mem::swap(&mut self.candidate_render_errors, &mut tab.candidate_render_errors);
-        std::mem::swap(&mut self.analysis_request, &mut tab.analysis_request);
-        std::mem::swap(&mut self.analysis, &mut tab.analysis);
         std::mem::swap(&mut self.pending_glsl_export, &mut tab.pending_glsl_export);
     }
     fn switch_project_tab(&mut self, target:usize) {
         // inactive_tabs contains every tab EXCEPT the active one, in display order.
         // The last tab is a real tab, never a sentinel for creating a new one.
         if !self.project_open || target==self.active_tab || target>self.inactive_tabs.len(){return;}
+        self.optimization.revoke_recovery();
         let old=self.active_tab;
         let target_slot=if target<old {target} else {target-1};
         let mut selected=self.inactive_tabs.remove(target_slot);
@@ -3231,6 +4520,7 @@ impl MakerUi {
         self.context.request_repaint();
     }
     fn create_project_tab(&mut self){
+        self.optimization.revoke_recovery();
         // The startup/last-closed workspace is not a project and must not be parked.
         if self.project_open {
             let mut parked=MakerProjectTab::blank(0);
@@ -3260,6 +4550,7 @@ impl MakerUi {
         let source_sort = self.candidate_sort;
         let source_notice = self.candidate_notice.clone();
         let source_epoch = self.candidate_epoch;
+        let source_options=(self.resource_discovery,self.min_wire_connections,self.max_wire_connections,self.max_enumerations,self.max_candidates);
         if !self.project_open || !self.thumbnail_workspace {
             if let Some(index) = self.inactive_tabs.iter().position(|tab|tab.thumbnail_workspace) {
                 self.switch_project_tab(if index < self.active_tab {index} else {index+1});
@@ -3273,6 +4564,7 @@ impl MakerUi {
             self.candidates = source_candidates;
             self.candidate_base = source_base;
             self.candidate_sort = source_sort;
+            (self.resource_discovery,self.min_wire_connections,self.max_wire_connections,self.max_enumerations,self.max_candidates)=source_options;
             self.candidate_notice = source_notice;
             self.candidate_selected = None;
             self.candidate_jobs.clear();
@@ -3288,6 +4580,7 @@ impl MakerUi {
         self.project_name = "Thumbnail".into();
         self.thumbnail_workspace = true;
         self.thumbnail_hash = Some(hash);
+        self.thumbnail_plan_link=None;
         self.project_path = None;
         self.selected = None;
         self.parameter_popup = None;
@@ -3317,7 +4610,7 @@ impl MakerUi {
             self.close_active_project_tab();
             return;
         }
-        let dirty = serde_json::json!(crate::maker::graph_to_wire(&self.graph))
+        let dirty = crate::maker::project_edit_snapshot(&self.graph)
             != self.saved_graph_snapshot;
         if dirty && !self.thumbnail_workspace {
             self.unsaved_action = Some("close_all");
@@ -3326,6 +4619,7 @@ impl MakerUi {
         }
     }
     fn close_active_project_tab(&mut self){
+        self.optimization.revoke_recovery();
         if !self.project_open {return;}
         if self.inactive_tabs.is_empty(){
             let mut empty=MakerProjectTab::blank(self.next_tab_epoch<<32);
@@ -3363,7 +4657,7 @@ impl MakerUi {
         self.graph=graph;
         self.project_name=path.file_stem().and_then(|s|s.to_str()).unwrap_or("Untitled").into();
         self.project_path=Some(path);
-        self.saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&self.graph));
+        self.saved_graph_snapshot=crate::maker::project_edit_snapshot(&self.graph);
         self.preview_active=true;
         let unresolved:Vec<_>=self.graph.nodes.iter().filter(|n|n.unresolved()).collect();
         self.status=if unresolved.is_empty(){maker_text("maker.audit.opened", "Opened project {0}").replace("{0}", &(self.project_name).to_string())}else{
@@ -3386,10 +4680,13 @@ impl MakerUi {
     }
 
     pub fn new(video:&sdl2::VideoSubsystem)->Result<Self,String>{
+        Self::new_with_discovery_totals(video,DiscoveryTotals::load())
+    }
+    fn new_with_discovery_totals(video:&sdl2::VideoSubsystem,discovery_totals:DiscoveryTotals)->Result<Self,String>{
         let gl=unsafe{glow::Context::from_loader_function(|s|video.gl_get_proc_address(s) as *const _)};
         let painter=egui_glow::Painter::new(Arc::new(gl),"",None,false).map_err(|e|e.to_string())?;
         let graph=Graph::blank();let selected=None;
-        let saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(&graph));
+        let saved_graph_snapshot=crate::maker::project_edit_snapshot(&graph);
         let recent_projects=maker_recent_projects();
         let (saved_min_wires,saved_max_wires,saved_max_enumerations,saved_max_candidates)=maker_last_discovery_settings();
         let context=egui::Context::default();
@@ -3415,12 +4712,12 @@ impl MakerUi {
             egui::TextureOptions::LINEAR,
         );
         Ok(Self{inactive_tabs:Vec::new(),close_all_running:false,active_tab:0,project_tab_scroll_x:0.0,project_open:true,next_tab_epoch:1,context,painter,events:Vec::new(),pointer:egui::Pos2::ZERO,
-            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,mp4_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
+            modifiers:egui::Modifiers::default(),start:Instant::now(),graph,project_name:"Untitled".into(),thumbnail_workspace:false,thumbnail_hash:None,thumbnail_plan_link:None,project_dialog:None,examine_module:None,glsl_export_dialog:None,mp4_export_dialog:None,last_glsl_curator:String::new(),project_path:None,recent_projects,saved_graph_snapshot,unsaved_action:None,after_save_action:None,discard_approved:None,selected,parameter_popup:None,pending_source:None,dragging_wire:None,edit_history:EditHistory::default(),
             status:maker_text("maker.audit.initial_hint", "Click an output port, then a compatible input port"),menu_icon,about_open:false,branding_texture,branding_aspect_ratio,open:true,
             preview_rect:egui::Rect::from_min_size(egui::pos2(210.0,600.0),egui::vec2(950.0,210.0)),
-            preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,max_candidates:saved_max_candidates,
+            preview_height:maker_saved_preview_height(),preview_active:true,routes:Routes::new(),canvas_pan:egui::Vec2::ZERO,canvas_zoom:1.0,pending_zoom:None,pending_zoom_to_fit:false,pending_menu_command:None,pending_tools_action:None,canvas_rect:egui::Rect::NOTHING,parameter_wheel_rect:egui::Rect::NOTHING,pinpoint_next:HashMap::new(),pinpoint_target:None,pinpoint_pulse:None,pinpoint_boxes:BTreeMap::new(),workspace_min:[-1000.0,-1000.0],workspace_max:[2000.0,2000.0],candidate_sort:0,max_wire_connections:saved_max_wires,min_wire_connections:saved_min_wires,max_enumerations:saved_max_enumerations,resource_discovery:maker_last_discovery_scope(),max_candidates:saved_max_candidates,discovery_totals,
             candidates:Vec::new(),candidate_jobs:Vec::new(),candidate_epoch:0,candidate_base:None,
-            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_feedback_only:false,library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_glsl_errors:0,candidate_render_errors:0,analysis_request:None,analysis:None,pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
+            candidate_selected:None,candidate_undo:Vec::new(),delete_project_confirm:false,orphan_restore_pending:false,candidate_notice:String::new(),library_expanded:HashMap::new(),library_search:String::new(),library_feedback_only:false,library_add_random:true,library_next_random_count:0,connection_search:None,reset_enumeration_confirm:false,candidate_evaluated:0,candidate_glsl_capable:0,candidate_rejections:0,candidate_uniform:0,candidate_visual_duplicates:0,candidate_effect_saturation:0,candidate_glsl_errors:0,candidate_render_errors:0,optimization:OptimizationUi::default(),pending_clipboard:None,pending_clipboard_is_glsl:false,pending_clipboard_is_module:false,pending_glsl_export:None})
     }
     /// Returns the exact candidate reconstruction, independent of the currently applied graph.
     /// The boolean requests saving to disk rather than copying to the clipboard.
@@ -3430,7 +4727,10 @@ impl MakerUi {
             Ok(graph)=>graph,
             Err(error)=>{self.candidate_notice=maker_text("maker.audit.candidate_reconstruction", "Candidate reconstruction failed: {0}").replace("{0}", &error.to_string());return None;}
         };
-        match crate::maker_compiler::fragment_source(&graph) {
+        let source=if graph.optimization_plan.is_some(){
+            crate::maker_compiler::fragment_source_for_export(&graph,"",ExportFormat::Native)
+        }else{crate::maker_compiler::fragment_source(&graph)};
+        match source {
             Ok(source)=>Some((source,save)),
             Err(error)=>{self.candidate_notice=maker_text("maker.dynamic.22", "GLSL generation failed: {0}").replace("{0}", &error.to_string());None}
         }
@@ -3473,12 +4773,32 @@ impl MakerUi {
     pub fn receive_candidate(&mut self,job:CandidateJob,rgba:Vec<u8>,width:usize,height:usize){
         if self.candidate_base.as_ref().is_none_or(|g|g.revision!=job.source_revision){return}
         let visual=visual_metrics(&rgba,width,height);
-        if job.connection_candidate && (visual.contrast<0.018 || visual.entropy<0.055 || visual.interest<0.045) {
+        if job.connection_candidate && !visual_metrics_usable(visual) {
             self.candidate_rejections+=1;
             self.candidate_uniform+=1;
             crate::maker::operational_log(format_args!("[MAKER VISUAL REJECT] {} contrast={:.4} entropy={:.4} interest={:.4}",
                 job.name,visual.contrast,visual.entropy,visual.interest));
             return;
+        }
+        let resource=job.connection_candidate&&graph_has_current_discovery_resource(&job.graph);
+        let resource_signature=if resource{ThumbnailSignature::new(&rgba,width,height)}else{None};
+        let resource_effects=if resource{resource_effect_profile(&job.graph,&job.graph.connections).effects}else{Vec::new()};
+        if resource_signature.as_ref().is_some_and(|sig|self.candidates.iter().any(|existing|
+            existing.resource_signature.as_ref().is_some_and(|old|sig.near(old)
+                ||(shared_resource_effect(&resource_effects,&existing.resource_effects)&&sig.same_structure(old))))){
+            self.candidate_rejections+=1;self.candidate_visual_duplicates+=1;
+            crate::maker::operational_log(format_args!("[MAKER RESOURCE VISUAL DUPLICATE] {} skipped_total={}",job.name,self.candidate_visual_duplicates));
+            return;
+        }
+        if resource{
+            let counts=resource_effect_counts(self.candidates.iter().map(|c|&c.resource_effects));
+            let retained=self.candidates.iter().filter(|c|!c.resource_effects.is_empty()).count();
+            let limit=resource_effect_limit(retained);
+            if let Some(id)=saturated_resource_effect(&resource_effects,&counts,limit){
+                self.candidate_rejections+=1;self.candidate_effect_saturation+=1;
+                crate::maker::operational_log(format_args!("[MAKER RESOURCE EFFECT QUOTA] module={id} retained={} limit={limit} skipped_total={}",counts[id],self.candidate_effect_saturation));
+                return;
+            }
         }
         // Mark only candidates with an actual callable-field wire, not merely
         // modules that advertise an always-available callable output.
@@ -3494,9 +4814,20 @@ impl MakerUi {
         let candidate=Candidate{name:job.name,parameters,modules,connections:job.graph.connections.clone(),
             texture:self.context.load_texture(format!("maker_candidate_{}",self.candidate_evaluated),
                 egui::ColorImage::from_rgba_unmultiplied([width,height],&rgba),egui::TextureOptions::LINEAR),
-            visual,motion:None,motion_failed:false,connection_candidate:job.connection_candidate,uses_callable_field};
+            visual,resource_signature,resource_effects,motion:None,motion_failed:false,connection_candidate:job.connection_candidate,uses_callable_field,accepted_plan:Default::default()};
         if self.candidates.len()<CANDIDATES_RETAINED {self.candidates.push(candidate);return}
         if !job.connection_candidate {return}
+        if candidate.resource_signature.is_some(){
+            // We already checked genuine spatial similarity. Do not use global
+            // contrast/entropy similarity as a proxy for duplicate imagery.
+            let worst=self.candidates.iter().enumerate().filter(|(i,old)|
+                old.resource_signature.is_some()&&self.candidate_selected!=Some(*i))
+                .min_by(|(_,a),(_,b)|a.visual.interest.total_cmp(&b.visual.interest));
+            if let Some((i,old))=worst{
+                if visual.interest>old.visual.interest{self.candidates[i]=candidate;}
+            }
+            return;
+        }
         // A compact, normalized descriptor gives diversity a role without adding
         // an image-processing dependency or retaining every thumbnail in memory.
         let mut closest=None;
@@ -3551,20 +4882,41 @@ impl MakerUi {
                 } else {node.parameters=parameters.clone();}
             }
         }
+        graph.optimization_plan=candidate.accepted_plan.lock().ok().and_then(|p|p.clone());
         Ok(graph)
     }
-    pub fn next_analysis_job(&mut self)->Option<(usize,Graph,String)>{
-        let index=self.analysis_request.take()?;
-        let name=self.candidates.get(index)?.name.clone();
-        match self.reconstructed_candidate(index){
-            Ok(graph)=>Some((index,graph,name)),
-            Err(error)=>{self.analysis=Some(CandidateAnalysis{name,lines:vec![maker_text("maker.audit.graph_reconstruction", "Graph reconstruction failed: {0}").replace("{0}", &error.to_string())]});None}
-        }
+    // Project and gallery requests share the same bounded worker and A/B review.
+    // In particular, the project menu never reconstructs or replaces the graph
+    // from the discovery snapshot and never opens a Thumbnail tab.
+    fn can_optimize_project(&self)->bool {
+        self.project_open && self.preview_active && !self.mp4_export_running()
+            && !self.optimization.dialog_open()
     }
-    pub fn receive_analysis(&mut self,index:usize,analysis:CandidateAnalysis){
-        if index<self.candidates.len() {self.analysis=Some(analysis);}
+    fn begin_shader_optimization(&mut self,name:String){
+        self.optimization.begin(self.candidate_epoch,&self.graph,name,self.start.elapsed().as_secs_f32());
+        self.context.request_repaint();
     }
-
+    fn sync_thumbnail_plan(&mut self){
+        if !self.thumbnail_workspace{return}
+        if let Some(link)=self.thumbnail_plan_link.as_ref(){update_thumbnail_plan(link,&self.graph);}
+    }
+    pub(crate) fn refresh_optimization(&mut self){
+        let active=self.project_open && self.preview_active && !self.mp4_export_running();
+        self.optimization.invalidate(self.candidate_epoch,&self.graph,active);
+        if active {self.optimization.sync_plan(&self.graph);}
+        self.sync_thumbnail_plan();
+    }
+    pub(crate) fn optimization_pending_id(&self)->Option<(u64,u64)>{self.optimization.pending_id()}
+    pub(crate) fn optimization_blocks_gpu(&self)->bool{self.optimization.waiting() || self.optimization.reviewing()}
+    pub(crate) fn next_optimization_job(&mut self)->Option<OptimizationJob>{self.optimization.take_job()}
+    pub(crate) fn receive_optimization(&mut self,epoch:u64,id:u64,result:Result<serde_json::Value,String>){
+        self.refresh_optimization();
+        self.optimization.receive(epoch,id,result,&self.context);
+    }
+    pub(crate) fn optimization_recovery_allowed(&self)->bool{self.optimization.recovery_allowed()}
+    pub(crate) fn accepted_optimization(&self)->Option<&crate::maker::optimizer::ValidatedAlternative>{self.optimization.accepted()}
+    pub(crate) fn optimization_live_failed(&mut self){self.optimization.fallback(&mut self.graph,&mut self.edit_history);self.sync_thumbnail_plan();}
+    
     /// Reconstruct one retained candidate for GPU motion qualification.
     /// Connection candidates are measured regardless of the selected sort.
     pub fn next_motion_job(&self)->Option<(usize,Graph)> {
@@ -3638,7 +4990,7 @@ impl MakerUi {
                 self.events.push(egui::Event::PointerButton { pos: self.pointer, button, pressed, modifiers: self.modifiers });
             }
             Event::MouseWheel { x, y, .. } => {
-                if !self.about_open && self.mp4_export_dialog.is_none() && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
+                if !self.optimization.dialog_open() && !self.about_open && self.mp4_export_dialog.is_none() && self.canvas_rect.contains(self.pointer) && self.examine_module.is_none()
                     && self.glsl_export_dialog.is_none() && self.project_dialog.is_none() && self.unsaved_action.is_none()
                     && !(self.parameter_popup.is_some() && self.parameter_wheel_rect.contains(self.pointer)) {
                     if self.modifiers.ctrl && !self.modifiers.alt && !self.modifiers.shift && *y != 0 {
@@ -3683,7 +5035,7 @@ impl MakerUi {
                     mac_cmd: false, command: keymod.intersects(Mod::LCTRLMOD | Mod::RCTRLMOD),
                 };
                 if *repeat { return; }
-                if !self.about_open && self.mp4_export_dialog.is_none() && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
+                if !self.optimization.dialog_open() && !self.about_open && self.mp4_export_dialog.is_none() && matches!(event,Event::KeyDown{..}) && self.modifiers.ctrl {
                     match *key {
                         Keycode::Equals | Keycode::Plus | Keycode::KpPlus => self.pending_menu_command=Some("zoom_in"),
                         Keycode::Minus | Keycode::KpMinus => self.pending_menu_command=Some("zoom_out"),
@@ -3736,11 +5088,19 @@ impl MakerUi {
             _ => {}
         }
     }
-    pub fn frame(&mut self,dw:u32,dh:u32,ww:u32,wh:u32,scale:f32,compile_error:Option<&str>,resolution_warning:Option<&str>)->bool{
+    pub fn frame(&mut self,dw:u32,dh:u32,ww:u32,wh:u32,scale:f32,compile_error:Option<&str>,resolution_warning:Option<&str>,live_timing:Option<crate::maker_preview::LivePreviewTiming<'_>>)->bool{
+        // Pause enumeration CPU work as well as GPU jobs during explicit review.
+        if !self.optimization_blocks_gpu(){
         // CPU-only exploration is incremental. OpenGL thumbnails remain on the caller's GL thread.
         if let Some(search)=self.connection_search.as_mut(){
             if let Some(base)=self.candidate_base.as_ref(){
+                let before=search.examined;
                 search.advance(base.revision,&mut self.candidate_jobs);
+                if search.canonical.is_some() || search.examined>before{
+                    self.discovery_totals.observe(
+                        (search.scope,search.min_wire_connections,search.max_wire_connections),
+                        search.enumeration_start,search.examined.saturating_sub(before) as u64);
+                }
             }else{self.connection_search=None;}
         }
         // Each bounded canonical DFS batch is followed by bounded GPU work.
@@ -3757,26 +5117,52 @@ impl MakerUi {
                 } else if self.candidate_glsl_capable>=self.max_candidates {
                     self.candidate_notice=maker_text("maker.dynamic.39", "GLSL target reached: {0} / {1} capable; thumbnails retained: {2}").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string()).replace("{2}", &(self.candidates.len()).to_string());
                     crate::maker::operational_log(format_args!("[MAKER DISCOVERY TARGET] reached capable={} retained={}",self.candidate_glsl_capable,self.candidates.len()));
-                } else if search.examined<search.max_enumerations {
-                    self.candidate_notice=if maker_discovery::randomized_mode() {
+                } else if (!search.resource_scope&&search.examined<search.max_enumerations)||(search.resource_scope&&search.enumeration_exhausted) {
+                    self.candidate_notice=if !search.resource_scope && maker_discovery::randomized_mode() {
                         maker_text("maker.audit.retry_limit", "Randomized sampling reached retry limit after {0} GLSL-capable candidates").replace("{0}", &(self.candidate_glsl_capable).to_string())
                     } else {
                         maker_text("maker.audit.canonical_exhausted", "Canonical enumeration exhausted after {0} GLSL-capable candidates").replace("{0}", &(self.candidate_glsl_capable).to_string())
                     };
                     crate::maker::operational_log(format_args!("[MAKER DISCOVERY TARGET] exhausted capable={}",self.candidate_glsl_capable));
-                } else if search.generated==0 && (search.examined==0 || maker_discovery::randomized_mode()) {
+                } else if !search.resource_scope && search.generated==0 && (search.examined==0 || maker_discovery::randomized_mode()) {
                     self.candidate_notice=maker_text("maker.audit.no_progress", "Discovery stopped: no progress in last batch");
-                } else if maker_discovery::randomized_mode() && std::env::var_os("SCREENSHAVER_MAKER_DISCOVERY_SEED").is_some(){
+                } else if !search.resource_scope && maker_discovery::randomized_mode() && std::env::var_os("SCREENSHAVER_MAKER_DISCOVERY_SEED").is_some(){
                     self.candidate_notice=maker_text("maker.audit.fixed_seed_complete", "Fixed-seed randomized batch complete");
+                } else if search.yield_guard.completed_batch(self.candidate_glsl_capable,self.candidate_uniform.saturating_add(self.candidate_visual_duplicates).saturating_add(self.candidate_effect_saturation)) {
+                    // This is a bounded pause, not exhaustion. Canonical state
+                    // was persisted at the end of enumeration; Start Discovery
+                    // can continue from that checkpoint without resetting it.
+                    self.candidate_notice=maker_text("maker.audit.discovery_yield_pause", "Discovery paused after {0} consecutive batches without usable thumbnails. Change settings or click Start Discovery to search further.").replace("{0}", &search.yield_guard.consecutive_empty.to_string());
+                    crate::maker::operational_log(format_args!("[MAKER DISCOVERY YIELD] paused scope={:?} batch={} empty_batches={} wire_range={}..{} examined={} complete_resources={} raw_seen={} incomplete={} deferred={} gpu_selected={} total_usable={}",
+                        search.scope,search.batch_number,search.yield_guard.consecutive_empty,
+                        search.min_wire_connections,search.max_wire_connections,search.examined,
+                        search.resource_complete,search.raw_seen,search.incomplete,search.deferred_complexity,
+                        search.generated,search.yield_guard.last_usable));
                 } else if let Some(base)=self.candidate_base.as_ref(){
-                    self.candidate_notice=if maker_discovery::randomized_mode() {
+                    self.candidate_notice=if !search.resource_scope && maker_discovery::randomized_mode() {
                         maker_text("maker.audit.resume_random", "GLSL-capable: {0} / {1}; starting fresh randomized batch").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string())
                     } else {
                         maker_text("maker.audit.resume_canonical", "GLSL-capable: {0} / {1}; resuming canonical checkpoint").replace("{0}", &(self.candidate_glsl_capable).to_string()).replace("{1}", &(self.max_candidates).to_string())
                     };
-                    self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections,search.batch_number.saturating_add(1));
+                    // Carry the yield streak through automatic batches only.
+                    // A new Start Discovery action resets it through new().
+                    self.connection_search=ConnectionSearch::new(base,self.max_enumerations,self.min_wire_connections,self.max_wire_connections,search.batch_number.saturating_add(1),search.scope)
+                        .map(|mut next|{
+                            next.yield_guard=search.yield_guard;
+                            if next.resource_scope {
+                                next.resource_diversity=std::mem::take(&mut search.resource_diversity);
+                                next.resource_diversity.set_gallery(&self.candidates);
+                                if let Some(canonical)=search.canonical.take(){
+                                    next.enumeration_start=canonical.examined();
+                                    next.canonical=Some(canonical);
+                                    next.stage=DiscoveryStage::Enumerate;
+                                }
+                            }
+                            next
+                        });
                 }
             }
+        }
         }
         let scale=scale.max(0.1);
         let mut input=egui::RawInput::default();
@@ -3799,19 +5185,23 @@ impl MakerUi {
                 .map(|index| if index < self.active_tab {index} else {index+1})
         };
         let active_tab_index=self.active_tab;
+        let can_optimize_project=self.can_optimize_project();
         let project_tab_scroll_x=&mut self.project_tab_scroll_x;
         let has_active_project=self.project_open;
         let mut saved_thumbnail_this_frame=false;
         let mut requested_tab=None;
         let mut requested_new_tab=false;
         let mut requested_start_close_all=false;
-        let mut requested_candidate_tab:Option<Graph>=None;
+        let mut requested_candidate_tab:Option<CandidateOpenRequest>=None;
+        let mut requested_optimize_project=false;
+        let mut requested_optimize_failure:Option<(String,String)>=None;
         let mut requested_close_tab=false;
         let mut requested_close_tab_index:Option<usize>=None;
         let mut requested_open_project:Option<(std::path::PathBuf,Graph)>=None;
         let project_name=&mut self.project_name;
         let thumbnail_workspace=&mut self.thumbnail_workspace;
         let thumbnail_hash=&mut self.thumbnail_hash;
+        let thumbnail_plan_link=&mut self.thumbnail_plan_link;
         let project_dialog=&mut self.project_dialog;
         let examine_module=&mut self.examine_module;
         let glsl_export_dialog=&mut self.glsl_export_dialog;
@@ -3859,6 +5249,9 @@ impl MakerUi {
         let max_wire_connections=&mut self.max_wire_connections;
         let min_wire_connections=&mut self.min_wire_connections;
         let max_enumerations=&mut self.max_enumerations;
+        let resource_discovery=&mut self.resource_discovery;
+        let discovery_totals=&mut self.discovery_totals;
+        let inactive_tabs=&mut self.inactive_tabs;
         let max_candidates=&mut self.max_candidates;
         let candidates=&mut self.candidates;
         let candidate_jobs=&mut self.candidate_jobs;
@@ -3869,13 +5262,14 @@ impl MakerUi {
         let delete_project_confirm=&mut self.delete_project_confirm;
         let orphan_restore_pending=&mut self.orphan_restore_pending;
         let candidate_notice=&mut self.candidate_notice;
-        let analysis_request=&mut self.analysis_request;
-        let analysis=&mut self.analysis;
+        let optimization=&mut self.optimization;
         let pending_clipboard=&mut self.pending_clipboard;
         let pending_clipboard_is_glsl=&mut self.pending_clipboard_is_glsl;
         let pending_clipboard_is_module=&mut self.pending_clipboard_is_module;
         let pending_glsl_export=&mut self.pending_glsl_export;
         let candidate_uniform=&mut self.candidate_uniform;
+        let candidate_visual_duplicates=&mut self.candidate_visual_duplicates;
+        let candidate_effect_saturation=&mut self.candidate_effect_saturation;
         let candidate_glsl_errors=&mut self.candidate_glsl_errors;
         let candidate_render_errors=&mut self.candidate_render_errors;
         let connection_search=&mut self.connection_search;
@@ -3900,6 +5294,7 @@ impl MakerUi {
             if *reset_enumeration_confirm {
                 egui::Window::new(maker_text("maker.ui.5c2959a878b9", "Reset Enumeration?")).collapsible(false).resizable(false).show(ctx,|ui|{
                     ui.label(maker_text("maker.interface4.15", "Reset enumeration for {0}–{1} wire connections?").replace("{0}", &(*min_wire_connections).to_string()).replace("{1}", &(*max_wire_connections).to_string()));
+                    if resource_discovery.resource() {ui.label(resource_discovery.label());}
                     ui.label(maker_text("maker.ui.afc6fda500fb", "Only the checkpoint for this wire range will be discarded."));
                     ui.label(maker_text("maker.ui.23b5311b4e1b", "Saved projects, exported shaders and module definitions will not be deleted."));
                     ui.horizontal(|ui|{
@@ -3915,13 +5310,30 @@ impl MakerUi {
                             *candidate_evaluated=0;
                             *candidate_glsl_capable=0;
                             *candidate_rejections=0;
-                            *candidate_uniform=0;
+                            *candidate_uniform=0;*candidate_visual_duplicates=0;*candidate_effect_saturation=0;
                             *candidate_glsl_errors=0;
                             *candidate_render_errors=0;
-                            *analysis_request=None;
-                            *analysis=None;
-                            match maker_discovery::ProductionEnumeration::reset_checkpoint_for_range(*min_wire_connections,*max_wire_connections){
-                                Ok(())=>*candidate_notice=maker_text("maker.audit.reset_complete", "Enumeration reset for {0}–{1} wire connections. Click Start Discovery to begin again; other checkpoints and thumbnails are preserved.").replace("{0}", &(*min_wire_connections).to_string()).replace("{1}", &(*max_wire_connections).to_string()),
+                            let key=(*resource_discovery,*min_wire_connections,*max_wire_connections);
+                            // Validate/persist the ledger before removing the
+                            // checkpoint. Only an explicitly successful reset
+                            // can replace the persistent total with zero.
+                            let result=discovery_totals.reset_with_checkpoint(key,||
+                                maker_discovery::ProductionEnumeration::reset_checkpoint_for_scope(key.1,key.2,key.0));
+                            match result{
+                                Ok(())=>{
+                                    let notice=maker_text("maker.audit.reset_complete", "Enumeration reset for {0}–{1} wire connections. Click Start Discovery to begin again; other checkpoints and thumbnails are preserved.").replace("{0}", &(*min_wire_connections).to_string()).replace("{1}", &(*max_wire_connections).to_string());
+                                    // A parked search for this same scope/range
+                                    // must not later rewrite the old checkpoint.
+                                    for tab in inactive_tabs.iter_mut().filter(|tab|tab.connection_search.as_ref().is_some_and(|s|
+                                        (s.scope,s.min_wire_connections,s.max_wire_connections)==key)){
+                                        tab.connection_search=None;
+                                        tab.candidate_jobs.clear();
+                                        tab.candidate_epoch=tab.candidate_epoch.wrapping_add(1);
+                                        tab.candidate_base=None;
+                                        tab.candidate_notice=notice.clone();
+                                    }
+                                    *candidate_notice=notice;
+                                },
                                 Err(error)=>*candidate_notice=maker_text("maker.audit.reset_failed", "Enumeration reset failed: {0}").replace("{0}", &(error).to_string()),
                             }
                             *reset_enumeration_confirm=false;
@@ -4032,10 +5444,10 @@ impl MakerUi {
                         requested_open_project=Some((path.clone(),loaded));
                         *status=maker_text("maker.dynamic.30", "Opening project {0}").replace("{0}", &(path.display()).to_string());
                     }else{
-                        *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
+                        *saved_graph_snapshot=crate::maker::project_edit_snapshot(graph);
                         if *thumbnail_workspace { saved_thumbnail_this_frame=true; }
                         *thumbnail_workspace=false;
-                        *thumbnail_hash=None;
+                        *thumbnail_hash=None;*thumbnail_plan_link=None;
                         *status=maker_project_saved_status(&path,recent_projects);
                         if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                     }
@@ -4112,7 +5524,10 @@ impl MakerUi {
                     ui.monospace(maker_text("maker.audit.graph_dimensions", "Graph X: {0}  Y: {1} px").replace("{0}", &format!("{:.0}",graph_width)).replace("{1}", &format!("{:.0}",graph_height)))
                         .on_hover_text(maker_text("maker.interface4.2", "Current expandable graph workspace width × height in logical graph pixels; expands as you navigate"));
                     ui.separator();
-                    if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.audit.preview_glsl", "GLSL: {0}").replace("{0}", &e.to_string()));}
+                    if let Some(message)=optimization.dialog_open().then(||optimization.progress_text()).flatten(){
+                        ui.label(message);
+                    }
+                    else if let Some(e)=compile_error{ui.colored_label(egui::Color32::LIGHT_RED,maker_text("maker.audit.preview_glsl", "GLSL: {0}").replace("{0}", &e.to_string()));}
                     else if let Some(warning)=resolution_warning{ui.colored_label(egui::Color32::from_rgb(255,190,70),warning);}
                     else{ui.label(status.as_str());}
                 });
@@ -4500,6 +5915,10 @@ impl MakerUi {
                         if sandbox_notice.is_none() && *export_format!=ExportFormat::Native {
                             ui.label(maker_text("maker.ui.d53c33d74945", "External host compatibility depends on GLSL features; not yet runtime verified."));
                         }
+                        if graph.optimization_plan.is_some() && *export_format!=ExportFormat::Native {
+                            ui.small(maker_text("maker.optimize.portable","Third-party export retains its original format-specific compiler path."));
+                        }
+
                         if !*clipboard {
                         ui.label(maker_text("maker.ui.01315e14a32c", "Export directory:"));
                         if ui.add(egui::TextEdit::singleline(directory).desired_width(410.0)).changed(){
@@ -4629,13 +6048,14 @@ impl MakerUi {
                             }
                         }
                     });
-                    ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
+                    let _edit_menu=ui.menu_button(maker_text("maker.ui.464c4ffd019e", "Edit"), |ui| {
                         let random_maximum = random_cap.min(available_bulk_modules);
                         for (label, action, enabled) in [
                             (edit_history.label(false), "undo_edit", !edit_history.undo.is_empty()),
                             (edit_history.label(true), "redo_edit", !edit_history.redo.is_empty()),
                             (maker_text("maker.ui.f991560c865e", "Remove Orphan Modules    Ctrl+>"), "remove_orphans", !graph.orphan_ids().is_empty()),
                             (maker_text("maker.ui.4219a35f948c", "Optimize Routing    Ctrl+<"), "optimize", true),
+                            (maker_text("maker.optimize.shader", "Optimize Shader"), "optimize_shader", can_optimize_project),
                             (maker_text("maker.ui.d677edf2fbd8", "Center Graph"), "center", true),
                             (maker_text("maker.ui.13ff8507f37b", "Clear Graph"), "clear", true),
                             (maker_text("maker.library.add.reset_random", "Reset Random Modules"), "reset_random_modules",
@@ -4652,6 +6072,13 @@ impl MakerUi {
                                 _ => "",
                             };
                             let mut response = ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut));
+                            #[cfg(test)]
+                            if action=="optimize_shader"{
+                                ctx.data_mut(|d|{
+                                    d.insert_temp(egui::Id::new("maker_test_project_optimize_menu"),response.rect);
+                                    d.insert_temp(egui::Id::new("maker_test_project_optimize_enabled"),enabled);
+                                });
+                            }
                             if enabled && response.hovered() && matches!(action, "undo_edit" | "redo_edit") {
                                 response = response.on_hover_text(edit_history.tooltip(action == "redo_edit", graph, *canvas_pan, *canvas_zoom));
                             }
@@ -4660,6 +6087,8 @@ impl MakerUi {
                             }
                         }
                     });
+                    #[cfg(test)]
+                    ctx.data_mut(|d|d.insert_temp(egui::Id::new("maker_test_edit_menu"),_edit_menu.response.rect));
                     ui.menu_button(maker_text("maker.ui.dcc839a4015c", "View"), |ui| {
                         for (label, action) in [
                             (maker_text("maker.ui.5878b56b18ae", "Zoom In    Ctrl++"), "zoom_in"),
@@ -4800,7 +6229,7 @@ impl MakerUi {
                     let destructive=matches!(action,"close"|"exit"|"clear");
                     let approved=*discard_approved==Some(action);
                     if approved {*discard_approved=None;}
-                    if destructive && !approved && !*thumbnail_workspace && serde_json::json!(crate::maker::graph_to_wire(graph))!=*saved_graph_snapshot {
+                    if destructive && !approved && !*thumbnail_workspace && crate::maker::project_edit_snapshot(graph)!=*saved_graph_snapshot {
                         *unsaved_action=Some(action);
                         command=None;
                     }
@@ -4830,9 +6259,9 @@ impl MakerUi {
                         if let Some(path)=project_path.clone(){
                             match maker_save_project(graph,&path){
                                 Ok(())=>{
-                                    *saved_graph_snapshot=serde_json::json!(crate::maker::graph_to_wire(graph));
+                                    *saved_graph_snapshot=crate::maker::project_edit_snapshot(graph);
                                     *thumbnail_workspace=false;
-                                    *thumbnail_hash=None;
+                                    *thumbnail_hash=None;*thumbnail_plan_link=None;
                                     *status=maker_project_saved_status(&path,recent_projects);
                                     if let Some(action)=after_save_action.take(){*pending_menu_command=Some(action);}
                                 },
@@ -4883,6 +6312,7 @@ impl MakerUi {
                         }
                     }
                     Some("optimize")=>optimize_requested=true,
+                    Some("optimize_shader") if can_optimize_project=>requested_optimize_project=true,
                     Some("center")=>fit_requested=true,
                     Some("zoom_fit") => { *pending_zoom = None; zoom_fit_requested = true; }
                     Some("zoom_in") => *pending_zoom = Some((*canvas_zoom * 1.2, None)),
@@ -4920,6 +6350,10 @@ impl MakerUi {
                                     return;
                                 }
                                 EditState::Wires(previous) => previous.exchange(graph),
+                                EditState::ShaderOptimization{previous}=>{
+                                    std::mem::swap(previous,&mut graph.optimization_plan);
+                                    return;
+                                },
                                 EditState::Graph { previous, orphan_pending } => {
                                     exchange_graph_edit(graph, previous, action);
                                     std::mem::swap(orphan_pending, orphan_restore_pending);
@@ -4976,7 +6410,14 @@ impl MakerUi {
                     ui.heading(maker_text("maker.shader_discovery", "Shader Discovery"));
                 });
                 ui.separator();
-                        ui.add_enabled_ui(connection_search.is_none() && candidate_jobs.is_empty(),|ui|{
+                        ui.add_enabled_ui(connection_search.is_none() && candidate_jobs.is_empty() && !*reset_enumeration_confirm,|ui|{
+                            egui::ComboBox::from_label(maker_text("maker.discovery.connection_scope","Connection scope"))
+                                .selected_text(resource_discovery.label())
+                                .show_ui(ui,|ui|{
+                                    for scope in [DiscoveryScope::Conventional,DiscoveryScope::Spatial,DiscoveryScope::CurrentResources] {
+                                        ui.selectable_value(resource_discovery,scope,scope.label());
+                                    }
+                                }).response.on_hover_text(maker_text("maker.discovery.connection_scope_tip","Current-frame resources can be combined with conventional supporting connections. Each scope has a separate enumeration checkpoint; delayed feedback is manual."));
                             egui::ComboBox::from_label(maker_text("maker.ui.3cd90103da10", "Max. enumerations"))
                                 .selected_text(max_enumerations.to_string())
                                 .show_ui(ui,|ui|{
@@ -5031,7 +6472,7 @@ impl MakerUi {
                         let scored=candidates.iter().filter(|c|c.motion.is_some() || c.motion_failed).count();
                         ui.small(maker_text("maker.audit.motion_progress", "Motion analyzed: {0} / {1} retained (one candidate per frame)").replace("{0}", &scored.to_string()).replace("{1}", &candidates.len().to_string()));
                     }
-                    if !maker_discovery::randomized_mode() {
+                    if resource_discovery.resource() || !maker_discovery::randomized_mode() {
                         if ui.button(maker_text("maker.ui.c8b0bf3e4f02", "Reset Enumeration")).on_hover_text(maker_text("maker.ui.21c71f11d8a9", "Reset only the checkpoint for the selected minimum/maximum wire range. Other ranges and retained thumbnails are preserved.")).clicked(){
                             *reset_enumeration_confirm=true;
                         }
@@ -5054,35 +6495,47 @@ impl MakerUi {
                         *connection_search=None;*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();
                         *candidate_notice=maker_text("maker.audit.discovery_cancelled", "Discovery cancelled; completed thumbnails preserved");
                     } else if discovery_clicked {
-                        candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*analysis_request=None;*analysis=None;*candidate_selected=None;
+                        candidates.clear();*candidate_epoch=candidate_epoch.wrapping_add(1);candidate_jobs.clear();candidate_undo.clear();*candidate_selected=None;
                         *candidate_base=Some(graph.clone());
-                        *connection_search=None;*candidate_evaluated=0;*candidate_glsl_capable=0;*candidate_rejections=0;*candidate_uniform=0;*candidate_glsl_errors=0;*candidate_render_errors=0;
-                            if let Err(error)=maker_save_discovery_settings(*min_wire_connections,*max_wire_connections,*max_enumerations,*max_candidates){
+                        *connection_search=None;*candidate_evaluated=0;*candidate_glsl_capable=0;*candidate_rejections=0;*candidate_uniform=0;*candidate_visual_duplicates=0;*candidate_effect_saturation=0;*candidate_glsl_errors=0;*candidate_render_errors=0;
+                            if let Err(error)=maker_save_discovery_settings(*min_wire_connections,*max_wire_connections,*max_enumerations,*max_candidates,*resource_discovery){
                                 crate::maker::operational_log(format_args!("[MAKER STATE] Unable to save last discovery settings: {error}"));
                             }
                             maker_discovery::set_production_wire_limit(*max_wire_connections);
-                            *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections,1);
-                            *candidate_notice=if maker_discovery::randomized_mode() {
+                            *connection_search=ConnectionSearch::new(graph,*max_enumerations,*min_wire_connections,*max_wire_connections,1,*resource_discovery);
+                            *candidate_notice=if *resource_discovery==DiscoveryScope::CurrentResources {
+                                maker_text("maker.discovery.current_resources_start","Current-frame resource discovery; resuming its separate deterministic checkpoint when compatible...")
+                            } else if *resource_discovery==DiscoveryScope::Spatial {
+                                maker_text("maker.resource.discovery_start","Render Buffer discovery; resuming its separate deterministic checkpoint when compatible...")
+                            } else if maker_discovery::randomized_mode() {
                                 maker_text("maker.audit.discovery_start_random", "Randomized discovery (CPU only); exploring fresh composition branches...")
                             } else {
                                 maker_text("maker.audit.discovery_start_canonical", "Canonical discovery (CPU only); compatible checkpoint resumes automatically...")
                             };
                     }
+                    // Retain the selected scope/range total even without an active search.
+                    let total=if discovery_totals.load_error.is_some(){"—".to_string()}
+                        else{discovery_totals.total((*resource_discovery,*min_wire_connections,*max_wire_connections)).to_string()};
+                    ui.label(maker_text("maker.detail.examined", "Total states examined: {0}").replace("{0}", &total));
+                    if let Some(error)=discovery_totals.error(){
+                        ui.colored_label(egui::Color32::RED,maker_text("maker.audit.checkpoint_write", "Cannot persist discovery checkpoint: {0}").replace("{0}",error));
+                    }
                     if let Some(search)=connection_search.as_ref(){
-                        // The canonical checkpoint count is cumulative, while the
-                        // progress bar describes only this bounded CPU batch.
-                        // The selected batch size is not the lifetime graph limit.
                         let batch_size=search.max_enumerations as u64;
-                        let total=search.enumeration_start.saturating_add(search.examined as u64);
                         let batch_number=search.batch_number;
                         let batch_progress=(search.examined as u64).min(batch_size);
-                        ui.label(maker_text("maker.detail.examined", "Total states examined: {0}").replace("{0}", &total.to_string()));
+                        if search.resource_scope {
+                            ui.small(maker_text("maker.resource.discovery_complete","Complete resource configurations: {0} · skipped: {1}").replace("{0}", &search.resource_complete.to_string()).replace("{1}", &search.examined.saturating_sub(search.resource_complete).to_string()));
+                        }
                         if let Some(enumerator)=search.canonical.as_ref(){
                             ui.small(maker_text("maker.detail.valid", "Structurally valid configurations encountered: {0}").replace("{0}", &enumerator.valid().to_string()));
                         }
                         ui.add(egui::ProgressBar::new(batch_progress as f32 / batch_size as f32)
                             .show_percentage()
                             .text(maker_text("maker.dynamic.37", "Discovery batch {0}: {1} / {2} states").replace("{0}", &(batch_number).to_string()).replace("{1}", &(batch_progress).to_string()).replace("{2}", &(batch_size).to_string())));
+                        if search.yield_guard.consecutive_empty>0 {
+                            ui.small(maker_text("maker.audit.discovery_empty_streak", "Consecutive batches without usable thumbnails: {0} / {1}").replace("{0}", &search.yield_guard.consecutive_empty.to_string()).replace("{1}", &MAX_EMPTY_DISCOVERY_BATCHES.to_string()));
+                        }
                         ui.small(maker_text("maker.audit.discovery_stage", "Stage: {0} · raw={1} · validated={2} · rejected={3} · duplicates={4} · CPU workers={5}").replace("{0}", &search.stage.display_name()).replace("{1}", &search.raw.len().to_string()).replace("{2}", &search.qualified.len().to_string()).replace("{3}", &search.incomplete.to_string()).replace("{4}", &search.duplicates.to_string()).replace("{5}", &search.workers.to_string()));
                         if let Some(error)=&search.discovery_error {ui.colored_label(egui::Color32::RED,error);}
                         for report in &search.reports {ui.small(report);}
@@ -5099,10 +6552,10 @@ impl MakerUi {
                                 search.gpu_started=true;
                             }
 
-                            ui.small(maker_text("maker.interface4.21", "CPU discovery complete: {0} selected graphs (raw storage ceiling: {1}). No GLSL generated.").replace("{0}", &(search.generated).to_string()).replace("{1}", &(MAX_RAW_GRAPHS).to_string()));
+                            ui.small(maker_text("maker.interface4.21", "CPU discovery complete: {0} selected graphs (raw storage ceiling: {1}). No GLSL generated.").replace("{0}", &(search.generated).to_string()).replace("{1}", &(if search.resource_scope{MAX_RESOURCE_RAW_GRAPHS}else{MAX_RAW_GRAPHS}).to_string()));
                             ui.small(maker_text("maker.audit.discovery_qualified", "Qualified: {0} · deferred for complexity: {1} · source score: {2}..{3} · runtime estimate: {4}..{5}").replace("{0}", &search.generated.to_string()).replace("{1}", &search.deferred_complexity.to_string()).replace("{2}", &(if search.min_source_cost==u64::MAX {0}else{search.min_source_cost}).to_string()).replace("{3}", &search.max_source_cost.to_string()).replace("{4}", &(if search.min_runtime_cost==u64::MAX {0}else{search.min_runtime_cost}).to_string()).replace("{5}", &search.max_runtime_cost.to_string()));
                             if search.generated==0 {
-                                ui.colored_label(egui::Color32::YELLOW,maker_text("maker.interface4.13", "No candidates passed the source-size and runtime-risk guards; GPU evaluation is unavailable for this batch."));
+                                ui.colored_label(egui::Color32::YELLOW,maker_text("maker.audit.discovery_empty_cpu_batch", "No renderable candidates were selected in this batch."));
                             }
                         }
                     }
@@ -5111,17 +6564,15 @@ impl MakerUi {
                         ui.add(egui::ProgressBar::new(*candidate_evaluated as f32/total as f32)
                             .text(maker_text("maker.dynamic.38", "Evaluated: {0} · rejected: {1} · retained: {2}").replace("{0}", &(*candidate_evaluated).to_string()).replace("{1}", &(*candidate_rejections).to_string()).replace("{2}", &(candidates.len()).to_string())));
                         ui.small(maker_text("maker.audit.discovery_glsl_rejections", "GLSL-capable: {0} / {1} · rejected: {2} uniform · {3} GLSL · {4} render").replace("{0}", &candidate_glsl_capable.to_string()).replace("{1}", &max_candidates.to_string()).replace("{2}", &candidate_uniform.to_string()).replace("{3}", &candidate_glsl_errors.to_string()).replace("{4}", &candidate_render_errors.to_string()));
+                        if *candidate_visual_duplicates>0{
+                            ui.small(maker_text("maker.audit.discovery_visual_duplicates","Near-duplicate thumbnails skipped: {0}").replace("{0}",&candidate_visual_duplicates.to_string()));
+                        }
+                        if *candidate_effect_saturation>0{
+                            ui.small(maker_text("maker.audit.discovery_effect_saturation","Repeated effects skipped: {0}").replace("{0}",&candidate_effect_saturation.to_string()));
+                        }
                     }
                     if !candidate_notice.is_empty(){ui.small(candidate_notice.as_str());}
                     ui.label(maker_text("maker.interface4.20", "Visible: {0} · pending: {1}").replace("{0}", &(candidates.len()).to_string()).replace("{1}", &(candidate_jobs.len()).to_string()));
-                    if let Some(report)=analysis.as_ref(){
-                        ui.separator();ui.strong(maker_text("maker.detail.analysis", "Analysis: {0}").replace("{0}", &report.name.to_string()));
-                        let report_text=report.lines.join("\n");
-                        if ui.small_button(maker_text("maker.detail.copy_report", "Copy report")).clicked(){*pending_clipboard=Some(report_text);}
-                        egui::ScrollArea::vertical().max_height(190.0).show(ui,|ui|{
-                            for line in &report.lines {ui.small(line);}
-                        });
-                    } else if analysis_request.is_some(){ui.small(maker_text("maker.interface4.7", "Analyzing candidate..."));}
                     // The Inspector controls use a dedicated foreground layer to
                     // protect them from graph-node hit testing. In egui 0.33 that
                     // layer can prevent the nested ScrollArea from claiming wheel
@@ -5188,9 +6639,54 @@ impl MakerUi {
                                         ui.painter().line_segment([r.left_bottom(),r.left_top()],egui::Stroke::new(1.0,border));
                                     }
                                 }
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x=5.0;
+                                    ui.small(&candidate.name);
+                                    if candidate.uses_callable_field {
+                                        let (rect,_) = ui.allocate_exact_size(
+                                            egui::vec2(12.0,12.0),egui::Sense::hover());
+                                        ui.painter().circle_filled(rect.center(),5.0,
+                                            egui::Color32::from_rgb(224,64,251));
+                                    }
+                                });
+                                if candidate.connection_candidate && *candidate_sort!=6 {
+                                    ui.small(match candidate.motion {
+                                        Some(score) if score<0.003=>maker_text("maker.audit.temporal_static", "Temporal: static / near-static"),
+                                        Some(score)=>maker_text("maker.audit.temporal_animated", "Temporal: animated ({0}%)").replace("{0}", &format!("{:.1}",score*100.0)),
+                                        None if candidate.motion_failed=>maker_text("maker.audit.temporal_unavailable", "Temporal: unavailable"),
+                                        None=>maker_text("maker.audit.temporal_pending", "Temporal: pending"),
+                                    });
+                                }
+                                if *candidate_sort==6 {
+                                    ui.small(match candidate.motion {
+                                        Some(score)=>maker_text("maker.audit.motion_activity", "Motion activity: {0}%").replace("{0}", &format!("{:.1}",score*100.0)),
+                                        None if candidate.motion_failed=>maker_text("maker.audit.motion_unavailable", "Motion activity: unavailable"),
+                                        None=>maker_text("maker.audit.motion_pending", "Motion activity: pending"),
+                                    });
+                                } else if *candidate_sort==7 {
+                                    ui.small(maker_text("maker.detail.wires", "Wire connections: {0}").replace("{0}", &candidate.connections.len().to_string()));
+                                } else if *candidate_sort==8 {
+                                    ui.small(if candidate.uses_callable_field {maker_text("maker.audit.callable_connected", "Callable field: connected")} else {maker_text("maker.audit.callable_none", "Callable field: none")});
+                                } else if *candidate_sort!=5 {
+                                    ui.small(format!("{}: {:.1}%",match *candidate_sort {
+                                        1=>maker_text("maker.audit.score_complexity", "Complexity"),2=>maker_text("maker.audit.score_contrast", "Contrast"),3=>maker_text("maker.audit.score_entropy", "Entropy"),4=>maker_text("maker.audit.score_vibrancy", "Vibrancy"),_=>maker_text("maker.ui.3973b56e8918", "Visual Interest"),
+                                    },candidate_score(candidate,*candidate_sort)*100.0));
+                                }
+                                let optimize_response=ui.push_id("optimize_candidate",|ui|
+                                    ui.add_enabled(!optimization.dialog_open(),
+                                        egui::Button::new(maker_text("maker.optimize.button","Optimize")).small())).inner;
+                                let optimize_clicked=optimize_response.clicked();
+                                #[cfg(test)]
+                                ui.ctx().data_mut(|d|{
+                                    d.insert_temp(egui::Id::new(("maker_test_optimize_rect",index)),optimize_response.rect.intersect(ui.clip_rect()));
+                                    d.insert_temp(egui::Id::new(("maker_test_thumbnail_rect",index)),thumbnail_rect.intersect(ui.clip_rect()));
+                                });
                                 // Single-click loads the candidate into the one reusable
                                 // Thumbnail tab. Do not modify the source project in-place.
-                                if thumbnail_response.clicked() {
+                                if !optimization.dialog_open() && (thumbnail_response.clicked() || optimize_clicked) {
+                                    if optimize_clicked{
+                                        crate::maker::operational_log(format_args!("[MAKER OPTIMIZE] button clicked index={index} candidate={}",candidate.name));
+                                    }
                                     *candidate_selected=Some(index);
                                     if let Some(base)=candidate_base.as_ref() {
                                         let mut proposed=base.clone();
@@ -5225,47 +6721,22 @@ impl MakerUi {
                                             Ok(())
                                         };
                                         match result {
-                                            Ok(())=>requested_candidate_tab=Some(proposed),
-                                            Err(error)=>*status=maker_text("maker.audit.open_thumbnail_failed", "Cannot open thumbnail: {0}").replace("{0}", &error.to_string()),
+                                            Ok(())=>{
+                                                proposed.optimization_plan=candidate.accepted_plan.lock().ok().and_then(|p|p.clone());
+                                                let link=(crate::maker::optimizer::authored_sha(&proposed),candidate.accepted_plan.clone());
+                                                let optimize=optimize_clicked.then(||(index,candidate.name.clone()));
+                                                retain_candidate_request(&mut requested_candidate_tab,CandidateOpenRequest{graph:proposed,link,optimize});
+                                            },
+                                            Err(error)=>{
+                                                if optimize_clicked{requested_optimize_failure=Some((candidate.name.clone(),error.to_string()));}
+                                                *status=maker_text("maker.audit.open_thumbnail_failed", "Cannot open thumbnail: {0}").replace("{0}", &error.to_string());
+                                            },
                                         }
-                                    } else {*status=maker_text("maker.dynamic.12", "Discovery snapshot missing");}
-                                }
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x=5.0;
-                                    ui.small(&candidate.name);
-                                    if candidate.uses_callable_field {
-                                        let (rect,_) = ui.allocate_exact_size(
-                                            egui::vec2(12.0,12.0),egui::Sense::hover());
-                                        ui.painter().circle_filled(rect.center(),5.0,
-                                            egui::Color32::from_rgb(224,64,251));
+                                    } else {
+                                        if optimize_clicked{requested_optimize_failure=Some((candidate.name.clone(),"Discovery snapshot missing".into()));}
+                                        *status=maker_text("maker.dynamic.12", "Discovery snapshot missing");
                                     }
-                                });
-                                if candidate.connection_candidate && *candidate_sort!=6 {
-                                    ui.small(match candidate.motion {
-                                        Some(score) if score<0.003=>maker_text("maker.audit.temporal_static", "Temporal: static / near-static"),
-                                        Some(score)=>maker_text("maker.audit.temporal_animated", "Temporal: animated ({0}%)").replace("{0}", &format!("{:.1}",score*100.0)),
-                                        None if candidate.motion_failed=>maker_text("maker.audit.temporal_unavailable", "Temporal: unavailable"),
-                                        None=>maker_text("maker.audit.temporal_pending", "Temporal: pending"),
-                                    });
                                 }
-                                if *candidate_sort==6 {
-                                    ui.small(match candidate.motion {
-                                        Some(score)=>maker_text("maker.audit.motion_activity", "Motion activity: {0}%").replace("{0}", &format!("{:.1}",score*100.0)),
-                                        None if candidate.motion_failed=>maker_text("maker.audit.motion_unavailable", "Motion activity: unavailable"),
-                                        None=>maker_text("maker.audit.motion_pending", "Motion activity: pending"),
-                                    });
-                                } else if *candidate_sort==7 {
-                                    ui.small(maker_text("maker.detail.wires", "Wire connections: {0}").replace("{0}", &candidate.connections.len().to_string()));
-                                } else if *candidate_sort==8 {
-                                    ui.small(if candidate.uses_callable_field {maker_text("maker.audit.callable_connected", "Callable field: connected")} else {maker_text("maker.audit.callable_none", "Callable field: none")});
-                                } else if *candidate_sort!=5 {
-                                    ui.small(format!("{}: {:.1}%",match *candidate_sort {
-                                        1=>maker_text("maker.audit.score_complexity", "Complexity"),2=>maker_text("maker.audit.score_contrast", "Contrast"),3=>maker_text("maker.audit.score_entropy", "Entropy"),4=>maker_text("maker.audit.score_vibrancy", "Vibrancy"),_=>maker_text("maker.ui.3973b56e8918", "Visual Interest"),
-                                    },candidate_score(candidate,*candidate_sort)*100.0));
-                                }
-                                ui.horizontal(|ui|{
-                                    if ui.small_button(maker_text("maker.interface4.8", "Analyze")).clicked(){*analysis_request=Some(index);*analysis=None;}
-                                });
                             });
                             }); // Stable candidate-specific egui ID scope.
                         }
@@ -5319,13 +6790,18 @@ impl MakerUi {
                             crate::maker::operational_log(format_args!("[MAKER STATE] Could not save preview height: {error}"));
                         }
                     }
-                    ui.strong(maker_text("maker.live_preview", "Live Shader Preview"));
-                    if *preview_active {
+                    let comparison=optimization.waiting()||optimization.reviewing();
+                    let timing=if *preview_active && !comparison
+                        && !mp4_export_dialog.as_ref().is_some_and(|dialog|dialog.running()){
+                        live_timing.and_then(|sample|sample.for_graph(graph,optimization.accepted()))
+                    }else{None};
+                    live_preview_header(ui,timing);
+                    if *preview_active {optimization.draw_inline(ui,graph,edit_history);}
+                    if *preview_active && !comparison {
                         ui.small(maker_text("maker.interface4.10", "Graph-generated GLSL 330 core · preview retains last valid program on errors"));
                     }
-                    // The renderer must not draw into the reserved, blank panel
-                    // after Close Project. Its geometry remains unchanged.
-                    *preview_rect = if *preview_active {
+                    // The renderer must not draw behind the sampled comparison.
+                    *preview_rect = if *preview_active && !comparison {
                         ui.available_rect_before_wrap()
                     } else {
                         egui::Rect::NOTHING
@@ -5599,7 +7075,8 @@ impl MakerUi {
                                 if used < target { ui.add_space(target - used); }
                                 // Ports occupy the vertical left/right edges of the node.
                                 // They remain visible when the node is collapsed.
-                                let inputs = &module.inputs;
+                                let inputs:Vec<crate::maker_module::Port>=(0..graph.node(id).map(|n|n.input_count()).unwrap_or(0))
+                                    .filter_map(|index|graph.node(id).and_then(|n|n.input_port(index))).collect();
                                 let mut outputs:Vec<crate::maker_module::Port>=(0..graph.node(id).map(|n|n.output_count()).unwrap_or(0))
                                     .filter_map(|index|graph.node(id).and_then(|n|n.output_port(index))).collect();
                                 // Callable outputs are permanent typed ports on eligible modules.
@@ -5653,7 +7130,7 @@ impl MakerUi {
                                     }
                                     if let Some(&output_index) = output_order.get(row) {
                                         let port=&outputs[output_index];
-                                        let name = if output_index == module.outputs.len() && port.id == "callable_field" {
+                                        let name = if port.id == "callable_field" && crate::maker_graph::Node::module_callable_output_index(module) == Some(output_index) {
                                             let label = if port.ty == "field2d" {
                                                 runtime_text_or_factory_english("maker.workspace.field_2d")
                                             } else {
@@ -5671,7 +7148,10 @@ impl MakerUi {
                                         // Connector disk is painted on this node's own layer after its frame.
                                         ui.painter().text(center - egui::vec2(11.0* *canvas_zoom,0.0), egui::Align2::RIGHT_CENTER,
                                             &*name, egui::TextStyle::Small.resolve(ui.style()),ui.visuals().text_color());
-                                        let response = response.on_hover_text(maker_text("maker.interface4.24", "{0} output ({1})\nMultiple destinations allowed. Click or drag to an input.").replace("{0}", name.as_ref()).replace("{1}", ty));
+                                        let mut output_tip=maker_text("maker.interface4.24", "{0} output ({1})\nMultiple destinations allowed. Click or drag to an input.").replace("{0}", name.as_ref()).replace("{1}", ty);
+                                        if ty==crate::maker_compiler::meshes::PORT_TYPE{output_tip.push_str(&runtime_text_or_factory_english("maker.mesh.tip"));}
+                                        if ty==crate::maker_compiler::volumes::PORT_TYPE{output_tip.push_str(&runtime_text_or_factory_english("maker.volume.tip"));}
+                                        let response = response.on_hover_text(output_tip);
                                         if response.drag_started_by(egui::PointerButton::Primary) {
                                             *dragging_wire = Some(WireDrag::New(id,output_index));
                                             *pending = None;
@@ -5751,7 +7231,7 @@ impl MakerUi {
                     let disc_painter=ctx.layer_painter(area.response.layer_id).with_clip_rect(canvas);
                     for (&(owner,row),&center) in &input_ports {
                         if owner==id {
-                            if let Some(port)=module.inputs.get(row) {
+                            if let Some(port)=graph.node(id).and_then(|n|n.input_port(row)) {
                                 disc_painter.circle_filled(center,5.0* *canvas_zoom,port_color(&port.ty));
                             }
                         }
@@ -6178,12 +7658,16 @@ impl MakerUi {
                     // own requested position. A per-frame clamp here caused
                     // one-frame centering followed by a snap to the corner.
                 }
-                // Scrollbar widgets must win hit testing over graph-node Areas.
-                // Keep their geometry and pan calculations unchanged; only their
-                // interaction/paint layer is elevated above node Areas.
-                let scrollbars_interactive = glsl_export_dialog.is_none() && mp4_export_dialog.is_none() && !*about_open;
+                // Scrollbar widgets normally win hit testing over graph-node
+                // Areas, but must stay below modal dialogs. Optimization owns
+                // its modal even when the worker has finished (terminal status
+                // or A/B review), so use dialog_open, not waiting/reviewing.
+                let optimization_modal_open = optimization.dialog_open();
+                let scrollbars_interactive = glsl_export_dialog.is_none() && mp4_export_dialog.is_none()
+                    && !*about_open && !optimization_modal_open;
                 ui.with_layer_id(egui::LayerId::new(
-                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() || mp4_export_dialog.is_some() {
+                    if *about_open || project_dialog.is_some() || unsaved_action.is_some() || glsl_export_dialog.is_some() || mp4_export_dialog.is_some()
+                        || optimization_modal_open {
                         egui::Order::Background
                     } else {
                         egui::Order::Foreground
@@ -6440,9 +7924,14 @@ impl MakerUi {
                     *about_open = false;
                 }
             }
+            // Show last so the modal stays above all graph/Inspector layers.
+            optimization.show_dialog(ctx,graph,edit_history);
 
         });
         if graph.nodes.iter().any(|n|old_parameters.iter().find(|(id,_)|*id==n.id).is_some_and(|(_,p)|*p!=n.parameters)){graph.revision+=1;}
+        if *thumbnail_workspace {
+            if let Some(link)=thumbnail_plan_link.as_ref(){update_thumbnail_plan(link,graph);}
+        }
         let shapes=self.context.tessellate(output.shapes,output.pixels_per_point);
         self.painter.paint_and_update_textures([dw,dh],output.pixels_per_point,&shapes,&output.textures_delta);
         if saved_thumbnail_this_frame { self.move_saved_thumbnail_to_end(); }
@@ -6459,7 +7948,19 @@ impl MakerUi {
             return self.open;
         }
         if requested_start_close_all {self.close_all_running=true;}
-        if let Some(graph)=requested_candidate_tab {self.show_candidate_thumbnail(graph);}
+        if let Some(request)=requested_candidate_tab {
+            self.optimization.discard();
+            self.show_candidate_thumbnail(request.graph);
+            self.thumbnail_plan_link=Some(request.link);
+            if let Some((index,name))=request.optimize {
+                self.candidate_selected=Some(index);
+                self.begin_shader_optimization(name);
+            }
+        }
+        else if let Some((name,reason))=requested_optimize_failure {
+            self.optimization.start_failed(name,&reason);
+            self.context.request_repaint();
+        }
         else if requested_close_tab {self.close_active_project_tab();}
         else if let Some((path,graph))=requested_open_project {
             self.open_project_in_tab(path.clone(),graph);
@@ -6473,7 +7974,14 @@ impl MakerUi {
         }
         else if requested_new_tab {self.create_project_tab();}
         else if let Some(index)=requested_tab {self.switch_project_tab(index);}
+        else if requested_optimize_project && self.can_optimize_project() {
+            // All in-frame graph edits have been applied. Structural tab
+            // requests above take precedence so work cannot target the wrong
+            // project if two actions are requested in the same frame.
+            self.begin_shader_optimization(self.project_name.clone());
+        }
         self.advance_close_all();
+        self.refresh_optimization();
         self.open
     }
     /// Request a graceful application shutdown through the existing per-project
@@ -6498,7 +8006,7 @@ impl MakerUi {
         !self.project_open && !self.close_all_running
     }
 
-    pub fn destroy(&mut self){self.painter.destroy();}
+    pub fn destroy(&mut self){self.discovery_totals.finish();self.painter.destroy();}
 }
 fn edit_module_alias(
     ui: &mut egui::Ui,
@@ -7054,6 +8562,14 @@ fn port_color(ty:&str)->egui::Color32{
         "vec2"=>egui::Color32::from_rgb(123,207,152),
         "vec3"=>egui::Color32::from_rgb(229,173,96),
         "field2d"|"field3d"=>egui::Color32::from_rgb(224,64,251),
+        crate::maker_compiler::resources::PORT_TYPE=>egui::Color32::from_rgb(255,112,138),
+        crate::maker_compiler::materials::PORT_TYPE=>egui::Color32::from_rgb(99,212,203),
+        crate::maker_compiler::particles2d::PORT_TYPE=>egui::Color32::from_rgb(232,101,174),
+        crate::maker_compiler::particles3d::PORT_TYPE=>egui::Color32::from_rgb(197,100,224),
+        crate::maker_compiler::volumes::PORT_TYPE=>egui::Color32::from_rgb(84,190,174),
+        crate::maker_compiler::meshes::PORT_TYPE=>egui::Color32::from_rgb(255,197,75),
+        crate::maker_compiler::curves3d::PORT_TYPE=>egui::Color32::from_rgb(236,137,75),
+        crate::maker_compiler::curves::PORT_TYPE=>egui::Color32::from_rgb(236,185,91),
         _=>egui::Color32::GRAY,
     }
 }
@@ -7110,6 +8626,57 @@ fn workspace_port_label<'a>(
     input: bool,
 ) -> std::borrow::Cow<'a, str> {
     let prefix = if input { "saved_input_" } else { "saved_output_" };
+    if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) {
+        let key=match port.id.as_str(){
+            "particles_in2d"|"particles_out2d"=>"maker.particle2.port",
+            "particles_in3d"|"particles_out3d"=>"maker.particle3.port",
+            "density_volume3d"=>"maker.volume.port",
+            "indexed_mesh3d"=>"maker.mesh.port",
+            "curve_stream3d"=>"maker.curve3d.port",
+            "curve_path3d"=>"maker.curve3d.path",
+            "curve_a3d"=>"maker.curve3d.a",
+            "curve_b3d"=>"maker.curve3d.b",
+            "curve_stream2d"=>"maker.curve.port",
+            "curve_a2d"=>"maker.curve.a",
+            "curve_b2d"=>"maker.curve.b",
+            "material3d"=>"maker.material.port",
+            "material_a3d"=>"maker.material.a",
+            "material_b3d"=>"maker.material.b",
+            "scalar_buffer"=>"maker.resource.scalar_buffer",
+            "source_buffer"=>"maker.resource.source_buffer",
+            "guide_buffer"=>"maker.resource.guide_buffer",
+            "filtered_buffer"=>"maker.resource.filtered_buffer",
+            "height_buffer"=>"maker.resource.height_buffer",
+            "rgb_buffer"=>"maker.resource.rgb_buffer",
+            "depth_buffer"=>"maker.resource.depth_buffer",
+            "tip_buffer"=>"maker.resource.tip_buffer",
+            "source_rgb_buffer"=>"maker.resource.source_rgb_buffer",
+            "previous_rgb_buffer"=>"maker.resource.previous_rgb_buffer",
+            "scalar_a_buffer"=>"maker.resource.scalar_a_buffer",
+            "scalar_b_buffer"=>"maker.resource.scalar_b_buffer",
+            "previous_scalar_a_buffer"=>"maker.resource.previous_scalar_a_buffer",
+            "previous_scalar_b_buffer"=>"maker.resource.previous_scalar_b_buffer",
+            "previous_source_buffer"=>"maker.resource.previous_source_buffer",
+            "previous_guide_buffer"=>"maker.resource.previous_guide_buffer",
+            "previous_rgb_a_buffer"=>"maker.resource.previous_rgb_a_buffer",
+            "previous_rgb_b_buffer"=>"maker.resource.previous_rgb_b_buffer",
+            "previous_source_rgb_buffer"=>"maker.resource.previous_source_rgb_buffer",
+            "previous_offset_buffer"=>"maker.resource.previous_offset_buffer",
+            "warped_rgb_buffer"=>"maker.resource.warped_rgb_buffer",
+            "background_buffer"=>"maker.resource.background_buffer",
+            "stop_depth_buffer"=>"maker.resource.stop_depth_buffer",
+            "offset_buffer"=>"maker.resource.offset_buffer",
+            "gradient_buffer"=>"maker.resource.gradient_buffer",
+            "normal_buffer"=>"maker.resource.normal_buffer",
+            "mask_buffer"=>"maker.resource.mask_buffer",
+            "rgb_a_buffer"=>"maker.resource.rgb_a_buffer",
+            "rgb_b_buffer"=>"maker.resource.rgb_b_buffer",
+            "surface_rgb_buffer"=>"maker.resource.surface_rgb_buffer",
+            "surface_mask_buffer"=>"maker.resource.surface_mask_buffer",
+            _=>return std::borrow::Cow::Borrowed(&port.name),
+        };
+        return std::borrow::Cow::Owned(runtime_text_or_factory_english(key));
+    }
     if unresolved && port.id.strip_prefix(prefix).and_then(|suffix| suffix.parse::<usize>().ok()) == Some(index) {
         let label = if input {
             runtime_text_or_factory_english("maker.workspace.recovered_input")
@@ -7126,11 +8693,45 @@ fn workspace_port_label<'a>(
 fn port_hint(graph: &Graph, to: NodeId, to_port: usize,
     pending: Option<(NodeId, usize)>, dragging: Option<(NodeId, usize)>) -> String {
     let Some(node) = graph.node(to) else { return maker_text("maker.audit.missing_destination", "Destination node missing") };
-    let Some(port) = node.definition().inputs.get(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
-    let name = workspace_port_label(node.definition(), node.unresolved(), port, to_port, true);
+    let Some(port) = node.input_port(to_port) else { return maker_text("maker.audit.missing_input_port", "Input port missing") };
+    let name = workspace_port_label(node.definition(), node.unresolved(), &port, to_port, true);
     let ty = port.ty.as_str();
     let occupied = graph.input_connection(to, to_port).is_some();
     let mut hint = maker_text("maker.interface4.23", "{0} input ({1})\nOne incoming connection; a new source replaces the old one.").replace("{0}", name.as_ref()).replace("{1}", ty);
+    if port.id=="previous_rgb_buffer" && ty==crate::maker_compiler::resources::PORT_TYPE {
+        hint.push_str(&runtime_text_or_factory_english("maker.resource.previous_rgb_buffer_tip"));
+    }else if ty==crate::maker_compiler::resources::PORT_TYPE && port.id.starts_with("previous_"){
+        hint.push_str(&runtime_text_or_factory_english("maker.resource.previous_sample_tip"));
+    }
+    if ty==crate::maker_compiler::meshes::PORT_TYPE {hint.push_str(&runtime_text_or_factory_english("maker.mesh.tip"));}
+    if ty==crate::maker_compiler::volumes::PORT_TYPE {hint.push_str(&runtime_text_or_factory_english("maker.volume.tip"));}
+    if ty==crate::maker_compiler::particles3d::PORT_TYPE {
+        let key=match node.module_id.as_str(){
+            crate::maker_compiler::particles3d::BEZIER=>"maker.particle3.bezier_tip",
+            crate::maker_compiler::particles3d::SPHERES=>"maker.particle3.spheres_tip",
+            crate::maker_compiler::particles3d::ROTATE=>"maker.particle3.rotate_tip",
+            _=>"maker.particle3.envelope_tip",
+        };
+        hint.push_str(&runtime_text_or_factory_english(key));
+    }
+    if ty==crate::maker_compiler::particles2d::PORT_TYPE {
+        let key=match node.module_id.as_str(){
+            "screenshaver.fields.independent_floating_particle_field_2d"=>"maker.particle2.disc_tip",
+            "screenshaver.patterns.perspective_streak_field_2d"=>"maker.particle2.streak_tip",
+            "screenshaver.animation.particle_lifetime_envelope"=>"maker.particle2.envelope_tip",
+            _=>"maker.particle2.vortex_tip",
+        };
+        hint.push_str(&runtime_text_or_factory_english(key));
+    }
+    if ty==crate::maker_compiler::curves3d::PORT_TYPE {
+        hint.push_str(&runtime_text_or_factory_english(if port.id=="curve_path3d"{"maker.curve3d.path_tip"}else{"maker.curve3d.rail_tip"}));
+    }
+    if ty==crate::maker_compiler::curves::PORT_TYPE {
+        hint.push_str(&runtime_text_or_factory_english("maker.curve.rail_tip"));
+    }
+    if ty==crate::maker_compiler::materials::PORT_TYPE {
+        hint.push_str(&runtime_text_or_factory_english(if node.module_id==crate::maker_compiler::materials::GGX_ID{"maker.material.ggx_tip"}else{"maker.material.pair_tip"}));
+    }
     if occupied {
         hint.push_str(&maker_text("maker.interface4.25", "\nCurrently connected."));
         hint.push_str(&runtime_text_or_factory_english("maker.wire.drag_hint"));
@@ -7329,7 +8930,7 @@ mod maker_category_palette_tests {
 
 // Graph-space port pitch includes egui's vertical item spacing at render time.
 fn staggered_port_height(node: &crate::maker_graph::Node) -> f32 {
-    let inputs = node.definition().inputs.len() as f32;
+    let inputs = node.input_count() as f32;
     let outputs = node.output_count() as f32;
     (inputs * 25.0).max(if outputs > 0.0 { outputs * 25.0 + 12.5 } else { 0.0 })
 }
@@ -7373,6 +8974,22 @@ fn maker_module_text(module: &Module, field: &str, english: &str) -> String {
 fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a str) -> std::borrow::Cow<'a, str> {
     if module.trust == Trust::Official {
         let prefix = match module.id.as_str() {
+            crate::maker_compiler::meshes::RASTER => "maker.geometry.indexed_mesh_rasterizer_3d",
+            crate::maker_compiler::meshes::BOY => "maker.geometry.boys_surface_mapping_3d",
+            crate::maker_compiler::meshes::MORIN => "maker.geometry.morin_surface_mapping_3d",
+            crate::maker_compiler::meshes::PRISM => "maker.geometry.generalized_prism_antiprism_retroprism_field_3d",
+            "screenshaver.geometry.poncelet_billiard_accumulation_2d" => "maker.geometry.poncelet_billiard_accumulation_2d",
+            "screenshaver.geometry.hopf_fibration_fiber_field_3d" => "maker.geometry.hopf_fibration_fiber_field_3d",
+            crate::maker_compiler::meshes::JITTERBUG => "maker.geometry.jitterbug_polyhedral_transformation_field_3d",
+            crate::maker_compiler::meshes::KLEIN => "maker.geometry.klein_bottle_surface_mapping_3d",
+            crate::maker_compiler::meshes::CATENOID => "maker.geometry.catenoid_helicoid_transformation_surface_3d",
+            crate::maker_compiler::meshes::COSTA => "maker.geometry.costa_surface_mapping_3d",
+            crate::maker_compiler::meshes::DUPIN => "maker.geometry.dupin_cyclide_field_3d",
+            "screenshaver.geometry.constant_width_curve_accumulation_2d" => "maker.geometry.constant_width_curve_accumulation_2d",
+            "screenshaver.geometry.pinwheel_substitution_tiling_2d" => "maker.geometry.pinwheel_substitution_tiling_2d",
+            crate::maker_compiler::meshes::ROLLER => "maker.geometry.oloid_sphericon_field_3d",
+            crate::maker_compiler::meshes::ARCHIM => "maker.geometry.archimedean_catalan_polyhedral_field_3d",
+            "screenshaver.geometry.hyperbolic_honeycomb_field_3d" => "maker.geometry.hyperbolic_honeycomb_field_3d",
             INTERNAL_REFLECTION => "maker.optics.internal_reflection",
             "screenshaver.fields.plasma_globe_discharge_field_2d" => "maker.fields.plasma_globe_discharge_field_2d",
             "screenshaver.coordinates.iterative_inversion_fold_3d" => "maker.coordinates.iterative_inversion_fold_3d",
@@ -7441,6 +9058,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.volumetrics.spherical_planetary_atmosphere_renderer_3d" => "maker.volumetrics.spherical_planetary_atmosphere_renderer_3d",
             "screenshaver.lighting.generalized_sdf_soft_shadow_integrator_3d" => "maker.lighting.generalized_sdf_soft_shadow_integrator_3d",
             "screenshaver.materials.procedural_surface_relief_normal_3d" => "maker.materials.procedural_surface_relief_normal_3d",
+            crate::maker_compiler::ENCAPSULATION_ID => "maker.optics.dielectric_encapsulation_tracer_3d",
             "screenshaver.optics.spectral_dispersion_dielectric_tracer_3d" => "maker.optics.spectral_dispersion_dielectric_tracer_3d",
             "screenshaver.optics.sdf_optical_thickness_sampler_3d" => "maker.optics.sdf_optical_thickness_sampler_3d",
             "screenshaver.materials.multilayer_interference_material_response" => "maker.materials.multilayer_interference_material_response",
@@ -7506,6 +9124,19 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.geometry.trochoidal_curve_accumulation_2d" => "maker.geometry.trochoidal_curve_accumulation_2d",
             "screenshaver.geometry.spirographic_gear_curve_field_2d" => "maker.geometry.spirographic_gear_curve_field_2d",
             "screenshaver.geometry.spirographic_gear_curve_field_3d" => "maker.geometry.spirographic_gear_curve_field_3d",
+            "screenshaver.optics.spectrally_dispersed_ribbon_field_2d" => "maker.optics.spectrally_dispersed_ribbon_field_2d",
+            "screenshaver.geometry.seeded_curved_lattice_bond_field_3d" => "maker.geometry.seeded_curved_lattice_bond_field_3d",
+            "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d" => "maker.coordinates.continuous_plane_to_sphere_projection_3d",
+            "screenshaver.fields.truchet_tile_distance_field_2d" => "maker.fields.truchet_tile_distance_field_2d",
+            "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d" => "maker.dynamics.radial_surface_runoff_droplet_field_2d",
+            "screenshaver.dynamics.advected_liquid_jet_field_3d" => "maker.dynamics.advected_liquid_jet_field_3d",
+            "screenshaver.optics.spherical_faceted_specular_reflector_3d" => "maker.optics.spherical_faceted_specular_reflector_3d",
+            "screenshaver.volumetrics.analytical_volumetric_beam_array_3d" => "maker.volumetrics.analytical_volumetric_beam_array_3d",
+            crate::maker_compiler::delaunay::ID => "maker.geometry.spatial_delaunay_edge_network_3d",
+            "screenshaver.lighting.orbiting_point_light_array_3d" => "maker.lighting.orbiting_point_light_array_3d",
+            "screenshaver.fractals.affine_fold_carpet_accumulation_2d" => "maker.fractals.affine_fold_carpet_accumulation_2d",
+            "screenshaver.fields.standing_wave_nodal_field_2d" => "maker.fields.standing_wave_nodal_field_2d",
+            "screenshaver.coordinates.component_wise_coordinate_transformation_2d" => "maker.coordinates.component_wise_coordinate_transformation_2d",
             "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d" => "maker.fractals.generalized_koch_fractal_boundary_field_2d",
             crate::maker_compiler::CAUSTIC_ID => "maker.optics.refractive_ray_bundle_caustic_projector_3d",
             crate::maker_compiler::EDGE_FILTER_ID => "maker.compositing.anisotropic_edge_preserving_filter_2d",
@@ -7564,11 +9195,23 @@ fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
     ui.heading(&module.name);ui.small(maker_category_name(maker_library::get().categories.get(&module.id).map(String::as_str).unwrap_or(module.category.as_str())));ui.separator();
     ui.label(maker_module_text(module, "description", &module.description));ui.add_space(5.0);
     ui.strong(maker_text("maker.ui.7abc49dfa87b", "Inputs"));
-    if module.inputs.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
+    if crate::maker_graph::Node::module_input_count(module)==0{ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.inputs{ui.label(format!("{} ({})",module_control_label(module, "input", &p.id, &p.name),p.ty));}
+    for i in module.inputs.len()..crate::maker_graph::Node::module_input_count(module){
+        if let Some(port)=crate::maker_compiler::resources::port_at(module,crate::maker_compiler::resources::Direction::Input,i){
+            let p=crate::maker_compiler::resources::descriptor(port);
+            ui.label(format!("{} ({})",workspace_port_label(module,false,&p,i,true),p.ty));
+        }
+    }
     ui.strong(maker_text("maker.ui.e7ce99764a2d", "Outputs"));
     if module.outputs.is_empty(){ui.label(maker_text("maker.ui.66b2710c4c35", "None (terminal node)"));}
     for p in &module.outputs{ui.label(format!("{} ({})",module_control_label(module, "output", &p.id, &p.name),p.ty));}
+    for i in module.outputs.len()..crate::maker_graph::Node::module_output_count(module){
+        if let Some(port)=crate::maker_compiler::resources::port_at(module,crate::maker_compiler::resources::Direction::Output,i){
+            let p=crate::maker_compiler::resources::descriptor(port);
+            ui.label(format!("{} ({})",workspace_port_label(module,false,&p,i,false),p.ty));
+        }
+    }
     ui.strong(maker_text("maker.ui.e68b36b17cbd", "Parameters"));
     if module.parameters.is_empty(){ui.label(maker_text("maker.ui.dc937b598926", "None"));}
     for p in &module.parameters{ui.label(format!("{} ({})",module_control_label(module, "parameter", &p.id, &p.name),p.ty));}
@@ -7584,6 +9227,10 @@ fn module_library_tooltip(ui:&mut egui::Ui,module:&Module){
 
 #[path = "maker_discovery.rs"]
 mod maker_discovery;
+#[path = "maker_resource_discovery.rs"]
+mod maker_resource_discovery;
+#[path = "maker_expanded_discovery.rs"]
+mod maker_expanded_discovery;
 pub fn run_discovery_test()->Result<(),String>{maker_discovery::run()}
 
 /// Scrollbar positions are graph-space values, not node-space mutations.
@@ -7615,10 +9262,15 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
         egui::Rect::from_min_size(egui::pos2(track.left(),track.top()+offset),
             egui::vec2(track.width(),thumb_length))
     };
+    let axis=if horizontal {"horizontal"} else {"vertical"};
+    #[cfg(test)]
+    ui.ctx().data_mut(|data| {
+        data.insert_temp(egui::Id::new(("maker_test_graph_scrollbar",axis)),
+            (ui.layer_id().order,interactive));
+    });
     ui.painter().rect_filled(track,3.0,egui::Color32::from_rgb(48,59,76));
     ui.painter().rect_filled(thumb,3.0,egui::Color32::from_rgb(139,161,190));
     if !interactive {return;}
-    let axis=if horizontal {"horizontal"} else {"vertical"};
     let track_response=ui.interact(track,egui::Id::new(("maker_scroll_track",axis)),egui::Sense::click());
     let thumb_response=ui.interact(thumb,egui::Id::new(("maker_scroll_thumb",axis)),egui::Sense::click_and_drag());
     if thumb_response.dragged() && travel>0.0 {
@@ -7640,10 +9292,811 @@ fn graph_scrollbar(ui:&mut egui::Ui,canvas:egui::Rect,available:egui::Rect,
 
 #[cfg(test)]
 mod callable_quality_regression {
+    #[test]
+    fn seeded_curved_lattice_batch4_ports_exports_and_cost(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.geometry.seeded_curved_lattice_bond_field_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.definition().inputs.len(),4);
+        assert_eq!(node.definition().parameters.len(),26);
+        assert_eq!(node.output_count(),9);
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.definition().inputs[0].semantic_role,"position3d");
+        assert!(node.definition().inputs[1].semantic_role.is_empty());
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        for (slot,(port,ty)) in [
+            ("distance","float"),("bond_distance","float"),("junction_distance","float"),
+            ("bond_mask","float"),("junction_mask","float"),("pulse","float"),("progress","float"),
+            ("color","vec3"),("callable_field","field3d")
+        ].iter().enumerate(){
+            let p=node.output_port(slot).unwrap();
+            assert_eq!(p.id,*port);assert_eq!(p.ty,*ty);
+        }
+        for axis in ["x","y","z"]{
+            let p=node.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+            assert_eq!((p.min,p.max),(-30.0,30.0));
+        }
+        graph.connect(id,7,output,0).unwrap();
+        assert!(graph_time_dependency_hint(&graph));
+        let default_work=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("samples".into(),serde_json::json!(48.0));
+        let low_work=safety_work(&graph).unwrap().0;
+        assert!(low_work<default_work);
+        graph.node_mut(id).unwrap().parameters.insert("samples".into(),serde_json::json!(144.0));
+        assert!(safety_work(&graph).unwrap().0>default_work);
+        assert!(adaptive_preview_work(&graph).is_ok());
+        graph.node_mut(id).unwrap().parameters.insert("rpm_x".into(),serde_json::json!(-9.0));
+        graph.node_mut(id).unwrap().parameters.insert("pulse_speed".into(),serde_json::json!(-0.8));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_scl_color("));
+            assert!(source.contains(&format!("vec3 v{id}_p7=")));
+            if format==ExportFormat::Native{
+                let (_,rejections)=crate::preprocess_shader::analyze_native_shader(&source);
+                assert!(rejections.is_empty(),"{rejections:?}");
+            }
+        }
+        // Two scalar outputs use one audited sample result; direct Color is separate.
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,3,blend,2).unwrap();
+        graph.connect(id,5,palette,0).unwrap();
+        graph.connect(palette,0,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerSclResult maker_aesthetic_shared_{id}=")));
+        graph.connect(id,1,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        assert!(safety_work(&graph).unwrap().0<low_work);
+        // Both the legacy float distance and explicit callable field connection work.
+        let marcher=graph.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+        graph.connect(id,0,marcher,0).unwrap();
+        graph.connect(marcher,0,output,0).unwrap();
+        let native=fragment_source(&graph).unwrap();
+        assert!(native.contains(&format!("maker_callable_{id}_0(")));
+        assert!(native.contains("maker_scl_eval(maker_position,"));
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        graph.connect(id,8,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        }
+        let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+        assert!(restored.unresolved_connections.is_empty());
+        assert_eq!(restored.connections,graph.connections);
+        assert_eq!(restored.node(id).unwrap().parameters,graph.node(id).unwrap().parameters);
+    }
+
+    #[test]
+    fn continuous_plane_to_sphere_batch3_ports_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.coordinates.continuous_plane_to_sphere_projection_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.definition().inputs.len(),6);
+        assert_eq!(node.output_count(),8);
+        assert_eq!(node.callable_spec(),None);
+        assert_eq!(node.definition().parameters.len(),21);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        for (slot,(port,ty)) in [
+            ("position","vec3"),("normal","vec3"),("plane","vec2"),("mask","float"),
+            ("morph","float"),("area","float"),("depth","float"),("color","vec3")
+        ].iter().enumerate(){
+            let p=node.output_port(slot).unwrap();
+            assert_eq!(p.id,*port);assert_eq!(p.ty,*ty);
+        }
+        graph.connect(id,7,output,0).unwrap();
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_cps_eval("));
+            assert!(source.contains("maker_cps_intersect("));
+        }
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,3,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("MakerCpsResult maker_aesthetic_shared_{id}=")));
+        graph.node_mut(id).unwrap().parameters.insert("sampling".into(),serde_json::json!(1));
+        graph.node_mut(id).unwrap().parameters.insert("motion".into(),serde_json::json!(0));
+        graph.node_mut(id).unwrap().parameters.insert("rpm_x".into(),serde_json::json!(-6.0));
+        let noise3=graph.add("screenshaver.noise.configurable_lattice_value_noise_3d",[0.0;2]).unwrap();
+        let noise2=graph.add("screenshaver.noise.value2d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        graph.connect(noise3,0,palette,0).unwrap();
+        graph.connect(id,0,noise3,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(&format!("vec3 v{id}_p0=")));
+        graph.connect(id,1,noise3,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(&format!("vec3 v{id}_p1=")));
+        graph.connect(id,2,noise2,0).unwrap();
+        graph.connect(noise2,0,palette,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(&format!("vec2 v{id}_p2=")));
+        let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+        assert!(restored.unresolved_connections.is_empty());
+        assert_eq!(restored.connections,graph.connections);
+        assert_eq!(restored.node(id).unwrap().parameters,graph.node(id).unwrap().parameters);
+        let source=fragment_source_for_export(&restored,"",ExportFormat::Native).unwrap();
+        assert!(source.contains("maker_cps_eval("));
+    }
+
+
+    #[test]
+    fn truchet_batch2_append_only_ports_legacy_project_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        use crate::maker_module::{Module,Trust};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.fields.truchet_tile_distance_field_2d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        let definition=node.definition();
+        assert_eq!(definition.inputs.len(),3);
+        assert_eq!(node.output_count(),11);
+        assert_eq!(node.callable_spec(),None);
+        let names=["pattern_distance","pattern_mask","arc_distance","diagonal_distance",
+            "tile_boundary_distance","tile_orientation","uninterrupted_pattern_distance","interruption_mask",
+            "path_progress","path_tangent","dash_mask"];
+        for (index,name) in names.iter().enumerate(){
+            assert_eq!(node.output_port(index).unwrap().id,*name);
+        }
+        assert_eq!(definition.outputs[9].ty,"vec2");
+        assert_eq!(definition.outputs[9].semantic_role,"direction2d");
+        assert_eq!(definition.parameters[0].options.len(),9);
+        assert_eq!(definition.parameters[0].options[..6],
+            ["Circular Arcs","Diagonals","Combined","Random Mix","Rounded Orthogonal Paths","Interrupted Rounded Paths"]);
+        assert_eq!(node.parameters["dash_mode"],serde_json::json!(0));
+        assert_eq!(NodeControlIndicators::for_module(definition),NodeControlIndicators{colors:false,speed:true,rotation:false});
+        graph.connect(id,1,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        // Recreate a project saved before the extension, with numeric endpoints.
+        let mut legacy=crate::maker::graph_to_wire(&graph);
+        let saved=legacy["nodes"].as_array_mut().unwrap().iter_mut().find(|n|n["id"].as_u64()==Some(id)).unwrap();
+        saved["saved_outputs"].as_array_mut().unwrap().truncate(8);
+        let params=saved["parameters"].as_object_mut().unwrap();
+        params.retain(|k,_|!k.starts_with("dash_")&&!k.starts_with("mix_")&&k!="dot_count");
+        params.insert("pattern_type".into(),serde_json::json!(5));
+        let restored=crate::maker::project_graph_from_wire(&legacy).unwrap();
+        assert!(restored.unresolved_connections.is_empty());
+        assert_eq!(restored.node(id).unwrap().parameters["pattern_type"],serde_json::json!(5));
+        assert_eq!(restored.node(id).unwrap().parameters["dash_mode"],serde_json::json!(0));
+        let source=fragment_source_for_export(&restored,"",ExportFormat::Native).unwrap();
+        assert!(source.contains("maker_tbp_eval("));
+        graph.node_mut(id).unwrap().parameters.insert("pattern_type".into(),serde_json::json!(8));
+        graph.node_mut(id).unwrap().parameters.insert("dash_mode".into(),serde_json::json!(1));
+        graph.node_mut(id).unwrap().parameters.insert("dash_speed".into(),serde_json::json!(-0.75));
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(palette,0,blend,0).unwrap();
+        graph.connect(id,10,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_tbp_eval("));
+            assert!(source.contains("maker_tbp_weighted_mode("));
+            assert!(source.contains(&format!("MakerTbpResult maker_aesthetic_shared_{id}=")));
+        }
+        graph.connect(id,8,palette,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(".path_progress"));
+        let magnitude=graph.add("screenshaver.math.vector_magnitude_2d",[0.0;2]).unwrap();
+        graph.connect(id,9,magnitude,0).unwrap();
+        graph.connect(magnitude,0,palette,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains(".path_tangent"));
+        let mut community:serde_json::Value=serde_json::from_str(include_str!("../assets/maker/modules/patterns/truchet_tile_distance_field_2d.smmod")).unwrap();
+        community["id"]=serde_json::json!("example.truchet");
+        assert!(Module::parse(&community.to_string(),Trust::Community).is_err());
+    }
+
+
+    #[test]
+    fn spectrally_dispersed_ribbon_batch1_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.optics.spectrally_dispersed_ribbon_field_2d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field2d")));
+        assert_eq!(node.callable_output_index(),Some(8));
+        assert_eq!(node.definition().outputs.len(),8);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,7,output,0).unwrap();
+        let full=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(32));
+        assert_eq!(safety_work(&graph).unwrap().0,full);
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(1));
+        assert!(safety_work(&graph).unwrap().0<full);
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(7));
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_srf_eval("));
+            assert!(source.contains("for(int j=0;j<3;++j)"));
+        }
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,2,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerSrfResult maker_aesthetic_shared_{id}=")));
+        let normal=graph.add("screenshaver.geometry.height_field_normal_2d",[0.0;2]).unwrap();
+        graph.connect(id,8,normal,0).unwrap();
+        graph.connect(normal,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains("maker_srf_eval((maker_position).xy,vec2(0.0),"));
+    }
+
+
+    #[test]
+    fn radial_surface_runoff_batch4_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.dynamics.radial_surface_runoff_droplet_field_2d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field2d")));
+        assert_eq!(node.callable_output_index(),Some(8));
+        assert_eq!(node.definition().outputs.len(),8);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,7,output,0).unwrap();
+        let full=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(28));
+        assert_eq!(safety_work(&graph).unwrap().0,full);
+        graph.node_mut(id).unwrap().parameters.insert("mode".into(),serde_json::json!(0));
+        assert!(safety_work(&graph).unwrap().0<full);
+        graph.node_mut(id).unwrap().parameters.insert("mode".into(),serde_json::json!(2));
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_rsr_eval("));
+            assert!(source.contains("for(int i=0;i<3;++i)"));
+        }
+        let blend=graph.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,7,blend,0).unwrap();
+        graph.connect(id,1,blend,2).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerRsrResult maker_aesthetic_shared_{id}=")));
+        let normal=graph.add("screenshaver.geometry.height_field_normal_2d",[0.0;2]).unwrap();
+        graph.connect(id,8,normal,0).unwrap();
+        graph.connect(normal,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains("maker_rsr_eval((maker_position).xy,vec2(0.0),"));
+    }
+
+
+    #[test]
+    fn advected_liquid_jet_batch3_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.dynamics.advected_liquid_jet_field_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(7));
+        assert_eq!(node.definition().outputs.len(),7);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,1,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(24));
+        assert!(safety_work(&graph).unwrap().0>low);
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_alj_view("));
+            assert!(source.contains("for(int i=0;i<24;++i)"));
+        }
+        let beam=graph.add("screenshaver.volumetrics.analytical_volumetric_beam_array_3d",[0.0;2]).unwrap();
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,2,beam,4).unwrap();
+        graph.connect(id,1,blend,0).unwrap();
+        graph.connect(beam,1,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerAljView maker_aesthetic_shared_{id}=")));
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(id,7,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains("maker_alj_field(maker_position,vec3(0.0,-1.1,0.0),"));
+    }
+
+    #[test]
+    fn spherical_faceted_specular_reflector_batch2_ports_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.optics.spherical_faceted_specular_reflector_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),None); // Ray-dependent sampling, not a point field.
+        assert_eq!(node.definition().outputs.len(),8);
+        assert_eq!(node.definition().outputs[5].id,"hit_distance");
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,0,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("subdivisions".into(),serde_json::json!(36));
+        assert_eq!(safety_work(&graph).unwrap().0,low); // cell lookup, not one evaluation per facet
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_sfsr_eval("));
+        }
+        let beam=graph.add("screenshaver.volumetrics.analytical_volumetric_beam_array_3d",[0.0;2]).unwrap();
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,5,beam,4).unwrap();
+        graph.connect(id,0,blend,0).unwrap();
+        graph.connect(beam,1,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerSfsrResult maker_aesthetic_shared_{id}=")));
+        assert!(shared.contains(&format!("maker_aesthetic_shared_{id}.hit_distance")));
+        assert!(shared.contains("maker_avba_eval("));
+        let env=graph.add("screenshaver.lighting.procedural_enclosure_environment_3d",[0.0;2]).unwrap();
+        graph.connect(id,2,env,0).unwrap();
+        graph.connect(id,4,env,1).unwrap();
+        graph.connect(env,0,output,0).unwrap();
+        assert!(fragment_source(&graph).unwrap().contains("maker_sfsr_eval("));
+    }
+
+    #[test]
+    fn analytical_volumetric_beam_array_batch1_ports_cost_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add("screenshaver.volumetrics.analytical_volumetric_beam_array_3d",[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),None); // Results depend on a view ray, not a point.
+        assert_eq!(node.definition().outputs[0].id,"color");
+        assert_eq!(node.definition().outputs.len(),5);
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(id,0,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(16));
+        let high=safety_work(&graph).unwrap().0;
+        assert!(high>low);
+        graph.node_mut(id).unwrap().parameters.insert("divergence".into(),serde_json::json!(0.0));
+        assert!(safety_work(&graph).unwrap().0<high);
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_avba_eval("));
+            assert!(source.contains("for(int i=0;i<16;++i)"));
+            assert!(source.contains("for(int j=0;j<3;++j)"));
+        }
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(id,2,blend,0).unwrap();
+        graph.connect(id,3,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerAvbaResult maker_aesthetic_shared_{id}=")));
+    }
+
+    #[test]
+    fn spatial_delaunay_batch3_ports_cost_and_exports(){
+        use crate::maker_compiler::{delaunay,fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let id=graph.add(delaunay::ID,[0.0;2]).unwrap();
+        let node=graph.node(id).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(4));
+        assert_eq!(node.definition().inputs[1].id,"network_center");
+        assert!(node.definition().inputs[1].semantic_role.is_empty());
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        let original=delaunay::source(node);
+        graph.node_mut(id).unwrap().parameters.insert("rpm_x".into(),serde_json::json!(-8.0));
+        assert_eq!(original,delaunay::source(graph.node(id).unwrap()));
+        graph.connect(id,3,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(id).unwrap().parameters.insert("count".into(),serde_json::json!(32));
+        assert!(safety_work(&graph).unwrap().0>low);
+        assert_ne!(original,delaunay::source(graph.node(id).unwrap()));
+        assert!(graph_time_dependency_hint(&graph));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains(&format!("maker_del_{id}_points[32]")));
+            assert!(source.contains(&format!("maker_del_{id}_color(")));
+        }
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(id,4,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{id}_0(")));
+        assert!(source.contains(&format!("maker_del_{id}_field(maker_position,vec3(0.0),")));
+    }
+
+
+    #[test]
+    fn orbiting_point_light_array_batch2_ports_exports_and_cost() {
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let light=graph.add("screenshaver.lighting.orbiting_point_light_array_3d",[0.0;2]).unwrap();
+        let node=graph.node(light).unwrap();
+        assert_eq!(node.callable_spec(),Some((3,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(4));
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        assert_eq!(node.parameters["count"],serde_json::json!(6));
+        assert_eq!(node.definition().outputs[0].ty,"vec3");
+        assert_eq!(node.definition().inputs[4].id,"orbit_center");
+        assert!(node.definition().inputs[4].semantic_role.is_empty());
+        for key in ["speed","rpm_x","rpm_y","rpm_z"]{
+            let p=node.definition().parameters.iter().find(|p|p.id==key).unwrap();
+            assert!(p.min<0.0&&p.max>0.0);
+        }
+        graph.connect(light,0,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(light).unwrap().parameters.insert("count".into(),serde_json::json!(16));
+        assert!(safety_work(&graph).unwrap().0>low);
+        assert!(graph_time_dependency_hint(&graph));
+        graph.node_mut(light).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-9.0));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_orbit_light_eval("));
+            assert!(source.contains("for(int i=0;i<16;++i)"));
+        }
+        // Multiple illumination outputs share a single bounded lighting evaluation.
+        let blend=graph.add("screenshaver.compositing.screen_color_blend",[0.0;2]).unwrap();
+        graph.connect(light,1,blend,0).unwrap();
+        graph.connect(light,2,blend,1).unwrap();
+        graph.connect(blend,0,output,0).unwrap();
+        let shared=fragment_source(&graph).unwrap();
+        assert!(shared.contains(&format!("MakerOrbitLightResult maker_aesthetic_shared_{light}=")));
+        // A scalar field consumer samples light influence, not a signed distance.
+        let derivative=graph.add("screenshaver.fields.directional_field_derivative_3d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        graph.connect(light,4,derivative,0).unwrap();
+        graph.connect(derivative,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{light}_3(")));
+    }
+
+
+    #[test]
+    fn affine_carpet_and_wave_transform_batch1_exports_and_legacy_layout() {
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let carpet=graph.add("screenshaver.fractals.affine_fold_carpet_accumulation_2d",[0.0;2]).unwrap();
+        let node=graph.node(carpet).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field2d")));
+        assert_eq!(node.callable_output_index(),Some(6));
+        assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(carpet,5,output,0).unwrap();
+        let low=safety_work(&graph).unwrap().0;
+        graph.node_mut(carpet).unwrap().parameters.insert("depth".into(),serde_json::json!(16));
+        assert!(safety_work(&graph).unwrap().0>low);
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_affine_carpet_eval("));
+            assert!(source.contains("for(int i=0;i<16;++i)"));
+        }
+        let normal=graph.add("screenshaver.geometry.height_field_normal_2d",[0.0;2]).unwrap();
+        graph.connect(carpet,6,normal,0).unwrap();
+        graph.connect(normal,0,output,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_field2d_{carpet}_6(")));
+
+        let mut graph=Graph::blank();
+        let output=graph.nodes[0].id;
+        let coord=graph.add("screenshaver.coordinates.component_wise_coordinate_transformation_2d",[0.0;2]).unwrap();
+        let wave=graph.add("screenshaver.fields.standing_wave_nodal_field_2d",[0.0;2]).unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        assert_eq!(graph.node(wave).unwrap().callable_output_index(),Some(8));
+        assert_eq!(graph.node(wave).unwrap().parameters["frequency_mode"],serde_json::json!(0));
+        let mut old_wire=crate::maker::graph_to_wire(&graph);
+        let params=old_wire["nodes"].as_array_mut().unwrap().iter_mut()
+            .find(|n|n["id"].as_u64()==Some(wave)).unwrap()["parameters"].as_object_mut().unwrap();
+        for k in ["frequency_mode","mode_m_excursion","mode_n_excursion","mode_sweep_speed"] {params.remove(k);}
+        params.insert("mode_m".into(),serde_json::json!(8.0));
+        let restored=crate::maker::graph_from_wire(&old_wire).unwrap();
+        let restored_wave=restored.nodes.iter().find(|n|n.module_id=="screenshaver.fields.standing_wave_nodal_field_2d").unwrap();
+        assert_eq!(restored_wave.parameters["frequency_mode"],serde_json::json!(0));
+        assert_eq!(restored_wave.parameters["mode_m"],serde_json::json!(8.0));
+        assert_eq!(restored_wave.parameters.len(),15);
+
+        assert_eq!(graph.node(coord).unwrap().definition().parameters[0].options.len(),18);
+        assert_eq!(graph.node(coord).unwrap().definition().parameters[1].options[15],"Base-2 Exponential");
+        graph.node_mut(coord).unwrap().parameters.insert("x_operator".into(),serde_json::json!(16));
+        graph.node_mut(coord).unwrap().parameters.insert("y_operator".into(),serde_json::json!(17));
+        graph.node_mut(wave).unwrap().parameters.insert("frequency_mode".into(),serde_json::json!(1));
+        graph.node_mut(wave).unwrap().parameters.insert("mode_m".into(),serde_json::json!(5.5));
+        graph.connect(coord,0,wave,0).unwrap();
+        graph.connect(wave,0,palette,0).unwrap();
+        graph.connect(palette,0,output,0).unwrap();
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let source=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(source.contains("maker_component_op("));
+            assert!(source.contains("maker_standing_wave_nodal_field_2d("));
+        }
+    }
+
     use super::*;
     fn caustic_dump(name:&str,source:&[u8]){
         if let Some(dir)=std::env::var_os("MAKER_CAUSTIC_GLSL_TEST_DIR"){
             std::fs::write(std::path::Path::new(&dir).join(name),source).unwrap();
+        }
+    }
+
+    #[test]
+    fn geometry_batch4_hyperbolic_honeycomb_ports_and_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,outputs,kind,has_mesh,helper) in [
+            ("screenshaver.geometry.hyperbolic_honeycomb_field_3d",8,"field3d",false,"maker_hh_render"),
+        ]{
+            let scalar=0;
+            let color=1;
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(m.outputs.len(),outputs);
+            let family=m.parameters.iter().find(|p|p.id=="family").unwrap();
+            assert_eq!(family.options.len(),4);
+            assert_eq!(m.parameters.iter().find(|p|p.id=="mode").unwrap().options.len(),5);
+            for axis in ["x","y","z"]{
+                let rpm=m.parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+                assert_eq!((rpm.min,rpm.max),(-120.,120.));
+            }
+            assert_eq!(node.callable_spec(),Some((scalar,kind)));
+            assert_eq!(node.callable_output_index(),Some(outputs));
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true});
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!(rgb,outputs+1+usize::from(has_mesh));
+            assert_eq!(mask,rgb+1);
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap();
+            let low=hyperbolic_honeycomb_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            graph.node_mut(n).unwrap().parameters.insert("quality".to_owned(),serde_json::json!(2));
+            assert!(hyperbolic_honeycomb_work_profile(&graph,graph.node(n).unwrap()).unwrap().0>low);
+            graph.node_mut(n).unwrap().parameters.insert("quality".to_owned(),serde_json::json!(1));
+            assert!(adaptive_preview_work(&graph).is_ok());
+            assert!(graph_time_dependency_hint(&graph));
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap();
+                assert!(text.contains(helper));
+                assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+            }
+            let saved=crate::maker::project_graph_to_wire(&graph);
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            let mut typed=Graph::blank();let terminal=typed.nodes[0].id;
+            let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add(if kind=="field2d"{"screenshaver.geometry.height_field_normal_2d"}else{"screenshaver.geometry.sdf_normal_estimation"},[0.;2]).unwrap();
+            typed.connect(source,outputs,normal,0).unwrap();
+            typed.connect(normal,0,terminal,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_{scalar}(")));
+            let mut buffered=Graph::blank();let out=buffered.nodes[0].id;
+            let source=buffered.add(id,[0.;2]).unwrap();
+            let target=resources::port_id(buffered.node(out).unwrap().definition(),Direction::Input,"rgb_buffer").unwrap().slot;
+            buffered.connect(source,rgb,out,target).unwrap();
+            let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+            assert!(text.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+            assert!(errors.is_empty(),"{errors:?}");
+        }
+    }
+
+    #[test]
+    fn geometry_batch3_registered_ports_and_direct_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,outputs,kind,has_mesh,helper) in [
+            ("screenshaver.geometry.pinwheel_substitution_tiling_2d",7,"field2d",false,"maker_pw_eval"),
+            (crate::maker_compiler::meshes::ROLLER,5,"field3d",true,"maker_or_render"),
+            (crate::maker_compiler::meshes::ARCHIM,7,"field3d",true,"maker_ac_render"),
+        ]{
+            let scalar=0;
+            let color=1;
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(m.outputs.len(),outputs);
+            assert_eq!(node.callable_spec(),Some((scalar,kind)));
+            assert_eq!(node.callable_output_index(),Some(outputs));
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true});
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!(rgb,outputs+1+usize::from(has_mesh));
+            assert_eq!(mask,rgb+1);
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap();
+            assert!(adaptive_preview_work(&graph).is_ok());
+            assert!(graph_time_dependency_hint(&graph));
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap();
+                assert!(text.contains(helper));
+                assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+            }
+            let saved=crate::maker::project_graph_to_wire(&graph);
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            let mut typed=Graph::blank();let terminal=typed.nodes[0].id;
+            let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add(if kind=="field2d"{"screenshaver.geometry.height_field_normal_2d"}else{"screenshaver.geometry.sdf_normal_estimation"},[0.;2]).unwrap();
+            typed.connect(source,outputs,normal,0).unwrap();
+            typed.connect(normal,0,terminal,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_{scalar}(")));
+            let mut buffered=Graph::blank();let out=buffered.nodes[0].id;
+            let source=buffered.add(id,[0.;2]).unwrap();
+            let target=resources::port_id(buffered.node(out).unwrap().definition(),Direction::Input,"rgb_buffer").unwrap().slot;
+            buffered.connect(source,rgb,out,target).unwrap();
+            let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+            assert!(text.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+            assert!(errors.is_empty(),"{errors:?}");
+        }
+    }
+
+    #[test]
+    fn geometry_batch2_registered_ports_and_direct_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,outputs,color,scalar,has_mesh,helper) in [
+            (crate::maker_compiler::meshes::KLEIN,6,4,2,true,"maker_kb_render"),
+            (crate::maker_compiler::meshes::CATENOID,7,4,2,true,"maker_ch_render"),
+            (crate::maker_compiler::meshes::COSTA,6,4,2,true,"maker_costa_render"),
+            ("screenshaver.geometry.constant_width_curve_accumulation_2d",5,1,0,false,"maker_cw_eval"),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(m.outputs.len(),outputs);
+            assert_eq!(node.callable_spec(),Some((scalar,"field2d")));
+            assert_eq!(node.callable_output_index(),Some(outputs));
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true});
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!(rgb,outputs+1+usize::from(has_mesh));
+            assert_eq!(mask,rgb+1);
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap();
+            assert!(adaptive_preview_work(&graph).is_ok());
+            assert!(graph_time_dependency_hint(&graph));
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap();
+                assert!(text.contains(helper));
+                assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+            }
+            let saved=crate::maker::project_graph_to_wire(&graph);
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            let mut typed=Graph::blank();let terminal=typed.nodes[0].id;
+            let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.height_field_normal_2d",[0.;2]).unwrap();
+            typed.connect(source,outputs,normal,0).unwrap();
+            typed.connect(normal,0,terminal,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_{scalar}(")));
+            let mut buffered=Graph::blank();let out=buffered.nodes[0].id;
+            let source=buffered.add(id,[0.;2]).unwrap();
+            let target=resources::port_id(buffered.node(out).unwrap().definition(),Direction::Input,"rgb_buffer").unwrap().slot;
+            buffered.connect(source,rgb,out,target).unwrap();
+            let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+            assert!(text.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+            assert!(errors.is_empty(),"{errors:?}");
+        }
+    }
+
+    #[test]
+    fn geometry_batch1_ports_controls_and_direct_exports(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,ty,outputs,helper) in [
+            ("screenshaver.geometry.poncelet_billiard_accumulation_2d","field2d",6,"maker_pb_eval"),
+            ("screenshaver.geometry.hopf_fibration_fiber_field_3d","field3d",10,"maker_hf_render"),
+            (crate::maker_compiler::meshes::JITTERBUG,"field3d",7,"maker_jb_render"),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let n=graph.add(id,[0.0;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(m.outputs.len(),outputs);
+            assert_eq!(node.callable_spec(),Some((0,ty)));
+            assert_eq!(node.callable_output_index(),Some(outputs));
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true});
+            if ty=="field3d"{
+                for axis in ["x","y","z"]{
+                    let p=m.parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+                    assert_eq!((p.min,p.max),(-120.,120.));
+                }
+            }
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!(rgb,outputs+1+usize::from(id==crate::maker_compiler::meshes::JITTERBUG));
+            assert_eq!(mask,rgb+1);
+            graph.connect(n,1,out,0).unwrap();
+            candidate_admission(&graph).unwrap();
+            assert!(adaptive_preview_work(&graph).is_ok());
+            assert!(graph_time_dependency_hint(&graph));
+            for format in ExportFormat::ALL{
+                let src=fragment_source_for_export(&graph,"",format).unwrap();
+                assert!(src.contains(helper));
+                assert!(!src.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&src);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&src).unwrap();
+                }
+            }
+            let saved=crate::maker::project_graph_to_wire(&graph);
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            // The first scalar is the actual spatial distance, not direct render depth.
+            let mut field=Graph::blank();let out=field.nodes[0].id;
+            let source=field.add(id,[0.0;2]).unwrap();
+            if ty=="field3d"{
+                let march=field.add("screenshaver.fields.sdf_raymarch",[0.0;2]).unwrap();
+                field.connect(source,0,march,0).unwrap();
+                field.connect(march,0,out,0).unwrap();
+            }else{
+                let filter=field.add(crate::maker_compiler::EDGE_FILTER_ID,[0.0;2]).unwrap();
+                let pal=field.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+                field.connect(source,0,filter,0).unwrap();
+                field.connect(filter,0,pal,0).unwrap();
+                field.connect(pal,0,out,0).unwrap();
+            }
+            let src=fragment_source(&field).unwrap();
+            assert!(src.contains(&format!("maker_callable_{source}_0(")));
+            assert!(safety_work(&field).is_ok());
+            // Exercise the actual synthetic field port against a typed field input.
+            let mut typed=Graph::blank();let terminal=typed.nodes[0].id;
+            let source=typed.add(id,[0.0;2]).unwrap();
+            let normal=typed.add(if ty=="field3d"{"screenshaver.geometry.sdf_normal_estimation"}else{"screenshaver.geometry.height_field_normal_2d"},[0.0;2]).unwrap();
+            typed.connect(source,outputs,normal,0).unwrap();
+            typed.connect(normal,0,terminal,0).unwrap();
+            let src=fragment_source(&typed).unwrap();
+            assert!(src.contains(&format!("maker_callable_{source}_0(")));
+            let mut buffered=Graph::blank();let out=buffered.nodes[0].id;
+            let source=buffered.add(id,[0.0;2]).unwrap();
+            let target=resources::port_id(buffered.node(out).unwrap().definition(),Direction::Input,"rgb_buffer").unwrap().slot;
+            buffered.connect(source,rgb,out,target).unwrap();
+            let src=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+            assert!(src.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&src);
+            assert!(errors.is_empty(),"{errors:?}");
         }
     }
 
@@ -7698,7 +10151,7 @@ mod callable_quality_regression {
     fn caustic_batch_callable_filter_and_lattice_export(){
         use crate::maker_compiler::{EDGE_FILTER_ID,INSTANCE_LATTICE_ID,fragment_source,fragment_source_for_export,ExportFormat};
         let _=crate::maker_library::initialize();
-        assert_eq!(crate::maker_library::get().modules.len(),765);
+        assert_eq!(crate::maker_library::get().modules.len(),791);
         let mut graph=Graph::blank();let out=graph.nodes[0].id;
         let source=graph.add("screenshaver.noise.rotating_gradient_noise_2d",[0.0;2]).unwrap();
         graph.node_mut(source).unwrap().parameters.insert("frequency".into(),serde_json::json!(8.0));
@@ -8226,7 +10679,7 @@ mod callable_quality_regression {
             EditState::Wires(wires) => wires.exchange(&mut graph),
             EditState::Graph { previous, .. } => exchange_graph_edit(&mut graph, previous, action),
             EditState::Pan(previous) => std::mem::swap(previous, &mut pan),
-            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::ColorPalette { .. } | EditState::Alias { .. } | EditState::Zoom(_) => unreachable!(),
+            EditState::Layout { .. } | EditState::Parameter { .. } | EditState::ColorPalette { .. } | EditState::Alias { .. } | EditState::Zoom(_) | EditState::ShaderOptimization { .. } => unreachable!(),
         });
         assert_eq!(step(false), Some(EditAction::Center));
         assert_eq!(step(false), Some(EditAction::RemoveOrphans));
@@ -8489,6 +10942,7 @@ mod callable_quality_regression {
         };
         check("Cosine Palette", true, true, false);
         check("Modular Cardioid Web", true, true, true);
+        check("Generalized Prism, Antiprism & Retroprism Field 3D", true, true, true);
         check("Vortex Smoke Ring Density Field 3D", true, true, true);
         check("Supernova Remnant & Pulsar Field 3D", false, true, true);
         check("3-Axis Rotation", false, true, true);
@@ -8929,6 +11383,66 @@ mod callable_quality_regression {
     }
 
     #[test]
+    fn dielectric_encapsulation_direct_and_callable_exports() {
+        use crate::maker_compiler::{ENCAPSULATION_ID,fragment_source,fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();
+        let out=graph.nodes[0].id;
+        let node=graph.add(ENCAPSULATION_ID,[0.0;2]).unwrap();
+        assert_eq!(graph.node(node).unwrap().definition().category,"Optics");
+        assert_eq!(graph.node(node).unwrap().input_port(0).unwrap().ty,"field3d");
+        assert_eq!(graph.node(node).unwrap().output_port(0).unwrap().ty,"vec3");
+        assert_eq!(graph.node(node).unwrap().output_count(),7);
+        assert_eq!(NodeControlIndicators::for_module(graph.node(node).unwrap().definition()),
+            NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(node,0,out,0).unwrap();
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains("length(position)-0.65"));
+        assert!(!source.contains("MAKER_DEC_"));
+        assert!(source.contains(&format!("maker_dec_{node}_eval(")));
+        assert!(adaptive_preview_work(&graph).is_ok());
+        assert!(safety_work(&graph).is_ok());
+        assert!(candidate_admission(&graph).is_ok());
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let src=fragment_source_for_export(&graph,"",format).unwrap();
+            assert!(!src.contains("MAKER_DEC_"));
+            caustic_dump(&format!("encapsulation_default_{format:?}.glsl").to_lowercase(),src.as_bytes());
+        }
+
+        let sphere=graph.add("screenshaver.geometry.sdf_sphere",[0.0;2]).unwrap();
+        let field=graph.node(sphere).unwrap().callable_output_index().unwrap();
+        let palette=graph.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        let background=graph.add("screenshaver.color.angular_wave_background",[0.0;2]).unwrap();
+        graph.connect(sphere,field,node,0).unwrap();
+        graph.connect(sphere,0,palette,0).unwrap();
+        graph.connect(palette,0,node,1).unwrap();
+        graph.connect(palette,0,node,2).unwrap();
+        graph.connect(background,0,node,3).unwrap();
+        let low=encapsulation_work_profile(graph.node(node).unwrap()).unwrap();
+        let (_,work)=safety_work(&graph).unwrap();
+        assert!(work.iter().any(|(id,count,_)|*id==sphere && *count>=low.1));
+        assert_eq!(low.1,30);
+        for (id,value) in [("dispersion",0.12),("bounces",2.0),("rpm_x",-6.0),("rpm_y",4.0),("rpm_z",-2.0)] {
+            graph.node_mut(node).unwrap().parameters.insert(id.into(),serde_json::json!(value));
+        }
+        let high=encapsulation_work_profile(graph.node(node).unwrap()).unwrap();
+        assert!(high.0>low.0 && high.1>low.1 && high.3>low.3);
+        let source=fragment_source(&graph).unwrap();
+        assert!(source.contains(&format!("maker_callable_{sphere}_0(position)")));
+        assert!(source.contains(&format!("maker_callable_{palette}_0(position)")));
+        assert!(source.contains(&format!("maker_callable_{background}_0(p)")));
+        assert!(!source.contains("MAKER_DEC_"));
+        let restored=crate::maker::graph_from_wire(&crate::maker::graph_to_wire(&graph)).unwrap();
+        assert_eq!(restored.connections.len(),graph.connections.len());
+        assert_eq!(restored.node(node).unwrap().parameters["rpm_x"],serde_json::json!(-6.0));
+        for format in [ExportFormat::Native,ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf] {
+            let src=fragment_source_for_export(&restored,"",format).unwrap();
+            assert!(src.contains(&format!("maker_callable_{sphere}_0(position)")));
+            caustic_dump(&format!("encapsulation_connected_{format:?}.glsl").to_lowercase(),src.as_bytes());
+        }
+    }
+
+    #[test]
     fn aesthetic_sampling_modules_use_real_callable_sources() {
         let _=crate::maker_library::initialize();
         for (module,port,prefix) in [
@@ -9251,6 +11765,560 @@ mod callable_quality_regression {
         assert!(candidate_admission(&graph).is_err());
     }
 
+    // Reproduce the relevant topology and numeric defaults in the two
+    // performance reports, including the unused inline particle background.
+    fn output_aware_performance_graph(shell:bool)->(Graph,NodeId,NodeId,NodeId,NodeId,NodeId) {
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let gyroid=g.add("screenshaver.geometry.gyroid_surface_field_3d",[0.0;2]).unwrap();
+        let msi=g.add(crate::maker_compiler::MULTI_SURFACE_ID,[0.0;2]).unwrap();
+        let spheres=g.add("screenshaver.geometry.animated_smooth_sphere_union_field_3d",[0.0;2]).unwrap();
+        let particles=g.add("screenshaver.particles.bezier_curve_particle_system_3d",[0.0;2]).unwrap();
+        let spectral=g.add("screenshaver.optics.spectral_thin_film_interference_response",[0.0;2]).unwrap();
+        let src=g.node(spheres).unwrap();
+        let stream=(0..src.output_count()).find(|&i|src.output_port(i).is_some_and(|p|p.id=="particles_out3d")).unwrap();
+        let dst=g.node(particles).unwrap();
+        let input=(0..dst.input_count()).find(|&i|dst.input_port(i).is_some_and(|p|p.id=="particles_in3d")).unwrap();
+        g.connect(spheres,stream,particles,input).unwrap();
+        g.connect(gyroid,usize::from(shell),msi,0).unwrap();
+        g.connect(particles,0,msi,7).unwrap();
+        g.connect(msi,3,spectral,0).unwrap();
+        g.connect(spectral,2,out,0).unwrap();
+        (g,gyroid,msi,spheres,particles,spectral)
+    }
+
+    fn output_aware_compact(g:&Graph)->CompactCandidate{
+        CompactCandidate{connections:g.connections.clone(),revision:g.revision,callable:false}
+    }
+
+    #[test]
+    fn output_aware_first_hit_elides_particle_background_and_preserves_export_graph(){
+        use crate::maker_compiler::{self as compiler,ExportFormat};
+        for shell in [false,true] {
+            let (g,gyroid,msi,spheres,particles,_)=output_aware_performance_graph(shell);
+            let record=crate::deconstruct_shader::export_comment(&g).unwrap();
+            let revision=g.revision;
+            let projection=compiler::output_aware_graph(&g);
+            assert_eq!(projection.connections.len(),4);
+            assert!(!projection.output_reachable_ids().contains(&particles));
+            assert!(!projection.output_reachable_ids().contains(&spheres));
+            assert!(g.output_reachable_ids().contains(&particles));
+            assert!(compiler::multi_surface_first_hit(&g,msi));
+            let source=compiler::fragment_source_for_file_export(&g,"",ExportFormat::Native).unwrap();
+            assert!(source.contains("Maker output-aware first-hit-only"));
+            assert!(source.contains(&record));
+            assert!(!source.contains(&format!("maker_particle3_result_{particles}")));
+            assert!(!source.contains(&format!("maker_msi_{msi}_color(")));
+            assert!(source.contains(&format!("maker_callable_{gyroid}_{}(p)",usize::from(shell))));
+            let (work,field,materials)=multi_surface_work_profile(&g,g.node(msi).unwrap()).unwrap();
+            assert_eq!((work,field,materials),(2592,108,0));
+            let (cost,detail)=safety_work(&g).unwrap();
+            assert!(!detail.iter().any(|(id,_,_)|*id==particles || *id==spheres));
+            assert_eq!(cost,safety_work(&projection).unwrap().0);
+            assert_eq!(graph_compile_cost(&g),graph_compile_cost(&projection));
+            assert_eq!(graph_source_cost(&g),graph_source_cost(&projection));
+            assert_eq!(g.revision,revision);
+            assert_eq!(crate::deconstruct_shader::export_comment(&g).unwrap(),record);
+            // Optional fixture output for independent offscreen GLSL regression.
+            if let Some(dir)=std::env::var_os("MAKER_OUTPUT_AWARE_GLSL_TEST_DIR"){
+                let name=if shell{"Performance03_optimized.glsl"}else{"Performance01_optimized.glsl"};
+                std::fs::write(std::path::Path::new(&dir).join(name),source).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn output_aware_full_material_and_shared_ancestors_are_preserved(){
+        use crate::maker_compiler as compiler;
+        let (mut g,_,msi,_,particles,spectral)=output_aware_performance_graph(false);
+        let out=g.nodes[0].id;
+        let blend=g.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        g.connect(spectral,2,blend,0).unwrap();
+        g.connect(particles,0,blend,1).unwrap();
+        g.connect(blend,0,out,0).unwrap();
+        // The background wire is dead, but the particle stream is shared.
+        let projected=compiler::output_aware_graph(&g);
+        assert!(projected.output_reachable_ids().contains(&particles));
+        assert!(projected.input_connection(msi,7).is_none());
+        assert!(compiler::fragment_source(&g).unwrap().contains(&format!("maker_particle3_result_{particles}")));
+        g.connect(msi,0,blend,1).unwrap();
+        assert!(!compiler::multi_surface_first_hit(&g,msi));
+        assert!(matches!(compiler::output_aware_graph(&g),std::borrow::Cow::Borrowed(_)));
+        assert_eq!(multi_surface_work_profile(&g,g.node(msi).unwrap()).unwrap(),(3392,168,6));
+        let full=compiler::fragment_source(&g).unwrap();
+        assert!(!full.contains("Maker output-aware first-hit-only"));
+        assert!(full.contains(&format!("maker_msi_{msi}_color(")));
+        assert!(full.contains(&format!("maker_particle3_result_{particles}")));
+        assert!(safety_work(&g).unwrap().1.iter().any(|(id,_,_)|*id==particles));
+        // Individually verify every declared output; only four can specialize.
+        for (port,expected) in [(0,false),(1,true),(2,true),(3,true),(4,false),(5,false),(6,true)]{
+            let (mut single,_,m,_,_,_)=output_aware_performance_graph(false);
+            let out=single.nodes[0].id;
+            if matches!(port,1|4|6){
+                let palette=single.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+                single.connect(m,port,palette,0).unwrap();
+                single.connect(palette,0,out,0).unwrap();
+            }else{single.connect(m,port,out,0).unwrap();}
+            assert_eq!(compiler::multi_surface_first_hit(&single,m),expected,"port {port}");
+            assert_eq!(compiler::fragment_source(&single).unwrap().contains("Maker output-aware first-hit-only"),expected);
+        }
+    }
+
+    #[test]
+    fn output_aware_discovery_screen_does_not_change_authored_connections(){
+        let (mut g,gyroid,msi,_,_,_)=output_aware_performance_graph(false);
+        let mut base=g.clone();base.connections.clear();
+        assert!(discovery_output_conflict(&base,&output_aware_compact(&g)));
+        g.disconnect_input(msi,7);
+        assert!(!discovery_output_conflict(&base,&output_aware_compact(&g)));
+        // Shell Mask remains legal in manually connected and saved projects.
+        g.connect(gyroid,1,msi,0).unwrap();
+        assert!(g.validate_renderable().is_ok());
+        assert!(crate::maker_compiler::fragment_source(&g).is_ok());
+        assert!(discovery_output_conflict(&base,&output_aware_compact(&g)));
+        // Explicitly allow a mask to a mask input.
+        let blend=g.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        let mut base=g.clone();base.connections.clear();
+        let mask_only=CompactCandidate{connections:vec![crate::maker_graph::Connection{from:gyroid,from_port:1,to:blend,to_port:2}],revision:g.revision,callable:false};
+        assert!(!discovery_output_conflict(&base,&mask_only));
+    }
+
+    #[test]
+    fn discovery_totals_survive_search_replacement_and_are_scope_specific(){
+        let mut totals=DiscoveryTotals::default();
+        let key=(DiscoveryScope::CurrentResources,6,8);
+        let other=(DiscoveryScope::Spatial,6,8);
+        totals.observe(key,100,20);
+        totals.observe(key,120,10);
+        // Replacement inventory opens an independent checkpoint at zero.
+        totals.observe(key,0,3);
+        totals.observe(key,0,0);
+        assert_eq!(totals.total(key),133);
+        totals.observe(other,50,5);
+        assert_eq!(totals.total(other),55);
+        assert_eq!(totals.total((DiscoveryScope::CurrentResources,4,8)),0);
+        totals.reset(key).unwrap();
+        assert_eq!(totals.total(key),0);
+        assert_eq!(totals.total(other),55);
+        totals.observe(key,0,2);
+        assert_eq!(totals.total(key),2);
+        for scope in [DiscoveryScope::Conventional,DiscoveryScope::Spatial,DiscoveryScope::CurrentResources]{
+            assert_eq!(DiscoveryScope::from_storage(scope.storage()),scope);
+        }
+        assert_eq!(DiscoveryScope::from_storage("unknown"),DiscoveryScope::Conventional);
+    }
+
+    struct DiscoveryTotalsTestDirectory(std::path::PathBuf);
+    impl DiscoveryTotalsTestDirectory {
+        fn new()->Self{
+            static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+            let path=std::env::temp_dir().join(format!("maker-discovery-totals-test-{}-{}",
+                std::process::id(),NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed)));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+        fn ledger(&self)->std::path::PathBuf{self.0.join("discovery_totals.json")}
+        fn checkpoint(&self,family:&str,min:usize,max:usize,examined:u64){
+            let file=self.0.join(format!("discovery-{family}-minwires-{min}-maxwires-{max}.json"));
+            let mut value=serde_json::json!({"version":17,"scale":1,"min_wire_limit":min,"wire_limit":max,
+                "catalog":12345,"examined":examined});
+            if family!="canonical-v17"{value["resource_schedule"]=serde_json::json!({});}
+            std::fs::write(file,serde_json::to_vec(&value).unwrap()).unwrap();
+        }
+    }
+    impl Drop for DiscoveryTotalsTestDirectory {fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+
+    #[test]
+    fn discovery_totals_persist_immediately_and_restore_after_restart(){
+        let dir=DiscoveryTotalsTestDirectory::new();
+        let key=(DiscoveryScope::CurrentResources,6,8);
+        let other=(DiscoveryScope::Conventional,4,7);
+        let range=(DiscoveryScope::CurrentResources,4,8);
+        let same_range_other_scope=(DiscoveryScope::Spatial,6,8);
+        {
+            let mut totals=DiscoveryTotals::open_at(dir.ledger());
+            totals.observe(key,100,25);
+            totals.observe(other,0,50);
+            totals.observe(range,0,75);
+            totals.observe(same_range_other_scope,0,32);
+            assert_eq!(totals.total(key),125);
+            assert!(totals.error().is_none());
+            // Check the actual file even before the original ledger closes.
+            let file:DiscoveryTotalsFile=serde_json::from_slice(&std::fs::read(dir.ledger()).unwrap()).unwrap();
+            assert_eq!(file.totals.len(),4);
+            assert_eq!(file.totals.iter().find(|r|r.scope==key.0&&r.min_wires==key.1&&r.max_wires==key.2).unwrap().examined,125);
+        }
+        {
+            let mut restarted=DiscoveryTotals::open_at(dir.ledger());
+            assert_eq!(restarted.total(key),125);
+            // The checkpoint can be replaced after a graph/inventory change.
+            restarted.observe(key,0,14);
+            restarted.observe(key,0,0);
+            assert_eq!(restarted.total(key),139);
+            assert_eq!(restarted.total(other),50);
+            assert_eq!(restarted.total(range),75);
+            assert_eq!(restarted.total(same_range_other_scope),32);
+            let failed=restarted.reset_with_checkpoint(key,||Err("checkpoint cannot be removed".into()));
+            assert!(failed.is_err());
+            assert_eq!(restarted.total(key),139);
+            assert_eq!(DiscoveryTotals::open_at(dir.ledger()).total(key),139);
+            dir.checkpoint("current-resources-diverse-v2",6,8,9);
+            dir.checkpoint("current-resources-diverse-v2",4,8,75);
+            let target=dir.0.join("discovery-current-resources-diverse-v2-minwires-6-maxwires-8.json");
+            let sibling=dir.0.join("discovery-current-resources-diverse-v2-minwires-4-maxwires-8.json");
+            restarted.reset_with_checkpoint(key,||std::fs::remove_file(&target).map_err(|e|e.to_string())).unwrap();
+            assert!(!target.exists());
+            assert!(sibling.exists());
+        }
+        let mut restarted=DiscoveryTotals::open_at(dir.ledger());
+        assert_eq!(restarted.total(key),0);
+        assert_eq!(restarted.total(other),50);
+        assert_eq!(restarted.total(range),75);
+        assert_eq!(restarted.total(same_range_other_scope),32);
+        // A persisted explicit zero must not be re-seeded from a stale checkpoint.
+        restarted.observe(key,125,2);
+        assert_eq!(restarted.total(key),2);
+        drop(restarted);
+        assert_eq!(DiscoveryTotals::open_at(dir.ledger()).total(key),2);
+    }
+
+    #[test]
+    fn discovery_totals_migrate_existing_checkpoints_once_without_catalog_dependency(){
+        let dir=DiscoveryTotalsTestDirectory::new();
+        dir.checkpoint("canonical-v17",2,5,123);
+        dir.checkpoint("resource-diverse-v2",4,6,456);
+        dir.checkpoint("current-resources-diverse-v2",6,8,789);
+        let key=(DiscoveryScope::CurrentResources,6,8);
+        {
+            let mut totals=DiscoveryTotals::open_at(dir.ledger());
+            assert_eq!(totals.total((DiscoveryScope::Conventional,2,5)),123);
+            assert_eq!(totals.total((DiscoveryScope::Spatial,4,6)),456);
+            assert_eq!(totals.total(key),789);
+            totals.observe(key,789,20);
+            assert_eq!(totals.total(key),809);
+            totals.reset(key).unwrap();
+        }
+        // The migration must not be repeated over persisted explicit zeros.
+        dir.checkpoint("current-resources-diverse-v2",6,8,999);
+        let restarted=DiscoveryTotals::open_at(dir.ledger());
+        assert_eq!(restarted.total(key),0);
+        assert_eq!(restarted.total((DiscoveryScope::Spatial,4,6)),456);
+    }
+
+    #[test]
+    fn discovery_totals_invalid_file_is_not_overwritten_or_reset(){
+        let dir=DiscoveryTotalsTestDirectory::new();
+        let path=dir.ledger();
+        let original=b"{not valid JSON";
+        std::fs::write(&path,original).unwrap();
+        {
+            let mut totals=DiscoveryTotals::open_at(path.clone());
+            assert!(totals.error().is_some());
+            let key=(DiscoveryScope::CurrentResources,6,8);
+            totals.observe(key,0,10);
+            assert!(totals.reset(key).is_err());
+        }
+        assert_eq!(std::fs::read(path).unwrap(),original);
+    }
+
+    #[test]
+    #[ignore = "requires an OpenGL context; run with SDL offscreen or desktop"]
+    fn discovery_thumbnail_tab_retains_scope_and_total(){
+        let _=crate::maker_library::initialize();
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);}
+        let win=video.window("Maker discovery tab test",32,32).hidden().opengl().build().unwrap();
+        let _ctx=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let dir=DiscoveryTotalsTestDirectory::new();
+        let mut ui=MakerUi::new_with_discovery_totals(&video,DiscoveryTotals::open_at(dir.ledger())).unwrap();
+        if !ui.project_open {ui.create_project_tab();}
+        ui.resource_discovery=DiscoveryScope::CurrentResources;
+        ui.min_wire_connections=6;ui.max_wire_connections=8;
+        ui.max_enumerations=25_000;ui.max_candidates=250;
+        let key=(DiscoveryScope::CurrentResources,6,8);
+        ui.discovery_totals.observe(key,100,25);
+        let source_index=ui.active_tab;
+        ui.show_candidate_thumbnail(Graph::blank());
+        assert!(ui.thumbnail_workspace);
+        assert_eq!(ui.resource_discovery,DiscoveryScope::CurrentResources);
+        assert_eq!((ui.min_wire_connections,ui.max_wire_connections,ui.max_enumerations,ui.max_candidates),(6,8,25_000,250));
+        assert_eq!(ui.discovery_totals.total(key),125);
+        ui.graph.add("screenshaver.geometry.bilinear_surface_intersection",[0.0;2]).unwrap();
+        ui.connection_search=None;
+        assert_eq!(ui.discovery_totals.total(key),125);
+        ui.switch_project_tab(source_index);
+        assert!(!ui.thumbnail_workspace);
+        ui.discovery_totals.observe(key,0,10);
+        ui.show_candidate_thumbnail(Graph::blank());
+        assert_eq!(ui.resource_discovery,DiscoveryScope::CurrentResources);
+        assert_eq!(ui.discovery_totals.total(key),135);
+        // Tear down the complete editor, then construct a fresh one from disk.
+        ui.destroy();
+        drop(ui);
+        let mut restarted=MakerUi::new_with_discovery_totals(&video,DiscoveryTotals::open_at(dir.ledger())).unwrap();
+        assert_eq!(restarted.discovery_totals.total(key),135);
+        restarted.destroy();
+    }
+
+    #[test]
+    fn discovery_bilinear_ray_hit_is_not_a_volume_density(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();
+        let hit=g.add("screenshaver.geometry.bilinear_surface_intersection",[0.0;2]).unwrap();
+        let local=g.add("screenshaver.volumetrics.volumetric_local_light_integrator_3d",[0.0;2]).unwrap();
+        let chromatic=g.add("screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d",[0.0;2]).unwrap();
+        let blend=g.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        for (target,port,rejected) in [(local,0,true),(chromatic,0,true),(blend,2,false)]{
+            let candidate=CompactCandidate{connections:vec![crate::maker_graph::Connection{from:hit,from_port:3,to:target,to_port:port}],revision:g.revision,callable:false};
+            assert_eq!(discovery_output_conflict(&g,&candidate),rejected);
+        }
+        // The restriction does not change manual wire compatibility.
+        g.connect(hit,3,local,0).unwrap();
+        assert_eq!(g.connections.len(),1);
+    }
+
+    fn performance_wire(g:&mut Graph,src:NodeId,output:&str,dst:NodeId,input:&str){
+        let s=g.node(src).unwrap();
+        let a=(0..s.output_count()).find(|&i|s.output_port(i).is_some_and(|p|p.id==output)).unwrap();
+        let d=g.node(dst).unwrap();
+        let b=(0..d.input_count()).find(|&i|d.input_port(i).is_some_and(|p|p.id==input)).unwrap();
+        g.connect(src,a,dst,b).unwrap();
+    }
+
+    #[test]
+    fn particle_batch1_work_estimates_track_audited_loop_counts(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let palette=g.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        g.connect(palette,0,out,0).unwrap();
+        for (module,key,max,default_count,default_cost,max_cost) in [
+            ("screenshaver.fields.independent_floating_particle_field_2d","count",256,64,12544,49792),
+            ("screenshaver.patterns.perspective_streak_field_2d","density",64,32,8256,16384),
+            ("screenshaver.fields.animated_layered_particle_field","layers",8,4,224,416),
+            ("screenshaver.geometry.animated_smooth_sphere_union_field_3d","sphere_count",32,8,8288,32768),
+            ("screenshaver.particles.bezier_curve_particle_system_3d","count",64,24,3456,7296),
+        ]{
+            let id=g.add(module,[0.0;2]).unwrap();
+            let n=g.node(id).unwrap();
+            assert_eq!(n.parameters[key].as_f64().unwrap(),default_count as f64);
+            assert_eq!(node_safety_profile(n).unwrap().0,default_cost);
+            let output=if module=="screenshaver.particles.bezier_curve_particle_system_3d"{1}else{0};
+            g.connect(id,output,palette,0).unwrap();
+            let default_work=safety_work(&g).unwrap().0;
+            g.node_mut(id).unwrap().parameters.insert(key.into(),serde_json::json!(1));
+            let low=safety_work(&g).unwrap().0;assert!(low<default_work);
+            g.node_mut(id).unwrap().parameters.insert(key.into(),serde_json::json!(max));
+            assert_eq!(node_safety_profile(g.node(id).unwrap()).unwrap().0,max_cost);
+            assert!(safety_work(&g).unwrap().0>default_work);
+            g.node_mut(id).unwrap().parameters.insert(key.into(),serde_json::json!(1.5));
+            assert_eq!(bounded_particle_count(g.node(id).unwrap(),key,max),2);
+            g.node_mut(id).unwrap().parameters.remove(key);
+            assert_eq!(node_safety_profile(g.node(id).unwrap()).unwrap().0,max_cost);
+            g.disconnect_input(palette,0);
+            g.remove(id).unwrap();
+        }
+    }
+
+    #[test]
+    fn output_aware_dead_spatial_background_preserves_authored_resource_graph(){
+        use crate::maker_compiler::{self as compiler,resources,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let ring=g.add("screenshaver.geometry.sdf_twisted_ring",[0.0;2]).unwrap();
+        let msi=g.add(compiler::MULTI_SURFACE_ID,[0.0;2]).unwrap();
+        let fiber=g.add("screenshaver.fields.fiber_optic_splay_2d",[0.0;2]).unwrap();
+        let mosaic=g.add("screenshaver.patterns.mosaic_tiling_field_2d",[0.0;2]).unwrap();
+        let spectral=g.add("screenshaver.optics.spectral_thin_film_interference_response",[0.0;2]).unwrap();
+        performance_wire(&mut g,ring,"distance",msi,"field");
+        performance_wire(&mut g,mosaic,"rgb_buffer",fiber,"tip_buffer");
+        performance_wire(&mut g,fiber,"color",msi,"background");
+        performance_wire(&mut g,msi,"first_normal",spectral,"normal");
+        performance_wire(&mut g,spectral,"color",out,"color");
+        assert!(resources::active(&g));
+        let record=crate::deconstruct_shader::export_comment(&g).unwrap();
+        let revision=g.revision;
+        let projection=compiler::output_aware_graph(&g);
+        assert!(!resources::active(&projection));
+        assert!(compiler::multi_surface_first_hit(&projection,msi));
+        assert!(!projection.output_reachable_ids().contains(&fiber));
+        assert!(!projection.output_reachable_ids().contains(&mosaic));
+        let source=compiler::fragment_source_for_file_export(&g,"",ExportFormat::Native).unwrap();
+        assert!(source.contains("Maker output-aware first-hit-only"));
+        assert!(source.contains(&record));
+        assert!(!source.contains("Screenshaver-Multipass-v1:"));
+        assert!(!source.contains("maker_fiber_"));
+        assert_eq!(safety_work(&g).unwrap().0,safety_work(&projection).unwrap().0);
+        assert!(!safety_work(&g).unwrap().1.iter().any(|(id,_,_)|*id==fiber || *id==mosaic));
+        assert_eq!(g.revision,revision);
+        assert_eq!(crate::deconstruct_shader::export_comment(&g).unwrap(),record);
+        assert!(compiler::fragment_source_for_file_export(&g,"",ExportFormat::Shadertoy).is_err());
+        // The same authored buffer is useful again when the background can be seen.
+        let blend=g.add("screenshaver.compositing.masked_color_blend",[0.0;2]).unwrap();
+        performance_wire(&mut g,spectral,"color",blend,"color_a");
+        performance_wire(&mut g,fiber,"color",blend,"color_b");
+        performance_wire(&mut g,blend,"color",out,"color");
+        assert!(matches!(compiler::output_aware_graph(&g),std::borrow::Cow::Borrowed(_)));
+        assert!(compiler::fragment_source(&g).unwrap().contains("Screenshaver-Multipass-v1:"));
+        g.connect(msi,0,out,0).unwrap();
+        assert!(matches!(compiler::output_aware_graph(&g),std::borrow::Cow::Borrowed(_)));
+        assert!(compiler::fragment_source(&g).unwrap().contains("Screenshaver-Multipass-v1:"));
+    }
+
+    #[test]
+    fn spatial_zero_motion_default_clock_preserves_wired_time_and_live_controls(){
+        use crate::maker_compiler::{self as compiler,ExportFormat};
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let web=g.add("screenshaver.geometry.modular_cardioid_web_2d",[0.0;2]).unwrap();
+        let comb=g.add("screenshaver.coordinates.marbling_tine_and_comb_warp_2d",[0.0;2]).unwrap();
+        let warp=g.add("screenshaver.coordinates.vector_coordinate_displacement_2d",[0.0;2]).unwrap();
+        performance_wire(&mut g,web,"rgb_buffer",warp,"source_rgb_buffer");
+        performance_wire(&mut g,comb,"displacement",warp,"displacement");
+        performance_wire(&mut g,warp,"warped_rgb_buffer",out,"rgb_buffer");
+        let native=compiler::fragment_source_for_file_export(&g,"",ExportFormat::Native).unwrap();
+        let manifest:serde_json::Value=serde_json::from_str(native.lines().find_map(|s|s.strip_prefix("// Screenshaver-Multipass-v1: ")).unwrap()).unwrap();
+        let first=manifest["buffers"][0]["source"].as_str().unwrap();
+        let second=manifest["buffers"][1]["source"].as_str().unwrap();
+        assert!(first.contains(&format!("((u_n{web}_sweep==0.0 && u_n{web}_offset_speed==0.0 && u_n{web}_spin==0.0)?0.0:u_time)")));
+        assert!(second.contains(&format!("(u_n{comb}_speed==0.0?0.0:u_time)")));
+        // The same clock expression is conditional, never a frozen parameter snapshot.
+        g.node_mut(web).unwrap().parameters.insert("spin".into(),serde_json::json!(-12.0));
+        g.node_mut(comb).unwrap().parameters.insert("speed".into(),serde_json::json!(0.5));
+        let changed=compiler::fragment_source(&g).unwrap();
+        assert!(changed.contains(&format!("u_n{web}_spin = -1.2e1")));
+        assert!(changed.contains(&format!("u_n{comb}_speed = 5e-1")));
+        // Use a real upstream float output: connected time must bypass the default.
+        let value=g.add("screenshaver.geometry.modular_cardioid_web_2d",[0.0;2]).unwrap();
+        performance_wire(&mut g,value,"distance",web,"time");
+        performance_wire(&mut g,value,"distance",comb,"time");
+        let wired=compiler::fragment_source(&g).unwrap();
+        assert!(!wired.contains(&format!("u_n{web}_spin==0.0)?0.0:u_time")));
+        assert!(!wired.contains(&format!("u_n{comb}_speed==0.0?0.0:u_time")));
+    }
+
+    // Optional reproduction using an actual export's topology and exact numeric
+    // constants. It is test-only and is not a shader-import feature.
+    fn performance_export_graph(source:&str)->Graph{
+        let _=crate::maker_library::initialize();
+        let record:serde_json::Value=serde_json::from_str(source.lines().find_map(|s|s.strip_prefix("// Screenshaver-Maker-Graph-v1: ")).unwrap()).unwrap();
+        let manifest:serde_json::Value=serde_json::from_str(source.lines().find_map(|s|s.strip_prefix("// Screenshaver-Multipass-v1: ")).unwrap()).unwrap();
+        let mut g=Graph::blank();let mut mapping=std::collections::HashMap::new();
+        let out=g.nodes[0].id;
+        for n in record["nodes"].as_array().unwrap(){
+            let id=n["id"].as_u64().unwrap();let module=n["module_id"].as_str().unwrap();
+            mapping.insert(id,if module=="screenshaver.output.color"{out}else{g.add(module,[0.0;2]).unwrap()});
+        }
+        for c in record["connections"].as_array().unwrap(){
+            let from=&c["from"];let to=&c["to"];
+            performance_wire(&mut g,mapping[&from["node"].as_u64().unwrap()],from["id"].as_str().unwrap(),
+                mapping[&to["node"].as_u64().unwrap()],to["id"].as_str().unwrap());
+        }
+        let stages=std::iter::once(source).chain(manifest["buffers"].as_array().unwrap().iter().filter_map(|s|s["source"].as_str()));
+        for stage in stages{
+            for line in stage.lines(){
+                let Some(rest)=line.strip_prefix("const float u_n").or_else(||line.strip_prefix("const vec3 u_n")) else{continue};
+                let (name,value)=rest.split_once(" = ").unwrap();
+                let (id,key)=name.split_once('_').unwrap();
+                let id=id.parse::<u64>().unwrap();
+                let Some(&target)=mapping.get(&id) else{continue};
+                let v=value.trim_end_matches(';');
+                let val=if let Some(vec)=v.strip_prefix("vec3(").and_then(|v|v.strip_suffix(')')){
+                    serde_json::json!(vec.split(',').map(|v|v.parse::<f32>().unwrap()).collect::<Vec<_>>())
+                }else{serde_json::json!(v.parse::<f32>().unwrap())};
+                g.node_mut(target).unwrap().parameters.insert(key.to_owned(),val);
+            }
+        }
+        g
+    }
+
+    #[test]
+    #[ignore = "requires OpenGL and MAKER_LATEST_PERFORMANCE_FIXTURES with supplied exports"]
+    fn output_aware_reported_performance_exports_match_pixels(){
+        use crate::maker_compiler::{self as compiler,ExportFormat};
+        let dir=std::env::var_os("MAKER_LATEST_PERFORMANCE_FIXTURES").expect("fixture directory");
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Output-aware performance regression",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();gl::load_with(|s|video.gl_get_proc_address(s) as *const _);
+        let vert="#version 330 core\nvoid main(){const vec2 p[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));gl_Position=vec4(p[gl_VertexID],0,1);}";
+        unsafe{
+            let(mut vao,mut fbo,mut tex)=(0,0,0);
+            gl::GenVertexArrays(1,&mut vao);gl::BindVertexArray(vao);
+            gl::GenFramebuffers(1,&mut fbo);gl::GenTextures(1,&mut tex);
+            for i in [15,16,17]{
+                let name=format!("Performance{i}.glsl");
+                let source=std::fs::read_to_string(std::path::Path::new(&dir).join(&name)).unwrap();
+                let g=performance_export_graph(&source);
+                let new_source=compiler::fragment_source_for_file_export(&g,"Test",ExportFormat::Native).unwrap();
+                let (pa,mut a)=crate::compile_shader::multipass::build(vert,&source).unwrap();
+                let (pb,mut b)=crate::compile_shader::multipass::build(vert,&new_source).unwrap();
+                assert_eq!(b.is_none(),i==17);
+                for (w,h) in [(192,108),(384,216),(640,360)]{
+                    gl::ActiveTexture(gl::TEXTURE0);gl::BindTexture(gl::TEXTURE_2D,tex);
+                    gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,w,h,0,gl::RGBA,gl::UNSIGNED_BYTE,std::ptr::null());
+                    gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);
+                    gl::FramebufferTexture2D(gl::FRAMEBUFFER,gl::COLOR_ATTACHMENT0,gl::TEXTURE_2D,tex,0);
+                    assert_eq!(gl::CheckFramebufferStatus(gl::FRAMEBUFFER),gl::FRAMEBUFFER_COMPLETE);
+                    gl::BindTexture(gl::TEXTURE_2D,0);
+                    let draw=|p:u32,r:&mut Option<crate::compile_shader::multipass::Runtime>,t:f32|{
+                        gl::BindFramebuffer(gl::FRAMEBUFFER,fbo);gl::Viewport(0,0,w,h);
+                        for ch in 0..4{gl::ActiveTexture(gl::TEXTURE0+ch);gl::BindTexture(gl::TEXTURE_2D,0);}
+                        gl::Finish();let start=std::time::Instant::now();
+                        if let Some(rt)=r{rt.draw(p,(w,h),t).unwrap();}else{
+                            gl::UseProgram(p);
+                            gl::Uniform3f(gl::GetUniformLocation(p,b"iResolution\0".as_ptr().cast()),w as f32,h as f32,1.0);
+                            gl::Uniform1f(gl::GetUniformLocation(p,b"iTime\0".as_ptr().cast()),t);
+                            gl::DrawArrays(gl::TRIANGLES,0,3);
+                        }
+                        gl::Finish();let ms=start.elapsed().as_secs_f64()*1000.0;
+                        let mut pixels=vec![0u8;(w*h*4)as usize];
+                        gl::ReadPixels(0,0,w,h,gl::RGBA,gl::UNSIGNED_BYTE,pixels.as_mut_ptr().cast());
+                        (ms,pixels)
+                    };
+                    let mut before=Vec::new();let mut after=Vec::new();
+                    for (index,t) in [0.0,2.0,5.0,6.0,1.0,3.0].into_iter().enumerate(){
+                        let (ma,old)=draw(pa,&mut a,t);let (mb,new)=draw(pb,&mut b,t);
+                        let changed=old.iter().zip(&new).filter(|(x,y)|x!=y).count();
+                        let max=old.iter().zip(&new).map(|(x,y)|x.abs_diff(*y)).max().unwrap();
+                        assert_eq!(changed,0,"{name} {w}x{h} t={t}: {changed} changed bytes, max delta {max}");
+                        if i==15{
+                            assert_eq!(b.as_ref().unwrap().populated_spatial_cache(),index==0||index==4);
+                        }
+                        if matches!(index,1|2|3|5){before.push(ma);after.push(mb);}
+                    }
+                    before.sort_by(f64::total_cmp);after.sort_by(f64::total_cmp);
+                    eprintln!("[LATEST PERFORMANCE] {name} {w}x{h} before={:.3}ms after={:.3}ms exact_pixels=yes",(before[1]+before[2])*0.5,(after[1]+after[2])*0.5);
+                }
+                gl::DeleteProgram(pa);gl::DeleteProgram(pb);
+            }
+            gl::DeleteFramebuffers(1,&fbo);gl::DeleteTextures(1,&tex);gl::DeleteVertexArrays(1,&vao);
+        }
+    }
+
+    #[test]
+    fn output_aware_stored_capture_keeps_full_material_path(){
+        use crate::maker_compiler::{self as compiler,resources::{self,Direction}};
+        let (mut g,_,msi,_,particles,spectral)=output_aware_performance_graph(false);
+        let out=g.nodes[0].id;
+        let sm=g.node(spectral).unwrap().definition();
+        let om=g.node(out).unwrap().definition();
+        let ports=(0..g.node(spectral).unwrap().output_count()).filter_map(|i|resources::port_at(sm,Direction::Output,i).map(|p|(i,p)));
+        let mut compatible=None;
+        for (i,_) in ports{
+            for j in 1..g.node(out).unwrap().input_count(){
+                if resources::port_at(om,Direction::Input,j).is_none(){continue}
+                let mut trial=g.clone();trial.disconnect_input(out,0);
+                if trial.connect(spectral,i,out,j).is_ok() && resources::active(&trial){compatible=Some(trial);break}
+            }
+            if compatible.is_some(){break}
+        }
+        g=compatible.expect("spectral stored RGB output to terminal");
+        assert!(!compiler::multi_surface_first_hit(&g,msi));
+        assert!(matches!(compiler::output_aware_graph(&g),std::borrow::Cow::Borrowed(_)));
+        assert!(g.output_reachable_ids().contains(&particles));
+    }
+
     #[test]
     fn simulation_batch2_multi_surface_samples_material_fields() {
         let _=crate::maker_library::initialize();
@@ -9268,7 +12336,7 @@ mod callable_quality_regression {
         assert!(source.contains(&format!("maker_msi_{integrator}_eval(")));
         assert!(!source.contains("MAKER_MSI_"));
         assert!(!source.contains(&format!("float v{sphere}_p0=")));
-        let (_,field,materials)=multi_surface_work_profile(graph.node(integrator).unwrap()).unwrap();
+        let (_,field,materials)=multi_surface_work_profile(&graph,graph.node(integrator).unwrap()).unwrap();
         let (_,detail)=safety_work(&graph).unwrap();
         assert!(detail.iter().any(|(id,count,_)|*id==sphere && *count>=field));
         assert!(detail.iter().any(|(id,count,_)|*id==color && *count>=materials));
@@ -9569,6 +12637,55 @@ mod callable_quality_regression {
 }
 
 #[cfg(test)]
+mod discovery_yield_regression {
+    use super::*;
+
+    #[test]
+    fn empty_batches_pause_on_third_and_restart_has_fresh_allowance(){
+        let mut guard=DiscoveryYieldGuard::default();
+        // CPU-selected zero or GPU errors: neither counter increases.
+        assert!(!guard.completed_batch(0,0));
+        assert!(!guard.completed_batch(0,0));
+        assert!(guard.completed_batch(0,0));
+        assert_eq!(guard.consecutive_empty,3);
+        let mut restarted=DiscoveryYieldGuard::default();
+        assert!(!restarted.completed_batch(0,0));
+    }
+
+    #[test]
+    fn uniform_renders_do_not_count_as_progress(){
+        let mut guard=DiscoveryYieldGuard::default();
+        assert!(!guard.completed_batch(12,12));
+        assert!(!guard.completed_batch(27,27));
+        assert!(guard.completed_batch(32,32));
+    }
+
+    #[test]
+    fn usable_thumbnail_resets_streak_across_automatic_batches(){
+        let mut guard=DiscoveryYieldGuard::default();
+        assert!(!guard.completed_batch(10,10));
+        assert!(!guard.completed_batch(20,20));
+        // Copy into the next ConnectionSearch, as automatic continuation does.
+        let mut next=guard;
+        assert!(!next.completed_batch(30,29));
+        assert_eq!(next.consecutive_empty,0);
+        assert_eq!(next.last_usable,1);
+        assert!(!next.completed_batch(30,29));
+        assert!(!next.completed_batch(40,39));
+        assert!(next.completed_batch(40,39));
+    }
+
+    #[test]
+    fn productive_batches_at_gallery_capacity_never_trigger_yield_pause(){
+        let mut guard=DiscoveryYieldGuard::default();
+        for batch in 1..=10 {
+            assert!(!guard.completed_batch(500+batch*32,batch*31));
+            assert_eq!(guard.consecutive_empty,0);
+        }
+    }
+}
+
+#[cfg(test)]
 mod safety_estimator_regression {
     use super::*;
     #[test]
@@ -9584,8 +12701,660 @@ mod safety_estimator_regression {
 }
 
 
+// A read-only traffic-light scale shared by every live preview path.
+// Its thresholds mirror Maker's existing 8 ms pacing and 16 ms soft
+// recovery thresholds. The marker caps at 32 ms; the number never does.
+const LIVE_GPU_GREEN:egui::Color32=egui::Color32::from_rgb(55,205,105);
+const LIVE_GPU_YELLOW:egui::Color32=egui::Color32::from_rgb(235,193,56);
+const LIVE_GPU_RED:egui::Color32=egui::Color32::from_rgb(238,80,76);
+const LIVE_GPU_NEUTRAL:egui::Color32=egui::Color32::from_gray(145);
+fn live_gpu_meter_position(ms:f64)->f32{(ms/32.0).clamp(0.0,1.0) as f32}
+fn live_gpu_meter_color(ms:f64)->egui::Color32{
+    if ms<8.0{LIVE_GPU_GREEN}else if ms<16.0{LIVE_GPU_YELLOW}else{LIVE_GPU_RED}
+}
+fn live_gpu_meter_label(ms:Option<f64>)->String{
+    let value=ms.map_or_else(||"—".to_owned(),|ms|format!("{ms:.2}"));
+    maker_text("maker.preview.gauge.label","GPU {ms} ms/frame").replace("{ms}",&value)
+}
+fn live_gpu_meter_tooltip(sample:Option<(f64,(i32,i32))>)->String{
+    let help=maker_text("maker.preview.gauge.help",
+        "Measured GPU time per rendered frame (not FPS). Green: below 8 ms; yellow: 8 to below 16 ms; red: 16 ms or more.");
+    let detail=match sample{
+        Some((_,(w,h)))=>maker_text("maker.preview.gauge.size","Render resolution: {width} × {height} px.")
+            .replace("{width}",&w.to_string()).replace("{height}",&h.to_string()),
+        None=>maker_text("maker.preview.gauge.unavailable",
+            "No current GPU timing. Waiting for a completed live frame or rendering is paused."),
+    };
+    format!("{help}\n{detail}")
+}
+fn live_gpu_meter(ui:&mut egui::Ui,sample:Option<(f64,(i32,i32))>)->egui::Response{
+    let ms=sample.map(|(ms,_)|ms);
+    let font=egui::TextStyle::Monospace.resolve(ui.style());
+    let label=ui.painter().layout_no_wrap(live_gpu_meter_label(ms),font.clone(),
+        ms.map_or(LIVE_GPU_NEUTRAL,live_gpu_meter_color));
+    // Reserve width for the number so small timing changes don't move the bar.
+    let nominal=ui.painter().layout_no_wrap(live_gpu_meter_label(Some(250.0)),font,LIVE_GPU_NEUTRAL);
+    let label_width=label.size().x.max(nominal.size().x);
+    let available=ui.available_width().max(0.0);
+    let track_width=(available-label_width-8.0).clamp(0.0,124.0);
+    let gap=if track_width>=14.0{8.0}else{0.0};
+    let track_width=if gap>0.0{track_width}else{0.0};
+    let width=(track_width+gap+label_width).min(available);
+    let (rect,response)=ui.allocate_exact_size(
+        egui::vec2(width,ui.spacing().interact_size.y.max(label.size().y)),
+        egui::Sense::hover());
+    let painter=ui.painter().with_clip_rect(rect);
+    if track_width>0.0{
+        let track=egui::Rect::from_min_size(egui::pos2(rect.left(),rect.center().y-4.5),
+            egui::vec2(track_width,9.0));
+        if let Some(ms)=ms{
+            for (lo,hi,color) in [(0.0,0.25,LIVE_GPU_GREEN),(0.25,0.5,LIVE_GPU_YELLOW),(0.5,1.0,LIVE_GPU_RED)]{
+                painter.rect_filled(egui::Rect::from_min_max(
+                    egui::pos2(track.left()+lo*track.width(),track.top()),
+                    egui::pos2(track.left()+hi*track.width(),track.bottom())),0.0,color);
+            }
+            let x=(track.left()+track.width()*live_gpu_meter_position(ms))
+                .clamp(track.left()+2.0,track.right()-2.0);
+            let pointer=egui::Rect::from_center_size(egui::pos2(x,track.center().y),egui::vec2(4.0,15.0));
+            painter.rect_filled(pointer,1.0,egui::Color32::BLACK);
+            painter.rect_filled(pointer.shrink(1.0),0.0,egui::Color32::WHITE);
+        }else{
+            painter.rect_filled(track,1.0,egui::Color32::from_gray(65));
+        }
+    }
+    painter.galley(egui::pos2((rect.right()-label.size().x).max(rect.left()),
+        rect.center().y-label.size().y*0.5),label,egui::Color32::WHITE);
+    response.on_hover_text(live_gpu_meter_tooltip(sample))
+}
+fn live_preview_header(ui:&mut egui::Ui,timing:Option<crate::maker_preview::LiveGpuFrame>){
+    let sample=timing.map(|frame|(frame.ms,frame.size));
+    let title=maker_text("maker.live_preview","Live Shader Preview");
+    let title_width=ui.painter().layout_no_wrap(title.clone(),egui::TextStyle::Body.resolve(ui.style()),
+        egui::Color32::WHITE).size().x+8.0;
+    let value_width=ui.painter().layout_no_wrap(live_gpu_meter_label(Some(250.0)),
+        egui::TextStyle::Monospace.resolve(ui.style()),egui::Color32::WHITE).size().x;
+    // Preserve title and value on narrow windows; only wrap this header
+    // when the available width cannot fit both plus a recognizable rail.
+    if ui.available_width()>=title_width+value_width+64.0{
+        ui.horizontal(|ui|{
+            ui.strong(title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                live_gpu_meter(ui,sample);
+            });
+        });
+    }else{
+        ui.strong(title);
+        ui.horizontal(|ui|{
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                live_gpu_meter(ui,sample);
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod live_gpu_meter_tests{
+    use super::*;
+    #[test]
+    fn performance_thresholds_and_saturated_pointer(){
+        assert_eq!(live_gpu_meter_color(0.0),LIVE_GPU_GREEN);
+        assert_eq!(live_gpu_meter_color(7.999),LIVE_GPU_GREEN);
+        assert_eq!(live_gpu_meter_color(8.0),LIVE_GPU_YELLOW);
+        assert_eq!(live_gpu_meter_color(15.999),LIVE_GPU_YELLOW);
+        assert_eq!(live_gpu_meter_color(16.0),LIVE_GPU_RED);
+        assert_eq!(live_gpu_meter_color(65.25),LIVE_GPU_RED);
+        assert_eq!(live_gpu_meter_position(0.0),0.0);
+        assert_eq!(live_gpu_meter_position(8.0),0.25);
+        assert_eq!(live_gpu_meter_position(16.0),0.5);
+        assert_eq!(live_gpu_meter_position(32.0),1.0);
+        assert_eq!(live_gpu_meter_position(65.25),1.0);
+        assert!(live_gpu_meter_label(Some(65.25)).contains("65.25"));
+        assert!(live_gpu_meter_label(None).contains("—"));
+        let help=live_gpu_meter_tooltip(Some((6.0,(960,540))));
+        assert!(help.contains("960")&&help.contains("540"));
+    }
+    #[test]
+    fn read_only_gauge_fits_both_full_and_narrow_layouts(){
+        for (width,sample) in [(500.0,Some((7.25,(960,540)))),(170.0,Some((25.0,(640,360)))),(500.0,None)]{
+            let ctx=egui::Context::default();
+            let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,egui::vec2(width,160.0))),..Default::default()};
+            let _=ctx.run(input,|ctx|{
+                egui::CentralPanel::default().show(ctx,|ui|{
+                    let available=ui.available_width();
+                    let response=live_gpu_meter(ui,sample);
+                    assert!(response.rect.width()<=available+0.1);
+                    assert!(!response.sense.senses_click()&&!response.sense.senses_drag());
+                });
+            });
+        }
+    }
+}
+
 fn maker_text(key: &str, english: &str) -> String {
     let text = crate::manage_localization::runtime_text(key);
     if text == format!("[{key}]") || text.is_empty() { english.to_owned() } else { text }
 }
 
+
+
+#[cfg(test)]
+mod resource_thumbnail_diversity_tests{
+    use super::*;
+    #[test]
+    fn all_current_families_are_classified_and_shortlist_prioritizes_novelty(){
+        let _=maker_library::initialize();
+        let mut base=Graph::blank();
+        let out=base.nodes[0].id;
+        let mut candidates=Vec::new();
+        for (name,fixture) in maker_expanded_discovery::fixtures(){
+            assert!(graph_has_current_discovery_resource(&fixture),"{name}");
+            let mut ids=HashMap::from([(fixture.nodes[0].id,out)]);
+            for n in fixture.nodes.iter().skip(1){
+                ids.insert(n.id,base.add(&n.module_id,[0.;2]).unwrap());
+            }
+            let edges=fixture.connections.iter().map(|c|(ids[&c.from],c.from_port,ids[&c.to],c.to_port)).collect();
+            candidates.push(CompactCandidate::from_edges(edges,&base,&std::collections::HashSet::new()));
+        }
+        assert!(candidates.iter().all(|c|!resource_composition(&base,c).1.is_empty()));
+        assert!(!graph_has_current_discovery_resource(&base));
+        let mut pool=vec![candidates[0].clone();20];pool.extend(candidates.iter().skip(1).cloned());
+        let ranks:Vec<_>=(0..pool.len()).map(|i|(i as u32,i as u64,i)).collect();
+        let selected=select_resource_gpu_indices(&base,&pool,&ranks,8,&mut ResourceDiversityHistory::default());
+        assert_eq!(selected.len(),8);
+        let signatures:std::collections::HashSet<_>=selected.iter().map(|&i|resource_composition(&base,&pool[i])).collect();
+        assert_eq!(signatures.len(),8);
+        assert!(selected.iter().filter(|&&i|i<20).count()<=1);
+    }
+    // Reproduce the reported imbalance using actual registered Tonal
+    // Crosshatching module instances, not special-case production logic.
+    #[test]
+    fn tonal_crosshatching_dominance_is_bounded_across_batches(){
+        let _=maker_library::initialize();
+        const TONAL:&str="screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d";
+        let mut base=Graph::blank();let out=base.nodes[0].id;
+        let color=base.add("screenshaver.color.procedural_sine_rgb",[0.;2]).unwrap();
+        let slot=|g:&Graph,n:NodeId,name:&str,input:bool|->usize{
+            let node=g.node(n).unwrap();
+            (0..if input{node.input_count()}else{node.output_count()}).find(|&p|
+                (if input{node.input_port(p)}else{node.output_port(p)}).is_some_and(|p|p.id==name)).unwrap()
+        };
+        let rgb=slot(&base,color,"rgb_buffer",false);
+        let mut pool=Vec::new();
+        for _ in 0..82{
+            let tonal=base.add(TONAL,[0.;2]).unwrap();
+            let source=slot(&base,tonal,"source_rgb_buffer",true);
+            let edges=vec![(color,rgb,tonal,source),(tonal,0,out,0)];
+            pool.push(CompactCandidate::from_edges(edges,&base,&std::collections::HashSet::new()));
+        }
+        let alternative=maker_expanded_discovery::fixtures();
+        for k in 0..24{
+            let fixture=&alternative[k%alternative.len()].1;
+            let mut ids=HashMap::from([(fixture.nodes[0].id,out)]);
+            for n in fixture.nodes.iter().skip(1){ids.insert(n.id,base.add(&n.module_id,[0.;2]).unwrap());}
+            let edges=fixture.connections.iter().map(|c|(ids[&c.from],c.from_port,ids[&c.to],c.to_port)).collect();
+            pool.push(CompactCandidate::from_edges(edges,&base,&std::collections::HashSet::new()));
+        }
+        let profiles:Vec<_>=pool.iter().map(|c|resource_effect_profile(&base,&c.connections)).collect();
+        assert!(profiles[..82].iter().all(|p|p.effects.iter().any(|id|id==TONAL)));
+        assert!(profiles[82..].iter().all(|p|p.effects.iter().all(|id|id!=TONAL)));
+        let ranks:Vec<_>=(0..pool.len()).map(|i|(i as u32,i as u64,i)).collect();
+        let mut history=ResourceDiversityHistory::default();
+        let first=select_resource_gpu_indices(&base,&pool,&ranks,32,&mut history);
+        assert!(first.iter().filter(|&&i|i<82).count()<=RESOURCE_MODULE_BATCH_LIMIT);
+        assert!(first.iter().filter(|&&i|i>=82).count()>=16);
+        // Simulate a gallery receiving the same distribution repeatedly.
+        // Palette/instance changes cannot increment a saturated effect count.
+        let mut gallery:Vec<Vec<String>>=Vec::new();
+        let mut next_tonal=0;let mut next_alternative=82;
+        for k in 0..106{
+            let i=if (k+1)*24/106>k*24/106{
+                let i=next_alternative;next_alternative+=1;i
+            }else{
+                let i=next_tonal;next_tonal+=1;i
+            };
+            let counts=resource_effect_counts(gallery.iter());
+            if saturated_resource_effect(&profiles[i].effects,&counts,resource_effect_limit(gallery.len())).is_none(){
+                gallery.push(profiles[i].effects.clone());
+            }
+        }
+        assert_eq!((next_tonal,next_alternative),(82,106));
+        let counts=resource_effect_counts(gallery.iter());
+        let tonal=counts.get(TONAL).copied().unwrap_or(0);
+        assert!(tonal<=16 && tonal<gallery.len()/2,"gallery={} tonal={tonal}",gallery.len());
+        // A saturated gallery module is excluded from *later* GPU jobs, even
+        // if the current batch has an entirely different resource source.
+        history.retained_count=106;
+        history.retained_effects.insert(TONAL.to_owned(),16);
+        let second=select_resource_gpu_indices(&base,&pool,&ranks,32,&mut history);
+        assert!(!second.is_empty());
+        assert!(second.iter().all(|&i|i>=82));
+        // The rare alternatives survive a tight raw reservoir that is
+        // intentionally flooded with instances of the dominant effect.
+        let mut reservoir=ResourceReservoir::default();let mut raw=Vec::new();
+        for (candidate,profile) in pool.iter().zip(&profiles){
+            reservoir.offer(profile.reservoir_key(),candidate.clone(),&mut raw,16);
+        }
+        assert_eq!(raw.len(),16);
+        let retained=raw.iter().map(|c|resource_effect_profile(&base,&c.connections)).collect::<Vec<_>>();
+        assert!(retained.iter().filter(|p|p.effects.iter().any(|id|id==TONAL)).count()<=4);
+        println!("TONAL_DOMINANCE simulated_input=82/106 shortlist={}/{} gallery={}/{} next_batch_tonal=0 reservoir_tonal={}/16",
+            first.iter().filter(|&&i|i<82).count(),first.len(),tonal,gallery.len(),retained.iter().filter(|p|p.effects.iter().any(|id|id==TONAL)).count());
+    }
+    // A shared density source must not become a new identity just because
+    // different downstream artistic stages or generic integrators render it.
+    #[test]
+    fn upstream_nebula_and_other_visual_sources_share_run_wide_coverage(){
+        let _=maker_library::initialize();
+        const NEBULA:&str="screenshaver.volumetrics.filamentary_nebula_density_field_3d";
+        const INTEGRATORS:[&str;3]=[
+            "screenshaver.fields.volume_density_ray_integrator",
+            "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d",
+            "screenshaver.volumetrics.volumetric_local_light_integrator_3d"];
+        const STYLES:[(&str,&str);3]=[
+            ("screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d","source"),
+            ("screenshaver.artistic_rendition.luminance_halftone","source_color"),
+            ("screenshaver.artistic_rendition.watercolor_wash_pigment_granulation_2d","pigment")];
+        fn slot(g:&Graph,n:NodeId,name:&str,input:bool)->usize{
+            let node=g.node(n).unwrap();
+            (0..if input{node.input_count()}else{node.output_count()}).find(|&p|
+                (if input{node.input_port(p)}else{node.output_port(p)}).is_some_and(|p|p.id==name)).unwrap()
+        }
+        fn wire(g:&mut Graph,a:NodeId,op:&str,b:NodeId,ip:&str){
+            let x=slot(g,a,op,false);let y=slot(g,b,ip,true);g.connect(a,x,b,y).unwrap();
+        }
+        let mut cases=Vec::new();
+        for k in 0..18{
+            let mut g=Graph::blank();let out=g.nodes[0].id;
+            let n=g.add(NEBULA,[0.;2]).unwrap();
+            let integrator=INTEGRATORS[k%3];let v=g.add(integrator,[0.;2]).unwrap();
+            let (style,input)=STYLES[(k/3)%3];let s=g.add(style,[0.;2]).unwrap();
+            wire(&mut g,n,"density_volume3d",v,"density_volume3d");
+            wire(&mut g,v,"color",s,input);wire(&mut g,s,"color",out,"color");
+            if k>=9{
+                let blend=g.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();
+                g.disconnect_input(out,0);wire(&mut g,s,"color",blend,"color_a");wire(&mut g,blend,"color",out,"color");
+            }
+            let _orphan=g.add("screenshaver.volumetrics.buoyant_smoke_plume_density_field_3d",[0.;2]).unwrap();
+            assert!(graph_has_current_discovery_resource(&g));g.validate_renderable().unwrap();
+            let profile=resource_effect_profile(&g,&g.connections);
+            assert_eq!(profile.reservoir_key(),NEBULA);
+            assert_eq!(profile.primary,style);
+            assert_eq!(profile.effects.len(),2,"{:?}",profile.effects);
+            assert!(profile.effects.iter().any(|id|id==NEBULA));
+            assert!(profile.effects.iter().any(|id|id==style));
+            // The legacy scalar/callable density path must count too.
+            let mut legacy=g.clone();
+            let input=slot(&legacy,v,"density_volume3d",true);
+            legacy.disconnect_input(v,input);wire(&mut legacy,n,"density",v,"density");
+            assert_eq!(resource_effect_profile(&legacy,&legacy.connections).effects,profile.effects);
+            cases.push(g);
+        }
+        // Other actual registered resource families provide comparators.
+        let alternatives=maker_expanded_discovery::fixtures();
+        for k in 0..10{cases.push(alternatives[k%alternatives.len()].1.clone());}
+        let mut base=Graph::blank();let out=base.nodes[0].id;let mut pool=Vec::new();
+        for graph in cases{
+            let mut ids=HashMap::from([(graph.nodes[0].id,out)]);
+            for n in graph.nodes.iter().skip(1){ids.insert(n.id,base.add(&n.module_id,[0.;2]).unwrap());}
+            let edges=graph.connections.iter().map(|c|(ids[&c.from],c.from_port,ids[&c.to],c.to_port)).collect();
+            pool.push(CompactCandidate::from_edges(edges,&base,&std::collections::HashSet::new()));
+        }
+        let profiles:Vec<_>=pool.iter().map(|c|resource_effect_profile(&base,&c.connections)).collect();
+        let ranks:Vec<_>=(0..pool.len()).map(|i|(i as u32,i as u64,i)).collect();
+        let mut history=ResourceDiversityHistory::default();
+        let selected=select_resource_gpu_indices(&base,&pool,&ranks,32,&mut history);
+        let nebula_jobs=selected.iter().filter(|&&i|i<18).count();
+        assert!(nebula_jobs<=RESOURCE_MODULE_BATCH_LIMIT);
+        assert_eq!(selected.iter().filter(|&&i|i>=18).count(),10);
+        // Replay the supplied 18/28 distribution through the exact admission
+        // quota (independent of pixel similarity). Distinct styles cannot
+        // bypass a saturated upstream source.
+        let mut gallery=Vec::new();let(mut a,mut b)=(0,18);
+        for k in 0..28{
+            let i=if (k+1)*10/28>k*10/28{let i=b;b+=1;i}else{let i=a;a+=1;i};
+            let counts=resource_effect_counts(gallery.iter());
+            if saturated_resource_effect(&profiles[i].effects,&counts,resource_effect_limit(gallery.len())).is_none(){
+                gallery.push(profiles[i].effects.clone());
+            }
+        }
+        assert_eq!((a,b),(18,28));
+        let counts=resource_effect_counts(gallery.iter());
+        let nebula=counts[NEBULA];
+        assert!(nebula<=resource_effect_limit(gallery.len())&&nebula<=7);
+        history.retained_count=gallery.len();history.retained_effects=counts;
+        assert!(select_resource_gpu_indices(&base,&pool,&ranks,32,&mut history).iter().all(|&i|i>=18));
+        let mut reservoir=ResourceReservoir::default();let mut raw=Vec::new();
+        for (c,p) in pool.iter().zip(&profiles){reservoir.offer(p.reservoir_key(),c.clone(),&mut raw,16);}
+        let raw_nebula=raw.iter().filter(|c|resource_effect_profile(&base,&c.connections).effects.iter().any(|id|id==NEBULA)).count();
+        assert_eq!(raw_nebula,6,"all ten alternatives must survive");
+        println!("NEBULA_DOMINANCE input=18/28 selected={nebula_jobs}/{} gallery={nebula}/{} raw={raw_nebula}/16",
+            selected.len(),gallery.len());
+    }
+    #[test]
+    fn related_effect_shape_is_color_and_gradient_independent(){
+        let frame=|variant:u8|->Vec<u8>{
+            let mut pixels=Vec::new();
+            for y in 0..108{for x in 0..192{
+                let hatch=if variant==2{(y/5)%2==0}else if variant==3{(x/11)%2==0}else{(x/5)%2==0};
+                let grad=(y/3) as u8;
+                let c=if variant==1{
+                    if hatch{[20+grad,65+grad,115+grad]}else{[150+grad,100+grad,30+grad]}
+                }else if hatch{[25,30,35]}else{[210,215,220]};
+                pixels.extend_from_slice(&[c[0],c[1],c[2],255]);
+            }}
+            pixels
+        };
+        let original=ThumbnailSignature::new(&frame(0),192,108).unwrap();
+        let recolored=ThumbnailSignature::new(&frame(1),192,108).unwrap();
+        let rotated=ThumbnailSignature::new(&frame(2),192,108).unwrap();
+        assert!(!original.near(&recolored));
+        assert!(original.same_structure(&recolored));
+        assert!(!original.same_structure(&rotated));
+        assert!(!original.same_structure(&ThumbnailSignature::new(&frame(3),192,108).unwrap()));
+        assert!(shared_resource_effect(&["effect.one".into()],&["effect.one".into()]));
+        assert!(!shared_resource_effect(&["effect.one".into()],&["effect.two".into()]));
+    }
+    #[test]
+    #[ignore="requires offscreen OpenGL 3.3 context"]
+    fn tonal_crosshatching_native_recolor_is_rejected_by_gallery(){
+        let _=maker_library::initialize();
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let attr=video.gl_attr();attr.set_context_profile(sdl2::video::GLProfile::Core);attr.set_context_version(3,3);}
+        let window=video.window("Tonal Discovery test",16,16).hidden().opengl().build().unwrap();
+        let _context=window.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        // A real meaningful planar resource path, followed by Tonal
+        // Crosshatching. This exercises the native renderer, not a proxy
+        // image or artificial shader.
+        let mut graph=maker_expanded_discovery::fixtures().into_iter().find(|(n,_)|*n=="planar").unwrap().1;
+        let out=graph.nodes[0].id;
+        let old=graph.connections.iter().find(|c|c.to==out).unwrap().clone();
+        graph.disconnect_input(out,old.to_port);
+        let tonal=graph.add("screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d",[0.;2]).unwrap();
+        let input=(0..graph.node(tonal).unwrap().input_count()).find(|&p|
+            graph.node(tonal).unwrap().input_port(p).is_some_and(|p|p.id=="source_rgb_buffer")).unwrap();
+        graph.connect(old.from,old.from_port,tonal,input).unwrap();
+        graph.connect(tonal,0,out,0).unwrap();
+        candidate_admission(&graph).unwrap();
+        assert_eq!(resource_effect_profile(&graph,&graph.connections).effects,vec!["screenshaver.artistic_rendition.tonal_crosshatching_stippling_2d".to_owned()]);
+        let source_revision=graph.revision;
+        let mut recolored=graph.clone();
+        recolored.node_mut(tonal).unwrap().parameters.insert("ink".into(),serde_json::json!([0.03,0.10,0.28]));
+        recolored.node_mut(tonal).unwrap().parameters.insert("paper".into(),serde_json::json!([0.82,0.65,0.35]));
+        let mut preview=crate::maker_preview::Preview::new().unwrap();
+        let original=preview.resource_candidate_thumbnail_with_source(&graph,&crate::maker_compiler::fragment_source(&graph).unwrap()).unwrap().unwrap();
+        let changed=preview.resource_candidate_thumbnail_with_source(&recolored,&crate::maker_compiler::fragment_source(&recolored).unwrap()).unwrap().unwrap();
+        preview.destroy();
+        let a=ThumbnailSignature::new(&original,192,108).unwrap();
+        let b=ThumbnailSignature::new(&changed,192,108).unwrap();
+        assert!(!a.near(&b),"test must change colors visibly");
+        assert!(a.same_structure(&b),"same Tonal effect after changing ink and paper");
+        let mut ui=MakerUi::new(&video).unwrap();
+        ui.candidate_base=Some(graph.clone());
+        let job=|graph:Graph|CandidateJob{graph,name:"Tonal".into(),source_revision,connection_candidate:true};
+        ui.receive_candidate(job(graph),original,192,108);
+        ui.receive_candidate(job(recolored),changed,192,108);
+        assert_eq!(ui.candidates.len(),1);
+        assert_eq!(ui.candidate_visual_duplicates,1);
+        ui.destroy();
+        println!("TONAL_NATIVE_RECOLOR retained=1 duplicate_skips=1");
+    }
+
+    #[test]
+    fn spatial_signature_rejects_near_copies_not_distinct_images(){
+        let frame=|variant:u8|->Vec<u8>{
+            let mut pixels=Vec::new();
+            for y in 0..108 {for x in 0..192{
+                let a=if variant==2{x<96}else{y<54};
+                let color=if a{[35u8,110,180]}else{[190,65,25]};
+                let color=if variant==3{[color[1],color[2],color[0]]}else{color};
+                for c in color{pixels.push(c.saturating_add(if variant==1{3}else{0}));}
+                pixels.push(255);
+            }}
+            pixels
+        };
+        let original=ThumbnailSignature::new(&frame(0),192,108).unwrap();
+        assert!(original.near(&ThumbnailSignature::new(&frame(1),192,108).unwrap()));
+        assert!(!original.near(&ThumbnailSignature::new(&frame(2),192,108).unwrap()));
+        assert!(!original.near(&ThumbnailSignature::new(&frame(3),192,108).unwrap()));
+        assert!(!candidate_thumbnail_usable(&vec![0;192*108*4],192,108));
+        assert!(candidate_thumbnail_usable(&frame(0),192,108));
+    }
+}
+
+
+#[cfg(test)]
+mod optimization_batch5_history_tests{
+    use super::*;
+    #[test]
+    fn accepted_optimization_is_undoable_without_graph_or_worker_changes(){
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add("screenshaver.noise.fbm_2d",[0.0;2]).unwrap();
+        let pal=graph.add("screenshaver.color.linear_rgb_gradient",[0.0;2]).unwrap();
+        graph.connect(n,0,pal,0).unwrap();graph.connect(pal,0,out,0).unwrap();
+        let plan=crate::maker::optimizer::test_plan(&graph);
+        let before=crate::maker::project_edit_snapshot(&graph);
+        let raw=crate::maker::graph_to_wire(&graph);
+        let mut history=EditHistory::default();
+        commit_optimization(&mut graph,&mut history,Some(plan.clone()));
+        assert_ne!(crate::maker::project_edit_snapshot(&graph),before);
+        assert_eq!(crate::maker::graph_to_wire(&graph),raw);
+        for (redo,expected) in [(false,None),(true,Some(plan.clone()))]{
+            assert_eq!(history.step(redo,|action,state|{
+                assert_eq!(action,EditAction::ShaderOptimization);
+                let EditState::ShaderOptimization{previous}=state else{panic!("Wrong undo state")};
+                std::mem::swap(&mut graph.optimization_plan,previous);
+            }),Some(EditAction::ShaderOptimization));
+            assert_eq!(graph.optimization_plan,expected);
+        }
+        commit_optimization(&mut graph,&mut history,None);
+        assert_eq!(crate::maker::project_edit_snapshot(&graph),before);
+    }
+    #[test]
+    fn thumbnail_plan_is_bound_to_the_exact_candidate_and_saved_project(){
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add("screenshaver.noise.fbm_2d",[0.0;2]).unwrap();
+        let pal=graph.add("screenshaver.color.linear_rgb_gradient",[0.0;2]).unwrap();
+        graph.connect(n,0,pal,0).unwrap();graph.connect(pal,0,out,0).unwrap();
+        let plan=crate::maker::optimizer::test_plan(&graph);
+        let link:ThumbnailPlanLink=(crate::maker::optimizer::authored_sha(&graph),Default::default());
+        let unrelated:ThumbnailPlanLink=(link.0.clone(),Default::default());
+        graph.optimization_plan=Some(plan.clone());
+        update_thumbnail_plan(&link,&graph);
+        assert_eq!(*link.1.lock().unwrap(),Some(plan.clone()));
+        assert!(unrelated.1.lock().unwrap().is_none());
+        // Layout/revision changes preserve plan; rendering changes cannot
+        // clear or overwrite an unrelated candidate's stored plan.
+        graph.node_mut(n).unwrap().pos=[10.0,20.0];graph.revision+=1;
+        let saved_path=std::env::temp_dir().join(format!("maker-batch5-{}-{}.smprj",std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        maker_save_project(&graph,&saved_path).unwrap();
+        let restored=maker_load_project(&saved_path).unwrap();
+        let _=std::fs::remove_file(&saved_path);
+        assert_eq!(restored.optimization_plan,Some(plan));
+        let old=graph.node(n).unwrap().parameters["octaves"].clone();
+        graph.node_mut(n).unwrap().parameters.insert("octaves".into(),serde_json::json!(1.0));
+        graph.optimization_plan=None;
+        update_thumbnail_plan(&link,&graph);
+        assert!(link.1.lock().unwrap().is_some());
+        graph.node_mut(n).unwrap().parameters.insert("octaves".into(),old);
+        update_thumbnail_plan(&link,&graph);
+        assert!(link.1.lock().unwrap().is_none());
+    }
+
+}
+
+#[cfg(test)]
+mod optimization_feedback_regression{
+    use super::*;
+    fn assert_scrollbar_presentation(ui:&MakerUi,order:egui::Order,interactive:bool){
+        for axis in ["horizontal","vertical"]{
+            let actual=ui.context.data(|data|
+                data.get_temp::<(egui::Order,bool)>(egui::Id::new(("maker_test_graph_scrollbar",axis))));
+            assert_eq!(actual,Some((order,interactive)),"{axis} scrollbar layer or interaction");
+        }
+    }
+    fn frame(ui:&mut MakerUi){
+        assert!(ui.frame(1600,1400,1600,1400,1.0,None,None,None));
+    }
+    fn click(ui:&mut MakerUi,pos:egui::Pos2){
+        ui.pointer=pos;ui.events.push(egui::Event::PointerMoved(pos));frame(ui);
+        ui.events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:true,modifiers:egui::Modifiers::NONE});frame(ui);
+        ui.events.push(egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:false,modifiers:egui::Modifiers::NONE});frame(ui);
+    }
+    fn graph()->Graph{
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add("screenshaver.noise.fbm_2d",[0.0;2]).unwrap();
+        let p=graph.add("screenshaver.color.linear_rgb_gradient",[0.0;2]).unwrap();
+        graph.connect(n,0,p,0).unwrap();graph.connect(p,0,out,0).unwrap();
+        graph
+    }
+    #[test]
+    fn optimize_intent_cannot_be_overwritten_by_thumbnail_selection(){
+        let g=graph();
+        let request=|index:usize,optimize:bool|CandidateOpenRequest{
+            graph:g.clone(),link:(crate::maker::optimizer::authored_sha(&g),Default::default()),
+            optimize:optimize.then(||(index,format!("Candidate {index}")))
+        };
+        let mut slot=None;
+        retain_candidate_request(&mut slot,request(0,false));
+        retain_candidate_request(&mut slot,request(1,true));
+        retain_candidate_request(&mut slot,request(2,false));
+        assert_eq!(slot.unwrap().optimize,Some((1,"Candidate 1".into())));
+    }
+    #[test]
+    #[ignore="requires OpenGL 3.3; run separately with SDL offscreen or desktop"]
+    fn optimize_button_click_opens_dialog_and_dispatches_only_on_optimize(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let window=video.window("Maker optimization interaction regression",1600,1400).hidden().opengl().build().unwrap();
+        let _context=window.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let g=graph();
+        let mut ui=MakerUi::new(&video).unwrap();
+        ui.candidate_base=Some(g.clone());ui.graph=g.clone();
+        ui.receive_candidate(CandidateJob{graph:g.clone(),name:"Interaction test".into(),source_revision:g.revision,connection_candidate:false},
+            vec![128u8;192*108*4],192,108);
+        assert_eq!(ui.candidates.len(),1);
+        fn rect(ui:&MakerUi,kind:&str)->egui::Rect{
+            let r=ui.context.data(|d|d.get_temp::<egui::Rect>(egui::Id::new((kind,0usize)))).unwrap();
+            assert!(r.is_positive(),"{kind} clipped: {r:?}");r
+        }
+        frame(&mut ui);frame(&mut ui);frame(&mut ui);
+        let p=rect(&ui,"maker_test_thumbnail_rect").center();click(&mut ui,p);
+        assert!(ui.thumbnail_workspace);
+        assert!(ui.optimization_pending_id().is_none()&&!ui.optimization.dialog_open(),"plain thumbnail click started optimization");
+        frame(&mut ui);frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Foreground,true);
+        let p=rect(&ui,"maker_test_optimize_rect").center();click(&mut ui,p);
+        assert!(ui.optimization.dialog_open(),"Optimize button did not open dialog");
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        let job=ui.next_optimization_job().expect("Optimize button failed to queue benchmark");
+        assert!(ui.next_optimization_job().is_none());
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        // Exercise an actual worker continuation with a synthetic no-rule
+        // response. No measured GPU gain is asserted by this test.
+        ui.receive_optimization(job.epoch,job.id,Ok(serde_json::json!({"status":"no_applicable_rule","reason":"fixture"})));
+        frame(&mut ui);
+        assert!(ui.optimization.dialog_open());
+        assert_eq!(ui.optimization.progress_text().as_deref(),Some(maker_text("maker.optimize.no_rule","No applicable optimization found; original retained.").as_str()));
+        assert!(!ui.optimization_blocks_gpu());
+        // The terminal dialog is still modal even though no work is running.
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        ui.events.push(egui::Event::Key{key:egui::Key::Escape,physical_key:None,pressed:true,
+            repeat:false,modifiers:egui::Modifiers::NONE});
+        frame(&mut ui);
+        assert!(!ui.optimization.dialog_open());
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Foreground,true);
+        ui.destroy();
+    }
+
+    #[test]
+    #[ignore="requires OpenGL 3.3; run separately with SDL offscreen or desktop"]
+    fn edit_optimize_shader_uses_loaded_project_without_replacing_graph(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let window=video.window("Maker project optimization regression",1600,1400).hidden().opengl().build().unwrap();
+        let _context=window.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let path=std::env::temp_dir().join(format!("maker-project-optimize-{}-{}.smprj",std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        maker_save_project(&graph(),&path).unwrap();
+        let saved_bytes=std::fs::read(&path).unwrap();
+        let mut ui=MakerUi::new(&video).unwrap();
+        ui.open_project_in_tab(path.clone(),maker_load_project(&path).unwrap());
+        let active_tab=ui.active_tab;
+        let count=ui.inactive_tabs.len();
+        let epoch=ui.candidate_epoch;
+        // An unsaved parameter change in an ordinary saved project is part
+        // of the optimization target, not the older on-disk graph.
+        let noise=ui.graph.nodes.iter().find(|n|n.module_id=="screenshaver.noise.fbm_2d").unwrap().id;
+        let old=ui.graph.node(noise).unwrap().parameters["octaves"].clone();
+        ui.edit_history.record_parameter(noise,"octaves",old,false);
+        ui.graph.node_mut(noise).unwrap().parameters.insert("octaves".into(),serde_json::json!(2.0));
+        ui.graph.revision+=1;
+        for _ in 0..3{frame(&mut ui);}
+        assert!(!ui.thumbnail_workspace && ui.candidates.is_empty());
+        assert!(!ui.optimization.dialog_open() && ui.optimization_pending_id().is_none());
+        let before=crate::maker::project_edit_snapshot(&ui.graph);
+        let wire=crate::maker::graph_to_wire(&ui.graph);
+        let undo=ui.edit_history.undo.len();let redo=ui.edit_history.redo.len();
+        let rect=|ui:&MakerUi,key:&str|ui.context.data(|d|d.get_temp::<egui::Rect>(egui::Id::new(key))).unwrap();
+        fn menu_click(ui:&mut MakerUi,rect:impl Fn(&MakerUi,&str)->egui::Rect){
+            let p=rect(ui,"maker_test_edit_menu").center();
+            click(ui,p);
+            frame(ui);frame(ui);
+            assert_eq!(ui.context.data(|d|d.get_temp::<bool>(egui::Id::new("maker_test_project_optimize_enabled"))),Some(true));
+            let p=rect(ui,"maker_test_project_optimize_menu").center();
+            click(ui,p);
+        }
+        menu_click(&mut ui,rect);
+        assert!(ui.optimization.dialog_open(),"Edit > Optimize Shader did not open dialog");
+        frame(&mut ui);
+        assert_scrollbar_presentation(&ui,egui::Order::Background,false);
+        let job=ui.next_optimization_job().expect("menu failed to queue project benchmark");
+        assert_eq!(job.epoch,epoch);
+        assert_eq!(crate::maker_preview::identity(&job.graph),crate::maker_preview::identity(&ui.graph));
+        assert_eq!(job.graph.node(noise).unwrap().parameters["octaves"],serde_json::json!(2.0));
+        assert!(ui.next_optimization_job().is_none());
+        ui.receive_optimization(job.epoch,job.id,Ok(serde_json::json!({"status":"no_applicable_rule","reason":"fixture"})));
+        frame(&mut ui);
+        assert_eq!(ui.optimization.progress_text().as_deref(),Some(maker_text("maker.optimize.no_rule","No applicable optimization found; original retained.").as_str()));
+        assert_eq!(ui.active_tab,active_tab);assert_eq!(ui.inactive_tabs.len(),count);
+        assert_eq!(ui.candidate_epoch,epoch);assert!(ui.candidate_selected.is_none());
+        assert_eq!(ui.project_path.as_ref(),Some(&path));assert!(!ui.thumbnail_workspace);
+        assert_eq!(ui.edit_history.undo.len(),undo);assert_eq!(ui.edit_history.redo.len(),redo);
+        assert_eq!(crate::maker::project_edit_snapshot(&ui.graph),before);
+        assert_eq!(crate::maker::graph_to_wire(&ui.graph),wire);
+        assert_eq!(std::fs::read(&path).unwrap(),saved_bytes);
+        assert!(!ui.optimization_recovery_allowed());
+        // Changing tabs during a request invalidates its target. A late
+        // worker reply cannot alter the previous or newly selected project.
+        ui.optimization.discard();
+        for _ in 0..3{frame(&mut ui);}
+        menu_click(&mut ui,rect);
+        let second=ui.next_optimization_job().unwrap();
+        assert_ne!(second.id,job.id);
+        ui.switch_project_tab(0);ui.refresh_optimization();
+        assert_ne!(ui.candidate_epoch,epoch);
+        assert!(ui.optimization_pending_id().is_none());
+        let other=crate::maker::project_edit_snapshot(&ui.graph);
+        ui.receive_optimization(second.epoch,second.id,Err("late worker reply".into()));
+        assert_eq!(crate::maker::project_edit_snapshot(&ui.graph),other);
+        ui.optimization.discard();
+        ui.switch_project_tab(active_tab);ui.refresh_optimization();
+        assert_eq!(crate::maker::project_edit_snapshot(&ui.graph),before);
+        assert!(ui.can_optimize_project());
+        while ui.project_open{ui.close_active_project_tab();}
+        assert!(!ui.can_optimize_project());
+        ui.destroy();
+        std::fs::remove_file(path).unwrap();
+    }
+}

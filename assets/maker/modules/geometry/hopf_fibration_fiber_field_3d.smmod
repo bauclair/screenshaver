@@ -1,0 +1,293 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.hopf_fibration_fiber_field_3d",
+  "name": "Hopf Fibration Fiber Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Creates a finite collection of mutually linked circular fibers from stereographic projection of the Hopf fibration.",
+  "uses": "Connect Color directly to Output Color for shaded fibers, or Distance to 3D field consumers.",
+  "notes": "Each fiber is an analytical Euclidean circle representing a Hopf fiber. Base colatitude excludes the projection pole; 4D projection rotation is in the ZW plane. Radius bounds the largest centerline. Distance subtracts tube radius from the closest circle distance and is conservative outside overlaps. Direct rendering uses bounded per-circle ray intervals; visible outputs refer to the orthographic view, nearest outputs to Position. Signed RPM rotates X, then Y, then Z.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": ""
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Visible Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "surface_z",
+      "name": "Visible Surface Z",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "fiber_index",
+      "name": "Visible Fiber Index",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "centerline",
+      "name": "Centerline Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "index",
+      "name": "Nearest Fiber Index",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "phase",
+      "name": "Fiber Phase",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "nearest",
+      "name": "Nearest Fiber Point",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Fiber Count",
+      "type": "float",
+      "default": 18,
+      "min": 2,
+      "max": 24
+    },
+    {
+      "id": "layout",
+      "name": "Fiber Layout",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Fibonacci Cap",
+        "Single Latitude Band",
+        "Three Latitude Bands"
+      ]
+    },
+    {
+      "id": "latitude_min",
+      "name": "Minimum Base Colatitude (Degrees)",
+      "type": "float",
+      "default": 38,
+      "min": 5,
+      "max": 130
+    },
+    {
+      "id": "latitude_max",
+      "name": "Maximum Base Colatitude (Degrees)",
+      "type": "float",
+      "default": 112,
+      "min": 5,
+      "max": 130
+    },
+    {
+      "id": "extent",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.04,
+      "max": 2.0
+    },
+    {
+      "id": "phase",
+      "name": "4D Projection Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "projection_speed",
+      "name": "4D Projection Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 10,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "tube",
+      "name": "Tube Radius / Object Radius",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.003,
+      "max": 0.08
+    },
+    {
+      "id": "pulse_speed",
+      "name": "Pulse Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.55,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "pulse_strength",
+      "name": "Pulse Strength",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 32,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 12,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0.6,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 2.0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0.0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "color_a",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.055,
+        0.42,
+        0.92
+      ]
+    },
+    {
+      "id": "color_b",
+      "name": "Last Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.18,
+        0.42
+      ]
+    },
+    {
+      "id": "pulse_color",
+      "name": "Pulse Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.81,
+        0.37
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.006,
+        0.012,
+        0.028
+      ]
+    }
+  ],
+  "helpers": "// Finite fibers of the Hopf map, stereographically projected from S^3.\n// For eta=half base colatitude and base azimuth phi the projected fiber is\n// the exact circle C+R*(e*cos(t)+f*sin(t)). No sampled curve approximation.\nconst float maker_hf_tau=6.28318530718;\nstruct MakerHFCircle {vec3 center;vec3 e;vec3 f;vec3 normal;float radius;};\nstruct MakerHFSpec {int count;float low;float high;float scale;float phase;float tube;float layoutMode;};\nmat3 maker_hf_rotation(vec3 deg,vec3 rpm,float time){\n    vec3 a=radians(mod(deg+360.0*fract(rpm*time/60.0),360.0));\n    vec3 c=cos(a),s=sin(a);\n    return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_hf_inverse(mat3 m,vec3 v){return vec3(dot(m[0],v),dot(m[1],v),dot(m[2],v));}\nMakerHFSpec maker_hf_setup(float time,float count,float layoutMode,float latitude_min,float latitude_max,float extent,float phase,float projection_speed,float tube){\n    float low=radians(0.5*clamp(min(latitude_min,latitude_max),5.0,130.0));\n    float high=radians(0.5*clamp(max(latitude_min,latitude_max),5.0,130.0));\n    // The chart excludes the projection pole: cos(eta)>=cos(65 deg).\n    // The largest centerline extent is exactly scale*(1+sin(high))/cos(high).\n    float r=max(extent,0.001),scale=r*cos(high)/(1.0+sin(high));\n    return MakerHFSpec(int(clamp(floor(count+0.5),2.0,24.0)),low,high,scale,\n        maker_hf_tau*fract(phase/360.0+projection_speed*time/360.0),clamp(tube,0.0005,0.08)*r,layoutMode);\n}\nMakerHFCircle maker_hf_circle(MakerHFSpec s,int i){\n    float idx=float(i),n=float(s.count),eta,phi;\n    if(s.layoutMode<0.5){\n        // Uniform colatitude cap area sampling, golden-angle azimuth.\n        float h=mix(cos(2.0*s.low),cos(2.0*s.high),(idx+0.5)/n);\n        eta=0.5*acos(clamp(h,-1.0,1.0));phi=idx*2.39996322973;\n    }else if(s.layoutMode<1.5){\n        eta=0.5*(s.low+s.high);phi=maker_hf_tau*idx/n;\n    }else{\n        int bands=min(s.count,3),band=i-(i/bands)*bands;\n        int actual=(s.count-1-band)/bands+1;\n        eta=mix(s.low,s.high,float(band)/float(max(bands-1,1)));\n        phi=maker_hf_tau*(float(i/bands)+0.35*float(band))/float(max(actual,1));\n    }\n    phi+=s.phase;\n    float si=sin(eta),co=cos(eta),sp=sin(phi),cp=cos(phi);\n    vec3 e=vec3(sp,cp,0),f=vec3(-co*cp,co*sp,-si);\n    float r=s.scale/co;\n    return MakerHFCircle(e*(r*si),e,f,cross(e,f),r);\n}\nfloat maker_hf_circle_distance(vec3 p,MakerHFCircle c){\n    vec3 q=p-c.center;\n    float height=dot(q,c.normal);\n    vec2 v=vec2(dot(q,c.e),dot(q,c.f));\n    return length(vec2(length(v)-c.radius,height));\n}\nstruct MakerHFField {float distance;float centerline;float index;float phase;vec3 nearest;};\nMakerHFField maker_hf_field(vec3 position,vec3 center,MakerHFSpec s,mat3 rotation){\n    vec3 p=maker_hf_inverse(rotation,position-center);\n    float best=1e10,idx=0.0,phase=0.0;\n    vec3 nearest=vec3(0.0);\n    for(int i=0;i<24;i++){\n        if(i>=s.count)break;\n        MakerHFCircle c=maker_hf_circle(s,i);\n        vec3 q=p-c.center;\n        vec2 v=vec2(dot(q,c.e),dot(q,c.f));\n        float r=length(v);\n        float d=length(vec2(r-c.radius,dot(q,c.normal)));\n        if(d<best){\n            best=d;idx=float(i);\n            vec2 unit=r>1e-8?v/r:vec2(1,0);\n            nearest=c.center+c.radius*(unit.x*c.e+unit.y*c.f);\n            phase=fract(atan(unit.y,unit.x)/maker_hf_tau);\n        }\n    }\n    return MakerHFField(best-s.tube,best,idx,phase,center+rotation*nearest);\n}\nstruct MakerHFRender {vec3 color;float mask;vec3 normal;float surface_z;float fiber_index;};\n// Orthographic ray in local space. Intersect the torus bounding sphere and\n// its plane slab before tracing. Point-to-circle minus tube is an exact SDF\n// outside each fiber. The per-fiber interval and step caps are independent.\nfloat maker_hf_hit(vec3 ro,vec3 rd,MakerHFCircle c,float tube,float limit){\n    vec3 o=ro-c.center;float outer=c.radius+tube;\n    float b=dot(o,rd),h=b*b-dot(o,o)+outer*outer;\n    if(h<0.0)return limit;\n    float root=sqrt(h),lo=max(0.0,-b-root),hi=min(limit,-b+root);\n    float y=dot(o,c.normal),dy=dot(rd,c.normal);\n    if(abs(dy)<1e-7){if(abs(y)>tube)return limit;}\n    else{\n        float a=(-tube-y)/dy,z=(tube-y)/dy;\n        lo=max(lo,min(a,z));hi=min(hi,max(a,z));\n    }\n    if(lo>hi)return limit;\n    // Remove the central sphere of the hole when the ray traverses it.\n    // A torus has no points with distance from its center < R-tube.\n    float inner=max(c.radius-tube,0.0),disc=b*b-dot(o,o)+inner*inner;\n    float hole0=1e10,hole1=1e10;\n    if(disc>0.0){float v=sqrt(disc);hole0=-b-v;hole1=-b+v;}\n    float t=lo,eps=max(0.000015,tube*0.015);\n    for(int j=0;j<32;j++){\n        if(t>hi)break;\n        if(t>hole0&&t<hole1){t=hole1;if(t>hi)break;}\n        float d=maker_hf_circle_distance(ro+rd*t,c)-tube;\n        if(d<=eps)return t;\n        t+=max(d,eps);\n    }\n    return limit;\n}\nMakerHFRender maker_hf_render(vec2 view,vec3 center,MakerHFSpec s,mat3 rotation,float extent,float time,float pulse_speed,float pulse_strength,vec3 color_a,vec3 color_b,vec3 pulse_color,vec3 background){\n    MakerHFRender miss=MakerHFRender(background,0.0,vec3(0.0),0.0,-1.0);\n    float bound=max(extent,0.001)+s.tube;\n    vec2 xy=view-center.xy;\n    if(dot(xy,xy)>bound*bound)return miss;\n    vec3 ro=maker_hf_inverse(rotation,vec3(xy,2.0*bound)),rd=maker_hf_inverse(rotation,vec3(0,0,-1));\n    float best=4.0*bound;int index=-1;\n    // Trace each fiber separately; other fibers can shorten its interval.\n    MakerHFCircle winner=maker_hf_circle(s,0);\n    for(int i=0;i<24;i++){\n        if(i>=s.count)break;\n        MakerHFCircle circle=maker_hf_circle(s,i);\n        float hit=maker_hf_hit(ro,rd,circle,s.tube,best);\n        if(hit<best){best=hit;index=i;winner=circle;}\n    }\n    if(index<0)return miss;\n    vec3 p=ro+rd*best,q=p-winner.center;\n    vec2 v=vec2(dot(q,winner.e),dot(q,winner.f));\n    vec2 uv=v/max(length(v),1e-8);\n    vec3 radial=uv.x*winner.e+uv.y*winner.f;\n    vec3 normal=normalize(rotation*(q-winner.radius*radial));\n    vec3 base=mix(color_a,color_b,float(index)/float(max(s.count-1,1)));\n    float pulse=0.5+0.5*cos(3.0*atan(uv.y,uv.x)-maker_hf_tau*fract(time*pulse_speed)+float(index)*0.71);\n    pulse*=pulse; pulse*=pulse;\n    vec3 light=normalize(vec3(-0.55,0.7,1.0));\n    float diff=max(dot(normal,light),0.0),spec=pow(max(dot(normal,normalize(light+vec3(0,0,1))),0.0),36.0);\n    vec3 rgb=base*(0.30+0.70*diff)+vec3(0.24*spec)+pulse_color*pulse*clamp(pulse_strength,0.0,1.0)*0.75;\n    return MakerHFRender(clamp(rgb,0.0,1.0),1.0,normal,center.z+2.0*bound-best,float(index));\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_hf_field({position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time})).distance",
+    "color": "maker_hf_render({view_position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{extent},{time},{pulse_speed},{pulse_strength},{color_a},{color_b},{pulse_color},{background}).color",
+    "mask": "maker_hf_render({view_position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{extent},{time},{pulse_speed},{pulse_strength},{color_a},{color_b},{pulse_color},{background}).mask",
+    "normal": "maker_hf_render({view_position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{extent},{time},{pulse_speed},{pulse_strength},{color_a},{color_b},{pulse_color},{background}).normal",
+    "surface_z": "maker_hf_render({view_position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{extent},{time},{pulse_speed},{pulse_strength},{color_a},{color_b},{pulse_color},{background}).surface_z",
+    "fiber_index": "maker_hf_render({view_position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{extent},{time},{pulse_speed},{pulse_strength},{color_a},{color_b},{pulse_color},{background}).fiber_index",
+    "centerline": "maker_hf_field({position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time})).centerline",
+    "index": "maker_hf_field({position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time})).index",
+    "phase": "maker_hf_field({position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time})).phase",
+    "nearest": "maker_hf_field({position},{center},maker_hf_setup({time},{count},{layout},{latitude_min},{latitude_max},{extent},{phase},{projection_speed},{tube}),maker_hf_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time})).nearest"
+  }
+}

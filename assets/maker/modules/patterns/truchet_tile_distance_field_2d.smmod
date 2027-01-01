@@ -5,9 +5,9 @@
   "category": "Patterns",
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
-  "description": "Truchet Tile Distance Field 2D",
-  "uses": "Truchet Tile Distance Field 2D",
-  "notes": "Centered normalized tile coordinates; mixed-resolution edges not guaranteed to connect.",
+  "description": "Tile-local patterned distances, geometric masks, weighted path mixtures and flowing dashes with analytic path attributes.",
+  "uses": "Connect Pattern Mask to a palette or compositing mask. Path Progress and Path Tangent enable longitudinal coloring and directional effects; Dash Mask provides positive stroke coverage.",
+  "notes": "Centered tile coordinates. Dashes are off by default. Signed speed reverses dash travel; zero freezes it. All-zero mix weights select arcs. Path attributes are tile-local; mixed edges and dash phases need not join. Dashed distance is an approximate intersection, not an exact SDF.",
   "header_color": "#16877F",
   "terminal": false,
   "inputs": [
@@ -70,6 +70,23 @@
       "id": "interruption_mask",
       "name": "Interruption Mask",
       "type": "float"
+    },
+    {
+      "id": "path_progress",
+      "name": "Path Progress",
+      "type": "float"
+    },
+    {
+      "id": "path_tangent",
+      "name": "Path Tangent",
+      "type": "vec2",
+      "semantic_role": "direction2d"
+    },
+    {
+      "id": "dash_mask",
+      "name": "Dash Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -84,7 +101,10 @@
         "Combined",
         "Random Mix",
         "Rounded Orthogonal Paths",
-        "Interrupted Rounded Paths"
+        "Interrupted Rounded Paths",
+        "Orthogonal Straight Paths",
+        "Dotted Paths",
+        "Weighted Mixed Patterns"
       ]
     },
     {
@@ -206,17 +226,118 @@
       "default": 0,
       "min": -10,
       "max": 10
+    },
+    {
+      "id": "dot_count",
+      "name": "Dots per Arc",
+      "type": "float",
+      "default": 5,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "id": "mix_arcs",
+      "name": "Arc Weight",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mix_diagonals",
+      "name": "Diagonal Weight",
+      "type": "float",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mix_rounded",
+      "name": "Rounded Path Weight",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mix_straight",
+      "name": "Straight Path Weight",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "mix_dots",
+      "name": "Dotted Path Weight",
+      "type": "float",
+      "default": 0.1,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dash_mode",
+      "name": "Dash Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Off",
+        "Animated Dashes"
+      ]
+    },
+    {
+      "id": "dash_frequency",
+      "name": "Dashes per Path",
+      "type": "float",
+      "default": 4,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "dash_duty",
+      "name": "Dash Duty Cycle",
+      "type": "float",
+      "default": 0.62,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "dash_softness",
+      "name": "Dash Softness",
+      "type": "float",
+      "default": 0.04,
+      "min": 0,
+      "max": 0.25
+    },
+    {
+      "id": "dash_speed",
+      "name": "Dash Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.45,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "dash_phase",
+      "name": "Dash Phase",
+      "type": "float",
+      "default": 0,
+      "min": -1,
+      "max": 1
     }
   ],
-  "helpers": "\nstruct MakerB330TruchetTileDistanceField2D {float pattern_distance;float pattern_mask;float arc_distance;float diagonal_distance;float tile_boundary_distance;float tile_orientation;};\nMakerB330TruchetTileDistanceField2D maker_b330_truchet_tile_distance_field_2d(vec2 local_position,vec2 cell_identifier,float width_multiplier,float pattern_type,float tile_size,float arc_radius,float line_width,float edge_softness,float diagonal_probability,float orientation_mode,float seed,float interior_inversion,float tm){\nfloat r=fract(sin(dot(cell_identifier,vec2(127.1,311.7))+seed*19.19)*43758.5453);float flip=orientation_mode<.5?step(.5,r):(orientation_mode<1.5?0.:mod(cell_identifier.x+cell_identifier.y,2.));vec2 q=clamp(local_position,-.5,.5);if(flip>.5)q.x=-q.x;float a=min(abs(length(q-vec2(.5)) -arc_radius),abs(length(q+vec2(.5))-arc_radius));float d=abs(q.x-q.y)*.70710678;float v=pattern_type<.5?a:(pattern_type<1.5?d:(pattern_type<2.5?min(a,d):(r<diagonal_probability?d:a)));float w=max(0.,line_width*width_multiplier);float mask=1.-smoothstep(w,w+max(edge_softness,1e-6),v);if(interior_inversion>.5)mask=1.-mask;return MakerB330TruchetTileDistanceField2D((v-w)*tile_size,mask,a*tile_size,d*tile_size,(.5-max(abs(q.x),abs(q.y)))*tile_size,flip);\n}\nfloat maker_b344_truchet_leg(vec2 p,vec2 a,vec2 b){vec2 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),1e-8),0.,1.));}\nfloat maker_b344_truchet_corner(vec2 q,float r,float gap){vec2 c=vec2(-r,r);vec2 v=q-c;float arc=(v.x>=0.&&v.y<=0.)?abs(length(v)-r):min(length(q-vec2(-r,0.)),length(q-vec2(0.,r)));float a=maker_b344_truchet_leg(q,vec2(-.5,0.),vec2(-r,0.));if(gap>0.&&r<.499){float mid=(-.5-r)*.5,halfGap=min(gap*.5,(.5-r)*.49);a=min(maker_b344_truchet_leg(q,vec2(-.5,0.),vec2(mid-halfGap,0.)),maker_b344_truchet_leg(q,vec2(mid+halfGap,0.),vec2(-r,0.)));}return min(arc,min(a,maker_b344_truchet_leg(q,vec2(0.,r),vec2(0.,.5))));}\nvec3 maker_b344_truchet(vec2 local_position,vec2 cell_identifier,float width_multiplier,float pattern_type,float tile_size,float line_width,float edge_softness,float orientation_mode,float seed,float corner_radius,float interruption_width,float interruption_probability){float h=fract(sin(dot(cell_identifier,vec2(127.1,311.7))+seed*19.19)*43758.5453);float flip=orientation_mode<.5?step(.5,h):(orientation_mode<1.5?0.:mod(cell_identifier.x+cell_identifier.y,2.));vec2 q=clamp(local_position,-.5,.5);if(flip>.5)q.x=-q.x;float r=clamp(corner_radius,.01,.5),gap=pattern_type>=4.5&&fract(sin(dot(cell_identifier,vec2(51.7,93.1))+seed)*15371.3)<interruption_probability?interruption_width:0.;float base=min(maker_b344_truchet_corner(q,r,0.),maker_b344_truchet_corner(-q,r,0.)),v=min(maker_b344_truchet_corner(q,r,gap),maker_b344_truchet_corner(-q,r,gap));float w=max(0.,line_width*width_multiplier),s=max(edge_softness,1e-6);return vec3((v-w)*tile_size,(base-w)*tile_size,clamp(smoothstep(w,w+s,v)-smoothstep(w,w+s,base),0.,1.));}\n\nfloat maker_b388_tile_seed(vec2 cell,float seed,float mode,float frequency,float phase){if(mode<.5||frequency<=0.0)return seed;float offset=mode>1.5?fract(sin(dot(cell,vec2(53.7,91.3)))*17319.17):0.0;return mod(seed+floor(u_time*frequency+phase+offset)*37.0,65536.0);}\n",
+  "helpers": "\nstruct MakerB330TruchetTileDistanceField2D {float pattern_distance;float pattern_mask;float arc_distance;float diagonal_distance;float tile_boundary_distance;float tile_orientation;};\nMakerB330TruchetTileDistanceField2D maker_b330_truchet_tile_distance_field_2d(vec2 local_position,vec2 cell_identifier,float width_multiplier,float pattern_type,float tile_size,float arc_radius,float line_width,float edge_softness,float diagonal_probability,float orientation_mode,float seed,float interior_inversion,float tm){\nfloat r=fract(sin(dot(cell_identifier,vec2(127.1,311.7))+seed*19.19)*43758.5453);float flip=orientation_mode<.5?step(.5,r):(orientation_mode<1.5?0.:mod(cell_identifier.x+cell_identifier.y,2.));vec2 q=clamp(local_position,-.5,.5);if(flip>.5)q.x=-q.x;float a=min(abs(length(q-vec2(.5)) -arc_radius),abs(length(q+vec2(.5))-arc_radius));float d=abs(q.x-q.y)*.70710678;float v=pattern_type<.5?a:(pattern_type<1.5?d:(pattern_type<2.5?min(a,d):(r<diagonal_probability?d:a)));float w=max(0.,line_width*width_multiplier);float mask=1.-smoothstep(w,w+max(edge_softness,1e-6),v);if(interior_inversion>.5)mask=1.-mask;return MakerB330TruchetTileDistanceField2D((v-w)*tile_size,mask,a*tile_size,d*tile_size,(.5-max(abs(q.x),abs(q.y)))*tile_size,flip);\n}\nfloat maker_b344_truchet_leg(vec2 p,vec2 a,vec2 b){vec2 v=b-a;return length(p-a-v*clamp(dot(p-a,v)/max(dot(v,v),1e-8),0.,1.));}\nfloat maker_b344_truchet_corner(vec2 q,float r,float gap){vec2 c=vec2(-r,r);vec2 v=q-c;float arc=(v.x>=0.&&v.y<=0.)?abs(length(v)-r):min(length(q-vec2(-r,0.)),length(q-vec2(0.,r)));float a=maker_b344_truchet_leg(q,vec2(-.5,0.),vec2(-r,0.));if(gap>0.&&r<.499){float mid=(-.5-r)*.5,halfGap=min(gap*.5,(.5-r)*.49);a=min(maker_b344_truchet_leg(q,vec2(-.5,0.),vec2(mid-halfGap,0.)),maker_b344_truchet_leg(q,vec2(mid+halfGap,0.),vec2(-r,0.)));}return min(arc,min(a,maker_b344_truchet_leg(q,vec2(0.,r),vec2(0.,.5))));}\nvec3 maker_b344_truchet(vec2 local_position,vec2 cell_identifier,float width_multiplier,float pattern_type,float tile_size,float line_width,float edge_softness,float orientation_mode,float seed,float corner_radius,float interruption_width,float interruption_probability){float h=fract(sin(dot(cell_identifier,vec2(127.1,311.7))+seed*19.19)*43758.5453);float flip=orientation_mode<.5?step(.5,h):(orientation_mode<1.5?0.:mod(cell_identifier.x+cell_identifier.y,2.));vec2 q=clamp(local_position,-.5,.5);if(flip>.5)q.x=-q.x;float r=clamp(corner_radius,.01,.5),gap=pattern_type>=4.5&&fract(sin(dot(cell_identifier,vec2(51.7,93.1))+seed)*15371.3)<interruption_probability?interruption_width:0.;float base=min(maker_b344_truchet_corner(q,r,0.),maker_b344_truchet_corner(-q,r,0.)),v=min(maker_b344_truchet_corner(q,r,gap),maker_b344_truchet_corner(-q,r,gap));float w=max(0.,line_width*width_multiplier),s=max(edge_softness,1e-6);return vec3((v-w)*tile_size,(base-w)*tile_size,clamp(smoothstep(w,w+s,v)-smoothstep(w,w+s,base),0.,1.));}\n\nfloat maker_b388_tile_seed(vec2 cell,float seed,float mode,float frequency,float phase){if(mode<.5||frequency<=0.0)return seed;float offset=mode>1.5?fract(sin(dot(cell,vec2(53.7,91.3)))*17319.17):0.0;return mod(seed+floor(u_time*frequency+phase+offset)*37.0,65536.0);}\n\n// Independent tile-local curve parameterization for path attributes,\n// orthogonal strokes, dot trains and phase-animated interruptions.\n// Legacy distance and mask helpers above are retained without alteration.\nstruct MakerTbpPath {\n    float distance;float progress;vec2 tangent;float length;\n};\nstruct MakerTbpResult {\n    float pattern_distance;float pattern_mask;float arc_distance;float diagonal_distance;\n    float tile_boundary_distance;float tile_orientation;\n    float uninterrupted_pattern_distance;float interruption_mask;\n    float path_progress;vec2 path_tangent;float dash_mask;\n};\nMakerTbpPath maker_tbp_closer(MakerTbpPath a,MakerTbpPath b){\n    if(b.distance<a.distance)return b;\n    return a;\n}\nfloat maker_tbp_quarter(vec2 v){\n    if(dot(v,v)<1e-14)return 0.5;\n    return clamp(atan(max(v.y,0.0)/max(v.x,1e-8))*0.63661977236758,0.0,1.0);\n}\nMakerTbpPath maker_tbp_arc(vec2 q,float radius){\n    vec2 v=q+vec2(0.5);\n    float t=maker_tbp_quarter(v),angle=t*1.57079632679490;\n    return MakerTbpPath(abs(length(v)-radius),t,vec2(-sin(angle),cos(angle)),radius*1.57079632679490);\n}\nMakerTbpPath maker_tbp_reflect(MakerTbpPath p){\n    p.tangent=-p.tangent;return p;\n}\nMakerTbpPath maker_tbp_segment(vec2 q,vec2 a,vec2 b){\n    vec2 delta=b-a;\n    float len=length(delta);vec2 d=delta/max(len,1e-8);\n    float s=clamp(dot(q-a,d),0.0,len);\n    return MakerTbpPath(length(q-a-s*d),s/max(len,1e-8),d,len);\n}\nMakerTbpPath maker_tbp_rounded(vec2 q,float r){\n    float leg=max(0.5-r,0.0),arc=r*1.57079632679490,total=2.0*leg+arc;\n    vec2 a=vec2(-0.5,0.0),b=vec2(-r,0.0),c=vec2(0.0,r),d=vec2(0.0,0.5);\n    vec2 v=q-vec2(-r,r);\n    float t;\n    float dist;\n    if(v.x>=0.0&&v.y<=0.0){\n        t=maker_tbp_quarter(vec2(-v.y,v.x));\n        dist=abs(length(v)-r);\n    }else{\n        float db=length(q-b),dc=length(q-c);\n        t=db<=dc?0.0:1.0;dist=min(db,dc);\n    }\n    float angle=t*1.57079632679490;\n    MakerTbpPath best=MakerTbpPath(dist,(leg+t*arc)/total,vec2(cos(angle),sin(angle)),total);\n    if(leg>1e-6){\n        MakerTbpPath first=maker_tbp_segment(q,a,b);\n        first.progress*=leg/total;first.length=total;\n        MakerTbpPath last=maker_tbp_segment(q,c,d);\n        last.progress=(leg+arc+last.progress*leg)/total;last.length=total;\n        best=maker_tbp_closer(best,first);best=maker_tbp_closer(best,last);\n    }\n    return best;\n}\nMakerTbpPath maker_tbp_dotted_arc(vec2 q,float radius,float count){\n    MakerTbpPath p=maker_tbp_arc(q,radius);\n    // Equal-angle dot centers are equal-arclength positions on a circle.\n    // The nearest angular slot also minimizes Euclidean distance to the dots.\n    float slot=clamp(floor(p.progress*count),0.0,count-1.0);\n    float angle=(slot+0.5)*1.57079632679490/count;\n    vec2 center=vec2(-0.5)+radius*vec2(cos(angle),sin(angle));\n    p.distance=length(q-center);\n    return p;\n}\nfloat maker_tbp_weighted_mode(vec2 cell,float seed,vec4 weights,float dots){\n    weights=max(weights,vec4(0.0));dots=max(dots,0.0);\n    float total=dot(weights,vec4(1.0))+dots;\n    if(total<=1e-6)return 0.0;\n    // Independent tile selection, separate from the existing orientation hash.\n    vec2 i=mod(floor(cell),1021.0);\n    float x=fract((i.x+0.5)*0.73205080757+(i.y+0.5)*0.41421356237+seed*0.61803398875);\n    x=fract((x+0.137)*(x+0.719)*31.17)*total;\n    if(x<weights.x)return 0.0;\n    x-=weights.x;if(x<weights.y)return 1.0;\n    x-=weights.y;if(x<weights.z)return 4.0;\n    x-=weights.z;if(x<weights.w)return 6.0;\n    return dots>0.0?7.0:(weights.w>0.0?6.0:(weights.z>0.0?4.0:(weights.y>0.0?1.0:0.0)));\n}\nMakerTbpResult maker_tbp_eval(vec2 local_position,vec2 cell_identifier,float width_multiplier,\n        float pattern_type,float tile_size,float arc_radius,float line_width,float edge_softness,\n        float diagonal_probability,float orientation_mode,float effective_seed,float interior_inversion,\n        float corner_radius,float interruption_width,float interruption_probability,float dot_count,\n        vec4 mix_weights,float mix_dots,float dash_mode,float dash_frequency,float dash_duty,\n        float dash_softness,float dash_speed,float dash_phase,float tm){\n    // Exactly the existing calculations for every legacy output and mode.\n    MakerB330TruchetTileDistanceField2D legacy=maker_b330_truchet_tile_distance_field_2d(\n        local_position,cell_identifier,width_multiplier,pattern_type,tile_size,arc_radius,\n        line_width,edge_softness,diagonal_probability,orientation_mode,effective_seed,interior_inversion,tm);\n    float inversion=step(0.5,interior_inversion);\n    float w=max(0.0,line_width*width_multiplier),soft=max(edge_softness,1e-6);\n    float units=max(tile_size,1e-6);\n    MakerTbpResult res=MakerTbpResult(legacy.pattern_distance,legacy.pattern_mask,legacy.arc_distance,\n        legacy.diagonal_distance,legacy.tile_boundary_distance,legacy.tile_orientation,\n        legacy.pattern_distance,0.0,0.0,vec2(1.0,0.0),0.0);\n    vec2 q=clamp(local_position,-0.5,0.5);\n    if(legacy.tile_orientation>0.5)q.x=-q.x;\n    float mode=pattern_type;\n    if(mode>=7.5)mode=maker_tbp_weighted_mode(cell_identifier,effective_seed,mix_weights,mix_dots);\n    // The original Random Mix uses the original shared orientation/choice draw.\n    if(mode>=2.5&&mode<3.5){\n        float r=fract(sin(dot(cell_identifier,vec2(127.1,311.7))+effective_seed*19.19)*43758.5453);\n        mode=r<diagonal_probability?1.0:0.0;\n    }\n    float radius=clamp(arc_radius,0.001,2.0);\n    MakerTbpPath best;\n    if(mode<0.5){\n        best=maker_tbp_closer(maker_tbp_arc(q,radius),maker_tbp_reflect(maker_tbp_arc(-q,radius)));\n    }else if(mode<1.5){\n        best=maker_tbp_segment(q,vec2(-0.5),vec2(0.5));\n    }else if(mode<2.5){\n        best=maker_tbp_closer(maker_tbp_arc(q,radius),maker_tbp_reflect(maker_tbp_arc(-q,radius)));\n        best=maker_tbp_closer(best,maker_tbp_segment(q,vec2(-0.5),vec2(0.5)));\n    }else if(mode<5.5){\n        float r=clamp(corner_radius,0.01,0.5);\n        best=maker_tbp_closer(maker_tbp_rounded(q,r),maker_tbp_reflect(maker_tbp_rounded(-q,r)));\n    }else if(mode<6.5){\n        best=maker_tbp_closer(maker_tbp_segment(q,vec2(-0.5,0.0),vec2(0.5,0.0)),\n            maker_tbp_segment(q,vec2(0.0,-0.5),vec2(0.0,0.5)));\n    }else{\n        float n=clamp(floor(dot_count+0.5),1.0,24.0);\n        MakerTbpPath da=maker_tbp_dotted_arc(q,radius,n),db=maker_tbp_reflect(maker_tbp_dotted_arc(-q,radius,n));\n        best=maker_tbp_closer(da,db);\n    }\n    res.path_progress=clamp(best.progress,0.0,1.0);res.path_tangent=best.tangent;\n    if(legacy.tile_orientation>0.5)res.path_tangent.x=-res.path_tangent.x;\n    // Legacy rounded modes: keep exact historical signed-distance and mask.\n    if(pattern_type>=3.5&&pattern_type<5.5){\n        vec3 rounded=maker_b344_truchet(local_position,cell_identifier,width_multiplier,\n            pattern_type,tile_size,line_width,edge_softness,orientation_mode,effective_seed,\n            corner_radius,interruption_width,interruption_probability);\n        res.pattern_distance=rounded.x;res.uninterrupted_pattern_distance=rounded.y;\n        res.interruption_mask=rounded.z;\n        res.pattern_mask=abs(inversion-(1.0-smoothstep(0.0,soft,rounded.x/units)));\n    }else if(pattern_type>=5.5){\n        // For newly selected tile types, distances use the analytic paths.\n        float uninterrupted=best.distance;\n        if(mode>=6.5){\n            uninterrupted=min(maker_tbp_arc(q,radius).distance,maker_tbp_arc(-q,radius).distance);\n        }\n        res.pattern_distance=(best.distance-w)*tile_size;\n        res.uninterrupted_pattern_distance=(uninterrupted-w)*tile_size;\n        float coverage=1.0-smoothstep(w,w+soft,best.distance);\n        float continuous=1.0-smoothstep(w,w+soft,uninterrupted);\n        res.interruption_mask=max(0.0,continuous-coverage);\n        res.pattern_mask=abs(inversion-coverage);\n    }\n    // Inversion is applied only to the final pattern; auxiliary masks remain\n    // positive geometric coverage. Off preserves legacy outputs exactly.\n    float coverage=interior_inversion>0.5?1.0-res.pattern_mask:res.pattern_mask;\n    res.dash_mask=coverage;\n    if(dash_mode>=0.5){\n        float n=clamp(floor(dash_frequency+0.5),1.0,32.0);\n        float duty=clamp(dash_duty,0.0,1.0);\n        float phase=fract(res.path_progress*n-fract(tm*dash_speed)+dash_phase);\n        float gap=abs(fract(phase+0.5)-0.5)-0.5*duty;\n        float gate;\n        if(duty<=0.0)gate=0.0;\n        else if(duty>=1.0)gate=1.0;\n        else {\n            // Keep feather width below both the on and off intervals.\n            float fade=min(clamp(dash_softness,0.0,0.25),0.49*min(duty,1.0-duty));\n            gate=fade>1e-6?1.0-smoothstep(-fade,fade,gap):step(gap,0.0);\n        }\n        res.dash_mask=coverage*gate;\n        res.interruption_mask=max(res.interruption_mask,coverage*(1.0-gate));\n        res.pattern_mask=abs(inversion-res.dash_mask);\n        // Approximate constructive intersection of the stroke with a\n        // longitudinal on-interval; not a Euclidean SDF at cut corners.\n        if(duty<=0.0)res.pattern_distance=max(res.pattern_distance,units);\n        else if(duty<1.0)res.pattern_distance=max(res.pattern_distance,gap*best.length*tile_size/n);\n    }\n    return res;\n}\n",
   "glsl_outputs": {
-    "pattern_distance": "({pattern_type}<3.5?maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).pattern_distance:maker_b344_truchet({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{line_width},{edge_softness},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{corner_radius},{interruption_width},{interruption_probability}).x)",
-    "pattern_mask": "({pattern_type}<3.5?maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).pattern_mask:abs(step(0.5,{interior_inversion})-(1.0-smoothstep(0.0,max({edge_softness},0.000001),maker_b344_truchet({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{line_width},{edge_softness},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{corner_radius},{interruption_width},{interruption_probability}).x/max({tile_size},0.000001)))))",
-    "arc_distance": "maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).arc_distance",
-    "diagonal_distance": "maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).diagonal_distance",
-    "tile_boundary_distance": "maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).tile_boundary_distance",
-    "tile_orientation": "maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).tile_orientation",
-    "uninterrupted_pattern_distance": "({pattern_type}<3.5?maker_b330_truchet_tile_distance_field_2d({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},u_time).pattern_distance:maker_b344_truchet({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{line_width},{edge_softness},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{corner_radius},{interruption_width},{interruption_probability}).y)",
-    "interruption_mask": "({pattern_type}<3.5?0.0:maker_b344_truchet({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{line_width},{edge_softness},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{corner_radius},{interruption_width},{interruption_probability}).z)"
+    "pattern_distance": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).pattern_distance",
+    "pattern_mask": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).pattern_mask",
+    "arc_distance": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).arc_distance",
+    "diagonal_distance": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).diagonal_distance",
+    "tile_boundary_distance": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).tile_boundary_distance",
+    "tile_orientation": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).tile_orientation",
+    "uninterrupted_pattern_distance": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).uninterrupted_pattern_distance",
+    "interruption_mask": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).interruption_mask",
+    "path_progress": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).path_progress",
+    "path_tangent": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).path_tangent",
+    "dash_mask": "maker_tbp_eval({local_position},{cell_identifier},{width_multiplier},{pattern_type},{tile_size},{arc_radius},{line_width},{edge_softness},{diagonal_probability},{orientation_mode},maker_b388_tile_seed({cell_identifier},{seed},{temporal_orientation},{change_frequency},{temporal_phase}),{interior_inversion},{corner_radius},{interruption_width},{interruption_probability},{dot_count},vec4({mix_arcs},{mix_diagonals},{mix_rounded},{mix_straight}),{mix_dots},{dash_mode},{dash_frequency},{dash_duty},{dash_softness},{dash_speed},{dash_phase},u_time).dash_mask"
   }
 }

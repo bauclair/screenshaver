@@ -3299,14 +3299,15 @@ fn run_paths(
                 live_bloom_saturation
             )?;
 
-            let _audio_motion_lyrics_manager =
-            if matches!(
+            let mut audio_motion_lyrics_requested = matches!(
                 live_postprocess_profile.audio_motion,
                 crate::render_audio_motion::AudioMotionEffect::WooferFromHell
-            ) {
+            );
+            let mut audio_motion_lyrics_manager =
+            if audio_motion_lyrics_requested {
                 crate::manage_lyrics::LyricsManager::start()
                 .map_err(|error| {
-                    log_warning(&format!("[AUDIO_MOTION] LRCMUX timing unavailable in Control Center; using ungated spectrum: {}", error));
+                    log_warning(&format!("[AUDIO_MOTION] Lyrics timing unavailable in Control Center; using ungated spectrum: {}", error));
                     error
                 })
                 .ok()
@@ -4305,12 +4306,24 @@ process_export_destination_browse_request(
                             audio_motion_previous_frame.elapsed().as_secs_f32();
                             audio_motion_previous_frame = Instant::now();
 
+                            // Live policy edits can select or deselect the effect
+                            // without reopening the preview. Acquire/release
+                            // the shared timing worker only on that transition.
+                            let needs_vocal_timing = matches!(live_postprocess_profile.audio_motion,
+                                crate::render_audio_motion::AudioMotionEffect::WooferFromHell);
+                            if needs_vocal_timing != audio_motion_lyrics_requested {
+                                audio_motion_lyrics_requested = needs_vocal_timing;
+                                audio_motion_lyrics_manager = if needs_vocal_timing {
+                                    crate::manage_lyrics::LyricsManager::start().ok()
+                                } else { None };
+                            }
+
                             match live_postprocess_profile.audio_motion {
                                 crate::render_audio_motion::AudioMotionEffect::WooferFromHell => {
                                     let spectrum = crate::analyze_audio::shared_audio_motion_spectrum()
                                         .read().ok().map(|value| *value).unwrap_or_default();
-                                    let vocal_timing = crate::manage_lyrics::shared_audio_motion_vocal_timing_state()
-                                        .lock().ok().map(|value| value.clone()).unwrap_or_default();
+                                    let vocal_timing = audio_motion_lyrics_manager.as_ref()
+                                        .map(|manager| manager.current_vocal_timing_state()).unwrap_or_default();
                                     let scale = audio_motion_state.update(
                                         spectrum, audio_motion_frame_seconds, &vocal_timing);
                                     postprocess.set_audio_motion_scale(scale);

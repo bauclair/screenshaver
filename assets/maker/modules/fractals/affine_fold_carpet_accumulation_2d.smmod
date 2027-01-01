@@ -1,0 +1,268 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.fractals.affine_fold_carpet_accumulation_2d",
+  "name": "Affine Fold Carpet Accumulation 2D",
+  "category": "Fractals",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "description": "Builds recursive patterned carpets by accumulating oblique region membership across successive affine transforms and mirrored cells.",
+  "uses": "Connect Color to Output Color for a complete pattern, or connect Accumulated Intensity to a palette. Boundary Mask can drive outlines and Field 2D can be sampled by callable-field modules.",
+  "notes": "Depth is capped at 16. Boundary Mask is an approximate soft contour in each local cell, not a signed distance. Crossing Count counts positive half-plane tests; Region Classification identifies the final cell region from 0 to 3. Rotation Speed is signed degrees per second; Animation Speed is signed cycles per second. Set both speeds to zero to freeze the pattern.",
+  "header_color": "#6340A0",
+  "terminal": false,
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "intensity",
+      "name": "Accumulated Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "boundary",
+      "name": "Boundary Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "region",
+      "name": "Region Classification",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "crossings",
+      "name": "Crossing Count",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "folded",
+      "name": "Folded Coordinates",
+      "type": "vec2",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "depth",
+      "name": "Recursion Depth",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "scale_x",
+      "name": "X Scale",
+      "type": "float",
+      "default": 1.85,
+      "min": 0.5,
+      "max": 4
+    },
+    {
+      "id": "scale_y",
+      "name": "Y Scale",
+      "type": "float",
+      "default": 2.25,
+      "min": 0.5,
+      "max": 4
+    },
+    {
+      "id": "shift_x",
+      "name": "X Displacement",
+      "type": "float",
+      "default": 0.63,
+      "min": -1.5,
+      "max": 1.5
+    },
+    {
+      "id": "shift_y",
+      "name": "Y Displacement",
+      "type": "float",
+      "default": 0.48,
+      "min": -1.5,
+      "max": 1.5
+    },
+    {
+      "id": "angle_x",
+      "name": "Boundary Angle X (Degrees)",
+      "type": "float",
+      "default": 18,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Boundary Angle Y (Degrees)",
+      "type": "float",
+      "default": 108,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "threshold_x",
+      "name": "Boundary Offset X",
+      "type": "float",
+      "default": 0.32,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "threshold_y",
+      "name": "Boundary Offset Y",
+      "type": "float",
+      "default": 0.44,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "iteration_rotation",
+      "name": "Rotation per Iteration (Degrees)",
+      "type": "float",
+      "default": 13,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation_speed",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "symmetry",
+      "name": "Fold Symmetry",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "Mirror Both Axes",
+        "Mirror X",
+        "Mirror Y",
+        "Diagonal Mirror",
+        "No Reflection"
+      ]
+    },
+    {
+      "id": "weighting",
+      "name": "Accumulation Weighting",
+      "type": "choice",
+      "default": 2,
+      "options": [
+        "Uniform",
+        "Linear Decay",
+        "Geometric Decay",
+        "Harmonic Decay"
+      ]
+    },
+    {
+      "id": "decay",
+      "name": "Depth Decay",
+      "type": "float",
+      "default": 0.76,
+      "min": 0.15,
+      "max": 1
+    },
+    {
+      "id": "boundary_width",
+      "name": "Boundary Width",
+      "type": "float",
+      "default": 0.035,
+      "min": 0.002,
+      "max": 0.2
+    },
+    {
+      "id": "boundary_motion",
+      "name": "Boundary Motion",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 0.5
+    },
+    {
+      "id": "animation_speed",
+      "name": "Animation Speed (Hz)",
+      "type": "float",
+      "default": 0.12,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "background_color",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.027,
+        0.035,
+        0.085
+      ]
+    },
+    {
+      "id": "region_color",
+      "name": "Region Color",
+      "type": "color3",
+      "default": [
+        0.11,
+        0.76,
+        0.62
+      ]
+    },
+    {
+      "id": "boundary_color",
+      "name": "Boundary Color",
+      "type": "color3",
+      "default": [
+        0.98,
+        0.6,
+        0.18
+      ]
+    }
+  ],
+  "helpers": "struct MakerAffineCarpetResult {\n float intensity; float boundary; float region; float crossings; vec2 folded; vec3 color;\n};\nvec2 maker_affine_carpet_rotate(vec2 p,vec2 cs) {\n return vec2(cs.x*p.x-cs.y*p.y,cs.y*p.x+cs.x*p.y);\n}\nMakerAffineCarpetResult maker_affine_carpet_eval(vec2 p,vec2 center,float time,float depth,\n float scale_x,float scale_y,float shift_x,float shift_y,float angle_x,float angle_y,\n float threshold_x,float threshold_y,float iteration_rotation,float rotation,float rotation_speed,\n float symmetry,float weighting,float decay,float boundary_width,float boundary_motion,float animation_speed,\n vec3 background_color,vec3 region_color,vec3 boundary_color) {\n MakerAffineCarpetResult result=MakerAffineCarpetResult(0.0,0.0,0.0,0.0,vec2(0.0),background_color);\n if(!(all(lessThanEqual(abs(p),vec2(100000.0)))&&all(lessThanEqual(abs(center),vec2(100000.0)))&&abs(time)<=1000000.0))return result;\n const float tau=6.283185307179586;\n float a=radians(rotation)+tau*fract(time*rotation_speed/360.0);\n vec2 initial_cs=vec2(cos(a),sin(a));\n float twist=radians(iteration_rotation);\n vec2 turn_cs=vec2(cos(twist),sin(twist));\n vec2 n0=vec2(cos(radians(angle_x)),sin(radians(angle_x)));\n vec2 n1=vec2(cos(radians(angle_y)),sin(radians(angle_y)));\n float phase=tau*fract(time*animation_speed);\n vec2 cuts=clamp(vec2(threshold_x,threshold_y)+boundary_motion*vec2(sin(phase),cos(phase)),vec2(-1.5),vec2(1.5));\n vec2 stretch=clamp(vec2(scale_x,scale_y),vec2(0.5),vec2(4.0));\n float w=clamp(boundary_width,0.002,0.2);\n int count=int(clamp(floor(depth+0.5),1.0,16.0));\n vec2 q=maker_affine_carpet_rotate(p-center,initial_cs)*2.0;\n float sum=0.0,norm=0.0,edge=0.0,hits=0.0,region=0.0,geometric=1.0;\n for(int i=0;i<16;++i) {\n  if(i>=count)break;\n  // A continuous triangular-wave tiling makes every iteration bounded.\n  q=vec2(1.0)-4.0*abs(fract(maker_affine_carpet_rotate(q*stretch,turn_cs)*0.25+0.25)-0.5);\n  if(symmetry<0.5)q=abs(q);\n  else if(symmetry<1.5)q.x=abs(q.x);\n  else if(symmetry<2.5)q.y=abs(q.y);\n  else if(symmetry<3.5)q=vec2(max(q.x,q.y),min(q.x,q.y));\n  vec2 signed_offsets=vec2(dot(q,n0),dot(q,n1))-cuts;\n  vec2 membership=smoothstep(vec2(-w),vec2(w),signed_offsets);\n  vec2 side=step(vec2(0.0),signed_offsets);\n  region=side.x+2.0*side.y;\n  hits+=side.x+side.y;\n  float level=float(i);\n  float weight=weighting<0.5?1.0:(weighting<1.5?(float(count)-level)/float(count):(weighting<2.5?geometric:1.0/(1.0+level)));\n  geometric*=clamp(decay,0.15,1.0);\n  sum+=weight*0.5*(membership.x+membership.y);\n  norm+=weight;\n  float contour=1.0-smoothstep(w,2.0*w,min(abs(signed_offsets.x),abs(signed_offsets.y)));\n  edge=max(edge,weight*contour);\n  // Continuously relocate the classified regions before the next affine map.\n  q-=n0*(shift_x*membership.x)+n1*(shift_y*membership.y);\n }\n float intensity=clamp(sum/max(norm,0.000001),0.0,1.0);\n float boundary=clamp(edge,0.0,1.0);\n vec3 fill=mix(background_color,region_color,intensity);\n return MakerAffineCarpetResult(intensity,boundary,region,hits,q,mix(fill,boundary_color,boundary));\n}",
+  "glsl_outputs": {
+    "intensity": "maker_affine_carpet_eval({position},{center},{time},{depth},{scale_x},{scale_y},{shift_x},{shift_y},{angle_x},{angle_y},{threshold_x},{threshold_y},{iteration_rotation},{rotation},{rotation_speed},{symmetry},{weighting},{decay},{boundary_width},{boundary_motion},{animation_speed},{background_color},{region_color},{boundary_color}).intensity",
+    "boundary": "maker_affine_carpet_eval({position},{center},{time},{depth},{scale_x},{scale_y},{shift_x},{shift_y},{angle_x},{angle_y},{threshold_x},{threshold_y},{iteration_rotation},{rotation},{rotation_speed},{symmetry},{weighting},{decay},{boundary_width},{boundary_motion},{animation_speed},{background_color},{region_color},{boundary_color}).boundary",
+    "region": "maker_affine_carpet_eval({position},{center},{time},{depth},{scale_x},{scale_y},{shift_x},{shift_y},{angle_x},{angle_y},{threshold_x},{threshold_y},{iteration_rotation},{rotation},{rotation_speed},{symmetry},{weighting},{decay},{boundary_width},{boundary_motion},{animation_speed},{background_color},{region_color},{boundary_color}).region",
+    "crossings": "maker_affine_carpet_eval({position},{center},{time},{depth},{scale_x},{scale_y},{shift_x},{shift_y},{angle_x},{angle_y},{threshold_x},{threshold_y},{iteration_rotation},{rotation},{rotation_speed},{symmetry},{weighting},{decay},{boundary_width},{boundary_motion},{animation_speed},{background_color},{region_color},{boundary_color}).crossings",
+    "folded": "maker_affine_carpet_eval({position},{center},{time},{depth},{scale_x},{scale_y},{shift_x},{shift_y},{angle_x},{angle_y},{threshold_x},{threshold_y},{iteration_rotation},{rotation},{rotation_speed},{symmetry},{weighting},{decay},{boundary_width},{boundary_motion},{animation_speed},{background_color},{region_color},{boundary_color}).folded",
+    "color": "maker_affine_carpet_eval({position},{center},{time},{depth},{scale_x},{scale_y},{shift_x},{shift_y},{angle_x},{angle_y},{threshold_x},{threshold_y},{iteration_rotation},{rotation},{rotation_speed},{symmetry},{weighting},{decay},{boundary_width},{boundary_motion},{animation_speed},{background_color},{region_color},{boundary_color}).color"
+  }
+}

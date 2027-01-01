@@ -57,7 +57,7 @@ pub(crate) fn export_comment(graph: &Graph) -> Result<String, String> {
         let target = graph.node(edge.to).ok_or("Missing export target node")?;
         let output = source.output_port(edge.from_port).ok_or("Missing export source port")?;
         let input = target.input_port(edge.to_port).ok_or("Missing export target port")?;
-        let callable_output_id = if edge.from_port == source.definition().outputs.len() {
+        let callable_output_id = if source.callable_output_index() == Some(edge.from_port) {
             source.callable_spec().map(|(index, _)| source.definition().outputs[index].id.clone())
         } else {
             None

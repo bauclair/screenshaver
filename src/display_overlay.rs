@@ -140,6 +140,7 @@ pub struct OpenGlOverlay {
     width: u32,
     height: u32,
     lyrics_navigation_width: u32,
+    lyrics_credits: Option<crate::manage_lyrics::presentation::CreditHitboxes>,
     placement:
         crate::parse_subtitle_placement::SubtitlePlacement,
 }
@@ -149,6 +150,45 @@ impl OpenGlOverlay {
     /// Actual constructed lyrics panel dimensions for native pointer hit-testing.
     pub fn lyrics_panel_height(&self) -> u32 { self.height }
     pub fn lyrics_navigation_width(&self) -> u32 { self.lyrics_navigation_width }
+
+    pub(crate) fn lyrics_bounds(&self,output_width:u32,output_height:u32)->crate::manage_lyrics::presentation::PanelBounds{
+        crate::manage_lyrics::presentation::PanelBounds{width:output_width,surface_height:output_height,
+            panel_height:self.height.min(output_height),navigation_width:self.lyrics_navigation_width,
+            credits:self.lyrics_credits.clone()}
+    }
+
+    /// Preserve the GL program and VAO for word/syllable changes. Upload
+    /// pixel data only when the discrete projected display key has changed.
+    pub(crate) fn refresh_lyrics(
+        old:Option<Self>,overlay:crate::construct_text_overlay::ConstructedTextOverlay,
+        placement:crate::parse_subtitle_placement::SubtitlePlacement,
+    )->Result<Self,String>{
+        let Some(mut this)=old else {
+            let new=Self::new_from_constructed(overlay,placement)?;
+            if unsafe {gl::GetError()}!=gl::NO_ERROR{return Err("OpenGL rejected the initial lyrics texture".into())}
+            return Ok(new)
+        };
+        let expected=(overlay.width as usize).checked_mul(overlay.height as usize).and_then(|n|n.checked_mul(4));
+        if expected!=Some(overlay.pixels.len())||overlay.width==0||overlay.height==0{return Err("Invalid lyrics texture dimensions".into())}
+        unsafe{
+            let mut binding=0i32;let mut alignment=0i32;
+            gl::GetIntegerv(gl::TEXTURE_BINDING_2D,&mut binding);
+            gl::GetIntegerv(gl::UNPACK_ALIGNMENT,&mut alignment);
+            gl::BindTexture(gl::TEXTURE_2D,this.texture);
+            gl::PixelStorei(gl::UNPACK_ALIGNMENT,1);
+            if this.width==overlay.width&&this.height==overlay.height{
+                gl::TexSubImage2D(gl::TEXTURE_2D,0,0,0,overlay.width as i32,overlay.height as i32,gl::RGBA,gl::UNSIGNED_BYTE,overlay.pixels.as_ptr().cast());
+            }else{
+                gl::TexImage2D(gl::TEXTURE_2D,0,gl::RGBA8 as i32,overlay.width as i32,overlay.height as i32,0,gl::RGBA,gl::UNSIGNED_BYTE,overlay.pixels.as_ptr().cast());
+            }
+            gl::PixelStorei(gl::UNPACK_ALIGNMENT,alignment);
+            gl::BindTexture(gl::TEXTURE_2D,binding as u32);
+            if gl::GetError()!=gl::NO_ERROR{return Err("OpenGL rejected the updated lyrics texture".into())}
+        }
+        this.width=overlay.width;this.height=overlay.height;this.lyrics_navigation_width=overlay.lyrics_navigation_width;
+        this.lyrics_credits=overlay.lyrics_credits;this.placement=placement;
+        Ok(this)
+    }
 
 
     /// Diagnostic-only variant: fully opaque black capsule background.
@@ -477,6 +517,7 @@ impl OpenGlOverlay {
                 height:
                     overlay.height,
                 lyrics_navigation_width: overlay.lyrics_navigation_width,
+                lyrics_credits: overlay.lyrics_credits,
                 placement,
             }
         )

@@ -6,9 +6,9 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
-  "description": "Dupin Cyclide Field 3D",
-  "uses": "Procedural geometry and contour composition.",
-  "notes": "Inversion of a torus produces a cyclide. Residual measured in inverted coordinates, not world-space distance. Inversion center invalid; ring torus when major radius exceeds minor radius.",
+  "description": "Classical Dupin cyclides formed by spherical inversion of a torus, with direct shaded and wireframe rendering.",
+  "uses": "Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D. The original Position and Center inputs sample the residual and masks; View Position controls the direct preview.",
+  "notes": "The original residual is measured in inverted coordinates, not world-space distance. Direct rendering and native meshes automatically frame and scale the surface to Size; Inversion Radius retains its original effect on the field. Near-singular and unbounded surfaces are clipped; the native mesh uses a 12 by 12 chart. Signed RPM rotates each axis; zero preserves the original field.",
   "inputs": [
     {
       "id": "position",
@@ -23,6 +23,13 @@
       "type": "vec3",
       "default": "vec3(0.0)",
       "semantic_role": ""
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
     }
   ],
   "parameters": [
@@ -65,6 +72,139 @@
       "default": 0.02,
       "min": 1e-05,
       "max": 1
+    },
+    {
+      "id": "size",
+      "name": "Size",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 14,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Outer Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.64,
+        0.82
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Inner Color",
+      "type": "color3",
+      "default": [
+        0.76,
+        0.32,
+        0.13
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.82,
+        0.39
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -91,13 +231,41 @@
       "name": "Valid",
       "type": "float",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "\nstruct MakerShape1 {float residual; float shell; float negative_mask; float valid;};\nMakerShape1 maker_dupin_cyclide_field_3d(vec3 position,vec3 center,float major_radius,float minor_radius,float inversion_offset,float inversion_radius,float width){\nvec3 p=position-center;float d=dot(p,p);if(d<1e-10)return MakerShape1(1e6,0.,0.,0.);vec3 q=p*(inversion_radius*inversion_radius/d)+vec3(inversion_offset,0.,0.);float f=length(vec2(length(q.xy)-major_radius,q.z))-minor_radius;return MakerShape1(f,1.-smoothstep(0.,width,abs(f)),step(f,0.),1.);\n}",
+  "helpers": "// Classical spherical inversion of the torus, evaluated in dimensionless\n// coordinates for the displayed surface. The legacy field remains in its\n// original inverted-coordinate units.\nconst float MAKER_DC_PI=3.141592653589793;\nmat3 maker_dc_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*\n        mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*\n        mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_dc_inverse(mat3 r,vec3 p){return vec3(dot(r[0],p),dot(r[1],p),dot(r[2],p));}\nstruct MakerDCFrame {float R;float r;float o;float qscale;vec3 center;float bound;};\nMakerDCFrame maker_dc_frame(float major,float minor,float offset){\n float scale=max(max(major+minor,abs(offset)),0.001);\n float R=major/scale,r=minor/scale,o=offset/scale;\n // The inverted bounding sphere is exact when it excludes the inversion\n // center. Otherwise a conservative radius follows from the closest tube.\n float outer=R+r,den=o*o-outer*outer;\n float cap=8.0/max(outer,0.01);\n vec3 center=vec3(0.0);float bound=1.0/max(abs(abs(abs(o)-R)-r),1e-5);\n if(den>1e-7 && (abs(o)+outer)/den<=cap){\n  center=vec3(-o/den,0,0);bound=outer/den;\n }\n return MakerDCFrame(R,r,o,scale,center,clamp(bound,0.00001,cap));\n}\nstruct MakerDCField {float residual;float shell;float negative_mask;float valid;};\nMakerDCField maker_dupin_cyclide_field_3d(vec3 position,vec3 center,float major_radius,float minor_radius,float inversion_offset,float inversion_radius,float width,vec3 angles,vec3 rpm,float time){\n vec3 p=position-center;\n // Zero rates and angles preserve even the original singularity threshold\n // and numerical calculation, rather than subtracting/re-adding a pivot.\n if(any(notEqual(angles,vec3(0)))||any(notEqual(rpm,vec3(0)))){\n  MakerDCFrame m=maker_dc_frame(major_radius,minor_radius,inversion_offset);\n  vec3 pivot=m.center*(inversion_radius*inversion_radius/m.qscale);\n  p=pivot+maker_dc_inverse(maker_dc_rotation(angles,rpm,time),p-pivot);\n }\n float d=dot(p,p);if(d<1e-10)return MakerDCField(1e6,0.,0.,0.);\n vec3 q=p*(inversion_radius*inversion_radius/d)+vec3(inversion_offset,0.,0.);\n float f=length(vec2(length(q.xy)-major_radius,q.z))-minor_radius;\n return MakerDCField(f,1.-smoothstep(0.,width,abs(f)),step(f,0.),1.);\n}\nvec3 maker_dc_q(MakerDCFrame m,vec3 p){\n return p/max(dot(p,p),1e-24)+vec3(m.o,0,0);\n}\nvec3 maker_dc_reflect_normal(vec3 p,vec3 n){\n vec3 v=p*inversesqrt(max(dot(p,p),1e-24));\n return n-2.0*v*dot(v,n);\n}\nvec3 maker_dc_normal(MakerDCFrame m,vec3 p,vec3 q){\n float rho=length(q.xy);\n vec3 n=vec3(q.xy*((rho-m.R)/max(rho,1e-9)),q.z);\n if(dot(n,n)<1e-14)n=vec3(0,0,1);\n return normalize(maker_dc_reflect_normal(p,normalize(n)));\n}\n// True physical sheet of the original radial residual. A spindle profile\n// has only the interval whose cylindrical radius is nonnegative.\nvec3 maker_dc_torus(MakerDCFrame m,vec2 uv,out vec3 normal){\n float u=2.0*MAKER_DC_PI*uv.x;\n float limit=acos(clamp(-m.R/max(m.r,1e-9),-1.0,1.0));\n float v=mix(-limit,limit,uv.y);\n // Redistribute the fixed mesh chart toward the area enlarged by\n // inversion. Keep the uniform chart for truncated surfaces so the\n // conservative clipping test retains its original Lipschitz bound.\n if(m.bound<0.9999*8.0/max(m.R+m.r,0.01)){\n  float near=abs(abs(abs(m.o)-m.R)-m.r);\n  if(abs(m.o)>1e-5){\n   float ku=clamp(near/max(m.R+m.r,1e-6),0.18,1.0);\n   float a=MAKER_DC_PI*(uv.x-0.5);\n   u=(m.o<0.0?MAKER_DC_PI:0.0)+2.0*atan(ku*sin(a),cos(a));\n  }\n  if(m.R>=m.r){\n   float kv=clamp(near/max(m.r,1e-6),0.18,1.0);\n   float a=MAKER_DC_PI*(uv.y-0.5);\n   v=(abs(m.o)<m.R?MAKER_DC_PI:0.0)+2.0*atan(kv*sin(a),cos(a));\n  }\n }\n float cv=cos(v),sv=sin(v);\n vec2 circle=vec2(cos(u),sin(u));\n normal=vec3(circle*cv,sv);\n return vec3(circle*max(m.R+m.r*cv,0.0),m.r*sv)-vec3(m.o,0,0);\n}\nvec4 maker_dc_vertex(MakerDCFrame m,mat3 rot,float size,vec2 uv,bool normal){\n vec3 n;vec3 q=maker_dc_torus(m,uv,n);\n float d=dot(q,q);\n if(d<1e-16)return vec4(0);\n vec3 p=q/d,unit=(p-m.center)/m.bound;\n if(dot(unit,unit)>1.00002)return vec4(0);\n return normal?vec4(rot*normalize(maker_dc_reflect_normal(p,n)),1):\n              vec4(rot*unit*size,1);\n}\n// Direct analytic renderer. Substituting the inverse sphere map into\n// (q.q+R^2-r^2)^2-4R^2(q.x^2+q.y^2)=0 gives a quartic in ray t.\n// Split at derivative roots before bisection: thin shells and inner\n// surfaces cannot be skipped by fixed spatial stepping.\nfloat maker_dc_deriv(vec4 a,float t){return ((4.0*a.w*t+3.0*a.z)*t+2.0*a.y)*t+a.x;}\nvec2 maker_dc_quadratic(float a,float b,float c){\n float scale=max(max(abs(a),abs(b)),abs(c));\n if(scale<1e-18)return vec2(1);\n a/=scale;b/=scale;c/=scale;\n if(abs(a)<1e-8)return abs(b)<1e-8?vec2(1):vec2(clamp(-c/b,0.,1.),1.);\n float d=b*b-4.*a*c;\n if(d<0.)return vec2(1);\n float q=-0.5*(b+(b>=0.?1.:-1.)*sqrt(max(d,0.)));\n float x=q/a,y=abs(q)>1e-12?c/q:x;\n return clamp(vec2(min(x,y),max(x,y)),0.0,1.0);\n}\nfloat maker_dc_stationary(vec4 a,float lo,float hi){\n float l=maker_dc_deriv(a,lo),h=maker_dc_deriv(a,hi);\n if(abs(l)<1e-10)return lo;\n if(abs(h)<1e-10)return hi;\n if(l*h>=0.0)return hi;\n for(int i=0;i<18;i++){\n  float mid=(lo+hi)*0.5,v=maker_dc_deriv(a,mid);\n  if((v<0.0)==(l<0.0))lo=mid;else hi=mid;\n }\n return (lo+hi)*0.5;\n}\n// Evaluate the factored quartic at the actual geometric sample rather\n// than subtracting large Horner coefficients near a distant surface.\nfloat maker_dc_geometric_poly(MakerDCFrame m,vec3 p){\n float d=dot(p,p);\n float a=1.+2.*m.o*p.x+(m.o*m.o+m.R*m.R-m.r*m.r)*d;\n float b=2.*m.R*length(vec2(p.x+m.o*d,p.y));\n return (a-b)*(a+b);\n}\nfloat maker_dc_root(MakerDCFrame m,vec3 p,vec3 dir,float lo,float hi){\n float l=maker_dc_geometric_poly(m,p+dir*lo),h=maker_dc_geometric_poly(m,p+dir*hi);\n if(l==0.)return lo;\n if(h==0.)return hi;\n if((l<0.)==(h<0.))return -1.;\n for(int i=0;i<21;i++){\n  float mid=(lo+hi)*0.5,v=maker_dc_geometric_poly(m,p+dir*mid);\n  if((v<0.0)==(l<0.0))lo=mid;else hi=mid;\n }\n return (lo+hi)*0.5;\n}\nbool maker_dc_intersection(MakerDCFrame m,vec3 p,vec3 dir,out vec3 hit,out vec3 q){\n float d0=dot(p,p),d1=2.0*dot(p,dir),d2=dot(dir,dir);\n float k=m.o*m.o+m.R*m.R-m.r*m.r;\n vec3 A=vec3(1.0+2.0*m.o*p.x+k*d0,2.0*m.o*dir.x+k*d1,k*d2);\n vec3 X=vec3(p.x+m.o*d0,dir.x+m.o*d1,m.o*d2);\n vec2 Y=vec2(p.y,dir.y);\n float r4=4.0*m.R*m.R;\n float b=A.x*A.x-r4*(X.x*X.x+Y.x*Y.x);\n vec4 a=vec4(2.0*(A.x*A.y-r4*(X.x*X.y+Y.x*Y.y)),\n  A.y*A.y+2.0*A.x*A.z-r4*(X.y*X.y+2.0*X.x*X.z+Y.y*Y.y),\n  2.0*(A.y*A.z-r4*X.y*X.z),A.z*A.z-r4*X.z*X.z);\n float scale=max(max(abs(b),abs(a.x)),max(max(abs(a.y),abs(a.z)),abs(a.w)));\n if(scale<1e-20)return false;\n a/=scale;b/=scale;\n vec2 bends=maker_dc_quadratic(12.0*a.w,6.0*a.z,2.0*a.y);\n vec4 cuts=vec4(maker_dc_stationary(a,0.,bends.x),\n  maker_dc_stationary(a,bends.x,bends.y),maker_dc_stationary(a,bends.y,1.),1.);\n float lo=0.;\n for(int i=0;i<4;i++){\n  float hi=cuts.x;\n  float root=maker_dc_root(m,p,dir,lo,hi);\n  if(root>=0.){\n   vec3 pp=p+dir*root;\n   if(dot(pp,pp)>1e-18){\n    vec3 qq=maker_dc_q(m,pp);\n    // The squared torus equation includes an unwanted spindle sheet.\n    // Reject it by testing the unsquared legacy residual.\n    float err=abs(length(vec2(length(qq.xy)-m.R,qq.z))-m.r);\n    if(err<max(0.0004,0.003*m.r)){hit=pp;q=qq;return true;}\n   }\n  }\n  lo=hi;cuts=cuts.yzww;\n }\n return false;\n}\nstruct MakerDCRender {vec3 color;vec3 normal;float mask;};\nMakerDCRender maker_dc_render(vec2 uv,float major,float minor,float offset,float size,vec3 angles,vec3 rpm,float time,float mode,float divisions,float width,vec3 front,vec3 back,vec3 wire,vec3 background){\n MakerDCRender miss=MakerDCRender(background,vec3(0),0.);\n vec2 xy=uv/max(size,0.0001);\n float rr=dot(xy,xy);if(rr>=1.)return miss;\n MakerDCFrame m=maker_dc_frame(major,minor,offset);\n mat3 rot=maker_dc_rotation(angles,rpm,time);\n float z=sqrt(max(1.-rr,0.));\n vec3 p=m.center+m.bound*maker_dc_inverse(rot,vec3(xy,z));\n vec3 dir=m.bound*maker_dc_inverse(rot,vec3(0,0,-2.*z));\n vec3 hit,q;\n if(!maker_dc_intersection(m,p,dir,hit,q))return miss;\n vec3 n=rot*maker_dc_normal(m,hit,q);\n vec3 light=normalize(vec3(-0.45,0.7,0.85));\n float diffuse=0.25+0.75*abs(dot(n,light));\n vec3 viewNormal=n.z>=0.?n:-n;\n float spec=pow(max(dot(viewNormal,normalize(light+vec3(0,0,1))),0.),36.);\n // Two palette colors identify the outer/inner tube regions.\n float hue=0.5+0.5*clamp((length(q.xy)-m.R)/max(m.r,1e-8),-1.,1.);\n vec3 base=mix(back,front,hue)*diffuse+0.26*spec;\n float u=atan(q.y,q.x)/(2.*MAKER_DC_PI);\n float v=atan(q.z,length(q.xy)-m.R)/(2.*acos(clamp(-m.R/max(m.r,1e-9),-1.,1.)));\n vec2 grid=abs(fract(vec2(u,v)*max(floor(divisions+0.5),1.)+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(grid.x,grid.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n vec3 col=mode<0.5?base:mode<1.5?mix(background,wire,line):mix(base,wire,line);\n return MakerDCRender(col,n,mask);\n}\n",
   "glsl_outputs": {
-    "residual": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width}).residual",
-    "shell": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width}).shell",
-    "negative_mask": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width}).negative_mask",
-    "valid": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width}).valid"
+    "residual": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).residual",
+    "shell": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).shell",
+    "negative_mask": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).negative_mask",
+    "valid": "maker_dupin_cyclide_field_3d({position},{center},{major_radius},{minor_radius},{inversion_offset},{inversion_radius},{width},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).valid",
+    "callable_field": "0.0",
+    "color": "maker_dc_render({view_position},{major_radius},{minor_radius},{inversion_offset},{size},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "normal": "maker_dc_render({view_position},{major_radius},{minor_radius},{inversion_offset},{size},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "mask": "maker_dc_render({view_position},{major_radius},{minor_radius},{inversion_offset},{size},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

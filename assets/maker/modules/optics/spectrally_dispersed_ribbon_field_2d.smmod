@@ -1,0 +1,358 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.optics.spectrally_dispersed_ribbon_field_2d",
+  "name": "Spectrally Dispersed Ribbon Field 2D",
+  "category": "Optics",
+  "header_color": "#3465A4",
+  "description": "Generates harmonic surface ribbons with independently displaced spectral bands, traveling illumination pulses and analytic relief.",
+  "uses": "Connect Color to Output Color for direct rendering. Field 2D samples Height; use Surface Normal for relief shading, Pulse Mask for animation and Ribbon Mask for compositing.",
+  "notes": "Artistic spectral separation, not measured optical dispersion. At most three lanes with five spectral basis bands each. Signed dispersion reverses spatial color order. Signed shape speed, pulse speed and RPM control independent motion. Width is bounded relative to spacing. Natural Spectrum ignores editable band colors.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "semantic_role": "",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "strength",
+      "name": "Strength Multiplier",
+      "type": "float",
+      "semantic_role": "",
+      "default": "1.0"
+    },
+    {
+      "id": "width_mul",
+      "name": "Width Multiplier",
+      "type": "float",
+      "semantic_role": "",
+      "default": "1.0"
+    },
+    {
+      "id": "dispersion_mul",
+      "name": "Dispersion Multiplier",
+      "type": "float",
+      "semantic_role": "",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "intensity",
+      "name": "Intensity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "mask",
+      "name": "Ribbon Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "transverse",
+      "name": "Transverse Coordinate",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "longitudinal",
+      "name": "Longitudinal Coordinate",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "count",
+      "name": "Ribbon Count",
+      "type": "float",
+      "default": 7,
+      "min": 1,
+      "max": 32
+    },
+    {
+      "id": "spacing",
+      "name": "Ribbon Spacing",
+      "type": "float",
+      "default": 0.18,
+      "min": 0.045,
+      "max": 2
+    },
+    {
+      "id": "width",
+      "name": "Ribbon Half Width",
+      "type": "float",
+      "default": 0.043,
+      "min": 0.001,
+      "max": 0.4
+    },
+    {
+      "id": "bend",
+      "name": "Curvature Amplitude",
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 0.32
+    },
+    {
+      "id": "frequency",
+      "name": "Curvature Frequency",
+      "type": "float",
+      "default": 1.7,
+      "min": 0.05,
+      "max": 12
+    },
+    {
+      "id": "harmonic",
+      "name": "Secondary Harmonic",
+      "type": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "variation",
+      "name": "Ribbon Variation",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "shape_speed",
+      "name": "Shape Animation Speed",
+      "type": "float",
+      "default": 0.1,
+      "min": -3,
+      "max": 3
+    },
+    {
+      "id": "width_variation",
+      "name": "Width Variation",
+      "type": "float",
+      "default": 0.42,
+      "min": 0,
+      "max": 0.75
+    },
+    {
+      "id": "dispersion",
+      "name": "Spectral Dispersion",
+      "type": "float",
+      "default": 1.32,
+      "min": -1.8,
+      "max": 1.8
+    },
+    {
+      "id": "bandwidth",
+      "name": "Spectral Bandwidth",
+      "type": "float",
+      "default": 0.31,
+      "min": 0.12,
+      "max": 0.85
+    },
+    {
+      "id": "asymmetry",
+      "name": "Band Asymmetry",
+      "type": "float",
+      "default": 0.15,
+      "min": -0.8,
+      "max": 0.8
+    },
+    {
+      "id": "pulse_frequency",
+      "name": "Pulse Frequency",
+      "type": "float",
+      "default": 4,
+      "min": 0.1,
+      "max": 24
+    },
+    {
+      "id": "pulse_speed",
+      "name": "Pulse Speed",
+      "type": "float",
+      "default": 0.6,
+      "min": -5,
+      "max": 5
+    },
+    {
+      "id": "pulse_strength",
+      "name": "Pulse Strength",
+      "type": "float",
+      "default": 0.45,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "relief",
+      "name": "Surface Relief",
+      "type": "float",
+      "default": 0.016,
+      "min": 0,
+      "max": 0.18
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 2.4,
+      "min": 0.01,
+      "max": 8
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 23,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 20,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm",
+      "name": "Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "spectrum",
+      "name": "Spectrum Mode",
+      "type": "choice",
+      "default": 0,
+      "options": [
+        "User Palette",
+        "Natural Spectrum"
+      ]
+    },
+    {
+      "id": "color_a",
+      "name": "Band Color 1",
+      "type": "color3",
+      "default": [
+        0.65,
+        0.1,
+        0.96
+      ]
+    },
+    {
+      "id": "color_b",
+      "name": "Band Color 2",
+      "type": "color3",
+      "default": [
+        0.05,
+        0.28,
+        0.92
+      ]
+    },
+    {
+      "id": "color_c",
+      "name": "Band Color 3",
+      "type": "color3",
+      "default": [
+        0.04,
+        0.9,
+        0.82
+      ]
+    },
+    {
+      "id": "color_d",
+      "name": "Band Color 4",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.67,
+        0.14
+      ]
+    },
+    {
+      "id": "color_e",
+      "name": "Band Color 5",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.15,
+        0.39
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.009,
+        0.02
+      ]
+    }
+  ],
+  "helpers": "// Analytic finite bundle of harmonic ribbons. Each ribbon has a local\n// transverse coordinate and five independently displaced spectral basis bands.\n// Profiles have compact support, so only the nearest three lanes are needed.\nstruct MakerSrfParams {\n    float count;float spacing;float width;float bend;float frequency;\n    float harmonic;float variation;float shape_speed;float width_variation;\n    float dispersion;float bandwidth;float asymmetry;float pulse_frequency;\n    float pulse_speed;float pulse_strength;float relief;float glow;float exposure;\n    float seed;float spectrum;\n};\nstruct MakerSrfResult {\n    float height;float intensity;float mask;float transverse;float longitudinal;\n    float pulse;vec3 normal;vec3 emission;vec3 color;\n};\nMakerSrfParams maker_srf_params(float count,float spacing,float width,float bend,\n        float frequency,float harmonic,float variation,float shape_speed,\n        float width_variation,float dispersion,float bandwidth,float asymmetry,\n        float pulse_frequency,float pulse_speed,float pulse_strength,float relief,\n        float glow,float exposure,float seed,float spectrum,float width_mul,float dispersion_mul){\n    spacing=clamp(spacing,0.045,2.0);\n    return MakerSrfParams(clamp(floor(count+0.5),1.0,32.0),spacing,\n        clamp(width*clamp(width_mul,0.0,3.0),0.001,0.29*spacing),\n        clamp(bend,0.0,0.32),clamp(frequency,0.05,12.0),clamp(harmonic,0.0,1.0),\n        clamp(variation,0.0,1.0),clamp(shape_speed,-3.0,3.0),clamp(width_variation,0.0,0.75),\n        clamp(dispersion*clamp(dispersion_mul,-3.0,3.0),-1.8,1.8),\n        clamp(bandwidth,0.12,0.85),clamp(asymmetry,-0.8,0.8),\n        clamp(pulse_frequency,0.1,24.0),clamp(pulse_speed,-5.0,5.0),clamp(pulse_strength,0.0,1.0),\n        clamp(relief,0.0,0.18),clamp(glow,0.0,2.0),clamp(exposure,0.01,8.0),\n        floor(seed+0.5),spectrum);\n}\nvec2 maker_srf_rotate(vec2 p,float c,float s){return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\n// Quadratic compact profile with a continuous first derivative at its edge.\nvec2 maker_srf_hump(float v,float extent){\n    float u=v/extent;\n    if(abs(u)>=1.0)return vec2(0.0);\n    float z=1.0-u*u;\n    return vec2(z*z,-4.0*u*z/extent);\n}\nfloat maker_srf_key(float index,float seed){\n    // Bounded integer lane identity and an irrational fractional rotation.\n    return fract((index+1.0)*0.7548776662466927+seed*0.438579021);\n}\nvec2 maker_srf_center(float x,float index,float time,MakerSrfParams g){\n    float k=maker_srf_key(index,g.seed);\n    float tau=6.283185307179586;\n    float u=tau*fract(x*g.frequency-time*g.shape_speed+g.variation*k);\n    float h=tau*fract(2.0*x*g.frequency+0.36*time*g.shape_speed+g.variation*(k+0.17));\n    float a=g.harmonic*0.35;\n    float base=(index-0.5*(g.count-1.0))*g.spacing;\n    float scale=g.bend*g.spacing;\n    return vec2(base+scale*((1.0-a)*sin(u)+a*sin(h)),\n        scale*tau*g.frequency*((1.0-a)*cos(u)+2.0*a*cos(h)));\n}\nvec2 maker_srf_width(float x,float index,float time,MakerSrfParams g){\n    float tau=6.283185307179586;\n    float u=tau*fract(0.67*x*g.frequency+0.23*time*g.shape_speed+maker_srf_key(index,g.seed+11.0)*g.variation);\n    float w=g.width*(1.0+0.5*g.width_variation*sin(u));\n    float dw=0.5*g.width_variation*g.width*tau*0.67*g.frequency*cos(u);\n    if(w>=0.30*g.spacing)return vec2(0.30*g.spacing,0.0);\n    if(w<=0.001)return vec2(0.001,0.0);\n    return vec2(w,dw);\n}\nfloat maker_srf_band(float v,float center,float bandwidth,float asym){\n    float x=v-center;\n    // Signed-side width is continuously joined at x=0.\n    float scale=1.0+0.45*asym*(x>=0.0?1.0:-1.0);\n    float q=x/max(bandwidth*scale,0.01);\n    return exp(-0.5*q*q);\n}\nMakerSrfResult maker_srf_eval(vec2 position,vec2 center,float time,float strength,\n        float width_mul,float rotation,float rpm,\n        MakerSrfParams g,vec3 color_a,vec3 color_b,vec3 color_c,vec3 color_d,vec3 color_e,vec3 background){\n    MakerSrfResult result=MakerSrfResult(0.0,0.0,0.0,0.0,0.0,0.0,\n        vec3(0.0,0.0,1.0),vec3(0.0),clamp(background,0.0,1.0));\n    if(!(all(lessThanEqual(abs(position-center),vec2(10000.0)))&&abs(time)<1e7))return result;\n    strength=clamp(strength,0.0,3.0);\n    if(strength<=0.0||width_mul<=0.0)return result;\n    float theta=radians(rotation)+6.283185307179586*fract(rpm*time/60.0);\n    float cs=cos(theta),sn=sin(theta);\n    vec2 p=maker_srf_rotate(position-center,cs,-sn);\n    // Natural mode is an artistic visible-spectrum ordering, not spectral radiometry.\n    if(g.spectrum>=0.5){\n        color_a=vec3(0.46,0.045,0.96);\n        color_b=vec3(0.025,0.29,1.0);\n        color_c=vec3(0.06,0.94,0.47);\n        color_d=vec3(1.0,0.76,0.055);\n        color_e=vec3(1.0,0.09,0.036);\n    }\n    color_a=clamp(color_a,0.0,1.0);color_b=clamp(color_b,0.0,1.0);\n    color_c=clamp(color_c,0.0,1.0);color_d=clamp(color_d,0.0,1.0);\n    color_e=clamp(color_e,0.0,1.0);\n    float nearest=clamp(floor(p.y/g.spacing+0.5*(g.count-1.0)+0.5),0.0,g.count-1.0);\n    float weight_sum=0.0,best=1e10;\n    vec2 height_gradient=vec2(0.0);\n    for(int j=0;j<3;++j){\n        float index=nearest+float(j)-1.0;\n        if(index<0.0||index>=g.count)continue;\n        // Center displacement <= .32 spacing; support <= 2.8*.30 spacing.\n        // Total possible y support is <=1.16 spacing: no omitted farther lanes.\n        float nominal=(index-0.5*(g.count-1.0))*g.spacing;\n        if(abs(p.y-nominal)>1.17*g.spacing)continue;\n        vec2 path=maker_srf_center(p.x,index,time,g),w=maker_srf_width(p.x,index,time,g);\n        float offset=p.y-path.x,v=offset/w.x;\n        if(abs(offset)<best){best=abs(offset);result.transverse=v;result.longitudinal=p.x;}\n        if(abs(v)>=2.8)continue;\n        float edge=1.0-smoothstep(2.15,2.8,abs(v));\n        // Five spectral samples use different transverse centers; the support\n        // envelope is continuous as the nearest-lane index changes.\n        float d=g.dispersion;\n        float a=maker_srf_band(v,-0.88*d,g.bandwidth,g.asymmetry);\n        float b=maker_srf_band(v,-0.44*d,g.bandwidth,g.asymmetry);\n        float c=maker_srf_band(v,0.0,g.bandwidth,g.asymmetry);\n        float e=maker_srf_band(v,0.44*d,g.bandwidth,g.asymmetry);\n        float f=maker_srf_band(v,0.88*d,g.bandwidth,g.asymmetry);\n        float sum=a+b+c+e+f;\n        // Keep the co-located (dispersion=0) spectrum from becoming brighter\n        // purely because the five spectral lobes overlap.\n        float normalization=1.0/(1.0+2.0*exp(-0.8*abs(d)/g.bandwidth));\n        vec3 spectral=(a*color_a+b*color_b+c*color_c+e*color_d+f*color_e)*normalization*edge;\n        float mask=clamp(sum*normalization*edge,0.0,1.0);\n        float pulse_phase=fract(p.x*g.pulse_frequency-time*g.pulse_speed+maker_srf_key(index,g.seed+23.0)*g.variation);\n        float pulse=g.pulse_strength*maker_srf_hump(2.0*pulse_phase-1.0,0.30).x;\n        vec2 h=maker_srf_hump(v,1.38);\n        float ripple=1.0+0.35*pulse;\n        vec2 dv=vec2(-path.y-v*w.y,1.0)/w.x;\n        // Full derivative of the prescribed relief including traveling pulse.\n        float dpdx=2.0*g.pulse_frequency*g.pulse_strength*maker_srf_hump(2.0*pulse_phase-1.0,0.30).y;\n        result.height+=g.relief*h.x*ripple;\n        height_gradient+=g.relief*(h.y*ripple*dv+vec2(h.x*0.35*dpdx,0.0));\n        result.pulse=max(result.pulse,pulse*mask);\n        result.mask=max(result.mask,mask);\n        weight_sum+=mask*(1.0+1.4*pulse);\n        // Low-amplitude broad halo from the same spectral basis, no extra sampling.\n        float halo=maker_srf_hump(v,2.8).x;\n        vec3 average=(color_a+color_b+color_c+color_d+color_e)*0.2;\n        result.emission+=spectral*(1.0+1.4*pulse)+average*(g.glow*0.16*halo);\n    }\n    result.height*=strength;\n    result.mask=clamp(result.mask*strength,0.0,1.0);\n    result.pulse=clamp(result.pulse*strength,0.0,1.0);\n    result.intensity=1.0-exp(-strength*weight_sum);\n    result.normal=normalize(vec3(-maker_srf_rotate(height_gradient,cs,sn)*strength,1.0));\n    result.emission*=strength;\n    // The optional relief's sheen is modest; no light-transport claim is made.\n    vec3 n=result.normal,l=normalize(vec3(-0.45,0.70,0.55));\n    float sheen=pow(max(dot(reflect(-l,n),vec3(0.0,0.0,1.0)),0.0),30.0)*result.mask;\n    vec3 radiance=result.emission*(0.88+0.12*max(dot(n,l),0.0))+\n        vec3(0.22*sheen*min(g.relief*20.0,1.0));\n    vec3 mapped=1.0-exp(-g.exposure*radiance);\n    result.color=clamp(result.color*(1.0-mapped)+mapped,0.0,1.0);\n    return result;\n}\n",
+  "glsl_outputs": {
+    "height": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).height",
+    "intensity": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).intensity",
+    "mask": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).mask",
+    "transverse": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).transverse",
+    "longitudinal": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).longitudinal",
+    "pulse": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).pulse",
+    "normal": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).normal",
+    "color": "maker_srf_eval({position},{center},{time},{strength},{width_mul},{rotation},{rpm},maker_srf_params({count},{spacing},{width},{bend},{frequency},{harmonic},{variation},{shape_speed},{width_variation},{dispersion},{bandwidth},{asymmetry},{pulse_frequency},{pulse_speed},{pulse_strength},{relief},{glow},{exposure},{seed},{spectrum},{width_mul},{dispersion_mul}),{color_a},{color_b},{color_c},{color_d},{color_e},{background}).color"
+  }
+}

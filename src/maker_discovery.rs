@@ -26,7 +26,7 @@ pub(super) fn edge_rank(e:Edge,seed:u64)->u64{
 fn graph_edges(g:&Graph)->Vec<Edge>{connection_key(g)}
 fn catalog_graph(scale:usize)->Result<Graph,String>{
     let mut graph=Graph::blank();
-    let mut ids:Vec<String>=maker_library::get().modules.values().filter(|m|!m.terminal).map(|m|m.id.clone()).collect();
+    let mut ids:Vec<String>=maker_library::get().modules.values().filter(|m|!m.terminal&&m.id!=crate::maker_compiler::meshes::RASTER).map(|m|m.id.clone()).collect();
     ids.sort();
     if ids.is_empty(){return Err(runtime_text_or_factory_english("maker.discovery.validation.maker_module_catalog_is_empty"))}
     for _ in 0..scale {for id in &ids {let n=graph.nodes.len();graph.add(id,[(n%16) as f32*30.0,(n/16) as f32*30.0])?;}}
@@ -172,9 +172,11 @@ fn candidates(edges:&[Edge],output:NodeId,index:&ConnectionFeasibility,_seed:u64
     let reachable=reached(edges,output,None,false);let mut choices=Vec::new();
     for (i,&node) in index.node_ids.iter().enumerate(){
         if !reachable.contains(&node){continue}
+        if index.resource_scope && node==output && edges.iter().any(|e|e.2==output){continue}
         let forbidden=reached(edges,node,None,true);
         for &p in &index.node_inputs[i]{
-            if edges.iter().any(|e|e.2==node && e.3==index.inputs[p].port){continue}
+            if edges.iter().any(|e|e.2==node && (e.3==index.inputs[p].port ||
+                (index.expanded_scope && index.exclusions.get(&(node,index.inputs[p].port)).is_some_and(|slots|slots.contains(&e.3))))){continue}
             for &id in &index.incoming[p]{if !forbidden.contains(&index.edges[id].key.0){choices.push(id);}}
         }
     }
@@ -189,6 +191,8 @@ fn materialize(base:&Graph,edges:&[Edge])->Result<Graph,String>{
     let mut g=base.clone();g.connections.clear();
     for &(a,b,c,d) in edges {g.connect(a,b,c,d)?;} Ok(g)
 }
+#[derive(Debug,PartialEq,Eq)]
+pub(super) enum EnumerationStep { Graph(Vec<Edge>), Exhausted, Yield }
 struct Frame {edges:Vec<Edge>, choices:Vec<Edge>, next:usize, threshold:Option<(Edge,Vec<NodeId>)>}
 struct Explorer {
     base:Graph, output:NodeId, feasibility:ConnectionFeasibility, required:std::collections::HashMap<NodeId,Vec<usize>>, base_valid:bool,
@@ -213,26 +217,42 @@ impl Explorer {
         let cap=wire_limit();
         let max_depth=if cap==0 {feasibility.reachable_input_count()} else {feasibility.reachable_input_count().min(cap)};
         if min_depth==0 || min_depth>max_depth {return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.depth"), &[("min", &min_depth.to_string()), ("max", &max_depth.to_string())]));}
-        let mut required=std::collections::HashMap::new();for n in &base.nodes {let ports:Vec<usize>=(0..n.input_count()).filter(|&p|base.input_required(n.id,p)).collect();required.insert(n.id,ports);}
+        let mut required=std::collections::HashMap::new();for n in &base.nodes {let ports:Vec<usize>=(0..n.legacy_input_count()).filter(|&p|base.input_required(n.id,p)).collect();required.insert(n.id,ports);}
         let base_valid={let mut g=base.clone();g.connections.clear();g.validate().is_ok()};
         Ok(Self{base,output,feasibility,required,base_valid,frames:vec![Frame{edges:root,choices,next:0,threshold:None}],depth_limit:min_depth,min_depth,max_depth,seed,examined:0,valid:0,rejected_parent:0,reference_checks:0,reference_mismatches:0,reference_enabled,prefilter_enabled,prefiltered:0,traversal_digest:0x6a09e667f3bcc909})
     }
     fn step(&mut self)->Result<Option<Vec<Edge>>,String>{
-        loop {
+        match self.step_limited(usize::MAX,false)? {
+            EnumerationStep::Graph(edges)=>Ok(Some(edges)),
+            EnumerationStep::Exhausted=>Ok(None),
+            EnumerationStep::Yield=>Err("Canonical traversal work limit exceeded".into()),
+        }
+    }
+    fn step_limited(&mut self,budget:usize,single_lane:bool)->Result<EnumerationStep,String>{
+        for _ in 0..budget {
             if self.frames.is_empty() {
-                if self.depth_limit>=self.max_depth {return Ok(None)}
+                if single_lane || self.depth_limit>=self.max_depth {return Ok(EnumerationStep::Exhausted)}
                 self.depth_limit+=1;
                 let root=Vec::new();
                 let choices=candidates(&root,self.output,&self.feasibility,self.seed);
                 self.frames.push(Frame{edges:root,choices,next:0,threshold:None});
                 continue;
             }
-            let Some(frame)=self.frames.last_mut() else {return Ok(None)};
+            let Some(frame)=self.frames.last_mut() else {return Ok(EnumerationStep::Exhausted)};
             // Expand only through the current iterative-deepening horizon.
             // Graph size is never used as an admission or gallery ranking criterion.
             if frame.edges.len()>=self.depth_limit {self.frames.pop();continue;}
             if frame.next>=frame.choices.len(){self.frames.pop();continue}
             let edge=frame.choices[frame.next];frame.next+=1;
+            // This scope requires a resource connection. At the horizon
+            // an ordinary-only graph cannot qualify, and cannot gain
+            // another wire. Pruning it preserves the canonical path of
+            // every admissible resource graph.
+            if self.feasibility.expanded_scope && frame.edges.len()+1==self.depth_limit
+                && !self.feasibility.current_resource_inputs.contains(&(edge.2,edge.3))
+                && !frame.edges.iter().any(|e|self.feasibility.current_resource_inputs.contains(&(e.2,e.3))){
+                continue;
+            }
             let predicted_rejection=self.prefilter_enabled && frame.threshold.as_ref().is_some_and(|(e,reached)|*e>edge && reached.contains(&edge.2));
             if predicted_rejection && !self.reference_enabled {
                 self.prefiltered+=1;
@@ -267,7 +287,16 @@ impl Explorer {
             if predicted_rejection {self.prefiltered+=1;}
             if !optimized {self.rejected_parent+=1;continue}
             if child.len()==self.depth_limit {self.examined+=1;}
-            if child.len()==self.depth_limit && child.iter().any(|e|e.2==self.output && e.3==0) && std::iter::once(self.output).chain(child.iter().map(|e|e.0)).all(|id|self.required.get(&id).is_some_and(|ports|ports.iter().all(|&p|child.iter().any(|e|e.2==id && e.3==p)))) && self.base_valid{self.valid+=1}
+            if child.len()==self.depth_limit {
+                let valid=if self.feasibility.expanded_scope {
+                    maker_expanded_discovery::complete_shape(&self.base,&child,self.output)
+                } else if self.feasibility.resource_scope {
+                    maker_resource_discovery::complete_shape(&self.base,&child,self.output)
+                } else {
+                    child.iter().any(|e|e.2==self.output && e.3==0) && std::iter::once(self.output).chain(child.iter().map(|e|e.0)).all(|id|self.required.get(&id).is_some_and(|ports|ports.iter().all(|&p|child.iter().any(|e|e.2==id && e.3==p)))) && self.base_valid
+                };
+                if valid{self.valid+=1}
+            }
             let mut key=child.clone();key.sort_unstable();
             if child.len()!=self.depth_limit {
                 let choices=candidates(&child,self.output,&self.feasibility,self.seed);
@@ -284,21 +313,28 @@ impl Explorer {
                 self.traversal_digest=mix(self.traversal_digest ^ mix(to));
                 self.traversal_digest=mix(self.traversal_digest ^ mix(to_port as u64));
             }
-            return Ok(Some(key))
+            return Ok(EnumerationStep::Graph(key))
         }
+        Ok(EnumerationStep::Yield)
     }
     fn checkpoint(&self,scale:usize)->Result<usize,String>{self.checkpoint_at(scale,&checkpoint_path())}
     fn checkpoint_at(&self,scale:usize,path:&std::path::Path)->Result<usize,String>{
-        let tmp=path.with_extension("tmp");
+        Self::write_checkpoint(path,&self.checkpoint_value(scale))
+    }
+    fn checkpoint_value(&self,scale:usize)->serde_json::Value{
         let frames:Vec<_>=self.frames.iter().map(|f| {
             let mut edges = f.edges.clone();
             edges.sort_unstable();
             serde_json::json!({"edges": edges, "next": f.next})
         }).collect();
-        let bytes=serde_json::to_vec(&serde_json::json!({"version":17,"wire_limit":wire_limit(),"min_wire_limit":self.min_depth,"depth_limit":self.depth_limit,"scale":scale,"seed":self.seed,
-            "catalog":catalog_fingerprint(&self.base),"examined":self.examined,"valid":self.valid,
+        serde_json::json!({"version":17,"wire_limit":wire_limit(),"min_wire_limit":self.min_depth,"depth_limit":self.depth_limit,"scale":scale,"seed":self.seed,
+            "catalog":scoped_fingerprint(&self.base,&self.feasibility),"examined":self.examined,"valid":self.valid,
             "rejected_parent":self.rejected_parent,"traversal_digest":self.traversal_digest,"prefiltered":self.prefiltered,"prefilter_enabled":self.prefilter_enabled,"reference_checks":self.reference_checks,
-            "reference_mismatches":self.reference_mismatches,"frames":frames})).map_err(|e|e.to_string())?;
+            "reference_mismatches":self.reference_mismatches,"frames":frames})
+    }
+    fn write_checkpoint(path:&std::path::Path,value:&serde_json::Value)->Result<usize,String>{
+        let tmp=path.with_extension("tmp");
+        let bytes=serde_json::to_vec(value).map_err(|e|e.to_string())?;
         std::fs::write(&tmp,&bytes).map_err(|e|e.to_string())?;
         std::fs::rename(&tmp,&path).map_err(|e|e.to_string())?;
         Ok(bytes.len())
@@ -310,7 +346,7 @@ impl Explorer {
         let bytes=std::fs::read(path).map_err(|e|e.to_string())?;
         let v:serde_json::Value=serde_json::from_slice(&bytes).map_err(|e|e.to_string())?;
         if v["version"].as_u64()!=Some(17)||v["wire_limit"].as_u64()!=Some(wire_limit() as u64)||v["min_wire_limit"].as_u64()!=Some(min_depth as u64)||v["scale"].as_u64()!=Some(scale as u64)
-            ||v["seed"].as_u64()!=Some(seed)||v["catalog"].as_u64()!=Some(catalog_fingerprint(&base))
+            ||v["seed"].as_u64()!=Some(seed)||v["catalog"].as_u64()!=Some(index.as_ref().map_or_else(||catalog_fingerprint(&base),|i|scoped_fingerprint(&base,i)))
             ||v["prefilter_enabled"].as_bool()!=Some(prefilter_enabled){
             return Err(runtime_text_or_factory_english("maker.discovery.validation.checkpoint_version_catalog_scale_or_seed_mismatch"))
         }
@@ -325,6 +361,9 @@ impl Explorer {
                 if a.len()!=4{return Err(runtime_text_or_factory_english("maker.discovery.validation.invalid_edge_width"))}
                 let e=(a[0].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_from"))?,a[1].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_from_port"))? as usize,
                     a[2].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_to"))?,a[3].as_u64().ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.invalid_to_port"))? as usize);
+                if result.feasibility.resource_scope && !result.feasibility.edges.iter().any(|candidate|candidate.key==e){
+                    return Err(runtime_text_or_factory_english("maker.discovery.validation.invalid_edge"));
+                }
                 g.connect(e.0,e.1,e.2,e.3)?;
             }
             let edges=graph_edges(&g);
@@ -343,6 +382,16 @@ impl Explorer {
         result.reference_mismatches=v["reference_mismatches"].as_u64().ok_or_else(|| format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_field_missing"), &[("field", "reference_mismatches")]))?;
         Ok(result)
     }
+}
+fn scoped_fingerprint(g:&Graph,index:&ConnectionFeasibility)->u64{
+    let legacy=catalog_fingerprint(g);
+    if !index.resource_scope{return legacy}
+    let mut hash=mix(legacy ^ if index.expanded_scope {0x8b1d_0000_0000_0002}else{0x8b1d_0000_0000_0001});
+    for edge in &index.edges{
+        let (a,b,c,d)=edge.key;
+        for v in [a,b as u64,c,d as u64,edge.rank]{hash=mix(hash^v);}
+    }
+    hash
 }
 fn catalog_fingerprint(g:&Graph)->u64{
     let mut hash=0x6a09e667f3bcc909u64;
@@ -433,32 +482,205 @@ impl RandomDiscovery {
         self.stopped=true;None
     }
 }
-pub(super) struct ProductionEnumeration { explorer:Explorer, path:PathBuf, random:Option<RandomDiscovery> }
-impl ProductionEnumeration {
-    fn path(min_wires:usize,max_wires:usize)->Result<PathBuf,String>{
-        let home=std::env::var_os("HOME").ok_or("HOME is not set")?;
-        Ok(PathBuf::from(home).join(format!(".config/screenshaver/maker/discovery-canonical-v17-minwires-{min_wires}-maxwires-{max_wires}.json")))
+// Scheduling preference only, not an admission rule. Resource/required
+// links go first, and lower-cost producers are tried before expensive ones
+// within each kind. This avoids spending the first thousands of states
+// extending costly or incomplete branches with incidental support wires.
+fn prioritize_resource_index(base:&Graph,index:&mut ConnectionFeasibility){
+    if !index.resource_scope{return}
+    let costs:std::collections::HashMap<_,_>=base.nodes.iter().map(|n|{
+        let (work,mult)=node_safety_profile(n).unwrap_or((65536,8));
+        (n.id,work.max(1).ilog2() as u64+mult.max(1).ilog2() as u64)
+    }).collect();
+    for edge in &mut index.edges {
+        let (from,_,to,slot)=edge.key;
+        let resource=base.node(to).and_then(|n|n.resolved_definition()).and_then(|m|
+            crate::maker_compiler::resources::port_at(m,crate::maker_compiler::resources::Direction::Input,slot)).is_some();
+        let tier=if resource{0u64}else if base.input_required(to,slot){1}else{2};
+        let expense=costs.get(&from).copied().unwrap_or(31).min(31);
+        // Preserve the original seeded rank within each preference bucket.
+        edge.rank=(tier<<62)|(expense<<57)|(edge.rank&((1u64<<57)-1));
     }
-    pub(super) fn reset_checkpoint_for_range(min_wires:usize,max_wires:usize)->Result<(),String>{
+    for input in &mut index.incoming{
+        input.sort_unstable_by_key(|&i|(index.edges[i].rank,index.edges[i].key));
+    }
+}
+
+// Each resource graph has exactly one terminal wire and one final wire
+// count. These disjoint lanes retain the original canonical-parent rule but
+// round-robin their traversal, rather than exhausting one enormous subtree.
+const RESOURCE_LANE_STATES:usize=16;
+const RESOURCE_LANE_WORK:usize=512;
+#[derive(serde::Serialize,serde::Deserialize)]
+struct ResourceCursor {edges:Vec<Edge>,next:usize}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct ResourceLane {root:Edge,depth:usize,cursors:Vec<ResourceCursor>}
+#[derive(serde::Serialize,serde::Deserialize)]
+struct ResourceSchedule {
+    pending:VecDeque<ResourceLane>,
+    active:Option<ResourceLane>,
+    emitted:usize,
+}
+impl ResourceSchedule {
+    fn new(e:&mut Explorer)->Self{
+        let roots=candidates(&[],e.output,&e.feasibility,e.seed);
+        let depths=e.max_depth-e.min_depth+1;
+        let mut pending=VecDeque::new();
+        for offset in 0..depths {
+            for (i,&root) in roots.iter().enumerate(){
+                // Interleave depths as well as terminal producers.
+                pending.push_back(ResourceLane{root,depth:e.min_depth+(i+offset)%depths,cursors:Vec::new()});
+            }
+        }
+        e.frames.clear();
+        Self{pending,active:None,emitted:0}
+    }
+    fn make_frame(e:&Explorer,edges:Vec<Edge>,next:usize)->Result<Frame,String>{
+        let choices=candidates(&edges,e.output,&e.feasibility,e.seed);
+        if next>choices.len(){return Err("Resource lane cursor out of bounds".into())}
+        let threshold=if e.prefilter_enabled{parent_threshold(&edges,e.output)}else{None};
+        Ok(Frame{edges,choices,next,threshold})
+    }
+    fn activate(&mut self,e:&mut Explorer)->Result<bool,String>{
+        let Some(mut lane)=self.pending.pop_front() else{return Ok(false)};
+        e.depth_limit=lane.depth;
+        e.frames.clear();
+        if lane.cursors.is_empty(){
+            e.frames.push(Self::make_frame(e,vec![lane.root],0)?);
+        }else{
+            for cursor in lane.cursors.drain(..){
+                e.frames.push(Self::make_frame(e,cursor.edges,cursor.next)?);
+            }
+        }
+        self.active=Some(lane);self.emitted=0;
+        Ok(true)
+    }
+    fn rotate(&mut self,e:&mut Explorer){
+        if let Some(mut lane)=self.active.take(){
+            lane.cursors=e.frames.drain(..).map(|f|ResourceCursor{edges:f.edges,next:f.next}).collect();
+            if !lane.cursors.is_empty(){self.pending.push_back(lane);}
+        }
+        self.emitted=0;
+    }
+    fn step(&mut self,e:&mut Explorer)->Result<EnumerationStep,String>{
+        if self.active.is_none() && !self.activate(e)?{return Ok(EnumerationStep::Exhausted)}
+        match e.step_limited(RESOURCE_LANE_WORK,true)?{
+            EnumerationStep::Graph(edges)=>{
+                self.emitted+=1;
+                if self.emitted>=RESOURCE_LANE_STATES{
+                    self.rotate(e);
+                }
+                Ok(EnumerationStep::Graph(edges))
+            }
+            EnumerationStep::Yield=>{self.rotate(e);Ok(EnumerationStep::Yield)}
+            EnumerationStep::Exhausted=>{
+                self.active=None;self.emitted=0;
+                Ok(if self.pending.is_empty(){EnumerationStep::Exhausted}else{EnumerationStep::Yield})
+            }
+        }
+    }
+    fn restore(e:&Explorer,path:&std::path::Path)->Result<Self,String>{
+        let value:serde_json::Value=serde_json::from_slice(&std::fs::read(path).map_err(|x|x.to_string())?).map_err(|x|x.to_string())?;
+        let schedule:Self=serde_json::from_value(value["resource_schedule"].clone()).map_err(|x|x.to_string())?;
+        let roots:HashSet<_>=candidates(&[],e.output,&e.feasibility,e.seed).into_iter().collect();
+        let mut pairs=HashSet::new();
+        let mut validate=|lane:&ResourceLane,frames:&[(Vec<Edge>,usize)]|->Result<(),String>{
+            if !roots.contains(&lane.root)||!(e.min_depth..=e.max_depth).contains(&lane.depth)
+                ||!pairs.insert((lane.root,lane.depth))||frames.len()>=lane.depth {
+                return Err("Invalid resource discovery lane".into())
+            }
+            for (i,(edges,next)) in frames.iter().enumerate(){
+                if edges.len()!=i+1||!edges.contains(&lane.root)||!rooted(&materialize(&e.base,edges)?,e.output){
+                    return Err("Invalid resource discovery lane path".into())
+                }
+                let choices=candidates(edges,e.output,&e.feasibility,e.seed);
+                if *next>choices.len(){return Err("Invalid resource discovery lane cursor".into())}
+                if let Some((child,_))=frames.get(i+1){
+                    if *next==0||!child.contains(&choices[*next-1])||!edges.iter().all(|x|child.contains(x))
+                        ||compact_parent(child,e.output)!=Some(choices[*next-1]){
+                        return Err("Invalid resource discovery lane ancestry".into())
+                    }
+                }
+            }
+            Ok(())
+        };
+        for lane in &schedule.pending {
+            validate(lane,&lane.cursors.iter().map(|c|(c.edges.clone(),c.next)).collect::<Vec<_>>())?;
+        }
+        if let Some(lane)=&schedule.active{
+            if !lane.cursors.is_empty()||e.frames.is_empty()||lane.depth!=e.depth_limit||schedule.emitted>=RESOURCE_LANE_STATES{
+                return Err("Invalid active resource discovery lane".into())
+            }
+            validate(lane,&e.frames.iter().map(|f|(f.edges.clone(),f.next)).collect::<Vec<_>>())?;
+        }else if !e.frames.is_empty()||schedule.emitted!=0{
+            return Err("Invalid inactive resource discovery lane".into())
+        }
+        Ok(schedule)
+    }
+}
+
+pub(super) struct ProductionEnumeration { explorer:Explorer, path:PathBuf, random:Option<RandomDiscovery>, resource:Option<ResourceSchedule> }
+impl ProductionEnumeration {
+    fn family(scope:DiscoveryScope)->&'static str{
+        match scope {DiscoveryScope::Conventional=>"canonical-v17",DiscoveryScope::Spatial=>"resource-diverse-v2",DiscoveryScope::CurrentResources=>"current-resources-diverse-v2"}
+    }
+    fn checkpoint_filename(min_wires:usize,max_wires:usize,scope:DiscoveryScope)->String{
+        format!("discovery-{}-minwires-{min_wires}-maxwires-{max_wires}.json",Self::family(scope))
+    }
+    fn path(min_wires:usize,max_wires:usize,scope:impl Into<DiscoveryScope>)->Result<PathBuf,String>{
+        let home=std::env::var_os("HOME").ok_or("HOME is not set")?;
+        Ok(PathBuf::from(home).join(".config/screenshaver/maker").join(Self::checkpoint_filename(min_wires,max_wires,scope.into())))
+    }
+    // One-time migration of the historical display total from existing
+    // production checkpoints. This reads only counters, never traversal state,
+    // and does not require the current inventory to match an old catalog.
+    pub(super) fn recover_examined_totals(dir:&std::path::Path)->Vec<(DiscoveryTotalKey,u64)>{
+        let Ok(entries)=std::fs::read_dir(dir) else{return Vec::new()};
+        let mut recovered=Vec::new();
+        for entry in entries.flatten(){
+            let name=entry.file_name();
+            let Some(name)=name.to_str() else{continue};
+            for scope in [DiscoveryScope::Conventional,DiscoveryScope::Spatial,DiscoveryScope::CurrentResources]{
+                let prefix=format!("discovery-{}-minwires-",Self::family(scope));
+                let Some(range)=name.strip_prefix(&prefix).and_then(|s|s.strip_suffix(".json")) else{continue};
+                let Some((min,max))=range.split_once("-maxwires-") else{continue};
+                let (Ok(min),Ok(max))=(min.parse::<usize>(),max.parse::<usize>()) else{continue};
+                if !(2..=25).contains(&min) || !(3..=25).contains(&max) || min>max
+                    || name!=Self::checkpoint_filename(min,max,scope){continue}
+                let Ok(bytes)=std::fs::read(entry.path()) else{continue};
+                let Ok(checkpoint)=serde_json::from_slice::<serde_json::Value>(&bytes) else{continue};
+                if checkpoint["version"].as_u64()!=Some(17)
+                    || checkpoint["scale"].as_u64()!=Some(1)
+                    || checkpoint["min_wire_limit"].as_u64()!=Some(min as u64)
+                    || checkpoint["wire_limit"].as_u64()!=Some(max as u64)
+                    || checkpoint["catalog"].as_u64().is_none()
+                    || (scope.resource() && !checkpoint["resource_schedule"].is_object()) {continue}
+                if let Some(examined)=checkpoint["examined"].as_u64(){recovered.push(((scope,min,max),examined));}
+            }
+        }
+        recovered
+    }
+    pub(super) fn reset_checkpoint_for_scope(min_wires:usize,max_wires:usize,scope:DiscoveryScope)->Result<(),String>{
         if !(2..=25).contains(&min_wires) || !(3..=25).contains(&max_wires) || min_wires>max_wires {
             return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.wire_range"), &[("min", &min_wires.to_string()), ("max", &max_wires.to_string())]));
         }
-        let path=Self::path(min_wires,max_wires)?;
+        let path=Self::path(min_wires,max_wires,scope)?;
         match std::fs::remove_file(path){Ok(())=>Ok(()),Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Ok(()),Err(e)=>Err(e.to_string())}
     }
-    pub(super) fn open(base:Graph,min_wires:usize,max_wires:usize,index:ConnectionFeasibility)->Result<(Self,bool),String>{
+    pub(super) fn open(base:Graph,min_wires:usize,max_wires:usize,mut index:ConnectionFeasibility)->Result<(Self,bool),String>{
         if !(2..=25).contains(&min_wires) || !(3..=25).contains(&max_wires) || min_wires>max_wires {
             return Err(format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.wire_range"), &[("min", &min_wires.to_string()), ("max", &max_wires.to_string())]));
         }
         if wire_limit()!=max_wires {return Err(runtime_text_or_factory_english("maker.discovery.validation.production_wire_limit_differs_from_selected_maximum"));}
-        let path=Self::path(min_wires,max_wires)?;
+        let path=Self::path(min_wires,max_wires,if index.expanded_scope {DiscoveryScope::CurrentResources}else{index.resource_scope.into()})?;
         let seed=seed();
-        if randomized_mode(){
+        prioritize_resource_index(&base,&mut index);
+        if !index.resource_scope && randomized_mode(){
             let random_seed=random_seed()?;
             let explorer=Explorer::new_indexed(base,seed,false,true,min_wires,index)?;
             let random=RandomDiscovery::new(&explorer,random_seed);
             crate::maker::operational_log(format_args!("[MAKER RCD] seed={random_seed} roots={} depths={:?}",random.roots.len(),random.depths));
-            return Ok((Self{explorer,path,random:Some(random)},false));
+            return Ok((Self{explorer,path,random:Some(random),resource:None},false));
         }
         // Inspect only the catalog identity before restoring. Other mismatches,
         // malformed JSON, unreadable files, and corrupt traversal frames remain
@@ -471,7 +693,7 @@ impl ProductionEnumeration {
                 .map_err(|e|format_named_parameters(&runtime_text_or_factory_english("maker.discovery.validation.checkpoint_json"), &[("error", &e.to_string())]))?;
             let stored=checkpoint["catalog"].as_u64()
                 .ok_or_else(|| runtime_text_or_factory_english("maker.discovery.validation.enumeration_checkpoint_is_missing_a_valid_catalog_fingerprint"))?;
-            if stored!=catalog_fingerprint(&base) {
+            if stored!=scoped_fingerprint(&base,&index) {
                 // Only the selected wire-limit checkpoint will be overwritten on
                 // the next save. Other wire-limit checkpoints remain untouched.
                 catalog_changed=true;
@@ -480,19 +702,28 @@ impl ProductionEnumeration {
                 resumed=true;
             }
         }
-        let explorer=if catalog_changed || !resumed {Explorer::new_indexed(base,seed,false,true,min_wires,index)?}
+        let mut explorer=if catalog_changed || !resumed {Explorer::new_indexed(base,seed,false,true,min_wires,index)?}
             else {Explorer::restore_at(base,1,seed,false,true,min_wires,&path,Some(index))?};
-        Ok((Self{explorer,path,random:None},resumed && !catalog_changed))
+        let resource=if explorer.feasibility.resource_scope{
+            Some(if resumed && !catalog_changed{ResourceSchedule::restore(&explorer,&path)?}else{ResourceSchedule::new(&mut explorer)})
+        }else{None};
+        Ok((Self{explorer,path,random:None,resource},resumed && !catalog_changed))
     }
     // The canonical engine emits sorted, validated structural edge tuples.
-    pub(super) fn next_edges(&mut self)->Result<Option<Vec<(NodeId,usize,NodeId,usize)>>,String>{
-        if let Some(random)=self.random.as_mut(){Ok(random.next(&mut self.explorer))}else{self.explorer.step()}
+    pub(super) fn next_edges(&mut self)->Result<EnumerationStep,String>{
+        if let Some(resource)=self.resource.as_mut(){return resource.step(&mut self.explorer)}
+        let next=if let Some(random)=self.random.as_mut(){random.next(&mut self.explorer)}else{self.explorer.step()?};
+        Ok(next.map_or(EnumerationStep::Exhausted,EnumerationStep::Graph))
     }
     pub(super) fn random_stats(&self)->Option<String>{self.random.as_ref().map(|r|format!("attempts={} unique={} duplicates={} dead_ends={} digest={:016x} retry_limit={}",r.attempts,self.explorer.examined,r.duplicates,r.dead_ends,self.explorer.traversal_digest,r.stopped))}
     pub(super) fn save(&self)->Result<(),String>{
         if self.random.is_some(){return Ok(())}
         if let Some(dir)=self.path.parent(){std::fs::create_dir_all(dir).map_err(|e|e.to_string())?;}
-        self.explorer.checkpoint_at(1,&self.path).map(|_|())
+        if let Some(resource)=&self.resource{
+            let mut value=self.explorer.checkpoint_value(1);
+            value["resource_schedule"]=serde_json::to_value(resource).map_err(|e|e.to_string())?;
+            Explorer::write_checkpoint(&self.path,&value).map(|_|())
+        }else{self.explorer.checkpoint_at(1,&self.path).map(|_|())}
     }
     pub(super) fn examined(&self)->u64{self.explorer.examined}
     pub(super) fn valid(&self)->u64{self.explorer.valid}
@@ -505,7 +736,7 @@ impl ProductionEnumeration {
 // The oracle uses no canonical-parent pruning and deduplicates by sorted edges.
 // Its successor generator is intentionally separate from candidates().
 fn small_catalog_graph(count:usize)->Result<Graph,String>{
-    let mut ids:Vec<String>=maker_library::get().modules.values().filter(|m|!m.terminal)
+    let mut ids:Vec<String>=maker_library::get().modules.values().filter(|m|!m.terminal&&m.id!=crate::maker_compiler::meshes::RASTER)
         .map(|m|m.id.clone()).collect();
     ids.sort();
     let offset=setting("SCREENSHAVER_MAKER_TEST_SMALL_OFFSET",0,0,ids.len().saturating_sub(1));
@@ -533,11 +764,11 @@ fn exhaustive_oracle(base:&Graph,limit:usize)->Result<HashSet<Vec<Edge>>,String>
         }
         for target in &graph.nodes {
             if !reachable.contains(&target.id){continue}
-            for port in 0..target.input_count(){
+            for port in 0..target.legacy_input_count(){
                 if graph.input_connection(target.id,port).is_some(){continue}
                 for source in &graph.nodes {
                     if source.definition().terminal || source.id==target.id{continue}
-                    for source_port in 0..source.output_count(){
+                    for source_port in 0..source.legacy_output_count(){
                         if graph.check_connection(source.id,source_port,target.id,port).is_err(){continue}
                         let mut next=graph.clone();
                         if next.connect(source.id,source_port,target.id,port).is_ok(){
@@ -598,7 +829,7 @@ pub(super) fn run()->Result<(),String>{
     }
     println!("[MAKER CANONICAL LIMIT] max_wires={} (0 means unlimited)",wire_limit());
     println!("[MAKER CANONICAL TEST] catalog_nonterminal={} instances={} scale={} budget={} runs={} seed={} feasible_pairs={} verify={} reference={} prefilter={}",
-        maker_library::get().modules.values().filter(|m|!m.terminal).count(),base.nodes.len()-1,scale,budget,runs,seed,explorer.feasibility.feasible_pairs,verify,reference_enabled,prefilter_enabled);
+        maker_library::get().modules.values().filter(|m|!m.terminal&&m.id!=crate::maker_compiler::meshes::RASTER).count(),base.nodes.len()-1,scale,budget,runs,seed,explorer.feasibility.feasible_pairs,verify,reference_enabled,prefilter_enabled);
     println!("[MAKER CANONICAL QUALIFICATION] resume={} initial_examined={} initial_digest={:016x} nodes={} reachability_path={}",resume,explorer.examined,explorer.traversal_digest,base.nodes.len(),"compact-local");
     for session in 1..=runs {
         if session>1 {explorer=Explorer::restore(base.clone(),scale,seed,reference_enabled,prefilter_enabled)?;}
@@ -635,4 +866,441 @@ pub(super) fn run()->Result<(),String>{
     }
     println!("[MAKER CANONICAL TEST] completed; production discovery unchanged; verifier memory is excluded only when VERIFY=0");
     Ok(())
+}
+
+#[cfg(test)]
+mod resource_port_baseline_tests {
+    use super::*;
+    // A CPU-only harness for repeatable before/after comparison, separate from
+    // physical-GPU throughput. No checkpoint file or user settings required.
+    #[test]
+    #[ignore = "explicit full-catalog CPU enumeration benchmark"]
+    fn resource_port_legacy_enumeration_baseline() {
+        let _ = maker_library::initialize();
+        set_production_wire_limit(5);
+        let base = catalog_graph(1).unwrap();
+        assert_eq!(base.nodes.len(), 790);
+        for seed in [42u64,12345,934261] {
+            let start = Instant::now();
+            let mut explorer = Explorer::new(base.clone(), seed, false, true).unwrap();
+            let index_time=start.elapsed();
+            let tick=Instant::now();
+            let mut seen=HashSet::new();
+            while seen.len()<2000 {
+                let edge=explorer.step().unwrap().expect("catalog exhausted");
+                assert!(seen.insert(edge));
+            }
+            println!("PORT_BASELINE seed={seed} instances={} pairs={} states={} examined={} valid={} digest={:016x} index_ms={:.2} enumeration_ms={:.2}",
+                base.nodes.len()-1, explorer.feasibility.feasible_pairs, seen.len(),
+                explorer.examined,explorer.valid,explorer.traversal_digest,
+                index_time.as_secs_f64()*1000.0,tick.elapsed().as_secs_f64()*1000.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod batch9_tests{
+    use super::*;
+    fn fixture()->Graph{
+        let _=maker_library::initialize();
+        let mut g=Graph::blank();
+        for id in ["screenshaver.color.procedural_sine_rgb",
+            "screenshaver.dynamics.cymatic_resonance_mandala_2d",
+            "screenshaver.coordinates.radial_vortex_warp",
+            "screenshaver.coordinates.cross_axis_sine_warp",
+            "screenshaver.compositing.masked_color_blend"]{g.add(id,[0.0;2]).unwrap();}
+        g
+    }
+    fn make(base:Graph,seed:u64)->Explorer{
+        let output=base.nodes[0].id;
+        let index=maker_resource_discovery::build(&base,output,seed);
+        Explorer::new_indexed(base,seed,false,true,2,index).unwrap()
+    }
+    #[test]
+    fn batch9_scope_checkpoint_and_unique_complete_chains(){
+        let base=fixture();let mut a=make(base.clone(),42);
+        let mut seen=HashSet::new();let mut complete=0;
+        for _ in 0..10{
+            let Some(edges)=a.step().unwrap() else{break};
+            assert!(seen.insert(edges.clone()));
+            if maker_resource_discovery::complete_shape(&base,&edges,a.output){
+                complete+=1;
+                let g=materialize(&base,&edges).unwrap();
+                assert!(crate::maker_compiler::resources::active(&g));
+                graph_preflight(&g).unwrap();
+            }
+        }
+        assert!(complete>0);
+        let path=std::env::temp_dir().join(format!("screenshaver-resource-test-{}.json",std::process::id()));
+        a.checkpoint_at(1,&path).unwrap();
+        let index=maker_resource_discovery::build(&base,a.output,42);
+        let mut b=Explorer::restore_at(base.clone(),1,42,false,true,2,&path,Some(index)).unwrap();
+        let legacy=ConnectionFeasibility::build(&base,a.output,42);
+        assert!(Explorer::restore_at(base.clone(),1,42,false,true,2,&path,Some(legacy)).is_err());
+        std::fs::remove_file(path).unwrap();
+        for _ in 0..200{
+            let left=a.step().unwrap();assert_eq!(left,b.step().unwrap());
+            let Some(edges)=left else{break};assert!(seen.insert(edges));
+        }
+        assert_eq!(a.traversal_digest,b.traversal_digest);
+        assert_ne!(ProductionEnumeration::path(2,5,false).unwrap(),ProductionEnumeration::path(2,5,true).unwrap());
+        assert!(ProductionEnumeration::path(2,5,false).unwrap().ends_with("discovery-canonical-v17-minwires-2-maxwires-5.json"));
+    }
+    #[test]
+    fn resource_lanes_preserve_complete_canonical_set_and_resume(){
+        let base=fixture();
+        let mut legacy=make(base.clone(),42);
+        let mut index=maker_resource_discovery::build(&base,legacy.output,42);
+        prioritize_resource_index(&base,&mut index);
+        let mut optimized=Explorer::new_indexed(base.clone(),42,false,true,2,index).unwrap();
+        let schedule=ResourceSchedule::new(&mut optimized);
+        let path=std::env::temp_dir().join(format!("screenshaver-resource-lanes-{}.json",std::process::id()));
+        let mut production=ProductionEnumeration{explorer:optimized,path:path.clone(),random:None,resource:Some(schedule)};
+        let mut expected=HashSet::new();
+        while let Some(edges)=legacy.step().unwrap(){assert!(expected.insert(edges));assert!(expected.len()<100_000);}
+        let mut actual=HashSet::new();
+        for _ in 0..23 {
+            match production.next_edges().unwrap(){
+                EnumerationStep::Graph(edges)=>assert!(actual.insert(edges)),
+                EnumerationStep::Yield=>{},
+                EnumerationStep::Exhausted=>break,
+            }
+        }
+        production.save().unwrap();
+        let mut index=maker_resource_discovery::build(&base,legacy.output,42);
+        prioritize_resource_index(&base,&mut index);
+        let restored=Explorer::restore_at(base,1,42,false,true,2,&path,Some(index)).unwrap();
+        let schedule=ResourceSchedule::restore(&restored,&path).unwrap();
+        let mut resumed=ProductionEnumeration{explorer:restored,path:path.clone(),random:None,resource:Some(schedule)};
+        loop {
+            let step=production.next_edges().unwrap();
+            assert_eq!(step,resumed.next_edges().unwrap());
+            match step{
+                EnumerationStep::Graph(edges)=>assert!(actual.insert(edges)),
+                EnumerationStep::Yield=>{},
+                EnumerationStep::Exhausted=>break,
+            }
+        }
+        assert_eq!(actual,expected);
+        assert_eq!(production.digest(),resumed.digest());
+        assert_eq!(production.valid(),legacy.valid);
+        assert_eq!(production.examined(),legacy.examined);
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn batch9_production_cpu_pipeline(){
+        let base=fixture();
+        let mut search=ConnectionSearch::new(&base,100,2,5,1,true).unwrap();
+        let mut explorer=make(search.base.as_ref().unwrap().clone(),42);
+        let path=std::env::temp_dir().join(format!("screenshaver-resource-pipeline-test-{}.json",std::process::id()));
+        let resource=Some(ResourceSchedule::new(&mut explorer));
+        search.canonical=Some(ProductionEnumeration{explorer,path:path.clone(),random:None,resource});
+        search.stage=DiscoveryStage::Enumerate;
+        let mut jobs=Vec::new();
+        for _ in 0..500{search.advance(base.revision,&mut jobs);if search.finished(){break}}
+        assert!(search.finished());
+        assert!(search.discovery_error.is_none(),"{:?}",search.discovery_error);
+        assert!(search.resource_complete>0&&search.generated>0);
+        assert!(search.generated<=MAX_CONNECTION_GPU_JOBS);
+        let mut seen=HashSet::new();
+        for job in &search.selected_jobs{
+            assert!(job.connection_candidate);
+            assert!(seen.insert(connection_key(&job.graph)));
+            assert!(maker_resource_discovery::meaningful_graph(&job.graph));
+            candidate_admission(&job.graph).unwrap();
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    #[ignore="full-catalog resource discovery benchmark"]
+    fn batch9_resource_catalog_benchmark(){
+        let _=maker_library::initialize();
+        set_production_wire_limit(5);
+        let base=catalog_graph(1).unwrap();
+        for seed in [42,12345,934261]{
+            let start=Instant::now();let mut explorer=make(base.clone(),seed);
+            let index_ms=start.elapsed().as_secs_f64()*1000.0;
+            let start=Instant::now();let mut complete=0;let mut admitted=0;
+            let mut seen=HashSet::new();let mut qualified=0;let mut captures=(usize::MAX,0usize);let mut max_bytes=0;
+            let mut max_checked=200;
+            for _ in 0..2000{
+                let Some(edges)=explorer.step().unwrap() else{break};
+                assert!(seen.insert(edges.clone()));
+                if !maker_resource_discovery::complete_shape(&base,&edges,explorer.output){continue}
+                complete+=1;
+                if max_checked==0{continue}max_checked-=1;
+                let g=materialize(&base,&edges).unwrap();
+                if graph_preflight(&g).is_ok(){qualified+=1;}
+                if candidate_admission(&g).is_ok(){
+                    admitted+=1;
+                    let (n,bytes)=crate::maker_compiler::resources::discovery_plan_info(&g,192,108).unwrap();
+                    assert!((1..=4).contains(&n));
+                    captures.0=captures.0.min(n);captures.1=captures.1.max(n);max_bytes=max_bytes.max(bytes);
+                }
+            }
+            println!("BATCH9_RESOURCE seed={seed} pairs={} states={} complete={complete} checked={} planned={qualified} admitted={admitted} captures={}..{} max_bytes={max_bytes} digest={:016x} index_ms={index_ms:.2} sample_ms={:.2}",explorer.feasibility.feasible_pairs,seen.len(),200-max_checked,captures.0,captures.1,explorer.traversal_digest,start.elapsed().as_secs_f64()*1000.0);
+            assert!(complete>0&&admitted>0);
+        }
+    }
+
+    #[test]
+    #[ignore="OpenGL context required for actual resource candidate thumbnails"]
+    fn batch9_native_resource_candidate_thumbnails(){
+        let base=fixture();let mut x=make(base.clone(),42);
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Buffer Discovery test",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let mut preview=crate::maker_preview::Preview::new().unwrap();
+        let mut rendered=0;
+        for _ in 0..300{
+            let Some(edges)=x.step().unwrap() else{break};
+            if !maker_resource_discovery::complete_shape(&base,&edges,x.output){continue}
+            let g=materialize(&base,&edges).unwrap();
+            if candidate_admission(&g).is_err(){continue}
+            let (passes,bytes)=crate::maker_compiler::resources::discovery_plan_info(&g,192,108).unwrap();
+            if rendered==2 && passes<3{continue}
+            let source=crate::maker_compiler::fragment_source(&g).unwrap();
+            crate::maker::candidate_complexity_gate(&source).unwrap();
+            let reopened=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&g)).unwrap();
+            assert_eq!(connection_key(&g),connection_key(&reopened));
+            let frame=preview.candidate_thumbnail_with_source(&reopened,&source).unwrap().unwrap();
+            assert_eq!(frame.len(),192*108*4);
+            let first=&frame[..3];
+            if frame.chunks_exact(4).filter(|p|&p[..3]!=first).count()<100{continue}
+            assert!(passes>=2);
+            println!("BATCH9_RESOURCE_GL candidate={} wires={} captures={} auxiliary_bytes={} nonuniform",rendered+1,edges.len(),passes,bytes);
+            rendered+=1;
+            if let Ok(dir)=std::env::var("SCREENSHAVER_BATCH9_EXAMPLES"){
+                let path=std::path::Path::new(&dir);std::fs::create_dir_all(path).unwrap();
+                let mut example=g.clone();
+                let reachable=example.output_reachable_ids();example.nodes.retain(|n|reachable.contains(&n.id));
+                let mut levels=std::collections::BTreeMap::from([(x.output,0usize)]);
+                for _ in 0..example.nodes.len(){for c in &example.connections{
+                    if let Some(&level)=levels.get(&c.to){let l=levels.entry(c.from).or_default();*l=(*l).max(level+1);}
+                }}
+                let max=*levels.values().max().unwrap();
+                let mut rows=std::collections::BTreeMap::<usize,usize>::new();
+                for n in &mut example.nodes{
+                    let level=levels[&n.id];let row=rows.entry(level).or_default();
+                    n.pos=[(max-level) as f32*320.0,*row as f32*320.0];*row+=1;
+                }
+                let file=path.join(format!("Discovered_Buffer_Candidate_{rendered}.smprj"));
+                maker_save_project(&example,&file).unwrap();
+                let saved=maker_load_project(&file).unwrap();saved.validate_renderable().unwrap();
+                assert_eq!(connection_key(&saved),connection_key(&example));
+                std::fs::write(path.join(format!("Discovered_Buffer_Candidate_{rendered}.glsl")),crate::maker_compiler::fragment_source_for_file_export(&saved,"",crate::maker_compiler::ExportFormat::Native).unwrap()).unwrap();
+            }
+            if rendered==3{break}
+        }
+        preview.destroy();assert_eq!(rendered,3);
+    }
+}
+
+#[cfg(test)]
+mod current_resource_tests{
+    use super::*;
+    #[test]
+    fn expanded_current_resources_canonical_reaches_every_fixture(){
+        for (name,graph) in maker_expanded_discovery::fixtures(){
+            let expected=connection_key(&graph);let out=graph.nodes[0].id;
+            let mut base=graph; base.connections.clear();
+            let index=maker_expanded_discovery::build(&base,out,42);
+            let mut explorer=Explorer::new_indexed(base.clone(),42,false,true,expected.len(),index).unwrap();
+            // Only the requested wire depth; canonical traversal emits every
+            // distinct rooted graph of this size exactly once.
+            explorer.max_depth=expected.len();
+            let mut found=false;let mut seen=HashSet::new();
+            while let Some(edges)=explorer.step().unwrap(){
+                assert!(seen.insert(edges.clone()),"{name}: duplicate");
+                assert!(seen.len()<100_000,"{name}: unexpectedly large fixture search");
+                if edges==expected {
+                    assert!(maker_expanded_discovery::complete_shape(&base,&edges,out),"{name}");
+                    found=true;break
+                }
+            }
+            assert!(found,"{name}: canonical traversal missed {expected:?}");
+        }
+    }
+
+    #[test]
+    fn expanded_scope_checkpoint_and_cpu_pipeline(){
+        let mut base=maker_expanded_discovery::fixtures().into_iter().find(|(n,_)|*n=="mesh").unwrap().1;
+        base.connections.clear();
+        let out=base.nodes[0].id;
+        let index=maker_expanded_discovery::build(&base,out,42);
+        let mut a=Explorer::new_indexed(base.clone(),42,false,true,2,index).unwrap();
+        assert!(a.step().unwrap().is_some());
+        let path=std::env::temp_dir().join(format!("screenshaver-current-resources-checkpoint-{}.json",std::process::id()));
+        a.checkpoint_at(1,&path).unwrap();
+        let index=maker_expanded_discovery::build(&base,out,42);
+        let mut b=Explorer::restore_at(base.clone(),1,42,false,true,2,&path,Some(index)).unwrap();
+        assert!(Explorer::restore_at(base.clone(),1,42,false,true,2,&path,Some(maker_resource_discovery::build(&base,out,42))).is_err());
+        std::fs::remove_file(&path).unwrap();
+        for _ in 0..50{
+            let left=a.step().unwrap();assert_eq!(left,b.step().unwrap());
+            if left.is_none(){break}
+        }
+        assert_eq!(a.traversal_digest,b.traversal_digest);
+        let current=ProductionEnumeration::path(2,5,DiscoveryScope::CurrentResources).unwrap();
+        assert_ne!(current,ProductionEnumeration::path(2,5,true).unwrap());
+        assert_ne!(current,ProductionEnumeration::path(2,5,false).unwrap());
+
+        let mut search=ConnectionSearch::new(&base,100,2,5,1,DiscoveryScope::CurrentResources).unwrap();
+        let snapshot=search.base.as_ref().unwrap().clone();
+        assert!(snapshot.nodes.iter().any(|n|n.module_id==crate::maker_compiler::meshes::RASTER));
+        let index=maker_expanded_discovery::build(&snapshot,out,42);
+        let mut explorer=Explorer::new_indexed(snapshot,42,false,true,2,index).unwrap();
+        let resource=Some(ResourceSchedule::new(&mut explorer));
+        search.canonical=Some(ProductionEnumeration{explorer,path:path.clone(),random:None,resource});
+        search.stage=DiscoveryStage::Enumerate;
+        let mut jobs=Vec::new();
+        for _ in 0..500{search.advance(base.revision,&mut jobs);if search.finished(){break}}
+        assert!(search.finished());
+        assert!(search.discovery_error.is_none(),"{:?}",search.discovery_error);
+        assert!(search.resource_complete>0&&search.generated>0);
+        assert!(search.selected_jobs.iter().any(|job|crate::maker_compiler::meshes::active(&job.graph)));
+        for job in &search.selected_jobs{candidate_admission(&job.graph).unwrap();}
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    #[ignore="actual OpenGL thumbnails for all current-frame resource families"]
+    fn expanded_native_current_resource_thumbnails(){
+        let sdl=sdl2::init().unwrap();let video=sdl.video().unwrap();
+        {let a=video.gl_attr();a.set_context_profile(sdl2::video::GLProfile::Core);a.set_context_version(3,3);}
+        let win=video.window("Current resource Discovery test",16,16).hidden().opengl().build().unwrap();
+        let _context=win.gl_create_context().unwrap();
+        gl::load_with(|n|video.gl_get_proc_address(n) as *const _);
+        let mut preview=crate::maker_preview::Preview::new().unwrap();
+        for (name,graph) in maker_expanded_discovery::fixtures(){
+            let expected=connection_key(&graph);let out=graph.nodes[0].id;
+            let mut base=graph.clone();base.connections.clear();
+            let index=maker_expanded_discovery::build(&base,out,42);
+            let mut explorer=Explorer::new_indexed(base.clone(),42,false,true,expected.len(),index).unwrap();
+            explorer.max_depth=expected.len();
+            let found=loop{match explorer.step().unwrap(){Some(edges) if edges==expected=>break edges,Some(_)=>{},None=>panic!("{name}: not enumerated")}};
+            let candidate=materialize(&base,&found).unwrap();
+            candidate_admission(&candidate).unwrap_or_else(|e|panic!("{name}: {e}"));
+            let source=crate::maker_compiler::fragment_source(&candidate).unwrap();
+            let pixels=preview.candidate_thumbnail_with_source(&candidate,&source).unwrap().unwrap();
+            assert_eq!(pixels.len(),192*108*4);
+            let first=&pixels[..3];
+            let changed=pixels.chunks_exact(4).filter(|p|(0..3).any(|k|(i16::from(p[k])-i16::from(first[k])).abs()>7)).count();
+            assert!(changed>=100,"{name}: visually uniform thumbnail");
+            println!("CURRENT_RESOURCE_THUMBNAIL {name} pixels_changed={changed}");
+            assert!(graph_has_current_discovery_resource(&candidate),"{name}: resource detection");
+            let optimized=preview.resource_candidate_thumbnail_with_source(&candidate,&source).unwrap();
+            if let Some(pixels)=&optimized{assert!(candidate_thumbnail_usable(pixels,192,108));}
+            println!("CURRENT_RESOURCE_QUALITY {name} usable={}",optimized.is_some());
+            if let Some(dir)=std::env::var_os("MAKER_CURRENT_DISCOVERY_EXPORTS"){
+                let dir=std::path::PathBuf::from(dir);std::fs::create_dir_all(&dir).unwrap();
+                let mut example=candidate.clone();
+                let mut levels=BTreeMap::from([(out,0usize)]);
+                for _ in 0..example.nodes.len(){for c in &example.connections{
+                    if let Some(&level)=levels.get(&c.to){let l=levels.entry(c.from).or_default();*l=(*l).max(level+1);}
+                }}
+                let max=*levels.values().max().unwrap();let mut rows=BTreeMap::<usize,usize>::new();
+                for n in &mut example.nodes{let level=levels[&n.id];let row=rows.entry(level).or_default();n.pos=[(max-level) as f32*320.0,*row as f32*320.0];*row+=1;}
+                let file=dir.join(format!("{name}.smprj"));
+                maker_save_project(&example,&file).unwrap();
+                let saved=maker_load_project(&file).unwrap();assert_eq!(connection_key(&saved),connection_key(&candidate));
+                std::fs::write(dir.join(format!("{name}.glsl")),crate::maker_compiler::fragment_source_for_file_export(&saved,"",crate::maker_compiler::ExportFormat::Native).unwrap()).unwrap();
+            }
+        }
+        preview.destroy();
+    }
+    // Representative diagnostic for the reported 209-module, 6–8-wire
+    // workload. The original random node list was not available, so the
+    // inventories here are deterministic samples, not the user's exact graph.
+    #[test]
+    #[ignore="representative 209-module current-resource CPU search at 6–8 wires"]
+    fn expanded_current_209_module_yield_diagnostic(){
+        let _=maker_library::initialize();
+        let old_limit=wire_limit();
+        struct RestoreLimit(usize);
+        impl Drop for RestoreLimit{
+            fn drop(&mut self){set_production_wire_limit(self.0);}
+        }
+        let _restore=RestoreLimit(old_limit);
+        set_production_wire_limit(8);
+        let mut ids:Vec<String>=maker_library::get().modules.values()
+            .filter(|m|!m.terminal&&!m.category.eq_ignore_ascii_case("Test"))
+            .map(|m|m.id.clone()).collect();
+        ids.sort();
+        for (seed,min_wires) in [(42u64,6usize),(12345,6),(42,4),(12345,4)]{
+            let mut ranked:Vec<_>=ids.iter().enumerate().collect();
+            ranked.sort_by_key(|(i,_)|mix(seed^(*i as u64)));
+            let mut graph=Graph::blank();
+            for (_,id) in ranked.into_iter().take(209){
+                graph.add(id,[0.;2]).unwrap();
+            }
+            assert_eq!(graph.nodes.len(),210);
+            let out=graph.nodes[0].id;
+            let path=std::env::temp_dir().join(format!("screenshaver-yield-diagnostic-{}-{seed}-{min_wires}.json",std::process::id()));
+            let mut search=ConnectionSearch::new(&graph,10_000,min_wires,8,1,DiscoveryScope::CurrentResources).unwrap();
+            let base=search.base.as_ref().unwrap().clone();
+            let mut index=maker_expanded_discovery::build(&base,out,seed);
+            let pairs=index.feasible_pairs;
+            prioritize_resource_index(&base,&mut index);
+            let mut explorer=Explorer::new_indexed(base,seed,false,true,min_wires,index).unwrap();
+            let resource=Some(ResourceSchedule::new(&mut explorer));
+            search.canonical=Some(ProductionEnumeration{explorer,path:path.clone(),random:None,resource});
+            search.stage=DiscoveryStage::Enumerate;
+            let start=Instant::now();
+            let mut external_jobs=Vec::new();
+            while !search.finished(){
+                search.advance(graph.revision,&mut external_jobs);
+                assert!(start.elapsed()<Duration::from_secs(180),"representative CPU batch exceeded diagnostic runtime");
+            }
+            assert!(search.discovery_error.is_none(),"{:?}",search.discovery_error);
+            assert!(search.selected_jobs.iter().all(|job|(min_wires..=8).contains(&job.graph.connections.len())));
+            let selected_roots:HashSet<_>=search.selected_jobs.iter().filter_map(|job|job.graph.connections.iter().find(|c|c.to==out).and_then(|c|job.graph.node(c.from).map(|n|(n.module_id.clone(),c.from_port)))).collect();
+            println!("CURRENT_YIELD_DIAGNOSTIC seed={seed} min={min_wires} pairs={pairs} states={} complete={} raw_seen={} incomplete={} deferred={} selected={} roots={} yields={} elapsed={:.3}s",
+                search.examined,search.resource_complete,search.raw_seen,search.incomplete,search.deferred_complexity,search.generated,selected_roots.len(),search.resource_yields,start.elapsed().as_secs_f64());
+            assert!(path.exists());
+            // Treat an entirely rejected thumbnail batch as a legitimate
+            // possibility; check that the production guard bounds retries.
+            let mut guard=search.yield_guard;
+            assert!(!guard.completed_batch(0,0));
+            assert!(!guard.completed_batch(0,0));
+            assert!(guard.completed_batch(0,0));
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    #[ignore="full catalog current-resource index and bounded enumeration benchmark"]
+    fn expanded_current_catalog_benchmark(){
+        let _=maker_library::initialize();let mut base=catalog_graph(1).unwrap();
+        // Conventional catalog benchmark deliberately omits manual-only
+        // mesh rasterizer; include it for this new scope.
+        if !base.nodes.iter().any(|n|n.module_id==crate::maker_compiler::meshes::RASTER){
+            base.add(crate::maker_compiler::meshes::RASTER,[0.;2]).unwrap();
+        }
+        let out=base.nodes[0].id;
+        for seed in [42,12345,934261]{
+            let start=Instant::now();let index=maker_expanded_discovery::build(&base,out,seed);
+            let pairs=index.feasible_pairs;let index_ms=start.elapsed().as_secs_f64()*1000.;
+            let mut e=Explorer::new_indexed(base.clone(),seed,false,true,2,index).unwrap();
+            let mut seen=HashSet::new();let mut checked=0;let mut admitted=0;
+            let mut families=BTreeMap::<String,usize>::new();let start=Instant::now();
+            for _ in 0..2000{
+                let old=e.valid;let Some(edges)=e.step().unwrap()else{break};
+                assert!(seen.insert(edges.clone()));
+                if e.valid==old||checked>=200{continue}checked+=1;
+                let graph=materialize(&base,&edges).unwrap();
+                if candidate_admission(&graph).is_err(){continue}admitted+=1;
+                for c in &graph.connections{
+                    if let Some(p)=crate::maker_compiler::resources::port_at(graph.node(c.to).unwrap().definition(),crate::maker_compiler::resources::Direction::Input,c.to_port){
+                        *families.entry(p.declaration.contract.type_identifier().into()).or_default()+=1;
+                    }
+                }
+            }
+            println!("CURRENT_RESOURCE_BENCH seed={seed} pairs={pairs} states={} complete={} checked={checked} admitted={admitted} families={families:?} digest={:016x} index_ms={index_ms:.2} sample_ms={:.2}",seen.len(),e.valid,e.traversal_digest,start.elapsed().as_secs_f64()*1000.);
+            assert!(admitted>0);
+        }
+    }
 }

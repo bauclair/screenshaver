@@ -2075,7 +2075,9 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                 // reject unseekable tracks or unknown durations.
                 if let Some((x, y)) = crate::wayland_windowshader::take_windowshader_lyrics_click() {
                     if let Some(bounds) = windowshader_lyrics_bounds() {
-                        if let Some(previous) = bounds.navigation_at(x, y) {
+                        if let Some(url)=bounds.credit_url_at(x,y){
+                            crate::manage_lyrics::presentation::open_credit_url(url);
+                        } else if let Some(previous) = bounds.navigation_at(x, y) {
                             if let Some(handle) = runtime.lyrics_navigation_handle.as_ref() {
                                 if previous { let _ = handle.previous(); }
                                 else { let _ = handle.next(); }
@@ -2088,7 +2090,7 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                     }
                 }
                 if let Some((x, y)) = crate::wayland_windowshader::take_windowshader_lyrics_toggle() {
-                    if windowshader_lyrics_bounds().is_some_and(|bounds| bounds.contains(x, y)) {
+                    if windowshader_lyrics_bounds().is_some_and(|bounds| bounds.contains(x, y)&&bounds.credit_url_at(x,y).is_none()) {
                         if let Some(handle) = runtime.lyrics_navigation_handle.as_ref() {
                             let _ = handle.toggle_playback();
                         }
@@ -2585,12 +2587,8 @@ pub(crate) fn render_mirror_frames_with_driver<S: RenderWaylandDispatch + 'stati
                             .unwrap_or_default();
 
                     let vocal_timing =
-                        crate::manage_lyrics::shared_audio_motion_vocal_timing_state()
-                            .lock()
-                            .ok()
-                            .map(
-                                |value| value.clone()
-                            )
+                        frame_audio.lyrics_manager.as_ref()
+                            .map(|manager| manager.current_vocal_timing_state())
                             .unwrap_or_default();
 
                     audio_motion_scale =
@@ -2874,7 +2872,7 @@ thread_local! {
 }
 
 pub(crate) fn windowshader_lyrics_bounds() -> Option<crate::wayland_windowshader::WindowshaderLyricsBounds> {
-    WINDOWSHADER_LYRICS_BOUNDS.with(|bounds| *bounds.borrow())
+    WINDOWSHADER_LYRICS_BOUNDS.with(|bounds| bounds.borrow().clone())
 }
 
 pub(crate) fn clear_windowshader_lyrics_bounds() {
@@ -2941,7 +2939,7 @@ fn compose_target_frame_overlays(
                             )
                     }
                 )
-                .unwrap_or_default();
+                .unwrap_or_default().for_presentation();
     
         // The geometry is valid only while a corresponding overlay exists.
         // Recompute after each composition, including text/size changes.
@@ -2973,15 +2971,7 @@ fn compose_target_frame_overlays(
                     );
     
             if needs_rebuild {
-                match crate::construct_text_overlay::construct_lyrics_panel_with_navigation(
-                    lyrics_state.previous.as_deref(),
-                    lyrics_state.current.as_deref(),
-                    lyrics_state.next.as_deref(),
-                    target_width,
-                    target_height,
-                    lyrics_state.can_go_previous,
-                    lyrics_state.can_go_next,
-                )
+                match crate::construct_text_overlay::construct_lyrics_panel_for_state(&lyrics_state,target_width,target_height)
                 .and_then(
                     |constructed| {
                         // Retain the actual constructed height for accurate
@@ -2989,8 +2979,8 @@ fn compose_target_frame_overlays(
                         // font metrics and secondary lyric content.
                         let panel_height = constructed.height;
                         let navigation_width = constructed.lyrics_navigation_width;
-                        crate::display_overlay::OpenGlOverlay::new_from_constructed(
-                            constructed,
+                        crate::display_overlay::OpenGlOverlay::refresh_lyrics(
+                            lyrics_overlays.remove(&registry_name),constructed,
                             crate::parse_subtitle_placement::parse(None).placement,
                         ).map(|overlay| (overlay, panel_height, navigation_width))
                     }
@@ -3023,9 +3013,7 @@ fn compose_target_frame_overlays(
                         lyrics_overlays.remove(
                             &registry_name
                         );
-                        lyrics_overlay_states.remove(
-                            &registry_name
-                        );
+                        lyrics_overlay_states.insert(registry_name,(lyrics_state.clone(),target_width,target_height,0,0));
                     }
                 }
             }
@@ -3035,20 +3023,19 @@ fn compose_target_frame_overlays(
                     &registry_name
                 )
             {
-                if let Some((_, width, height, panel_height, navigation_width)) = lyrics_overlay_states.get(&registry_name) {
+                if let Some((_, width, height, _panel_height, _navigation_width)) = lyrics_overlay_states.get(&registry_name) {
                     publish_windowshader_lyrics_seekable(lyrics_state.seekable && lyrics_state.progress.is_some());
                     publish_windowshader_lyrics_navigation(lyrics_state.can_go_previous, lyrics_state.can_go_next);
-                    publish_windowshader_lyrics_bounds(Some(crate::wayland_windowshader::WindowshaderLyricsBounds {
-                        width: *width,
-                        surface_height: *height,
-                        panel_height: *panel_height,
-                        navigation_width: *navigation_width,
-                    }));
+                    publish_windowshader_lyrics_bounds(Some(overlay.lyrics_bounds(*width,*height)));
                 }
                 overlay.display_bottom_edge(target_width, target_height);
                 if let Some(progress) = lyrics_state.progress.as_ref() {
                     overlay.display_progress_bottom_edge(target_width, progress.fraction());
                 }
+                album_art.draw_lyrics_provider(
+                    lyrics_state.panel_details.as_ref().map(|d| d.source.as_str()),
+                    &overlay.lyrics_bounds(target_width, target_height), target_width, target_height,
+                );
             }
         }
     }

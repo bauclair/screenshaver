@@ -2286,21 +2286,148 @@ fn draw_lyrics(
     ui: &mut egui::Ui,
     configuration: &mut ControlConfiguration,
 ) {
-    ui.heading(
-        crate::manage_localization::runtime_text("lyrics.heading")
-    );
+    use crate::manage_lyrics::settings::{self, LyricsPreferences, SelectionMode, SynchronizationMode};
+    use crate::manage_localization::runtime_text as tr;
+    #[derive(Clone)]
+    struct Draft {
+        original: LyricsPreferences,
+        edited: LyricsPreferences,
+        invalid: bool,
+        message: Option<&'static str>,
+    }
+    let id = egui::Id::new("global_lyrics_preferences_draft");
+    let snapshot = settings::snapshot();
+    let new_draft = || Draft {
+        original: snapshot.preferences.clone(), edited: snapshot.preferences.clone(),
+        invalid: snapshot.invalid, message: None,
+    };
+    let mut draft = ui.ctx().data_mut(|data| data.get_temp::<Draft>(id)).unwrap_or_else(new_draft);
+    // Do not replace an in-progress edit when another process saves settings.
+    if draft.edited == draft.original && (draft.original != snapshot.preferences || draft.invalid != snapshot.invalid) {
+        draft = new_draft();
+    }
+    let conflict = draft.original != snapshot.preferences || draft.invalid != snapshot.invalid;
 
-    ui.add_space(
-        8.0
-    );
+    egui::ScrollArea::vertical().id_salt("lyrics_preferences_scroll").auto_shrink([false, false]).show(ui, |ui| {
+        ui.heading(tr("lyrics.heading"));
+        ui.add_space(8.0);
+        ui.checkbox(&mut configuration.lyrics_enabled, tr("lyrics.display")).on_hover_text(tr("lyrics.display_help"));
+        ui.separator();
+        ui.heading(tr("lyrics.preferences"));
+        if snapshot.invalid {
+            ui.colored_label(ui.visuals().error_fg_color, tr("lyrics.preferences_invalid"));
+        }
+        if conflict {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("lyrics.preferences_conflict"));
+            if ui.button(tr("lyrics.preferences_reload")).clicked() { draft = new_draft(); }
+        }
 
-    ui.checkbox(
-        &mut configuration.lyrics_enabled,
-        crate::manage_localization::runtime_text("lyrics.display"),
-    )
-    .on_hover_text(
-        crate::manage_localization::runtime_text("lyrics.display_help")
-    );
+        ui.checkbox(&mut draft.edited.local.enabled, tr("lyrics.local_enabled"));
+        ui.add_enabled_ui(draft.edited.local.enabled, |ui| {
+            ui.label(tr("lyrics.local_directory"));
+            ui.horizontal(|ui| {
+                let mut text = draft.edited.local.directory.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                let edit_width = (ui.available_width() - 155.0).max(80.0);
+                if ui.add(egui::TextEdit::singleline(&mut text).desired_width(edit_width)).changed() {
+                    draft.edited.local.directory = (!text.trim().is_empty()).then(|| std::path::PathBuf::from(text.trim()));
+                }
+                if ui.button(tr("lyrics.local_browse")).clicked() {
+                    let mut dialog = rfd::FileDialog::new();
+                    if let Some(dir) = draft.edited.local.directory.as_ref() { dialog = dialog.set_directory(dir); }
+                    if let Some(dir) = dialog.pick_folder() { draft.edited.local.directory = Some(dir); }
+                }
+                if ui.button(tr("lyrics.local_clear")).clicked() { draft.edited.local.directory = None; }
+            });
+        });
+        ui.small(tr("lyrics.local_help"));
+        ui.separator();
+
+        ui.label(tr("lyrics.provider_priority"));
+        let indices: Vec<usize> = draft.edited.providers.iter().enumerate()
+            .filter_map(|(i, p)| settings::known_provider(&p.id).then_some(i)).collect();
+        let mut move_request = None;
+        for (position, &index) in indices.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let row = &mut draft.edited.providers[index];
+                let label = match row.id.as_str() { "lrclib" => "LRCLIB", "lrcmux" => "LRCMUX", "better_lyrics" => "Better Lyrics", "unison" => "Unison", _ => row.id.as_str() };
+                let available=settings::supported(&row.id);
+                let checkbox=ui.add_enabled(available,egui::Checkbox::new(&mut row.enabled,label));
+                if row.id=="unison" { checkbox.on_hover_text(tr("lyrics.unison_pending")); }
+                if row.id=="better_lyrics" { ui.hyperlink_to("↗","https://betterlyrics.org").on_hover_text(tr("lyrics.better_help")); }
+                if ui.add_enabled(available && position>0, egui::Button::new("↑")).on_hover_text(tr("lyrics.provider_up")).clicked() {
+                    move_request=Some((index,indices[position-1]));
+                }
+                if ui.add_enabled(available && position+1<indices.len(), egui::Button::new("↓")).on_hover_text(tr("lyrics.provider_down")).clicked() {
+                    move_request=Some((index,indices[position+1]));
+                }
+            });
+        }
+        if let Some((a,b))=move_request { draft.edited.providers.swap(a,b); }
+        let online=draft.edited.online_enabled();
+        ui.add_enabled_ui(online, |ui| {
+            ui.checkbox(&mut draft.edited.reuse_dux_cache, tr("lyrics.dux_cache")).on_hover_text(tr("lyrics.dux_cache_help"));
+        });
+        if !online { ui.label(tr("lyrics.offline")); }
+
+        ui.add_space(4.0);
+        ui.label(tr("lyrics.selection_mode"));
+        let selection_key = |mode| match mode {
+            SelectionMode::FirstSuitable => "lyrics.selection_first",
+            SelectionMode::HighestPrecision => "lyrics.selection_precision",
+        };
+        egui::ComboBox::from_id_salt("lyrics_selection_mode")
+            .selected_text(tr(selection_key(draft.edited.selection_mode)))
+            .show_ui(ui, |ui| {
+                for mode in [SelectionMode::FirstSuitable,SelectionMode::HighestPrecision] {
+                    ui.selectable_value(&mut draft.edited.selection_mode,mode,tr(selection_key(mode)));
+                }
+            });
+        ui.label(tr("lyrics.sync_mode"));
+        let sync_key = |mode| match mode {
+            SynchronizationMode::Line => "lyrics.sync_line",
+            SynchronizationMode::Word => "lyrics.sync_word",
+            SynchronizationMode::Syllable => "lyrics.sync_syllable",
+            SynchronizationMode::BestAvailable => "lyrics.sync_best",
+        };
+        egui::ComboBox::from_id_salt("lyrics_sync_mode")
+            .selected_text(tr(sync_key(draft.edited.synchronization_mode)))
+            .show_ui(ui, |ui| {
+                for mode in [SynchronizationMode::Line,SynchronizationMode::Word,SynchronizationMode::Syllable,SynchronizationMode::BestAvailable] {
+                    ui.selectable_value(&mut draft.edited.synchronization_mode,mode,tr(sync_key(mode)));
+                }
+            });
+        ui.small(tr("lyrics.sync_later"));
+        ui.label(tr("lyrics.offset"));
+        ui.add(egui::Slider::new(&mut draft.edited.offset_ms,-settings::MAX_OFFSET_MS..=settings::MAX_OFFSET_MS).suffix(" ms"));
+        ui.small(tr("lyrics.offset_help"));
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!conflict && (draft.edited!=draft.original || draft.invalid),
+                egui::Button::new(tr("lyrics.preferences_save"))).clicked() {
+                match settings::save(&draft.edited) {
+                    Ok(()) => { draft.original=draft.edited.clone(); draft.invalid=false; draft.message=Some("lyrics.preferences_saved"); }
+                    Err(_) => { draft.message=Some("lyrics.preferences_save_failed"); }
+                }
+            }
+            if ui.button(tr("lyrics.preferences_reset")).clicked() {
+                draft.edited=LyricsPreferences::default();
+                draft.message=None;
+            }
+        });
+        if let Some(key)=draft.message.filter(|key| *key!="lyrics.preferences_saved" || draft.edited==draft.original) { ui.label(tr(key)); }
+        if let Some((source, quality))=crate::manage_lyrics::current_provider_status() {
+            let source=match source.as_str() { "Local LRC"=>tr("lyrics.local_source"), "Local TTML"=>tr("lyrics.local_ttml_source"), _=>source };
+            let key=match quality {
+                crate::manage_lyrics::timing::TimingGranularity::None => "lyrics.sync_none",
+                crate::manage_lyrics::timing::TimingGranularity::Line => "lyrics.sync_line",
+                crate::manage_lyrics::timing::TimingGranularity::Segment => "lyrics.sync_segment",
+                crate::manage_lyrics::timing::TimingGranularity::Word => "lyrics.sync_word",
+                crate::manage_lyrics::timing::TimingGranularity::Syllable => "lyrics.sync_syllable",
+            };
+            ui.small(format!("{}: {} · {}",tr("lyrics.provider_status"),source,tr(key)));
+        }
+    });
+    ui.ctx().data_mut(|data| data.insert_temp(id,draft));
 }
 
 
@@ -2653,7 +2780,7 @@ fn target_name(
 
 #[derive(Clone)]
 struct LanguagePreview {
-    previous: std::collections::HashMap<String, String>,
+    previous: crate::manage_localization::RuntimeCatalog,
     locale: String,
     deadline: std::time::Instant,
 }
@@ -2683,6 +2810,10 @@ fn draw_language(ui: &mut egui::Ui) {
         if selected != current && !ui.ctx().data(|d| d.get_temp::<LanguagePreview>(preview_id()).is_some()) {
             let catalog = load_runtime_catalog(&db, &selected)?;
             let previous = swap_runtime_catalog(catalog);
+            // A Traditional Chinese preview must use the Taiwan glyph forms.
+            if previous.locale().eq_ignore_ascii_case("zh-TW") != selected.eq_ignore_ascii_case("zh-TW") {
+                crate::editor_layout::configure_editor_fonts(ui.ctx(), "EFFECTS");
+            }
             ui.ctx().data_mut(|d| {
                 d.insert_temp(preview_id(), LanguagePreview { previous, locale: selected, deadline: std::time::Instant::now() + std::time::Duration::from_secs(20) });
                 d.insert_temp(recovery_id(), false);
@@ -2696,7 +2827,12 @@ fn draw_language(ui: &mut egui::Ui) {
 
 pub fn cancel_language_preview(ctx: &egui::Context) {
     if let Some(preview) = ctx.data_mut(|d| { let old = d.get_temp::<LanguagePreview>(preview_id()); d.remove::<LanguagePreview>(preview_id()); old }) {
+        let changed_chinese_font = preview.locale.eq_ignore_ascii_case("zh-TW")
+            != preview.previous.locale().eq_ignore_ascii_case("zh-TW");
         crate::manage_localization::swap_runtime_catalog(preview.previous);
+        if changed_chinese_font {
+            crate::editor_layout::configure_editor_fonts(ctx, "EFFECTS");
+        }
     }
 }
 

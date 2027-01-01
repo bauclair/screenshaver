@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.archimedean_catalan_polyhedral_field_3d",
+  "name": "Archimedean and Catalan Polyhedral Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Renders all thirteen convex Archimedean solids and their thirteen polar Catalan duals from Wythoff and snub constructions.",
+  "uses": "Choose a Polyhedral Family and Class. Connect Color to Output Color, Field 3D to a signed-field consumer, or Mesh 3D to Indexed Mesh Rasterizer 3D.",
+  "notes": "Each Archimedean solid has equal regular-face edges; each Catalan is its scaled polar dual. Snub families support both handednesses. The field is the exact maximum of normalized face-plane inequalities, not exact Euclidean distance outside edges and corners. Direct rays intersect convex planes and shade polygon faces; visible edges omit triangulation diagonals. Native indexed meshes use up to 120 vertices and 236 triangles; use Flat Shading on the rasterizer for hard faces. Vertex Edge Face Counts reports the untriangulated polyhedron counts. Signed rotation speeds control each axis.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": ""
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Surface Distance Bound",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Visible Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "surface_z",
+      "name": "Surface Z",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "face_order",
+      "name": "Visible Face Sides",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "counts",
+      "name": "Vertex Edge Face Counts",
+      "type": "vec3",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Polyhedral Family",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 12,
+      "options": [
+        "Truncated Tetrahedron",
+        "Cuboctahedron",
+        "Truncated Cube",
+        "Truncated Octahedron",
+        "Rhombicuboctahedron",
+        "Truncated Cuboctahedron",
+        "Snub Cube",
+        "Icosidodecahedron",
+        "Truncated Dodecahedron",
+        "Truncated Icosahedron",
+        "Rhombicosidodecahedron",
+        "Truncated Icosidodecahedron",
+        "Snub Dodecahedron"
+      ]
+    },
+    {
+      "id": "dual",
+      "name": "Polyhedral Class",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Archimedean",
+        "Catalan Dual"
+      ]
+    },
+    {
+      "id": "hand",
+      "name": "Handedness",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Original",
+        "Mirrored"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.02,
+      "max": 1.5
+    },
+    {
+      "id": "mode",
+      "name": "Display Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Visible Edges",
+        "Solid and Edges"
+      ]
+    },
+    {
+      "id": "width",
+      "name": "Edge Thickness",
+      "type": "float",
+      "default": 0.008,
+      "min": 0.0005,
+      "max": 0.05
+    },
+    {
+      "id": "first",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.09,
+        0.43,
+        0.89
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "second",
+      "name": "Last Color",
+      "type": "color3",
+      "default": [
+        0.86,
+        0.32,
+        0.11
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Edge Color",
+      "type": "color3",
+      "default": [
+        0.84,
+        0.95,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.01,
+        0.022
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 22,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -19,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 12,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0.7,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 2.4,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0.2,
+      "min": -120,
+      "max": 120
+    }
+  ],
+  "helpers": "// Exact convex support-plane field using Wythoff geometry and Coxeter\n// chamber folding. A chiral rotational orbit uses parity-aware neighboring\n// chambers. Convex ray intersection advances to the currently violated plane,\n// rather than stepping by a conservative Euclidean bound.\nstruct MakerACSpec{int model;int group;vec4 a;vec4 b;vec4 c;vec3 parity;int count;vec3 counts;};\nMakerACSpec maker_ac_setup(float family,float dual){\n int m=2*int(clamp(floor(family+0.5),0.0,12.0))+int(clamp(floor(dual+0.5),0.0,1.0));\n if(m==0)return MakerACSpec(0,3,vec4(0.816496581,0.471404521,0.333333333,0.87038828),vec4(0.0,-0.0,1.0,0.522232968),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(12.0,18.0,8.0));\n if(m==1)return MakerACSpec(1,3,vec4(0.426401433,0.738548946,0.522232968,0.522232968),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(8.0,18.0,12.0));\n if(m==2)return MakerACSpec(2,4,vec4(0.577350269,0.577350269,0.577350269,0.816496581),vec4(-0.0,-0.0,1.0,0.707106781),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(12.0,24.0,14.0));\n if(m==3)return MakerACSpec(3,4,vec4(-0.0,0.707106781,0.707106781,0.707106781),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(14.0,24.0,12.0));\n if(m==4)return MakerACSpec(4,4,vec4(0.577350269,0.577350269,0.577350269,0.945862165),vec4(-0.0,-0.0,1.0,0.678598345),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(24.0,36.0,14.0));\n if(m==5)return MakerACSpec(5,4,vec4(0.281084638,0.678598345,0.678598345,0.678598345),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(14.0,36.0,24.0));\n if(m==6)return MakerACSpec(6,4,vec4(0.577350269,0.577350269,0.577350269,0.774596669),vec4(-0.0,-0.0,1.0,0.894427191),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(24.0,36.0,14.0));\n if(m==7)return MakerACSpec(7,4,vec4(-0.0,0.447213595,0.894427191,0.774596669),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(14.0,36.0,24.0));\n if(m==8)return MakerACSpec(8,4,vec4(0.577350269,0.577350269,0.577350269,0.910868025),vec4(-0.0,-0.0,1.0,0.862856209),vec4(-0.0,0.707106781,0.707106781,0.862856209),vec3(-1.0,-1.0,-1.0),3,vec3(24.0,48.0,26.0));\n if(m==9)return MakerACSpec(9,4,vec4(0.357406744,0.357406744,0.862856209,0.862856209),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(26.0,48.0,24.0));\n if(m==10)return MakerACSpec(10,4,vec4(-0.0,0.707106781,0.707106781,0.952319809),vec4(0.577350269,0.577350269,0.577350269,0.902123071),vec4(-0.0,-0.0,1.0,0.825942591),vec3(-1.0,-1.0,-1.0),3,vec3(48.0,72.0,26.0));\n if(m==11)return MakerACSpec(11,4,vec4(0.215739405,0.520840998,0.825942591,0.825942591),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(26.0,72.0,48.0));\n if(m==12)return MakerACSpec(12,4,vec4(0.577350269,0.577350269,0.577350269,0.902987068),vec4(0.170663436,0.577350269,0.798461432,0.902987068),vec4(-0.0,-0.0,1.0,0.850340207),vec3(-1.0,1.0,-1.0),3,vec3(24.0,60.0,38.0));\n if(m==13)return MakerACSpec(13,4,vec4(0.251358646,0.462320628,0.850340207,0.850340207),vec4(0.0),vec4(0.0),vec3(0.0,-1.0,-1.0),1,vec3(38.0,60.0,24.0));\n if(m==14)return MakerACSpec(14,5,vec4(-0.0,0.0,1.0,0.850650808),vec4(0.35682209,0.491123473,0.794654472,0.934172359),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(30.0,60.0,32.0));\n if(m==15)return MakerACSpec(15,5,vec4(-0.0,0.525731112,0.850650808,0.850650808),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(32.0,60.0,30.0));\n if(m==16)return MakerACSpec(16,5,vec4(0.0,-0.0,1.0,0.838505147),vec4(0.35682209,0.491123473,0.794654472,0.980916376),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(60.0,90.0,32.0));\n if(m==17)return MakerACSpec(17,5,vec4(0.168381406,0.518224681,0.838505147,0.838505147),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(32.0,90.0,60.0));\n if(m==18)return MakerACSpec(18,5,vec4(0.35682209,0.491123473,0.794654472,0.914958382),vec4(-0.0,0.0,1.0,0.93923362),vec4(0.0),vec3(-1.0,-1.0,-1.0),2,vec3(60.0,90.0,32.0));\n if(m==19)return MakerACSpec(19,5,vec4(0.0,0.343278613,0.93923362,0.914958382),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(32.0,90.0,60.0));\n if(m==20)return MakerACSpec(20,5,vec4(0.35682209,0.491123473,0.794654472,0.96599537),vec4(0.0,-0.0,1.0,0.924594106),vec4(0.0,0.525731112,0.850650808,0.94853602),vec3(-1.0,-1.0,-1.0),3,vec3(60.0,120.0,62.0));\n if(m==21)return MakerACSpec(21,5,vec4(0.22391898,0.308198035,0.924594106,0.924594106),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(62.0,120.0,60.0));\n if(m==22)return MakerACSpec(22,5,vec4(-0.0,-0.0,1.0,0.904944187),vec4(0.35682209,0.491123473,0.794654472,0.964797966),vec4(0.0,0.525731112,0.850650808,0.982556644),vec3(-1.0,-1.0,-1.0),3,vec3(120.0,180.0,62.0));\n if(m==23)return MakerACSpec(23,5,vec4(0.131496088,0.404703344,0.904944187,0.904944187),vec4(0.0),vec4(0.0),vec3(-1.0,-1.0,-1.0),1,vec3(62.0,180.0,120.0));\n if(m==24)return MakerACSpec(24,5,vec4(-0.0,0.0,1.0,0.918861492),vec4(0.103194006,0.443225423,0.890450572,0.96347233),vec4(0.35682209,0.491123473,0.794654472,0.96347233),vec3(-1.0,1.0,-1.0),3,vec3(60.0,150.0,92.0));\n return MakerACSpec(25,5,vec4(0.153499994,0.363498707,0.918861492,0.918861492),vec4(0.0),vec4(0.0),vec3(0.0,-1.0,-1.0),1,vec3(92.0,150.0,60.0));\n}\n\nvec3 maker_ac_mirror(int group,int i){\n if(group==3)return i==0?vec3(1.0,0.0,0.0):(i==1?vec3(-0.5,0.866025404,0.0):vec3(0.0,-0.577350269,0.816496581));\n if(group==4)return i==0?vec3(1.0,0.0,0.0):(i==1?vec3(-0.707106781,0.707106781,0.0):vec3(0.0,-0.707106781,0.707106781));\n if(group==5)return i==0?vec3(1.0,0.0,0.0):(i==1?vec3(-0.809016994,0.587785252,0.0):vec3(0.0,-0.850650808,0.525731112));\n return vec3(1,0,0);\n}\n\nmat3 maker_ac_rotation(vec3 a,vec3 rpm,float t){\n vec3 ang=radians(mod(a+360.0*fract(rpm*t/60.0),360.0));vec3 c=cos(ang),s=sin(ang);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_ac_inverse(mat3 r,vec3 p){return vec3(dot(r[0],p),dot(r[1],p),dot(r[2],p));}\nstruct MakerACFold {vec3 p;mat3 undo;float parity;};\nMakerACFold maker_ac_fold(vec3 p,int group){\n vec3 a=maker_ac_mirror(group,0),b=maker_ac_mirror(group,1),c=maker_ac_mirror(group,2);\n mat3 undo=mat3(1.0);float parity=0.0;\n for(int i=0;i<16;i++){\n  vec3 d=vec3(dot(p,a),dot(p,b),dot(p,c));\n  if(min(d.x,min(d.y,d.z))>=-1e-7)break;\n  vec3 n=d.x<=min(d.y,d.z)?a:(d.y<=d.z?b:c);\n  p=reflect(p,n);\n  undo=undo*mat3(vec3(1,0,0)-2.0*n.x*n,vec3(0,1,0)-2.0*n.y*n,vec3(0,0,1)-2.0*n.z*n);\n  parity=1.0-parity;\n }\n return MakerACFold(p,undo,parity);\n}\nstruct MakerACSupport{float d;vec3 n;int orbit;vec3 canon;};\nvoid maker_ac_test(vec4 plane,float par,int orbit,MakerACFold f,int group,inout MakerACSupport hit){\n vec3 n=plane.xyz,q=f.p;float d=dot(q,n)-plane.w;\n if(par>=0.0&&abs(par-f.parity)>0.5){\n  d=-1e10;\n  for(int j=0;j<3;j++){\n   vec3 wall=maker_ac_mirror(group,j),r=reflect(f.p,wall);\n   float v=dot(r,plane.xyz)-plane.w;\n   if(v>d){d=v;q=r;n=reflect(plane.xyz,wall);}\n  }\n }\n if(d>hit.d)hit=MakerACSupport(d,f.undo*n,orbit,q);\n}\nMakerACSupport maker_ac_support(vec3 p,MakerACSpec s){\n MakerACFold f=maker_ac_fold(p,s.group);\n MakerACSupport hit=MakerACSupport(-1e10,vec3(0,0,1),0,vec3(0));\n maker_ac_test(s.a,s.parity.x,0,f,s.group,hit);\n if(s.count>1)maker_ac_test(s.b,s.parity.y,1,f,s.group,hit);\n if(s.count>2)maker_ac_test(s.c,s.parity.z,2,f,s.group,hit);\n return hit;\n}\nfloat maker_ac_distance(vec3 p,vec3 center,float size,mat3 r,float hand,MakerACSpec s){\n float a=max(size,0.0001);vec3 q=maker_ac_inverse(r,p-center)/a;\n if(hand>0.5)q.x=-q.x;\n return a*maker_ac_support(q,s).d;\n}\nfloat maker_ac_edge(int model,int orbit,vec3 p){\n if(model==0){\n  if(orbit==0)return min((0.553911709-dot(p,vec3(0.866025404,-0.5,-0.353553391))),min((0.553911709-dot(p,vec3(0.0,1.0,-0.353553391))),(0.553911709-dot(p,vec3(0.0,0.0,1.060660172)))));\n  if(orbit==1)return min((0.923186182-dot(p,vec3(0.866025404,0.5,0.353553391))),min((0.553911709-dot(p,vec3(0.866025404,-0.5,-0.353553391))),min((0.923186182-dot(p,vec3(-0.866025404,0.5,0.353553391))),min((0.923186182-dot(p,vec3(0.0,-1.0,0.353553391))),min((0.553911709-dot(p,vec3(-0.866025404,-0.5,-0.353553391))),(0.553911709-dot(p,vec3(0.0,1.0,-0.353553391))))))));\n }\n if(model==1){\n  if(orbit==0)return min((0.6770032-dot(p,vec3(1.105541597,0.638284739,-0.225667733))),min((0.6770032-dot(p,vec3(1.105541597,-0.0,0.6770032))),(0.6770032-dot(p,vec3(-0.552770798,0.957427108,0.6770032)))));\n }\n if(model==2){\n  if(orbit==0)return min((0.866025404-dot(p,vec3(0.0,1.224744871,0.0))),min((0.866025404-dot(p,vec3(1.224744871,-0.0,-0.0))),(0.866025404-dot(p,vec3(0.0,-0.0,1.224744871)))));\n  if(orbit==1)return min((1.0-dot(p,vec3(0.707106781,-0.707106781,0.707106781))),min((1.0-dot(p,vec3(-0.707106781,-0.707106781,0.707106781))),min((1.0-dot(p,vec3(-0.707106781,0.707106781,0.707106781))),(1.0-dot(p,vec3(0.707106781,0.707106781,0.707106781))))));\n }\n if(model==3){\n  if(orbit==0)return min((0.816496581-dot(p,vec3(-0.816496581,-0.0,0.816496581))),min((0.816496581-dot(p,vec3(0.816496581,0.0,0.816496581))),min((0.816496581-dot(p,vec3(0.816496581,0.816496581,0.0))),(0.816496581-dot(p,vec3(-0.816496581,0.816496581,-0.0))))));\n }\n if(model==4){\n  if(orbit==0)return min((0.831109842-dot(p,vec3(0.0,0.0,1.224744871))),min((0.831109842-dot(p,vec3(0.0,1.224744871,-0.0))),(0.831109842-dot(p,vec3(1.224744871,-0.0,-0.0)))));\n  if(orbit==1)return min((1.158439836-dot(p,vec3(-0.707106781,-0.707106781,0.707106781))),min((1.158439836-dot(p,vec3(-0.707106781,0.707106781,0.707106781))),min((1.158439836-dot(p,vec3(0.707106781,-0.707106781,0.707106781))),min((1.158439836-dot(p,vec3(0.707106781,0.707106781,0.707106781))),min((0.678598345-dot(p,vec3(0.0,1.0,0.0))),min((0.678598345-dot(p,vec3(-1.0,0.0,-0.0))),min((0.678598345-dot(p,vec3(1.0,-0.0,0.0))),(0.678598345-dot(p,vec3(0.0,-1.0,-0.0))))))))));\n }\n if(model==5){\n  if(orbit==0)return min((1.257818262-dot(p,vec3(1.257818262,0.521005383,1.257818262))),min((1.257818262-dot(p,vec3(1.257818262,1.257818262,0.521005383))),(1.257818262-dot(p,vec3(-0.521005383,1.257818262,1.257818262)))));\n }\n if(model==6){\n  if(orbit==0)return min((1.095445115-dot(p,vec3(1.224744871,-0.0,0.0))),min((1.095445115-dot(p,vec3(0.0,1.224744871,0.0))),min((0.821583836-dot(p,vec3(-0.612372436,0.612372436,0.612372436))),min((0.821583836-dot(p,vec3(0.612372436,0.612372436,-0.612372436))),min((0.821583836-dot(p,vec3(0.612372436,-0.612372436,0.612372436))),(1.095445115-dot(p,vec3(0.0,0.0,1.224744871))))))));\n  if(orbit==1)return min((0.948683298-dot(p,vec3(-0.707106781,0.707106781,0.707106781))),min((0.948683298-dot(p,vec3(-0.707106781,-0.707106781,0.707106781))),min((0.948683298-dot(p,vec3(0.707106781,0.707106781,0.707106781))),(0.948683298-dot(p,vec3(0.707106781,-0.707106781,0.707106781))))));\n }\n if(model==7){\n  if(orbit==0)return min((1.290994449-dot(p,vec3(-0.0,1.490711985,0.745355992))),min((1.290994449-dot(p,vec3(-0.745355992,0.0,1.490711985))),(1.290994449-dot(p,vec3(0.745355992,0.0,1.490711985)))));\n }\n if(model==8){\n  if(orbit==0)return min((1.494510794-dot(p,vec3(1.224744871,-0.0,1.224744871))),min((1.494510794-dot(p,vec3(0.0,1.224744871,1.224744871))),(1.494510794-dot(p,vec3(1.224744871,1.224744871,-0.0)))));\n  if(orbit==1)return min((1.220262954-dot(p,vec3(1.0,-0.0,1.0))),min((1.220262954-dot(p,vec3(-0.0,1.0,1.0))),min((1.220262954-dot(p,vec3(-0.0,-1.0,1.0))),(1.220262954-dot(p,vec3(-1.0,-0.0,1.0))))));\n  if(orbit==2)return min((1.577669698-dot(p,vec3(1.0,1.0,1.0))),min((1.577669698-dot(p,vec3(-1.0,1.0,1.0))),min((1.220262954-dot(p,vec3(-0.0,1.414213562,0.0))),(1.220262954-dot(p,vec3(-0.0,-0.0,1.414213562))))));\n }\n if(model==9){\n  if(orbit==0)return min((1.292476355-dot(p,vec3(0.535361235,-0.535361235,1.292476355))),min((1.292476355-dot(p,vec3(0.535361235,1.292476355,0.535361235))),min((1.292476355-dot(p,vec3(1.292476355,0.535361235,0.535361235))),(1.292476355-dot(p,vec3(-0.535361235,0.535361235,1.292476355))))));\n }\n if(model==10){\n  if(orbit==0)return min((1.168059214-dot(p,vec3(-0.0,1.414213562,0.0))),min((1.562522994-dot(p,vec3(-1.0,1.0,1.0))),min((1.562522994-dot(p,vec3(1.0,1.0,1.0))),(1.168059214-dot(p,vec3(0.0,0.0,1.414213562))))));\n  if(orbit==1)return min((1.011568952-dot(p,vec3(0.0,0.0,1.224744871))),min((1.649466294-dot(p,vec3(0.0,1.224744871,1.224744871))),min((1.649466294-dot(p,vec3(1.224744871,-0.0,1.224744871))),min((1.011568952-dot(p,vec3(0.0,1.224744871,-0.0))),min((1.649466294-dot(p,vec3(1.224744871,1.224744871,-0.0))),(1.011568952-dot(p,vec3(1.224744871,-0.0,-0.0))))))));\n  if(orbit==2)return min((1.346783589-dot(p,vec3(-0.0,1.0,1.0))),min((1.104870605-dot(p,vec3(-0.707106781,-0.707106781,0.707106781))),min((1.346783589-dot(p,vec3(1.0,-0.0,1.0))),min((1.104870605-dot(p,vec3(-0.707106781,0.707106781,0.707106781))),min((1.346783589-dot(p,vec3(-1.0,-0.0,1.0))),min((1.104870605-dot(p,vec3(0.707106781,0.707106781,0.707106781))),min((1.104870605-dot(p,vec3(0.707106781,-0.707106781,0.707106781))),(1.346783589-dot(p,vec3(-0.0,-1.0,1.0))))))))));\n }\n if(model==11){\n  if(orbit==0)return min((1.960378564-dot(p,vec3(0.512058477,1.960378564,1.23621852))),min((1.960378564-dot(p,vec3(1.23621852,0.512058477,1.960378564))),(1.960378564-dot(p,vec3(-0.512058477,1.23621852,1.960378564)))));\n }\n if(model==12){\n  if(orbit==0)return min((2.00512904-dot(p,vec3(1.77302451,1.282035847,0.378966902))),min((2.00512904-dot(p,vec3(1.282035847,0.378966902,1.77302451))),(2.00512904-dot(p,vec3(0.378966902,1.77302451,1.282035847)))));\n  if(orbit==1)return min((2.00512904-dot(p,vec3(1.282035847,1.282035847,1.282035847))),min((2.00512904-dot(p,vec3(-0.378966902,1.77302451,1.282035847))),(1.412417422-dot(p,vec3(0.0,-0.0,1.661002749)))));\n  if(orbit==2)return min((1.499864003-dot(p,vec3(0.283472437,0.958980384,1.326246633))),min((1.499864003-dot(p,vec3(-0.283472437,-0.958980384,1.326246633))),min((1.499864003-dot(p,vec3(0.958980384,-0.283472437,1.326246633))),(1.499864003-dot(p,vec3(-0.958980384,0.283472437,1.326246633))))));\n }\n if(model==13){\n  if(orbit==0)return min((1.23101069-dot(p,vec3(-0.363883981,1.23101069,0.669286987))),min((1.23101069-dot(p,vec3(0.669286987,1.23101069,0.363883981))),min((1.23101069-dot(p,vec3(-0.669286987,0.363883981,1.23101069))),min((1.23101069-dot(p,vec3(1.23101069,0.363883981,0.669286987))),(1.23101069-dot(p,vec3(0.669286987,-0.363883981,1.23101069)))))));\n }\n if(model==14){\n  if(orbit==0)return min((1.538841769-dot(p,vec3(-0.951056516,-0.309016994,1.309016994))),min((1.538841769-dot(p,vec3(-0.587785252,0.809016994,1.309016994))),min((1.538841769-dot(p,vec3(0.951056516,-0.309016994,1.309016994))),min((1.538841769-dot(p,vec3(0.587785252,0.809016994,1.309016994))),(1.538841769-dot(p,vec3(0.0,-1.0,1.309016994)))))));\n  if(orbit==1)return min((1.401258538-dot(p,vec3(-0.0,0.0,1.647278207))),min((1.401258538-dot(p,vec3(-0.0,1.47337042,0.73668521))),(1.401258538-dot(p,vec3(1.401258538,0.455296499,0.73668521)))));\n }\n if(model==15){\n  if(orbit==0)return min((1.447213595-dot(p,vec3(0.850650808,1.170820393,0.894427191))),min((1.447213596-dot(p,vec3(-0.850650808,1.170820393,0.894427191))),min((1.447213595-dot(p,vec3(0.850650808,0.276393202,1.447213595))),(1.447213595-dot(p,vec3(-0.850650808,0.276393202,1.447213596))))));\n }\n if(model==16){\n  if(orbit==0)return min((0.937477255-dot(p,vec3(-0.587785252,-0.809016994,0.5))),min((0.937477255-dot(p,vec3(-0.951056516,0.309016994,0.5))),min((0.937477255-dot(p,vec3(0.587785252,-0.809016994,0.5))),min((0.937477255-dot(p,vec3(0.951056516,0.309016994,0.5))),min((1.615842169-dot(p,vec3(-0.951056516,-0.309016994,1.309016994))),min((1.615842169-dot(p,vec3(-0.587785252,0.809016994,1.309016994))),min((1.615842169-dot(p,vec3(0.0,-1.0,1.309016994))),min((1.615842169-dot(p,vec3(0.951056516,-0.309016994,1.309016994))),min((1.615842169-dot(p,vec3(0.587785252,0.809016994,1.309016994))),(0.937477255-dot(p,vec3(0.0,1.0,0.5))))))))))));\n  if(orbit==1)return min((1.381251256-dot(p,vec3(-0.0,1.47337042,0.73668521))),min((1.381251256-dot(p,vec3(0.0,0.0,1.647278207))),(1.381251256-dot(p,vec3(1.401258538,0.455296499,0.73668521)))));\n }\n if(model==17){\n  if(orbit==0)return min((2.525964206-dot(p,vec3(1.327977971,0.964832472,2.525964206))),min((2.525964206-dot(p,vec3(1.327977971,1.82780487,1.992617932))),(2.525964206-dot(p,vec3(-0.507242449,1.561131734,2.525964206)))));\n }\n if(model==18){\n  if(orbit==0)return min((1.372437573-dot(p,vec3(0.866025404,1.191981708,0.281388711))),min((1.547179074-dot(p,vec3(1.401258538,0.455296499,0.73668521))),min((1.372437573-dot(p,vec3(0.866025404,-0.281388711,1.191981708))),min((1.372437573-dot(p,vec3(-0.535233135,0.73668521,1.191981708))),min((1.547179074-dot(p,vec3(0.0,1.47337042,0.73668521))),(1.547179074-dot(p,vec3(0.0,0.0,1.647278207))))))));\n  if(orbit==1)return min((1.507191003-dot(p,vec3(0.951056516,-0.309016994,1.309016994))),min((1.507191003-dot(p,vec3(0.0,-1.0,1.309016994))),min((1.507191003-dot(p,vec3(0.587785252,0.809016994,1.309016994))),min((1.507191003-dot(p,vec3(-0.587785252,0.809016994,1.309016994))),(1.507191003-dot(p,vec3(-0.951056516,-0.309016994,1.309016994)))))));\n }\n if(model==19){\n  if(orbit==0)return min((2.314896536-dot(p,vec3(-0.82600622,0.26838569,2.376314265))),min((2.314896536-dot(p,vec3(-0.0,1.737028674,1.839542885))),(2.314896536-dot(p,vec3(0.82600622,0.26838569,2.376314265)))));\n }\n if(model==20){\n  if(orbit==0)return min((2.658288394-dot(p,vec3(1.401258538,0.455296499,2.383963417))),min((2.658288394-dot(p,vec3(1.401258538,1.928666918,1.47337042))),(2.658288394-dot(p,vec3(-0.0,1.47337042,2.383963417)))));\n  if(orbit==1)return min((1.804222725-dot(p,vec3(0.951056516,0.309016994,1.618033989))),min((1.804222725-dot(p,vec3(0.0,1.0,1.618033989))),min((1.804222725-dot(p,vec3(0.587785252,-0.809016994,1.618033989))),min((1.804222725-dot(p,vec3(-0.951056516,0.309016994,1.618033989))),(1.804222725-dot(p,vec3(-0.587785252,-0.809016994,1.618033989)))))));\n  if(orbit==2)return min((1.758682499-dot(p,vec3(-0.0,1.701301617,0.850650808))),min((2.707218519-dot(p,vec3(1.0,1.37638192,2.227032729))),min((2.707218519-dot(p,vec3(-1.0,1.37638192,2.227032729))),(1.758682499-dot(p,vec3(0.0,0.0,1.902113033))))));\n }\n if(model==21){\n  if(orbit==0)return min((2.118362854-dot(p,vec3(1.343121864,0.975835154,1.578934447))),min((2.118362854-dot(p,vec3(0.513026901,1.578934447,1.578934447))),min((2.118362854-dot(p,vec3(0.830094963,-0.269714203,2.118362854))),(2.118362854-dot(p,vec3(-0.513026901,0.706120951,2.118362854))))));\n }\n if(model==22){\n  if(orbit==0)return min((1.589290664-dot(p,vec3(0.951056516,-0.309016994,1.309016994))),min((1.589290664-dot(p,vec3(-0.587785252,0.809016994,1.309016994))),min((1.589290664-dot(p,vec3(0.587785252,0.809016994,1.309016994))),min((1.868933797-dot(p,vec3(0.587785252,-0.809016994,1.618033989))),min((1.868933797-dot(p,vec3(-0.951056516,0.309016994,1.618033989))),min((1.868933797-dot(p,vec3(0.951056516,0.309016994,1.618033989))),min((1.589290664-dot(p,vec3(-0.951056516,-0.309016994,1.309016994))),min((1.868933797-dot(p,vec3(0.0,1.0,1.618033989))),min((1.589290664-dot(p,vec3(0.0,-1.0,1.309016994))),(1.868933797-dot(p,vec3(-0.587785252,-0.809016994,1.618033989))))))))))));\n  if(orbit==1)return min((1.490694839-dot(p,vec3(0.0,1.47337042,0.73668521))),min((1.490694839-dot(p,vec3(0.0,0.0,1.647278207))),min((1.490694839-dot(p,vec3(1.401258538,0.455296499,0.73668521))),min((2.753631773-dot(p,vec3(1.401258538,1.928666918,1.47337042))),min((2.753631773-dot(p,vec3(1.401258538,0.455296499,2.383963417))),(2.753631773-dot(p,vec3(-0.0,1.47337042,2.383963417))))))));\n  if(orbit==2)return min((1.721306133-dot(p,vec3(0.0,1.701301617,0.850650808))),min((1.721306133-dot(p,vec3(0.0,0.0,1.902113033))),min((2.703862776-dot(p,vec3(-1.0,1.37638192,2.227032729))),(2.703862776-dot(p,vec3(1.0,1.37638192,2.227032729))))));\n }\n if(model==23){\n  if(orbit==0)return min((3.4710954-dot(p,vec3(0.504379685,2.410423028,2.940759214))),min((3.4710954-dot(p,vec3(-0.504379685,1.552321054,3.4710954))),(3.4710954-dot(p,vec3(1.32048316,0.959387173,3.4710954)))));\n }\n if(model==24){\n  if(orbit==0)return min((2.117149501-dot(p,vec3(0.755926638,-0.654656335,1.956690322))),min((2.117149501-dot(p,vec3(-0.389020996,-0.921228888,1.956690322))),min((2.117149501-dot(p,vec3(0.856209351,0.516629022,1.956690322))),min((2.117149501-dot(p,vec3(-0.996354836,0.085305571,1.956690322))),(2.117149501-dot(p,vec3(-0.226760158,0.973950631,1.956690322)))))));\n  if(orbit==1)return min((2.019120932-dot(p,vec3(-0.0,-0.0,2.197415986))),min((3.533163945-dot(p,vec3(1.308507679,1.801006312,2.914089426))),(3.533163945-dot(p,vec3(-0.378424298,2.193766426,2.914089426)))));\n  if(orbit==2)return min((3.533163945-dot(p,vec3(1.428868395,2.535076403,2.231469472))),min((3.533163945-dot(p,vec3(0.378424298,1.625358649,3.265384752))),(3.533163945-dot(p,vec3(1.969456315,1.037814001,2.914089426)))));\n }\n if(model==25){\n  if(orbit==0)return min((2.036443969-dot(p,vec3(0.661054683,1.565423658,1.422779832))),min((2.036443969-dot(p,vec3(1.284529239,0.77507339,1.631285642))),min((2.036443969-dot(p,vec3(0.871308136,-0.074599365,2.036443969))),min((2.036443969-dot(p,vec3(-0.661054683,0.572494227,2.036443969))),(2.036443969-dot(p,vec3(-0.340197234,1.461170753,1.631285642)))))));\n }\n return 0.0;\n}\nfloat maker_ac_sides(int model,int orbit){\n if(model==0){\n  if(orbit==0)return 3.0;\n  if(orbit==1)return 6.0;\n }\n if(model==1){\n  if(orbit==0)return 3.0;\n }\n if(model==2){\n  if(orbit==0)return 3.0;\n  if(orbit==1)return 4.0;\n }\n if(model==3){\n  if(orbit==0)return 4.0;\n }\n if(model==4){\n  if(orbit==0)return 3.0;\n  if(orbit==1)return 8.0;\n }\n if(model==5){\n  if(orbit==0)return 3.0;\n }\n if(model==6){\n  if(orbit==0)return 6.0;\n  if(orbit==1)return 4.0;\n }\n if(model==7){\n  if(orbit==0)return 3.0;\n }\n if(model==8){\n  if(orbit==0)return 3.0;\n  if(orbit==1)return 4.0;\n  if(orbit==2)return 4.0;\n }\n if(model==9){\n  if(orbit==0)return 4.0;\n }\n if(model==10){\n  if(orbit==0)return 4.0;\n  if(orbit==1)return 6.0;\n  if(orbit==2)return 8.0;\n }\n if(model==11){\n  if(orbit==0)return 3.0;\n }\n if(model==12){\n  if(orbit==0)return 3.0;\n  if(orbit==1)return 3.0;\n  if(orbit==2)return 4.0;\n }\n if(model==13){\n  if(orbit==0)return 5.0;\n }\n if(model==14){\n  if(orbit==0)return 5.0;\n  if(orbit==1)return 3.0;\n }\n if(model==15){\n  if(orbit==0)return 4.0;\n }\n if(model==16){\n  if(orbit==0)return 10.0;\n  if(orbit==1)return 3.0;\n }\n if(model==17){\n  if(orbit==0)return 3.0;\n }\n if(model==18){\n  if(orbit==0)return 6.0;\n  if(orbit==1)return 5.0;\n }\n if(model==19){\n  if(orbit==0)return 3.0;\n }\n if(model==20){\n  if(orbit==0)return 3.0;\n  if(orbit==1)return 5.0;\n  if(orbit==2)return 4.0;\n }\n if(model==21){\n  if(orbit==0)return 4.0;\n }\n if(model==22){\n  if(orbit==0)return 10.0;\n  if(orbit==1)return 6.0;\n  if(orbit==2)return 4.0;\n }\n if(model==23){\n  if(orbit==0)return 3.0;\n }\n if(model==24){\n  if(orbit==0)return 5.0;\n  if(orbit==1)return 3.0;\n  if(orbit==2)return 3.0;\n }\n if(model==25){\n  if(orbit==0)return 5.0;\n }\n return 0.0;\n}\n\nstruct MakerACRender {vec3 color;float mask;vec3 normal;float surface_z;float face_order;};\nMakerACRender maker_ac_render(vec2 p,vec3 center,float size,mat3 r,float hand,MakerACSpec s,\n float mode,float width,vec3 first,vec3 second,vec3 wire,vec3 bg,float pixelSize){\n MakerACRender miss=MakerACRender(bg,0.0,vec3(0),0.0,0.0);\n float a=max(size,0.0001);vec2 xy=(p-center.xy)/a;\n float zz=1.0-dot(xy,xy);if(zz<0.0)return miss;\n vec3 q=maker_ac_inverse(r,vec3(xy,sqrt(max(zz,0.0))+0.00001));\n vec3 rd=maker_ac_inverse(r,vec3(0,0,-1));if(hand>0.5){q.x=-q.x;rd.x=-rd.x;}\n float t=0.0;MakerACSupport h=MakerACSupport(0.,vec3(0),0,vec3(0));bool ok=false;\n for(int i=0;i<24;i++){\n  h=maker_ac_support(q+t*rd,s);\n  if(h.d<=0.000004){ok=true;break;}\n  float denom=-dot(h.n,rd);if(denom<=1e-7)return miss;\n  t+=h.d/denom;if(t>2.00003)return miss;\n }\n if(!ok)return miss;\n float edge=maker_ac_edge(s.model,h.orbit,h.canon),f=maker_ac_sides(s.model,h.orbit);\n vec3 n=h.n;if(hand>0.5)n.x=-n.x;n=normalize(r*n);\n if(n.z<0.0)n=-n;\n vec3 light=normalize(vec3(-0.5,0.75,1.0));float d=max(0.0,dot(n,light));float sp=pow(max(0.0,dot(n,normalize(light+vec3(0,0,1)))),32.0);\n vec3 base=mix(first,second,0.5+0.5*cos(float(h.orbit)*2.399963+0.5*f));\n vec3 col=base*(0.27+0.73*d)+0.25*sp;\n float aa=max(pixelSize/a,0.0001),lines=1.0-smoothstep(max(0.0,width-aa),width+aa,max(0.0,edge));\n if(mode>0.5)col=mix(mode<1.5?bg:col,wire,lines);\n return MakerACRender(clamp(col,0.0,1.0),mode>0.5&&mode<1.5?lines:1.0,n,center.z+a*(sqrt(max(zz,0.0))+0.00001-t),f);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_ac_distance({position},{center},{radius},maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{hand},maker_ac_setup({family},{dual}))",
+    "color": "maker_ac_render({view_position},{center},{radius},maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{hand},maker_ac_setup({family},{dual}),{mode},{width},{first},{second},{wire},{background},1.0/max(u_resolution.y,1.0)).color",
+    "mask": "maker_ac_render({view_position},{center},{radius},maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{hand},maker_ac_setup({family},{dual}),{mode},{width},{first},{second},{wire},{background},1.0/max(u_resolution.y,1.0)).mask",
+    "normal": "maker_ac_render({view_position},{center},{radius},maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{hand},maker_ac_setup({family},{dual}),{mode},{width},{first},{second},{wire},{background},1.0/max(u_resolution.y,1.0)).normal",
+    "surface_z": "maker_ac_render({view_position},{center},{radius},maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{hand},maker_ac_setup({family},{dual}),{mode},{width},{first},{second},{wire},{background},1.0/max(u_resolution.y,1.0)).surface_z",
+    "face_order": "maker_ac_render({view_position},{center},{radius},maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{hand},maker_ac_setup({family},{dual}),{mode},{width},{first},{second},{wire},{background},1.0/max(u_resolution.y,1.0)).face_order",
+    "counts": "maker_ac_setup({family},{dual}).counts"
+  }
+}

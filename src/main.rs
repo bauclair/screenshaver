@@ -205,6 +205,16 @@ fn format_compile_shader_text(
 
 
 fn main() {
+    // Read-only developer inventory; no desktop or renderer initialization.
+    if std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--audit-maker-ports")) {
+        match crate::maker_compiler::resources::audit::run() {
+            Ok(true) => {},
+            Ok(false) => std::process::exit(1),
+            Err(error) => { eprintln!("[MAKER PORT AUDIT] {error}"); std::process::exit(1); }
+        }
+        return;
+    }
+
     // Private child process entry point. No normal argument parsing, singleton,
     // configuration, database, or resident renderer initialization.
     if std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--maker-candidate-worker")) {

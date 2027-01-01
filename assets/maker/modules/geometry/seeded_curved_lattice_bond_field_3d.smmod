@@ -1,0 +1,330 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "id": "screenshaver.geometry.seeded_curved_lattice_bond_field_3d",
+  "name": "Seeded Curved Lattice Bond Field 3D",
+  "category": "Geometry",
+  "header_color": "#728BB7",
+  "description": "Constructs a finite, seeded orthogonal lattice of spherical junctions and smoothly bent tubular bonds with traveling pulses, independent axis spacing and rigid XYZ rotation.",
+  "uses": "Connect Color to Output Color for the shaded 3D network. Connect Field 3D to a spatial field renderer, or use the distance, mask and pulse outputs at an explicit Position.",
+  "notes": "Bond topology depends only on seed and probability. Half Extent (Cells) is rounded to 1–4; each axis has twice that many intervals. Radii and curvature are fractions of the smallest spacing. The bond distance is a conservative narrow-band estimate, not an exact Euclidean distance. Curvature motion does not change connectivity. Signed speeds reverse animation and rotation. The direct Color view uses a bounded raymarch; very dense or thin networks may need more view steps.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "semantic_role": "position3d",
+      "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "network_center",
+      "name": "Center",
+      "type": "vec3",
+      "semantic_role": "",
+      "default": "vec3(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Network Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "bond_distance",
+      "name": "Bond Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "junction_distance",
+      "name": "Junction Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "bond_mask",
+      "name": "Bond Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "junction_mask",
+      "name": "Junction Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse Intensity",
+      "type": "float",
+      "semantic_role": "intensity"
+    },
+    {
+      "id": "progress",
+      "name": "Bond Progress",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "spacing_x",
+      "name": "Cell Spacing X",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.12,
+      "max": 2.5
+    },
+    {
+      "id": "spacing_y",
+      "name": "Cell Spacing Y",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.12,
+      "max": 2.5
+    },
+    {
+      "id": "spacing_z",
+      "name": "Cell Spacing Z",
+      "type": "float",
+      "default": 0.65,
+      "min": 0.12,
+      "max": 2.5
+    },
+    {
+      "id": "cells",
+      "name": "Half Extent (Cells)",
+      "type": "float",
+      "default": 1,
+      "min": 1,
+      "max": 4
+    },
+    {
+      "id": "seed",
+      "name": "Random Seed",
+      "type": "float",
+      "default": 37,
+      "min": 0,
+      "max": 4095
+    },
+    {
+      "id": "probability",
+      "name": "Connection Probability",
+      "type": "float",
+      "default": 0.78,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "tube",
+      "name": "Bond Radius Fraction",
+      "type": "float",
+      "default": 0.057,
+      "min": 0.015,
+      "max": 0.12
+    },
+    {
+      "id": "junction",
+      "name": "Junction Radius Fraction",
+      "type": "float",
+      "default": 0.13,
+      "min": 0.035,
+      "max": 0.24
+    },
+    {
+      "id": "curvature",
+      "name": "Curvature Amplitude",
+      "type": "float",
+      "default": 0.135,
+      "min": 0,
+      "max": 0.16
+    },
+    {
+      "id": "frequency",
+      "name": "Curvature Frequency",
+      "type": "float",
+      "default": 1.1,
+      "min": 0,
+      "max": 2.5
+    },
+    {
+      "id": "twist",
+      "name": "Bond Twist (Degrees)",
+      "type": "float",
+      "default": 95,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "speed",
+      "name": "Curvature Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.23,
+      "min": -2,
+      "max": 2
+    },
+    {
+      "id": "pulse_speed",
+      "name": "Pulse Speed (Cycles/s)",
+      "type": "float",
+      "default": 0.65,
+      "min": -4,
+      "max": 4
+    },
+    {
+      "id": "pulse_count",
+      "name": "Pulses per Bond",
+      "type": "float",
+      "default": 1.3,
+      "min": 0.5,
+      "max": 4
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Y (RPM)",
+      "type": "float",
+      "default": 2,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Z (RPM)",
+      "type": "float",
+      "default": 1,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "zoom",
+      "name": "View Zoom",
+      "type": "float",
+      "default": 1.19,
+      "min": 0.4,
+      "max": 2.5
+    },
+    {
+      "id": "samples",
+      "name": "View Steps",
+      "type": "float",
+      "default": 112,
+      "min": 48,
+      "max": 144
+    },
+    {
+      "id": "bond_color",
+      "name": "Bond Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.67,
+        0.76
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "junction_color",
+      "name": "Junction Color",
+      "type": "color3",
+      "default": [
+        0.91,
+        0.64,
+        0.23
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "pulse_color",
+      "name": "Pulse Color",
+      "type": "color3",
+      "default": [
+        0.98,
+        0.92,
+        0.58
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background_color",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.009,
+        0.017,
+        0.034
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "glsl_outputs": {
+    "distance": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).distance",
+    "bond_distance": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).bond_distance",
+    "junction_distance": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).junction_distance",
+    "bond_mask": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).bond_mask",
+    "junction_mask": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).junction_mask",
+    "pulse": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).pulse",
+    "progress": "maker_scl_eval({position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}))).progress",
+    "color": "maker_scl_color({view_position},{network_center},maker_scl_config(vec3({spacing_x},{spacing_y},{spacing_z}),{cells},{seed},{probability},{tube},{junction},{curvature},{frequency},{twist},{time},{speed},{pulse_speed},{pulse_count},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})),{zoom},{samples},{bond_color},{junction_color},{pulse_color},{background_color})"
+  },
+  "helpers": "// Original procedural finite cubic graph. Each positive-axis edge has a\n// canonical integer address, independent of which end or pixel observes it.\nstruct MakerSclConfig {\n    vec3 spacing;\n    float halfCells; float seed; float probability; float unit;\n    float tube; float junction; float amplitude; float frequency; float twist;\n    float motion; float pulsePhase; float pulseCount;\n    vec3 cs; vec3 sn; float band; float feather; vec3 extent;\n};\nstruct MakerSclResult {\n    float distance; float bond_distance; float junction_distance;\n    float bond_mask; float junction_mask; float pulse; float progress;\n};\nvec2 maker_scl_rot(vec2 p,float c,float s) {\n    return vec2(c*p.x-s*p.y,s*p.x+c*p.y);\n}\nvec3 maker_scl_inverse(vec3 p,MakerSclConfig c) {\n    p.xy=maker_scl_rot(p.xy,c.cs.z,-c.sn.z);\n    p.xz=maker_scl_rot(p.xz,c.cs.y,c.sn.y);\n    p.yz=maker_scl_rot(p.yz,c.cs.x,-c.sn.x);\n    return p;\n}\nMakerSclConfig maker_scl_config(vec3 spacing,float cells,float seed,float probability,\n    float tube,float junction,float curvature,float frequency,float twist,float time,\n    float speed,float pulseSpeed,float pulseCount,vec3 angle,vec3 rpm) {\n    vec3 sp=clamp(spacing,vec3(0.12),vec3(2.5));\n    float u=min(sp.x,min(sp.y,sp.z));\n    float n=clamp(floor(cells+0.5),1.0,4.0);\n    float b=clamp(tube,0.015,0.12)*u;\n    float j=clamp(junction,0.035,0.24)*u;\n    float a=clamp(curvature,0.0,0.16)*u;\n    vec3 theta=radians(angle)+6.283185307*fract(time*rpm/60.0);\n    return MakerSclConfig(sp,n,floor(clamp(seed,0.0,4095.0)+0.5),\n        clamp(probability,0.0,1.0),u,b,j,a,clamp(frequency,0.0,2.5),\n        radians(clamp(twist,-360.0,360.0)),6.283185307*fract(time*speed),\n        fract(time*pulseSpeed),clamp(pulseCount,0.5,4.0),cos(theta),sin(theta),\n        0.19*u,0.012*u,sp*n+vec3(max(j,a+b)));\n}\n// Small integer-valued float arithmetic; no sin hash, texture, or frame state.\n// Operands stay in the exactly representable integer range for highp floats.\nfloat maker_scl_hash(vec3 site,float axis,float seed,float salt) {\n    float h=mod(dot(site+vec3(9.0),vec3(13.0,151.0,739.0))+axis*911.0+seed*31.0+salt,4093.0);\n    h=mod(mod(h*h,4093.0)+17.0*h+101.0,4093.0);\n    return h/4093.0;\n}\nvec3 maker_scl_permute(vec3 p,int axis) {\n    if(axis==1)return p.yzx;\n    if(axis==2)return p.zxy;\n    return p;\n}\nvec3 maker_scl_unpermute(vec3 p,int axis) {\n    if(axis==1)return p.zxy;\n    if(axis==2)return p.yzx;\n    return p;\n}\n// The curve displacement is no greater than amplitude. Its Lipschitz bound\n// follows from the derivative of sin(pi*t)^2 and of its rotating direction.\n// The signed estimator is the max of two lower bounds on the exterior\n// distance; the curved cylindrical cross-section has round endpoint caps.\nvoid maker_scl_axis(vec3 p,MakerSclConfig c,int axis,\n    inout float best,inout float progress,inout float pulse) {\n    vec3 q=maker_scl_permute(p,axis);\n    vec3 sp=maker_scl_permute(c.spacing,axis);\n    vec2 row=clamp(floor(q.yz/sp.yz+0.5),vec2(-c.halfCells),vec2(c.halfCells));\n    vec2 transverse=q.yz-row*sp.yz;\n    float cell=clamp(floor(q.x/sp.x),-c.halfCells,c.halfCells-1.0);\n    float lip=1.0+c.amplitude*(3.141592654+abs(c.twist)+5.654866777*c.frequency)/sp.x;\n    // At a row switch, any competing centerline is at least half a\n    // lattice spacing away. Amplitude + tube + band < half spacing,\n    // so the band-limited distance stays continuous across row switches.\n    if(length(transverse)-c.amplitude-c.tube>=best)return;\n    for(int k=-1;k<=1;++k) {\n        float start=cell+float(k);\n        if(start< -c.halfCells||start>=c.halfCells)continue;\n        float axial=q.x-start*sp.x;\n        float t=clamp(axial/sp.x,0.0,1.0);\n        float beyond=axial-t*sp.x;\n        // Cheap bounding capsule rejection before hash and trigonometry.\n        float coarse=length(vec3(beyond,transverse))-c.amplitude-c.tube;\n        if(coarse>=best)continue;\n        vec3 site=maker_scl_unpermute(vec3(start,row),axis);\n        if(maker_scl_hash(site,float(axis),c.seed,19.0)>=c.probability)continue;\n        float phase=6.283185307*maker_scl_hash(site,float(axis),c.seed,149.0);\n        float envelope=sin(3.141592654*t);\n        envelope*=envelope;\n        float turn=phase+c.twist*t+0.9*sin(6.283185307*c.frequency*t+c.motion+phase);\n        vec2 off=c.amplitude*envelope*vec2(cos(turn),sin(turn));\n        float warped=(length(vec3(beyond,transverse-off))-c.tube)/lip;\n        float d=max(coarse,warped);\n        if(d<best) {\n            best=d;\n            progress=t;\n            float wave=0.5+0.5*cos(6.283185307*(t*c.pulseCount-c.pulsePhase)+phase);\n            pulse=wave*wave; pulse*=pulse;\n        }\n    }\n}\nMakerSclResult maker_scl_local(vec3 p,MakerSclConfig c) {\n    vec3 site=clamp(floor(p/c.spacing+0.5),vec3(-c.halfCells),vec3(c.halfCells));\n    float j=length(p-site*c.spacing)-c.junction;\n    float b=c.band,progress=0.0,pulse=0.0;\n    // Outside the bounding box, all geometry is at least this far away.\n    float exterior=length(max(abs(p)-c.extent,vec3(0.0)));\n    if(exterior<c.band&&c.probability>0.0) {\n        maker_scl_axis(p,c,0,b,progress,pulse);\n        maker_scl_axis(p,c,1,b,progress,pulse);\n        maker_scl_axis(p,c,2,b,progress,pulse);\n    }\n    if(exterior>0.0)b=max(b,exterior);\n    float bm=1.0-smoothstep(0.0,c.feather,b);\n    float jm=1.0-smoothstep(0.0,c.feather,j);\n    return MakerSclResult(min(b,j),b,j,bm,jm,pulse*bm,progress);\n}\nMakerSclResult maker_scl_eval(vec3 p,vec3 center,MakerSclConfig c) {\n    return maker_scl_local(maker_scl_inverse(p-center,c),c);\n}\nfloat maker_scl_dist(vec3 p,MakerSclConfig c) {\n    return maker_scl_local(p,c).distance;\n}\nvec3 maker_scl_color(vec2 uv,vec3 center,MakerSclConfig c,float zoom,float steps,\n    vec3 bondColor,vec3 junctionColor,vec3 pulseColor,vec3 background) {\n    // An oblique orthographic view. Ray/geometry coordinates are rotated\n    // once, rather than reapplying rigid transforms at each field sample.\n    vec3 forward=normalize(vec3(-0.64,-0.44,-1.0));\n    vec3 right=normalize(cross(forward,vec3(0.0,1.0,0.0)));\n    vec3 up=cross(right,forward);\n    float radius=length(c.extent);\n    float frame=2.12*radius/max(zoom,0.2);\n    vec3 ro=maker_scl_inverse((uv.x*right+uv.y*up)*frame-forward*(2.0*radius+length(center))-center,c);\n    vec3 rd=maker_scl_inverse(forward,c);\n    // Intersect a conservative bounding sphere; no background marching.\n    float tc=-dot(ro,rd);\n    float discriminant=radius*radius-dot(ro+tc*rd,ro+tc*rd);\n    if(discriminant<=0.0)return background;\n    float root=sqrt(discriminant);\n    float t=max(tc-root,0.0),farT=tc+root;\n    if(farT<=t)return background;\n    float eps=0.0012*c.unit;\n    for(int i=0;i<144;++i) {\n        if(float(i)>=clamp(floor(steps+0.5),48.0,144.0)||t>farT)break;\n        vec3 p=ro+rd*t;\n        MakerSclResult s=maker_scl_local(p,c);\n        if(s.distance<eps) {\n            // Four local field samples only after a hit.\n            vec2 e=vec2(eps*2.0,-eps*2.0);\n            vec3 g=e.xyy*maker_scl_dist(p+e.xyy,c)+\n                   e.yyx*maker_scl_dist(p+e.yyx,c)+\n                   e.yxy*maker_scl_dist(p+e.yxy,c)+\n                   e.xxx*maker_scl_dist(p+e.xxx,c);\n            vec3 normal=length(g)>1.0e-10?normalize(g):-rd;\n            vec3 light=maker_scl_inverse(normalize(vec3(0.4,0.8,0.6)),c);\n            float diff=max(dot(normal,light),0.0);\n            float gleam=pow(max(dot(normal,normalize(light-rd)),0.0),24.0);\n            float rim=pow(1.0-clamp(dot(normal,-rd),0.0,1.0),3.0);\n            bool isJunction=s.junction_distance<=s.bond_distance;\n            vec3 base=isJunction?junctionColor:bondColor;\n            float glow=isJunction?0.0:s.pulse;\n            vec3 lit=base*(0.28+0.86*diff)+vec3(0.45)*gleam+base*(0.26*rim);\n            lit=mix(lit,pulseColor*(0.8+0.4*diff),0.8*glow);\n            return clamp(lit,vec3(0.0),vec3(1.0));\n        }\n        t+=max(s.distance,eps*0.5);\n    }\n    return background;\n}\n"
+}

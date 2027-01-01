@@ -1,0 +1,341 @@
+{
+  "schema_version": 1,
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "terminal": false,
+  "category": "Dynamics",
+  "header_color": "#B34E70",
+  "id": "screenshaver.dynamics.radial_surface_runoff_droplet_field_2d",
+  "name": "Radial Surface Runoff and Droplet Field 2D",
+  "description": "Creates animated radial surface runoff, winding rivulets, a central pool, thin liquid film and optional detached droplets.",
+  "uses": "Connect Color to Output Color for direct rendering; use Height or Field 2D for relief, Wetness for compositing and Refracted Coordinates for coordinate-driven effects.",
+  "notes": "Prescribed procedural liquid motion, not a fluid solver. Bounded local search and analytic height gradients. Signed flow speed and RPM reverse motion independently. Velocity approximates local runoff excluding rigid rotation.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
+    },
+    {
+      "id": "center",
+      "name": "Source Center",
+      "type": "vec2",
+      "semantic_role": "",
+      "default": "vec2(0.0)"
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "semantic_role": "time",
+      "default": "u_time"
+    },
+    {
+      "id": "source_strength",
+      "name": "Source Strength",
+      "type": "float",
+      "semantic_role": "",
+      "default": "1.0"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "height",
+      "name": "Height",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "wetness",
+      "name": "Wetness",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "runoff_mask",
+      "name": "Runoff Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "droplet_mask",
+      "name": "Droplet Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "velocity",
+      "name": "Flow Velocity",
+      "type": "vec2",
+      "semantic_role": ""
+    },
+    {
+      "id": "refracted",
+      "name": "Refracted Coordinates",
+      "type": "vec2",
+      "semantic_role": "uv"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "mode",
+      "name": "Flow Mode",
+      "type": "choice",
+      "default": 2,
+      "options": [
+        "Continuous Runoff",
+        "Pulsed Splash",
+        "Runoff and Droplets"
+      ]
+    },
+    {
+      "id": "extent",
+      "name": "Runoff Radius",
+      "type": "float",
+      "default": 0.34,
+      "min": 0.12,
+      "max": 1.6
+    },
+    {
+      "id": "pool",
+      "name": "Source Pool Radius",
+      "type": "float",
+      "default": 0.075,
+      "min": 0.025,
+      "max": 0.45
+    },
+    {
+      "id": "count",
+      "name": "Rivulet Count",
+      "type": "float",
+      "default": 12,
+      "min": 3,
+      "max": 28
+    },
+    {
+      "id": "width",
+      "name": "Rivulet Width",
+      "type": "float",
+      "default": 0.024,
+      "min": 0.002,
+      "max": 0.12
+    },
+    {
+      "id": "taper",
+      "name": "Tip Width Ratio",
+      "type": "float",
+      "default": 0.55,
+      "min": 0.2,
+      "max": 1.5
+    },
+    {
+      "id": "twist",
+      "name": "Spiral Turns",
+      "type": "float",
+      "default": 0.22,
+      "min": -0.8,
+      "max": 0.8
+    },
+    {
+      "id": "meander",
+      "name": "Meander",
+      "type": "float",
+      "default": 0.65,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "variation",
+      "name": "Length Variation",
+      "type": "float",
+      "default": 0.28,
+      "min": 0,
+      "max": 0.65
+    },
+    {
+      "id": "spacing",
+      "name": "Pulse Spacing",
+      "type": "float",
+      "default": 0.115,
+      "min": 0.025,
+      "max": 0.55
+    },
+    {
+      "id": "speed",
+      "name": "Radial Flow Speed",
+      "type": "float",
+      "default": 0.15,
+      "min": -1.5,
+      "max": 1.5
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse Strength",
+      "type": "float",
+      "default": 0.8,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "sheet",
+      "name": "Surface Film",
+      "type": "float",
+      "default": 0.15,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "drops",
+      "name": "Droplets per Rivulet",
+      "type": "float",
+      "default": 3,
+      "min": 1,
+      "max": 5
+    },
+    {
+      "id": "reach",
+      "name": "Droplet Travel",
+      "type": "float",
+      "default": 0.13,
+      "min": 0.04,
+      "max": 0.65
+    },
+    {
+      "id": "drop_radius",
+      "name": "Droplet Radius",
+      "type": "float",
+      "default": 0.022,
+      "min": 0.003,
+      "max": 0.08
+    },
+    {
+      "id": "elongation",
+      "name": "Droplet Elongation",
+      "type": "float",
+      "default": 1.5,
+      "min": 1,
+      "max": 3
+    },
+    {
+      "id": "height_scale",
+      "name": "Liquid Height",
+      "type": "float",
+      "default": 0.024,
+      "min": 0,
+      "max": 0.15
+    },
+    {
+      "id": "seed",
+      "name": "Seed",
+      "type": "float",
+      "default": 37,
+      "min": 0,
+      "max": 9999
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm",
+      "name": "Rotation Speed (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -60,
+      "max": 60
+    },
+    {
+      "id": "gloss",
+      "name": "Gloss",
+      "type": "float",
+      "default": 0.55,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "refraction",
+      "name": "Refraction Strength",
+      "type": "float",
+      "default": 0.035,
+      "min": 0,
+      "max": 0.15
+    },
+    {
+      "id": "exposure",
+      "name": "Exposure",
+      "type": "float",
+      "default": 1.45,
+      "min": 0.1,
+      "max": 4
+    },
+    {
+      "id": "liquid",
+      "name": "Liquid Color",
+      "type": "color3",
+      "default": [
+        0.025,
+        0.45,
+        0.72
+      ]
+    },
+    {
+      "id": "drop_color",
+      "name": "Droplet Color",
+      "type": "color3",
+      "default": [
+        0.18,
+        0.8,
+        0.94
+      ]
+    },
+    {
+      "id": "highlight",
+      "name": "Highlight Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.99,
+        1
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.006,
+        0.012,
+        0.024
+      ]
+    }
+  ],
+  "helpers": "// Independent radial surface-flow model. Angular cells describe advected\n// rivulets; a local radial train lookup finds nearby detached droplets.\n// All profiles have analytic spatial gradients, without finite differences.\nstruct MakerRsrParams {\n    float mode;float extent;float pool;float count;float width;float taper;\n    float twist;float meander;float variation;float spacing;float speed;\n    float pulse;float sheet;float drops;float reach;float drop_radius;\n    float elongation;float height_scale;float seed;\n};\nstruct MakerRsrAccum {float height;vec2 gradient;float wet;float runoff;float droplet;};\nstruct MakerRsrResult {\n    float height;float wetness;float runoff_mask;float droplet_mask;\n    vec3 normal;vec2 velocity;vec2 refracted;vec3 color;\n};\nMakerRsrParams maker_rsr_params(float mode,float extent,float pool,float count,float width,float taper,\n        float twist,float meander,float variation,float spacing,float speed,float pulse,float sheet,\n        float drops,float reach,float drop_radius,float elongation,float height_scale,float seed){\n    extent=clamp(extent,0.12,1.6);\n    return MakerRsrParams(mode,extent,clamp(pool,0.025,0.72*extent),clamp(floor(count+0.5),3.0,28.0),\n        clamp(width,0.002,0.12),clamp(taper,0.2,1.5),clamp(twist,-0.8,0.8),clamp(meander,0.0,1.0),\n        clamp(variation,0.0,0.65),clamp(spacing,0.025,0.55),clamp(speed,-1.5,1.5),clamp(pulse,0.0,1.0),\n        clamp(sheet,0.0,1.0),clamp(floor(drops+0.5),1.0,5.0),clamp(reach,0.04,0.65),\n        clamp(drop_radius,0.003,0.08),clamp(elongation,1.0,3.0),clamp(height_scale,0.0,0.15),floor(seed+0.5));\n}\nfloat maker_rsr_hash(float cell,float seed){\n    float x=fract(cell*0.1031+seed*0.01713+0.1367);\n    x*=x+19.19;x*=x+x;return fract(x);\n}\n// Value and derivative of cubic step. Widths are strictly positive.\nvec2 maker_rsr_step(float a,float b,float x){\n    float inv=1.0/max(b-a,1e-6),u=clamp((x-a)*inv,0.0,1.0);\n    return vec2(u*u*(3.0-2.0*u),6.0*u*(1.0-u)*inv);\n}\nvec2 maker_rsr_mul(vec2 a,vec2 b){return vec2(a.x*b.x,a.y*b.x+a.x*b.y);}\nvec2 maker_rsr_fall(float a,float b,float x){vec2 s=maker_rsr_step(a,b,x);return vec2(1.0-s.x,-s.y);}\nfloat maker_rsr_wrap(float x){return x-6.28318530718*floor(x/6.28318530718+0.5);}\nvec2 maker_rsr_rotate(vec2 p,float c,float s){return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\n// Angle and radial derivative of a single sector's winding centerline.\nvec2 maker_rsr_angle(float k,float h,float r,float time,MakerRsrParams g){\n    float pitch=6.28318530718/g.count;\n    float bend_rate=6.28318530718*g.twist/g.extent;\n    float meander_rate=6.28318530718*1.6/g.extent;\n    float ph=6.28318530718*fract(1.6*r/g.extent-0.8*g.speed*time/g.extent+h);\n    float amp=0.23*pitch*g.meander;\n    return vec2((k+0.5)*pitch+bend_rate*r+amp*sin(ph),bend_rate+amp*meander_rate*cos(ph));\n}\nfloat maker_rsr_tip(float h,MakerRsrParams g){return g.pool+(g.extent-g.pool)*(1.0-g.variation*h);}\nvec2 maker_rsr_wave(float r,float h,float time,MakerRsrParams g){\n    float ph=6.28318530718*fract((r-g.pool-g.speed*time)/g.spacing+0.43*h);\n    float wave=0.5+0.5*cos(ph),dw=-3.14159265359*sin(ph)/g.spacing;\n    if(g.mode>=0.5&&g.mode<1.5)return vec2(mix(1.0,0.06+0.94*wave*wave,g.pulse),g.pulse*1.88*wave*dw);\n    return vec2(mix(1.0,0.72+0.28*wave,g.pulse),g.pulse*0.28*dw);\n}\nvoid maker_rsr_pool(float r,vec2 radial,float time,MakerRsrParams g,inout MakerRsrAccum a){\n    vec2 cover=maker_rsr_fall(g.pool*0.69,g.pool,r);\n    float u=clamp(r/g.pool,0.0,1.0);\n    vec2 dome=vec2((1.0-u*u)*(1.0-u*u),-4.0*u*(1.0-u*u)/g.pool);\n    a.height+=0.58*cover.x+0.34*dome.x;\n    a.gradient+=radial*(0.58*cover.y+0.34*dome.y);\n    a.wet=max(a.wet,cover.x);\n    // A thin connecting sheet of wet surface, independent of thick fingers.\n    if(g.sheet>0.0){\n        vec2 start=maker_rsr_step(g.pool*0.4,g.pool,r);\n        vec2 end=maker_rsr_fall(g.pool,g.extent,r);\n        vec2 w=maker_rsr_wave(r,0.0,time,g);\n        vec2 film=maker_rsr_mul(maker_rsr_mul(start,end),w)*g.sheet*0.26;\n        a.height+=film.x;a.gradient+=film.y*radial;\n        a.wet=max(a.wet,clamp(film.x*1.7,0.0,1.0));\n    }\n}\nvoid maker_rsr_rivulet(float k,float h,float r,float angle,vec2 radial,vec2 tangent,float time,\n        MakerRsrParams g,inout MakerRsrAccum a){\n    float tip=maker_rsr_tip(h,g);\n    if(r<=g.pool*0.42||r>=tip)return;\n    float span=max(tip-g.pool,0.01),f=clamp((r-g.pool)/span,0.0,1.0);\n    float pitch=6.28318530718/g.count;\n    float width=g.width*mix(1.0,g.taper,f)*(0.8+0.2*maker_rsr_hash(k,g.seed+31.0));\n    float dw=g.width*(g.taper-1.0)*((r>g.pool&&r<tip)?1.0/span:0.0)*(0.8+0.2*maker_rsr_hash(k,g.seed+31.0));\n    // Keep fingers narrower than the angular cell, even for a dense pattern.\n    if(width>0.29*r*pitch){width=0.29*r*pitch;dw=0.29*pitch;}\n    width=max(width,1e-6);\n    vec2 path=maker_rsr_angle(k,h,r,time,g);\n    float da=maker_rsr_wrap(angle-path.x),lateral=r*da,u=lateral/width;\n    if(abs(u)>=1.0)return;\n    float bump=1.0-u*u,shape=bump*bump,dshape=-4.0*u*bump;\n    float ur=(da-r*path.y-u*dw)/width,ut=1.0/width;\n    float fade=min(0.055,0.24*span);\n    vec2 envelope=maker_rsr_mul(maker_rsr_step(g.pool*0.42,g.pool*0.94,r),maker_rsr_fall(tip-fade,tip,r));\n    vec2 wave=maker_rsr_wave(r,h,time,g);\n    vec2 thickness=maker_rsr_mul(envelope,wave)*(0.65+0.35*(1.0-h));\n    float profile=shape*thickness.x;\n    a.height+=profile;\n    a.gradient+=radial*(dshape*ur*thickness.x+shape*thickness.y)+tangent*(dshape*ut*thickness.x);\n    float wet=shape*envelope.x*(g.mode>=0.5&&g.mode<1.5?max(0.16,wave.x):1.0);\n    a.runoff=max(a.runoff,wet);a.wet=max(a.wet,wet);\n}\nvoid maker_rsr_drop(float k,float h,float slot,vec2 p,float time,MakerRsrParams g,inout MakerRsrAccum a){\n    float tip=maker_rsr_tip(h,g),pitch=6.28318530718/g.count;\n    float age=fract(g.speed*time/g.reach+h+slot/g.drops);\n    float rd=tip+g.reach*age;\n    float envelope=maker_rsr_step(0.0,0.14,age).x*maker_rsr_fall(0.82,1.0,age).x;\n    float radius=g.drop_radius*envelope*(0.72+0.28*maker_rsr_hash(k*7.0+slot,g.seed+53.0));\n    // Limit the radial semi-axis to a fraction of train spacing and angular\n    // pitch. Bounds also account for the winding change over a droplet.\n    float max_turn=abs(6.28318530718*g.twist/g.extent)+0.23*pitch*g.meander*6.28318530718*1.6/g.extent;\n    float major=min(radius*g.elongation,min(0.43*g.reach/g.drops,min(0.25*pitch*rd,0.24*pitch/max(max_turn,0.001))));\n    if(major<0.00004)return;\n    float minor=major/g.elongation;\n    float th=maker_rsr_angle(k,h,rd,time,g).x;\n    vec2 er=vec2(cos(th),sin(th)),et=vec2(-er.y,er.x),q=p-rd*er;\n    float u=dot(q,er)/major,v=dot(q,et)/minor;\n    float t=1.0-u*u-v*v;\n    if(t<=0.0)return;\n    float profile=t*t,weight=0.72*envelope;\n    a.height+=profile*weight;\n    a.gradient+=-4.0*t*weight*(u*er/major+v*et/minor);\n    a.droplet=max(a.droplet,profile*envelope);\n    a.wet=max(a.wet,profile*envelope);\n}\nMakerRsrAccum maker_rsr_surface(vec2 p,float time,MakerRsrParams g){\n    MakerRsrAccum a=MakerRsrAccum(0.0,vec2(0.0),0.0,0.0,0.0);\n    float r=length(p);\n    if(r>g.extent+(g.mode>=1.5?g.reach+g.drop_radius*g.elongation:0.0))return a;\n    vec2 radial=r>1e-6?p/r:vec2(1.0,0.0),tangent=vec2(-radial.y,radial.x);\n    maker_rsr_pool(r,r>1e-6?radial:vec2(0.0),time,g,a);\n    if(r<=g.pool*0.42)return a;\n    float angle=atan(radial.y,radial.x),pitch=6.28318530718/g.count;\n    float cell=floor((angle-6.28318530718*g.twist*r/g.extent)/pitch);\n    for(int i=0;i<3;++i){\n        float k=mod(cell+float(i)-1.0,g.count),h=maker_rsr_hash(k,g.seed);\n        maker_rsr_rivulet(k,h,r,angle,radial,tangent,time,g,a);\n        if(g.mode>=1.5){\n            float tip=maker_rsr_tip(h,g),age=(r-tip)/g.reach;\n            if(age>=-0.5&&age<=1.5){\n                // Locate the nearest periodic train slot without sweeping\n                // every droplet. Neighbors cover the wrapped radial boundary.\n                float nearest=floor((age-fract(g.speed*time/g.reach+h))*g.drops+0.5);\n                // For 1 or 2 droplets avoid evaluating the same wrapped slot twice.\n                for(int j=0;j<3;++j){\n                    if(float(j)>=min(g.drops,3.0))break;\n                    float slot=mod(nearest+float(j)-(g.drops>=3.0?1.0:0.0),g.drops);\n                    maker_rsr_drop(k,h,slot,p,time,g,a);\n                }\n            }\n        }\n    }\n    return a;\n}\nMakerRsrResult maker_rsr_eval(vec2 position,vec2 center,float time,float source_strength,\n        float orientation,float rpm,MakerRsrParams g,float gloss,float refraction,float exposure,\n        vec3 liquid,vec3 drop_color,vec3 highlight,vec3 background){\n    MakerRsrResult res=MakerRsrResult(0.0,0.0,0.0,0.0,vec3(0.0,0.0,1.0),vec2(0.0),position,clamp(background,0.0,1.0));\n    if(!(all(lessThanEqual(abs(position-center),vec2(10000.0)))&&abs(time)<1e7))return res;\n    float strength=clamp(source_strength,0.0,2.0);\n    if(strength<=0.0)return res;\n    float theta=radians(orientation)+6.28318530718*fract(rpm*time/60.0),c=cos(theta),s=sin(theta);\n    vec2 p=maker_rsr_rotate(position-center,c,-s);\n    MakerRsrAccum a=maker_rsr_surface(p,time,g);\n    res.height=a.height*g.height_scale*strength;\n    res.wetness=clamp(a.wet*strength,0.0,1.0);\n    res.runoff_mask=clamp(a.runoff*strength,0.0,1.0);\n    res.droplet_mask=clamp(a.droplet*strength,0.0,1.0);\n    vec2 grad=maker_rsr_rotate(a.gradient,c,s)*g.height_scale*strength;\n    res.normal=normalize(vec3(-grad,1.0));\n    float r=length(p);\n    if(r>1e-6&&res.wetness>0.0){\n        vec2 er=p/r,et=vec2(-er.y,er.x);\n        float pitch=6.28318530718/g.count;\n        float cell=mod(floor((atan(er.y,er.x)-6.28318530718*g.twist*r/g.extent)/pitch),g.count);\n        float slope=maker_rsr_angle(cell,maker_rsr_hash(cell,g.seed),r,time,g).y;\n        res.velocity=maker_rsr_rotate(g.speed*(er+r*slope*et),c,s)*res.wetness;\n    }\n    res.refracted=position+res.normal.xy*refraction*res.wetness;\n    if(res.wetness<=0.0)return res;\n    vec3 n=res.normal,l=normalize(vec3(-0.50,0.65,0.68)),l2=normalize(vec3(0.7,-0.3,0.5));\n    float facing=max(dot(n,l),0.0),rim=pow(1.0-clamp(n.z,0.0,1.0),2.0);\n    float spec=pow(max(dot(reflect(-l,n),vec3(0.0,0.0,1.0)),0.0),mix(12.0,96.0,gloss));\n    float soft=pow(max(dot(reflect(-l2,n),vec3(0.0,0.0,1.0)),0.0),12.0);\n    vec3 tint=mix(liquid,drop_color,clamp(res.droplet_mask*1.6,0.0,1.0));\n    vec3 film=max(tint,0.0)*(0.15+0.64*facing+0.55*rim)+max(highlight,0.0)*(1.85*spec+0.35*soft+0.18*rim);\n    float alpha=1.0-pow(1.0-res.wetness,1.7);\n    res.color=mix(res.color,1.0-exp(-film*max(exposure,0.0)),alpha);\n    return res;\n}\n",
+  "glsl_outputs": {
+    "height": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).height",
+    "wetness": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).wetness",
+    "runoff_mask": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).runoff_mask",
+    "droplet_mask": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).droplet_mask",
+    "normal": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).normal",
+    "velocity": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).velocity",
+    "refracted": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).refracted",
+    "color": "maker_rsr_eval({position},{center},{time},{source_strength},{rotation},{rpm},maker_rsr_params({mode},{extent},{pool},{count},{width},{taper},{twist},{meander},{variation},{spacing},{speed},{pulse},{sheet},{drops},{reach},{drop_radius},{elongation},{height_scale},{seed}),{gloss},{refraction},{exposure},{liquid},{drop_color},{highlight},{background}).color"
+  }
+}

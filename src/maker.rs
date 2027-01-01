@@ -3,21 +3,23 @@ use sdl2::video::GLProfile;
 use std::time::{Duration,Instant};
 use std::sync::mpsc::{self, SyncSender, Receiver, TryRecvError};
 use crate::maker_graph::Graph;
-use crate::maker_ui::{CandidateJob, CandidateAnalysis};
+use crate::maker_ui::CandidateJob;
 #[path = "maker_mp4.rs"]
 pub(crate) mod mp4;
+#[path = "maker_optimizer.rs"]
+pub(crate) mod optimizer;
 
 // The worker owns an independent hidden SDL2 window and OpenGL context.
 // No GL object or SDL window is shared between threads.
 enum WorkerRequest {
     Candidate { epoch:u64, job:CandidateJob },
     Motion { epoch:u64, index:usize, graph:Graph },
-    Analysis { epoch:u64, index:usize, graph:Graph, name:String, size:(i32,i32), time:f32 },
+    Optimization { epoch:u64, id:u64, graph:Graph, settings:optimizer::BenchmarkSettings },
 }
 enum WorkerReply {
     Candidate { epoch:u64, job:CandidateJob, result:Result<Option<Vec<u8>>,WorkerError> },
     Motion { epoch:u64, index:usize, result:Result<f32,String> },
-    Analysis { epoch:u64, index:usize, result:CandidateAnalysis },
+    Optimization { epoch:u64, id:u64, result:Result<serde_json::Value,String> },
     Failed(String),
     Interrupted { request:WorkerRequest, error:String },
 }
@@ -63,11 +65,21 @@ mod worker_limits {
 
 // A worker PID is published only while its Child handle remains owned by the
 // IPC thread.  The UI's Drop guard kills it even when GPU compilation blocks.
-struct WorkerProcessGuard(std::sync::Arc<std::sync::atomic::AtomicU32>);
+struct WorkerProcessGuard {
+    pid:std::sync::Arc<std::sync::atomic::AtomicU32>,
+    stopped:std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+struct OptimizationFlight {
+    epoch:u64,
+    id:u64,
+    rx:Receiver<WorkerReply>,
+    _guard:WorkerProcessGuard,
+}
 impl Drop for WorkerProcessGuard {
     fn drop(&mut self){
         use std::sync::atomic::Ordering;
-        let pid=self.0.swap(0,Ordering::SeqCst);
+        self.stopped.store(true,Ordering::SeqCst);
+        let pid=self.pid.swap(0,Ordering::SeqCst);
         worker_limits::terminate(pid);
     }
 }
@@ -101,25 +113,40 @@ pub(crate) fn graph_to_wire(graph:&Graph)->serde_json::Value {
     }
     wire
 }
+/// Project-only metadata. Worker graph identity and discovery serialization
+/// remain exactly as in Batch 4.
+pub(crate) fn project_edit_snapshot(graph:&Graph)->serde_json::Value{
+    let mut wire=graph_to_wire(graph);
+    if let Some(plan)=graph.optimization_plan.as_ref(){
+        wire["accepted_optimization"]=serde_json::json!(plan);
+    }
+    wire
+}
 // Project files keep numeric endpoints for version-1 readers. Worker requests
 // use the same-catalog numeric representation and do not run project migration.
 pub(crate) fn project_graph_to_wire(graph: &Graph) -> serde_json::Value {
-    let mut wire = graph_to_wire(graph);
+    let mut wire = project_edit_snapshot(graph);
     if let Some(connections) = wire["connections"].as_array_mut() {
         for (record, connection) in connections.iter_mut().zip(&graph.connections) {
             if let Some(source) = graph.node(connection.from) {
                 if let Some(port) = source.output_port(connection.from_port) {
                     record["from_port_id"] = serde_json::json!(port.id);
+                    if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) {
+                        record["from_resource_type"]=serde_json::json!(port.ty);
+                    }
                 }
                 if let Some((scalar, _)) = source.callable_spec() {
                     let outputs = &source.definition().outputs;
-                    if connection.from_port == outputs.len() {
+                    if source.callable_output_index() == Some(connection.from_port) {
                         record["from_callable_output_id"] = serde_json::json!(outputs[scalar].id);
                     }
                 }
             }
             if let Some(port) = graph.node(connection.to).and_then(|node| node.input_port(connection.to_port)) {
                 record["to_port_id"] = serde_json::json!(port.id);
+                if matches!(port.ty.as_str(),crate::maker_compiler::resources::PORT_TYPE|crate::maker_compiler::materials::PORT_TYPE|crate::maker_compiler::curves::PORT_TYPE|crate::maker_compiler::curves3d::PORT_TYPE|crate::maker_compiler::particles2d::PORT_TYPE|crate::maker_compiler::particles3d::PORT_TYPE|crate::maker_compiler::volumes::PORT_TYPE|crate::maker_compiler::meshes::PORT_TYPE) {
+                    record["to_resource_type"]=serde_json::json!(port.ty);
+                }
             }
         }
     }
@@ -154,8 +181,17 @@ fn project_port_index(
     };
     let module = crate::maker_library::get().module(saved_node["module_id"].as_str()?);
     let Some(module) = module else { return explicit_id.is_none().then_some(index) };
+    // Resource endpoints require an explicit stable ID AND resource type.
+    // Numeric-only legacy projects can never be reinterpreted as resources.
+    use crate::maker_compiler::resources::{self,Direction};
+    let resource_key=if output {"from_resource_type"}else{"to_resource_type"};
+    if let Some(kind)=record.get(resource_key) {
+        let port=resources::port_id(module,if output{Direction::Output}else{Direction::Input},explicit_id.as_deref()?)?;
+        return (kind.as_str()==Some(port.declaration.contract.type_identifier())).then_some(port.slot);
+    }
     let live = if output { &module.outputs } else { &module.inputs };
     let callable = if output { Node::module_callable_spec(module) } else { None };
+    let callable_index = if output { Node::module_callable_output_index(module) } else { None };
     let snapshot = match saved_node.get(snapshot_key) {
         Some(value) => Some(value.as_array()?.iter().map(port_from_wire).collect::<Option<Vec<_>>>()?),
         None => None,
@@ -169,7 +205,7 @@ fn project_port_index(
         // that already carry the live callable index and an older snapshot.
         output && index >= ports.len() && (
             index == ports.len()
-            || callable.is_some_and(|(_, ty)| index == live.len() && target_type == Some(ty))
+            || callable.is_some_and(|(_, ty)| callable_index == Some(index) && target_type == Some(ty))
         )
     } else {
         false
@@ -201,7 +237,7 @@ fn project_port_index(
                 saved_type == ty && saved.and_then(|ports| unique_port_index(ports, &backing_id)) == Some(saved_scalar)
             })
             && target_type.map_or(true, |target| target == ty))
-            .then_some(live.len());
+            .then_some(callable_index?);
     }
     let id = if let Some(id) = explicit_id {
         if let Some(ports) = saved {
@@ -220,7 +256,7 @@ fn project_port_index(
             record[id_key] = serde_json::json!(port.id);
             return Some(index);
         }
-        return (index == live.len() && callable.is_some()).then_some(index);
+        return (callable_index == Some(index)).then_some(index);
     };
     let resolved = unique_port_index(live, &id)?;
     (expected_type.map_or(true, |ty| live[resolved].ty == ty)).then_some(resolved)
@@ -246,19 +282,18 @@ pub(crate) fn project_graph_from_wire(wire: &serde_json::Value) -> Result<Graph,
         let target_index = project_port_index(&mut record, to, false, None);
         let target_type = target_index.and_then(|index| {
             let module = crate::maker_library::get().module(to["module_id"].as_str()?)?;
-            Some(module.inputs.get(index)?.ty.as_str())
+            crate::maker_graph::Node::module_input_type(module,index)
         });
         let source_index = project_port_index(&mut record, from, true, target_type);
         let source_type = source_index.and_then(|index| {
             let module = crate::maker_library::get().module(from["module_id"].as_str()?)?;
-            if index == module.outputs.len() {
-                crate::maker_graph::Node::module_callable_spec(module).map(|(_, ty)| ty)
-            } else {
-                module.outputs.get(index).map(|port| port.ty.as_str())
-            }
+            crate::maker_graph::Node::module_output_type(module,index)
         });
         if let (Some(source_index), Some(target_index)) = (source_index, target_index) {
+            let alternatives = crate::maker_library::get().module(to["module_id"].as_str().unwrap_or(""))
+                .map_or([None;6],|module| crate::maker_compiler::resources::alternative_inputs(module,target_index));
             if !matches!((source_type, target_type), (Some(source), Some(target)) if source != target)
+                && !alternatives.into_iter().flatten().any(|slot|destinations.contains(&(connection["to"].as_u64(),slot)))
                 && destinations.insert((connection["to"].as_u64(), target_index))
             {
                 record["from_port"] = serde_json::json!(source_index);
@@ -272,7 +307,14 @@ pub(crate) fn project_graph_from_wire(wire: &serde_json::Value) -> Result<Graph,
     let mut migrated = wire.clone();
     migrated["connections"] = serde_json::json!(active);
     migrated["unresolved_connections"] = serde_json::json!(deferred);
-    graph_from_wire(&migrated)
+    let mut graph=graph_from_wire(&migrated)?;
+    if let Some(value)=wire.get("accepted_optimization"){
+        match optimizer::decode_plan(value){
+            Ok(plan)=>graph.optimization_plan=Some(plan),
+            Err(error)=>operational_log(format_args!("[MAKER OPTIMIZE] Ignoring unsupported stored optimization: {error}")),
+        }
+    }
+    Ok(graph)
 }
 
 
@@ -320,8 +362,8 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
         }
         let invalid_reason=definition.and_then(|def|{
             let bad=connections.iter().any(|c|{
-                (c["from"].as_u64()==Some(id)&&c["from_port"].as_u64().is_some_and(|p|p as usize>=def.outputs.len()+usize::from(def.outputs.iter().any(|p|p.ty=="float")&&!def.terminal)))||
-                (c["to"].as_u64()==Some(id)&&c["to_port"].as_u64().is_some_and(|p|p as usize>=def.inputs.len()))
+                (c["from"].as_u64()==Some(id)&&c["from_port"].as_u64().is_some_and(|p|p as usize>=crate::maker_graph::Node::module_output_count(def)))||
+                (c["to"].as_u64()==Some(id)&&c["to_port"].as_u64().is_some_and(|p|p as usize>=crate::maker_graph::Node::module_input_count(def)))
             });
             bad.then(||crate::manage_localization::runtime_text_or_factory_english("maker.graph.saved_ports_incompatible"))
         });
@@ -373,7 +415,10 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
             | "screenshaver.coordinates.multiscale_cyclic_vector_warp_3d"
             | "screenshaver.patterns.spur_gear_train_2d"
             | "screenshaver.coordinates.iterative_inversion_fold_3d"
-            | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d")) {
+            | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
+            | "screenshaver.fields.standing_wave_nodal_field_2d"
+            | "screenshaver.fields.truchet_tile_distance_field_2d"
+            | "screenshaver.geometry.dupin_cyclide_field_3d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());
             }
@@ -409,6 +454,66 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
 mod project_port_tests {
     use super::{graph_from_wire, project_graph_from_wire, project_graph_to_wire, project_port_index};
     use serde_json::json;
+
+    #[test]
+    fn truchet_batch2_legacy_parameter_defaults_and_overrides() {
+        let _ = crate::maker_library::initialize();
+        let mut graph = crate::maker_graph::Graph::blank();
+        let output = graph.nodes[0].id;
+        let truchet = graph.add("screenshaver.fields.truchet_tile_distance_field_2d", [0.0; 2]).unwrap();
+        let palette = graph.add("screenshaver.color.cosine_palette", [0.0; 2]).unwrap();
+        graph.connect(truchet, 1, palette, 0).unwrap();
+        graph.connect(palette, 0, output, 0).unwrap();
+        let new_keys = [
+            "dot_count", "mix_arcs", "mix_diagonals", "mix_rounded", "mix_straight", "mix_dots",
+            "dash_mode", "dash_frequency", "dash_duty", "dash_softness", "dash_speed", "dash_phase",
+        ];
+        // Exercise both the named project format and old numeric-only endpoints.
+        for mut wire in [project_graph_to_wire(&graph), super::graph_to_wire(&graph)] {
+            let record = wire["nodes"].as_array_mut().unwrap().iter_mut()
+                .find(|n| n["id"].as_u64() == Some(truchet)).unwrap();
+            record["saved_outputs"].as_array_mut().unwrap().truncate(8);
+            let params = record["parameters"].as_object_mut().unwrap();
+            for key in new_keys { params.remove(key); }
+            params.insert("pattern_type".into(), json!(5));
+            params.insert("line_width".into(), json!(0.073));
+            let migrated = project_graph_from_wire(&wire).unwrap();
+            assert_eq!(migrated.connections, graph.connections);
+            assert!(migrated.unresolved_connections.is_empty());
+            let node = migrated.node(truchet).unwrap();
+            assert_eq!(node.parameters.get("pattern_type"), Some(&json!(5)));
+            assert_eq!(node.parameters.get("line_width"), Some(&json!(0.073)));
+            for key in new_keys {
+                let p = node.definition().parameters.iter().find(|p| p.id == key).unwrap();
+                assert_eq!(node.parameters.get(key), Some(&p.default), "missing or incorrect default for {key}");
+            }
+            assert_eq!(node.parameters.get("dash_mode"), Some(&json!(0)));
+
+            let resaved = project_graph_to_wire(&migrated);
+            let round_trip = project_graph_from_wire(&resaved).unwrap();
+            assert_eq!(round_trip.connections, migrated.connections);
+            assert_eq!(round_trip.node(truchet).unwrap().parameters, node.parameters);
+
+            // A newer project can have intentional values (including zero and
+            // negative speed). Missing defaults must not overwrite those values.
+            let mut partial = resaved;
+            let params = partial["nodes"].as_array_mut().unwrap().iter_mut()
+                .find(|n| n["id"].as_u64() == Some(truchet)).unwrap()["parameters"]
+                .as_object_mut().unwrap();
+            params.insert("dash_mode".into(), json!(1));
+            params.insert("dash_speed".into(), json!(-0.75));
+            params.insert("mix_arcs".into(), json!(0.0));
+            params.remove("dash_frequency");
+            let restored = project_graph_from_wire(&partial).unwrap();
+            let p = &restored.node(truchet).unwrap().parameters;
+            assert_eq!(p.get("dash_mode"), Some(&json!(1)));
+            assert_eq!(p.get("dash_speed"), Some(&json!(-0.75)));
+            assert_eq!(p.get("mix_arcs"), Some(&json!(0.0)));
+            assert_eq!(p.get("dash_frequency"), Some(&json!(4)));
+            assert_eq!(p.get("line_width"), Some(&json!(0.073)));
+            assert_eq!(restored.connections, graph.connections);
+        }
+    }
 
     #[test]
     fn supernova_previous_project_narrowband_migration() {
@@ -460,6 +565,51 @@ mod project_port_tests {
         }
     }
 
+    #[test]
+    fn native_port_foundation_preserves_numeric_and_named_project_wires() {
+        use crate::maker_graph::Graph;
+        use super::graph_to_wire;
+        use crate::maker_compiler::{fragment_source_for_export,ExportFormat};
+        let _=crate::maker_library::initialize();
+        // Project loading already normalizes the terminal to the first node.
+        // Use the ordinary workspace order so attribution order is comparable.
+        let mut ordinary=Graph::blank();let out=ordinary.nodes[0].id;
+        let uv=ordinary.add("screenshaver.coordinates.uv",[0.0;2]).unwrap();
+        let noise=ordinary.add("screenshaver.noise.value2d",[0.0;2]).unwrap();
+        let palette=ordinary.add("screenshaver.color.cosine_palette",[0.0;2]).unwrap();
+        ordinary.connect(uv,0,noise,0).unwrap();
+        ordinary.connect(noise,0,palette,0).unwrap();
+        ordinary.connect(palette,0,out,0).unwrap();
+        let mut cases=vec![ordinary];
+        for (producer,consumer,direct) in [
+            ("screenshaver.noise.fbm_2d","screenshaver.geometry.height_field_normal_2d",false),
+            ("screenshaver.geometry.sdf_sphere","screenshaver.volumetrics.lit_volumetric_fog_3d",false),
+            ("screenshaver.geometry.axially_modulated_oblique_lattice_field_3d","screenshaver.volumetrics.adaptive_chromatic_proximity_ray_integrator_3d",true),
+        ] {
+            let mut g=Graph::blank();let out=g.nodes[0].id;
+            let source=g.add(producer,[0.0;2]).unwrap();let target=g.add(consumer,[0.0;2]).unwrap();
+            let port=if direct {0}else{g.node(source).unwrap().callable_output_index().unwrap()};
+            g.connect(source,port,target,0).unwrap();g.connect(target,0,out,0).unwrap();
+            cases.push(g);
+        }
+        for g in cases {
+            let expected=fragment_source_for_export(&g,"",ExportFormat::Native).unwrap();
+            let named=project_graph_to_wire(&g);
+            let raw=graph_to_wire(&g);
+            let mut numeric=raw.clone();
+            for n in numeric["nodes"].as_array_mut().unwrap(){
+                let map=n.as_object_mut().unwrap();map.remove("saved_inputs");map.remove("saved_outputs");
+            }
+            for saved in [&named,&raw,&numeric] {
+                let restored=project_graph_from_wire(saved).unwrap();
+                assert!(restored.unresolved_connections.is_empty());
+                assert_eq!(restored.connections,g.connections);
+                assert_eq!(fragment_source_for_export(&restored,"",ExportFormat::Native).unwrap(),expected);
+                let again=project_graph_from_wire(&project_graph_to_wire(&restored)).unwrap();
+                assert_eq!(again.connections,g.connections);
+            }
+        }
+    }
     #[test]
     fn project_ports_round_trip_after_callable_index_moves() {
         // Other Maker tests may already have initialized the shared library.
@@ -517,9 +667,10 @@ mod project_port_tests {
 
 fn wire_request(request:&WorkerRequest)->serde_json::Value{
     match request {
-        WorkerRequest::Candidate{epoch,job}=>serde_json::json!({"kind":"candidate","epoch":epoch,"graph":graph_to_wire(&job.graph)}),
+        WorkerRequest::Candidate{epoch,job}=>serde_json::json!({"kind":"candidate","epoch":epoch,"connection_candidate":job.connection_candidate,"graph":graph_to_wire(&job.graph)}),
         WorkerRequest::Motion{epoch,graph,..}=>serde_json::json!({"kind":"motion","epoch":epoch,"graph":graph_to_wire(graph)}),
-        WorkerRequest::Analysis{epoch,graph,name,size,time,..}=>serde_json::json!({"kind":"analysis","epoch":epoch,"graph":graph_to_wire(graph),"name":name,"width":size.0,"height":size.1,"time":time}),
+        WorkerRequest::Optimization{epoch,id,graph,settings}=>serde_json::json!({"kind":"benchmark_optimized","epoch":epoch,"id":id,
+            "graph":graph_to_wire(graph),"settings":{"width":settings.width,"height":settings.height,"time":settings.time},"include_samples":true}),
     }
 }
 fn read_wire_line(reader:&mut impl std::io::BufRead)->Result<serde_json::Value,String>{
@@ -531,7 +682,7 @@ fn read_wire_line(reader:&mut impl std::io::BufRead)->Result<serde_json::Value,S
 }
 // Persist the exact shader and graph BEFORE entering the native OpenGL compiler.
 // A worker killed by the watchdog or SIGSEGV cannot write a postmortem report.
-fn preserve_candidate_source(graph:&Graph, source:&str)->Result<(),String>{
+pub(crate) fn preserve_candidate_source(graph:&Graph, source:&str)->Result<(),String>{
     use std::io::Write;
     let graph_bytes=serde_json::to_vec(&graph_to_wire(graph)).map_err(|e|e.to_string())?;
     let fingerprint=source.bytes().chain(graph_bytes.iter().copied()).fold(14695981039346656037u64,
@@ -589,9 +740,10 @@ pub(crate) fn candidate_complexity_gate(source:&str)->Result<(),String>{
 }
 
 fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,WorkerProcessGuard) {
-    use std::sync::atomic::{AtomicU32,Ordering};
+    use std::sync::atomic::{AtomicBool,AtomicU32,Ordering};
     let active_pid=std::sync::Arc::new(AtomicU32::new(0));
-    let guard=WorkerProcessGuard(active_pid.clone());
+    let stopped=std::sync::Arc::new(AtomicBool::new(false));
+    let guard=WorkerProcessGuard{pid:active_pid.clone(),stopped:stopped.clone()};
     let thread_pid=active_pid.clone();
     let (requests_tx,requests_rx)=mpsc::sync_channel::<WorkerRequest>(1);
     let (replies_tx,replies_rx)=mpsc::sync_channel::<WorkerReply>(1);
@@ -599,6 +751,7 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
         let result=(||->Result<(),String>{
             use std::io::{BufReader,Write};
             use std::process::{Command,Stdio};
+            if stopped.load(Ordering::SeqCst){return Ok(())}
             let exe=std::env::current_exe().map_err(|e|e.to_string())?;
             let mut child=Command::new(exe).arg("--maker-candidate-worker")
                 .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit())
@@ -607,6 +760,9 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
             impl Drop for ReapChild {fn drop(&mut self){let _=self.0.kill();let _=self.0.wait();}}
             let mut child=ReapChild(child);
             thread_pid.store(child.0.id(),Ordering::SeqCst);
+            // Cancellation can precede PID publication. Check again after
+            // spawn, before readiness or any request can reach OpenGL.
+            if stopped.load(Ordering::SeqCst){return Ok(())}
             crate::maker::operational_log(format_args!("[MAKER WORKER] spawned child pid={} (4 GiB address-space limit; 15s watchdog)",child.0.id()));
             // A detached watchdog never calls GL or blocks the UI.  It kills
             // this exact worker if startup or a request exceeds its deadline.
@@ -643,6 +799,7 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
                         continue;
                     }
                 };
+                if stopped.load(Ordering::SeqCst){break}
                 let encoded=wire_request(&request).to_string();
                 if encoded.len()>2_000_000{return Err("Candidate request exceeded limit".into())}
                 *pending.lock().map_err(|e|e.to_string())?=Some(Instant::now());
@@ -680,15 +837,8 @@ fn spawn_candidate_worker() -> (SyncSender<WorkerRequest>,Receiver<WorkerReply>,
                     }
                     WorkerRequest::Motion{epoch,index,..}=>WorkerReply::Motion{epoch,index,
                         result:response["score"].as_f64().map(|x|x as f32).ok_or_else(||crate::maker_preview::localize_candidate_frame_error(response["error"].as_str().unwrap_or("Missing motion score")))},
-                    WorkerRequest::Analysis{epoch,index,name,..}=>WorkerReply::Analysis{epoch,index,
-                        result: CandidateAnalysis {
-                            name,
-                            lines: serde_json::from_value::<Vec<crate::maker_preview::CandidateAnalysisLine>>(
-                                response["lines"].clone(),
-                            ).map_err(|error| error.to_string())?.iter()
-                                .map(crate::maker_preview::CandidateAnalysisLine::localized)
-                                .collect(),
-                        }},
+                    WorkerRequest::Optimization{epoch,id,..}=>WorkerReply::Optimization{epoch,id,
+                        result:if let Some(error)=response["error"].as_str(){Err(error.to_owned())}else{Ok(response)}},
                 };
                 if replies_tx.send(reply).is_err(){break}
             }
@@ -747,20 +897,44 @@ pub fn run_candidate_worker()->Result<(),String>{
                 if let Err(reason)=crate::maker_ui::candidate_admission(&graph) {
                     crate::maker::operational_log(format_args!("[MAKER GRAPH COMPLEXITY] {reason}"));
                     Ok(serde_json::json!({"glsl_error":reason}))
-                } else {match crate::maker_compiler::fragment_source(&graph){
+                } else {
+                    if crate::maker_compiler::resources::active(&graph){
+                        let (passes,bytes)=crate::maker_compiler::resources::discovery_plan_info(&graph,192,108)?;
+                        crate::maker::operational_log(format_args!("[MAKER RESOURCE CANDIDATE] captures={passes} auxiliary_bytes={bytes}"));
+                    }
+                    match crate::maker_compiler::fragment_source(&graph){
                     Err(e)=>Ok(serde_json::json!({"glsl_error":e})),
                     Ok(source)=>{
                         // Snapshot is mandatory: never submit unreproducible GLSL to GL.
                         preserve_candidate_source(&graph,&source)?;
                         match candidate_complexity_gate(&source){
                             Err(error)=>Ok(serde_json::json!({"glsl_error":error})),
-                            Ok(())=>match preview.candidate_thumbnail_with_source(&graph,&source)? {
+                            Ok(())=>match if request["connection_candidate"].as_bool()==Some(true)&&crate::maker_ui::graph_has_current_discovery_resource(&graph){
+                                preview.resource_candidate_thumbnail_with_source(&graph,&source)?
+                            }else{
+                                preview.candidate_thumbnail_with_source(&graph,&source)?
+                            } {
                         Some(pixels)=>Ok(serde_json::json!({"pixels":pixels})),
                         None=>Ok(serde_json::json!({"uniform":true}))
                             }
                         }
                     }
                 }}},
+                // Private, explicitly requested A/A calibration. The normal
+                // discovery/analysis protocol and its request scheduling are unchanged.
+                "benchmark_identity"=>{
+                    let settings:optimizer::BenchmarkSettings=serde_json::from_value(request["settings"].clone())
+                        .map_err(|e|e.to_string())?;
+                    optimizer::benchmark_identity(&mut preview,&graph,settings)
+                },
+                // Explicit diagnostic A/B; never scheduled by enumeration.
+                "benchmark_optimized"=>{
+                    let settings:optimizer::BenchmarkSettings=serde_json::from_value(request["settings"].clone())
+                        .map_err(|e|e.to_string())?;
+                    if request["include_samples"].as_bool()==Some(true){
+                        optimizer::benchmark_optimized_with_samples(&mut preview,&graph,settings,true)
+                    }else{optimizer::benchmark_optimized(&mut preview,&graph,settings)}
+                },
                 "motion"=>Ok(serde_json::json!({"score":preview.motion_activity(&graph)?})),
                 "analysis"=>{let lines=preview.analyze_candidate(&graph,
                     (request["width"].as_i64().unwrap_or(192) as i32,
@@ -812,6 +986,8 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
     let clipboard=video.clipboard();
     let mut preview=crate::maker_preview::Preview::new()?;
     let (mut worker_tx,mut worker_rx,mut worker_process_guard)=spawn_candidate_worker();
+    let mut optimization_flight:Option<OptimizationFlight>=None;
+    let mut optimization_interruptions:u32=0;
     let mut worker_busy=false;
     let mut worker_failed=false;
     let mut retry_request:Option<WorkerRequest>=None;
@@ -898,8 +1074,9 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
                         WorkerReply::Motion{epoch,index,result}=>{
                             ui.with_candidate_epoch(epoch,|ui|ui.receive_motion_score(index,result));
                         }
-                        WorkerReply::Analysis{epoch,index,result}=>{
-                            ui.with_candidate_epoch(epoch,|ui|ui.receive_analysis(index,result));
+                        WorkerReply::Optimization{..}=>{
+                            // Explicit optimization has its own supervised flight.
+                            crate::maker::operational_log(format_args!("[MAKER WORKER] unexpected optimization reply on discovery channel"));
                         }
                         WorkerReply::Interrupted{request,error}=>{
                             crate::maker::operational_log(format_args!("[MAKER WORKER] request interrupted; quarantining request: {error}"));
@@ -909,7 +1086,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
                                 match request {
                                     WorkerRequest::Candidate{epoch,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.candidate_rejected_render());},
                                     WorkerRequest::Motion{epoch,index,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.receive_motion_score(index,Err(runtime_text("maker.status.worker_limit"))));},
-                                    WorkerRequest::Analysis{epoch,index,name,..}=>{ui.with_candidate_epoch(epoch,|ui|ui.receive_analysis(index,CandidateAnalysis{name,lines:vec![runtime_text("maker.status.worker_limit")]}));},
+
                                     _=>{}
                                 }
                             }
@@ -943,19 +1120,60 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
             next_restart=Instant::now()+Duration::from_secs(2);
             crate::maker::operational_log(format_args!("[MAKER WORKER] restarting worker ({restarts}/{MAX_WORKER_RESTARTS})"));
         }
-        if !worker_busy && !worker_failed && !gpu_circuit_open && !ui.mp4_export_running() {
+        ui.refresh_optimization();
+        // Cancel by terminating only the dedicated job process. It cannot
+        // consume a discovery restart or count as a rejected thumbnail.
+        if optimization_flight.as_ref().is_some_and(|f|ui.optimization_pending_id()!=Some((f.epoch,f.id))){
+            optimization_flight=None;
+        }
+        let completed=optimization_flight.as_ref().and_then(|f|match f.rx.try_recv(){
+            Ok(WorkerReply::Optimization{epoch,id,result}) if (epoch,id)==(f.epoch,f.id)=>Some((epoch,id,result,false)),
+            Ok(WorkerReply::Interrupted{error,..})|Ok(WorkerReply::Failed(error))=>Some((f.epoch,f.id,Err(error),true)),
+            Ok(_)|Err(TryRecvError::Disconnected)=>Some((f.epoch,f.id,Err("Optimization worker response unavailable".into()),true)),
+            Err(TryRecvError::Empty)=>None,
+        });
+        if let Some((epoch,id,result,interrupted))=completed {
+            optimization_flight=None;
+            if interrupted {
+                optimization_interruptions=optimization_interruptions.saturating_add(1);
+                if optimization_interruptions>=MAX_CONSECUTIVE_INTERRUPTS {
+                    operational_log(format_args!("[MAKER OPTIMIZE] GPU circuit open after three interruptions; restart Maker to retry"));
+                }
+            }else{optimization_interruptions=0;}
+            ui.receive_optimization(epoch,id,result);
+        }
+        // Neither candidate rendering nor live GL submissions may overlap
+        // the A/B measurements. The existing pending fence must finish first.
+        preview.poll_completion();
+        if optimization_flight.is_none() && !worker_busy && preview.gpu_idle() && !ui.mp4_export_running(){
+            if let Some(job)=ui.next_optimization_job(){
+                if gpu_circuit_open || worker_failed || optimization_interruptions>=MAX_CONSECUTIVE_INTERRUPTS {
+                    ui.receive_optimization(job.epoch,job.id,Err("GPU worker unavailable; restart Maker if the circuit is open".into()));
+                }else{
+                    let (tx,rx,guard)=spawn_candidate_worker();
+                    let epoch=job.epoch;let id=job.id;
+                    match tx.try_send(WorkerRequest::Optimization{epoch,id,graph:job.graph,settings:job.settings}){
+                        Ok(())=>optimization_flight=Some(OptimizationFlight{epoch,id,rx,_guard:guard}),
+                        Err(_)=>ui.receive_optimization(epoch,id,Err("Optimization worker queue unavailable".into())),
+                    }
+                }
+            }
+        }
+        // If an in-flight live fence never completes, the existing preview
+        // suspension mechanism trips; do not leave an optimization queued.
+        if optimization_flight.is_none() && !preview.gpu_idle() && preview.is_suspended(){
+            if let Some(job)=ui.next_optimization_job(){
+                ui.receive_optimization(job.epoch,job.id,Err("Live GPU preview suspended".into()));
+            }
+        }
+        if !worker_busy && !worker_failed && !gpu_circuit_open && !ui.mp4_export_running() && !ui.optimization_blocks_gpu() && optimization_flight.is_none() {
             let epoch=ui.candidate_epoch();
             if retry_request.as_ref().is_some_and(|r|match r {
                 WorkerRequest::Candidate{epoch:e,..}|WorkerRequest::Motion{epoch:e,..}|
-                WorkerRequest::Analysis{epoch:e,..}=>!ui.contains_candidate_epoch(*e)
+                WorkerRequest::Optimization{epoch:e,..}=>!ui.contains_candidate_epoch(*e)
             }) { retry_request=None; }
             let request=if let Some(retry)=retry_request.take(){Some(retry)}
-            else if let Some((index,graph,name))=ui.next_analysis_job(){
-                Some(WorkerRequest::Analysis{epoch,index,graph,name,
-                    size:(ui.preview_rect().width().max(1.0) as i32,
-                          ui.preview_rect().height().max(1.0) as i32),
-                    time:start.elapsed().as_secs_f32()})
-            } else if let Some((index,graph))=ui.next_motion_job(){
+            else if let Some((index,graph))=ui.next_motion_job(){
                 Some(WorkerRequest::Motion{epoch,index,graph})
             } else {
                 ui.next_candidate_job().map(|job|WorkerRequest::Candidate{epoch,job})
@@ -976,9 +1194,17 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
             }
         }
         let preview_started=Instant::now();
-        preview.poll_completion();
-        if ui.preview_active() && !ui.mp4_export_running() {
-            preview.render(dw as i32,dh as i32,scale,ui.preview_rect(),start.elapsed().as_secs_f32(),ui.graph());
+        if ui.preview_active() && !ui.mp4_export_running() && !ui.optimization_blocks_gpu() {
+            let rect=ui.preview_rect();
+            let time=start.elapsed().as_secs_f32();
+            if let Some(variant)=ui.accepted_optimization(){
+                preview.render_with_source(dw as i32,dh as i32,scale,rect,time,&variant.graph,Some((&variant.source,&variant.source_sha256)),ui.optimization_recovery_allowed());
+                if rect.is_positive() && preview.variant_failed(&variant.graph,&variant.source_sha256){
+                    ui.optimization_live_failed();
+                }
+            }else{
+                preview.render(dw as i32,dh as i32,scale,rect,time,ui.graph());
+            }
         } else {
             // Stopping the shader does not erase pixels already in the SDL
             // default framebuffer. The preview panel is translucent, so those
@@ -993,8 +1219,13 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
         }
         maker_timing("preview",diagnostic_frame,preview_started);
         let ui_started=Instant::now();
-        let resolution_warning=if ui.preview_active(){preview.resolution_warning()}else{None};
-        if !ui.frame(dw,dh,ww,wh,scale,preview.error.as_deref(),resolution_warning.as_deref()){break}
+        let resolution_warning=if ui.preview_active() && !ui.optimization_blocks_gpu(){preview.resolution_warning()}else{None};
+        let preview_error=if ui.optimization_blocks_gpu(){None}else{preview.error.as_deref()};
+        let live_timing=if ui.preview_active() && ui.preview_rect().is_positive()
+            && !ui.mp4_export_running() && !ui.optimization_blocks_gpu(){
+            preview.live_timing()
+        }else{None};
+        if !ui.frame(dw,dh,ww,wh,scale,preview_error,resolution_warning.as_deref(),live_timing){break}
         if let Some(action) = ui.take_tools_action() {
             match action {
                 "start_screenshaver" => {
@@ -1058,6 +1289,7 @@ fn run_inner(coordinator:Option<&crate::application_coordinator::Owner>)->Result
     }
     // Do not join a worker blocked inside a GPU driver call: the process must
     // remain able to exit. Dropping the sender requests shutdown when idle.
+    drop(optimization_flight);
     drop(worker_tx);
     drop(worker_process_guard);
     ui.destroy();preview.destroy();operational_log(format_args!("[MAKER] normal shutdown"));Ok(pending_control_switch)
@@ -1148,7 +1380,7 @@ fn initialize_maker_localization() {
     match result {
         Ok(locale) => operational_log(format_args!("[MAKER LOCALIZATION] locale={locale}")),
         Err(error) => {
-            crate::manage_localization::swap_runtime_catalog(std::collections::HashMap::new());
+            crate::manage_localization::swap_runtime_catalog(crate::manage_localization::RuntimeCatalog::default());
             operational_log(format_args!("[MAKER LOCALIZATION] English fallback: {error}"));
         }
     }

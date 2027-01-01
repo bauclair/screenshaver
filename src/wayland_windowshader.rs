@@ -316,55 +316,8 @@ use crate::wayland_wallpaper::{
     configured_dimension,
 };
 
-/// Last successfully drawn lyrics rectangle in Wayland surface-local coordinates.
-/// The renderer supplies the actual panel height; no fixed-height estimate is used.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WindowshaderLyricsBounds {
-    pub(crate) width: u32,
-    pub(crate) surface_height: u32,
-    pub(crate) panel_height: u32,
-    pub(crate) navigation_width: u32,
-}
-
-impl WindowshaderLyricsBounds {
-    pub(crate) fn contains(self, x: f64, y: f64) -> bool {
-        self.width > 0 && self.panel_height > 0 && self.surface_height > 0
-            && x.is_finite() && y.is_finite()
-            && x >= 0.0 && x < self.width as f64
-            && y >= self.surface_height.saturating_sub(self.panel_height) as f64
-            && y < self.surface_height as f64
-    }
-
-    pub(crate) fn navigation_at(self, x: f64, y: f64) -> Option<bool> {
-        if self.navigation_width == 0 || self.width == 0 || self.panel_height == 0
-            || !x.is_finite() || !y.is_finite() { return None; }
-        let top = self.surface_height.saturating_sub(self.panel_height) as f64;
-        if y < top || y >= self.surface_height as f64 || x < 0.0 || x >= self.width as f64 { return None; }
-        if x < self.navigation_width as f64 { Some(true) }
-        else if x >= (self.width - self.navigation_width) as f64 { Some(false) }
-        else { None }
-    }
-
-    /// Return the horizontal fraction only for a point inside the visible panel.
-    /// The Wayland pointer protocol reports surface-local floating-point coordinates.
-    pub(crate) fn fraction_at(self, x: f64, y: f64) -> Option<f64> {
-        if self.width == 0 || self.surface_height == 0 || self.panel_height == 0
-            || !x.is_finite() || !y.is_finite()
-        {
-            return None;
-        }
-        let panel_top = self.surface_height.saturating_sub(self.panel_height) as f64;
-        if x < 0.0 || x >= self.width as f64
-            || y < panel_top || y >= self.surface_height as f64
-        {
-            return None;
-        }
-        let inset = self.navigation_width.min(self.width / 2) as f64;
-        let track = self.width as f64 - 2.0 * inset;
-        if track <= 0.0 || x < inset || x >= self.width as f64 - inset { return None; }
-        Some(((x - inset) / track).clamp(0.0, 1.0))
-    }
-}
+/// Shared geometry based on the last successfully uploaded lyrics panel.
+pub(crate) type WindowshaderLyricsBounds=crate::manage_lyrics::presentation::PanelBounds;
 
 // Windowshader-only one-shot click transfer. The Wayland event callback and
 // renderer preflight execute on the same thread; no Wallpaper state is involved.
@@ -2066,16 +2019,17 @@ impl WindowshaderDispatchState {
     fn refresh_lyrics_cursor(&mut self) {
         let bounds = crate::wayland_render_core::windowshader_lyrics_bounds();
         let hover = self.pointer_position.and_then(|(x, y)| {
-            bounds.and_then(|bounds| bounds.fraction_at(x, y))
+            bounds.as_ref().and_then(|bounds| bounds.fraction_at(x, y))
         });
         self.lyrics_hover_fraction = hover;
         let navigation = self.pointer_position.and_then(|(x, y)| {
-            bounds.and_then(|bounds| bounds.navigation_at(x, y))
+            bounds.as_ref().and_then(|bounds| bounds.navigation_at(x, y))
         });
         let (can_previous, can_next) = crate::wayland_render_core::windowshader_lyrics_navigation();
         let seekable = crate::wayland_render_core::windowshader_lyrics_seekable();
         // 0 = default arrow; 1 = horizontal seek cursor; 2 = enabled navigation hand.
-        let shape_id = if navigation.is_some_and(|previous| {
+        let credit_hover=self.pointer_position.is_some_and(|(x,y)|bounds.as_ref().is_some_and(|b|b.credit_url_at(x,y).is_some()));
+        let shape_id = if credit_hover || navigation.is_some_and(|previous| {
             if previous { can_previous } else { can_next }
         }) {
             2_u8

@@ -132,7 +132,7 @@ pub(crate) fn install_windowshader_lyrics(
 #[cfg(feature = "libdecor-bridge")]
 #[derive(Clone)]
 struct NativeLyricsInteraction {
-    bounds: Option<(u32, u32, u32, u32)>, // width, surface height, panel height, navigation width
+    bounds: Option<crate::manage_lyrics::presentation::PanelBounds>,
     seek: Option<crate::manage_lyrics::LyricsSeekHandle>,
     navigation: Option<crate::manage_lyrics::LyricsNavigationHandle>,
     state: Option<crate::manage_lyrics::SharedLyricsState>,
@@ -179,11 +179,12 @@ pub extern "C" fn screenshaver_libdecor_rust_lyrics_pointer(
     crate::windowshader_album_art::set_pointer(Some((x, y)));
     NATIVE_LYRICS_INTERACTION.with(|slot| {
         let slot = slot.borrow();
-        let Some((width, surface_height, panel_height, nav_width)) = slot.bounds else { return 0; };
-        let bounds = crate::wayland_windowshader::WindowshaderLyricsBounds {
-            width, surface_height, panel_height, navigation_width: nav_width,
-        };
-        if !bounds.contains(x, y) { return 0; }
+        let Some(bounds)=slot.bounds.as_ref() else {return 0};
+        if !bounds.contains(x,y){return 0}
+        if let Some(url)=bounds.credit_url_at(x,y){
+            if pressed==1{crate::manage_lyrics::presentation::open_credit_url(url);}
+            return 1
+        }
         // Button 3 is a right-click. Match the XDG path: toggle playback
         // anywhere inside the lyric rectangle, including navigation buttons.
         if pressed == 3 {
@@ -260,6 +261,7 @@ mod rust_gl_diagnostic {
         audio_bands: Option<crate::audio_backend::SharedAudioBands>,
         audio_motion_effect: crate::render_audio_motion::AudioMotionEffect,
         audio_motion_state: crate::render_audio_motion::AudioMotionState,
+        audio_motion_lyrics_manager: Option<crate::manage_lyrics::LyricsManager>,
         audio_last_update: Instant,
         album_art: crate::windowshader_album_art::WindowAlbumArt,
         lyrics_overlay: Option<crate::display_overlay::OpenGlOverlay>,
@@ -504,6 +506,11 @@ mod rust_gl_diagnostic {
                 audio_bands = Some(crate::audio_backend::shared_audio_bands());
                 audio_demand = Some(demand);
             }
+            // Native libdecor's production path must request timing even
+            // when the optional visible Windowshader lyrics panel is disabled.
+            let audio_motion_lyrics_manager = if matches!(
+                audio_motion_effect, crate::render_audio_motion::AudioMotionEffect::WooferFromHell
+            ) { crate::manage_lyrics::LyricsManager::start().ok() } else { None };
             RESOURCES.with(|r| *r.borrow_mut() = Some(Resources {
                 program, vao, vbo, multipass, phase, managed, started: Instant::now(),
                 animation_speed: native_selection.as_ref().map_or(1.0, |s| s.animation_speed),
@@ -511,7 +518,7 @@ mod rust_gl_diagnostic {
                 policy_id: native_selection.as_ref().map_or(0, |selection| selection.policy_id),
                 policy_fps_monitor: Default::default(),
                 draw_count: 0, last_dimensions: None, textures, postprocess, audio_demand, audio_bands,
-                audio_motion_effect, audio_motion_state: Default::default(), audio_last_update: Instant::now(), album_art: Default::default(), lyrics_overlay: None, lyrics_overlay_state: None,
+                audio_motion_effect, audio_motion_state: Default::default(), audio_motion_lyrics_manager, audio_last_update: Instant::now(), album_art: Default::default(), lyrics_overlay: None, lyrics_overlay_state: None,
             }));
             eprintln!("[LIBDECOR RENDERER] initialized via the shared shader compiler");
             Ok(())
@@ -557,8 +564,8 @@ mod rust_gl_diagnostic {
                     crate::render_audio_motion::AudioMotionEffect::WooferFromHell => {
                         let spectrum = crate::analyze_audio::shared_audio_motion_spectrum()
                             .read().ok().map(|v| *v).unwrap_or_default();
-                        let vocal = crate::manage_lyrics::shared_audio_motion_vocal_timing_state()
-                            .lock().ok().map(|v| v.clone()).unwrap_or_default();
+                        let vocal = r.audio_motion_lyrics_manager.as_ref()
+                            .map(|manager| manager.current_vocal_timing_state()).unwrap_or_default();
                         pipeline.set_audio_motion_scale(r.audio_motion_state.update(spectrum, frame_seconds, &vocal));
                     }
                     crate::render_audio_motion::AudioMotionEffect::FftMirrorWarp => {
@@ -630,7 +637,7 @@ mod rust_gl_diagnostic {
             });
             r.album_art.draw(lyrics.as_ref().and_then(|state| state.track_metadata.as_ref()),
                 width as u32, height as u32);
-            if let Some(lyrics) = lyrics {
+            if let Some(lyrics) = lyrics.map(|s|s.for_presentation()) {
                 if lyrics.current.is_none() && lyrics.progress.is_none() {
                     r.lyrics_overlay.take();
                     r.lyrics_overlay_state = None;
@@ -643,34 +650,25 @@ mod rust_gl_diagnostic {
                             || *ow != width as u32 || *oh != height as u32
                     });
                     if rebuild {
-                        // Destroy the previous texture/program before creating a new one.
-                        r.lyrics_overlay.take();
                         r.lyrics_overlay_state = None;
-                        let constructed = crate::construct_text_overlay::construct_lyrics_panel_with_navigation(
-                            lyrics.previous.as_deref(),
-                            lyrics.current.as_deref(),
-                            lyrics.next.as_deref(),
-                            width as u32, height as u32,
-                            lyrics.can_go_previous, lyrics.can_go_next,
-                        );
+                        let constructed=crate::construct_text_overlay::construct_lyrics_panel_for_state(&lyrics,width as u32,height as u32);
                         match constructed.and_then(|panel| {
-                            crate::display_overlay::OpenGlOverlay::new_from_constructed(
-                                panel, crate::parse_subtitle_placement::parse(None).placement,
+                            crate::display_overlay::OpenGlOverlay::refresh_lyrics(
+                                r.lyrics_overlay.take(),panel,crate::parse_subtitle_placement::parse(None).placement,
                             )
                         }) {
                             Ok(overlay) => {
                                 super::NATIVE_LYRICS_INTERACTION.with(|slot| {
-                                    slot.borrow_mut().bounds = Some((
-                                        width as u32, height as u32,
-                                        overlay.lyrics_panel_height(), overlay.lyrics_navigation_width(),
-                                    ));
+                                    slot.borrow_mut().bounds=Some(overlay.lyrics_bounds(width as u32,height as u32));
                                 });
                                 r.lyrics_overlay = Some(overlay);
                                 r.lyrics_overlay_state = Some((lyrics.clone(), width as u32, height as u32));
-                                eprintln!("[LIBDECOR LYRICS] overlay updated: {width} x {height}");
+
                             }
                             Err(error) => {
                                 // Lyrics failure must not terminate shader presentation.
+                                r.lyrics_overlay.take();
+                                r.lyrics_overlay_state=Some((lyrics.clone(),width as u32,height as u32));
                                 super::NATIVE_LYRICS_INTERACTION.with(|slot| slot.borrow_mut().bounds = None);
                                 eprintln!("[LIBDECOR LYRICS] overlay unavailable: {error}");
                             }
@@ -681,6 +679,10 @@ mod rust_gl_diagnostic {
                         if let Some(progress) = lyrics.progress.as_ref() {
                             overlay.display_progress_bottom_edge(width as u32, progress.fraction());
                         }
+                        r.album_art.draw_lyrics_provider(
+                            lyrics.panel_details.as_ref().map(|d| d.source.as_str()),
+                            &overlay.lyrics_bounds(width as u32, height as u32), width as u32, height as u32,
+                        );
                         let error = unsafe { gl::GetError() };
                         if error != gl::NO_ERROR {
                             eprintln!("[LIBDECOR LYRICS] GL error: 0x{error:04x}");
@@ -688,6 +690,10 @@ mod rust_gl_diagnostic {
                         }
                     }
                 }
+            } else {
+                r.lyrics_overlay.take();
+                r.lyrics_overlay_state=None;
+                super::NATIVE_LYRICS_INTERACTION.with(|slot|slot.borrow_mut().bounds=None);
             }
             r.draw_count = r.draw_count.saturating_add(1);
             0

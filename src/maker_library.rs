@@ -4,11 +4,36 @@ use std::{collections::BTreeMap,fs,path::Path,sync::OnceLock};
 static LIBRARY:OnceLock<Library>=OnceLock::new();
 pub struct Library { pub modules:BTreeMap<String,Module>, pub categories:BTreeMap<String,String>, pub sources:BTreeMap<String,String>, pub errors:Vec<String>, pub catalog_fingerprint:u64 }
 pub fn get()->&'static Library{LIBRARY.get().expect("Maker library must initialize before graph creation")}
-pub fn initialize()->Result<(),String>{LIBRARY.set(Library::load()).map_err(|_|"Maker library already initialized".into())}
+pub fn initialize()->Result<(),String>{LIBRARY.set(Library::load(true)).map_err(|_|"Maker library already initialized".into())}
+/// Developer catalog audit: exclude local community definitions and their errors.
+pub(crate) fn initialize_official()->Result<(),String>{
+    LIBRARY.set(Library::load(false)).map_err(|_|"Maker library already initialized".into())
+}
 impl Library {
- fn load()->Self{
+ fn load(include_community:bool)->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("geometry/costa_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/costa_surface_mapping_3d.smmod")),
+        ("geometry/hyperbolic_honeycomb_field_3d.smmod", include_str!("../assets/maker/modules/geometry/hyperbolic_honeycomb_field_3d.smmod")),
+        ("geometry/pinwheel_substitution_tiling_2d.smmod", include_str!("../assets/maker/modules/geometry/pinwheel_substitution_tiling_2d.smmod")),
+        ("geometry/oloid_sphericon_field_3d.smmod", include_str!("../assets/maker/modules/geometry/oloid_sphericon_field_3d.smmod")),
+        ("geometry/archimedean_catalan_polyhedral_field_3d.smmod", include_str!("../assets/maker/modules/geometry/archimedean_catalan_polyhedral_field_3d.smmod")),
+        ("geometry/poncelet_billiard_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/poncelet_billiard_accumulation_2d.smmod")),
+        ("geometry/klein_bottle_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/klein_bottle_surface_mapping_3d.smmod")),
+        ("geometry/catenoid_helicoid_transformation_surface_3d.smmod", include_str!("../assets/maker/modules/geometry/catenoid_helicoid_transformation_surface_3d.smmod")),
+        ("geometry/constant_width_curve_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/constant_width_curve_accumulation_2d.smmod")),
+        ("geometry/hopf_fibration_fiber_field_3d.smmod", include_str!("../assets/maker/modules/geometry/hopf_fibration_fiber_field_3d.smmod")),
+        ("geometry/jitterbug_polyhedral_transformation_field_3d.smmod", include_str!("../assets/maker/modules/geometry/jitterbug_polyhedral_transformation_field_3d.smmod")),
+        ("geometry/seeded_curved_lattice_bond_field_3d.smmod",include_str!("../assets/maker/modules/geometry/seeded_curved_lattice_bond_field_3d.smmod")),
+        ("coordinates/continuous_plane_to_sphere_projection_3d.smmod",include_str!("../assets/maker/modules/coordinates/continuous_plane_to_sphere_projection_3d.smmod")),
+        ("optics/spectrally_dispersed_ribbon_field_2d.smmod",include_str!("../assets/maker/modules/optics/spectrally_dispersed_ribbon_field_2d.smmod")),
+        ("dynamics/radial_surface_runoff_droplet_field_2d.smmod",include_str!("../assets/maker/modules/dynamics/radial_surface_runoff_droplet_field_2d.smmod")),
+        ("dynamics/advected_liquid_jet_field_3d.smmod",include_str!("../assets/maker/modules/dynamics/advected_liquid_jet_field_3d.smmod")),
+        ("optics/spherical_faceted_specular_reflector_3d.smmod",include_str!("../assets/maker/modules/optics/spherical_faceted_specular_reflector_3d.smmod")),
+        ("volumetrics/analytical_volumetric_beam_array_3d.smmod",include_str!("../assets/maker/modules/volumetrics/analytical_volumetric_beam_array_3d.smmod")),
+        ("geometry/spatial_delaunay_edge_network_3d.smmod",include_str!("../assets/maker/modules/geometry/spatial_delaunay_edge_network_3d.smmod")),
+        ("lighting/orbiting_point_light_array_3d.smmod",include_str!("../assets/maker/modules/lighting/orbiting_point_light_array_3d.smmod")),
+        ("fractals/affine_fold_carpet_accumulation_2d.smmod",include_str!("../assets/maker/modules/fractals/affine_fold_carpet_accumulation_2d.smmod")),
         ("geometry/axially_modulated_oblique_lattice_field_3d.smmod",include_str!("../assets/maker/modules/geometry/axially_modulated_oblique_lattice_field_3d.smmod")),
         ("volumetrics/adaptive_chromatic_proximity_ray_integrator_3d.smmod",include_str!("../assets/maker/modules/volumetrics/adaptive_chromatic_proximity_ray_integrator_3d.smmod")),
         ("dynamics/geodesic_surface_wave_field_3d.smmod",include_str!("../assets/maker/modules/dynamics/geodesic_surface_wave_field_3d.smmod")),
@@ -19,11 +44,13 @@ impl Library {
         ("compositing/anisotropic_edge_preserving_filter_2d.smmod",include_str!("../assets/maker/modules/compositing/anisotropic_edge_preserving_filter_2d.smmod")),
         ("coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod",include_str!("../assets/maker/modules/coordinates/neighbor_aware_animated_instance_lattice_field_3d.smmod")),
         ("fractals/generalized_koch_fractal_boundary_field_2d.smmod",include_str!("../assets/maker/modules/fractals/generalized_koch_fractal_boundary_field_2d.smmod")),
+        ("geometry/indexed_mesh_rasterizer_3d.smmod",include_str!("../assets/maker/modules/geometry/indexed_mesh_rasterizer_3d.smmod")),
         ("geometry/generalized_enneper_surface_field_3d.smmod",include_str!("../assets/maker/modules/geometry/generalized_enneper_surface_field_3d.smmod")),
         ("fields/nonlinear_reaction_advection_feedback_field_2d.smmod",include_str!("../assets/maker/modules/fields/nonlinear_reaction_advection_feedback_field_2d.smmod")),
         ("geometry/beveled_polygon_stack_field_3d.smmod",include_str!("../assets/maker/modules/geometry/beveled_polygon_stack_field_3d.smmod")),
         ("fractals/kaleidoscopic_ifs_transformation_3d.smmod",include_str!("../assets/maker/modules/fractals/kaleidoscopic_ifs_transformation_3d.smmod")),
         ("fields/animated_spatial_field_section_contour_sampler_2d.smmod",include_str!("../assets/maker/modules/fields/animated_spatial_field_section_contour_sampler_2d.smmod")),
+        ("optics/dielectric_encapsulation_tracer_3d.smmod",include_str!("../assets/maker/modules/optics/dielectric_encapsulation_tracer_3d.smmod")),
         ("optics/multi_surface_material_integrator_3d.smmod",include_str!("../assets/maker/modules/optics/multi_surface_material_integrator_3d.smmod")),
         ("optics/depth_aware_aperture_defocus.smmod",include_str!("../assets/maker/modules/optics/depth_aware_aperture_defocus.smmod")),
         ("coordinates/iterative_inversion_orbit_statistics_3d.smmod",include_str!("../assets/maker/modules/coordinates/iterative_inversion_orbit_statistics_3d.smmod")),
@@ -264,6 +291,9 @@ impl Library {
         ("geometry/projective_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/projective_surface_mapping_3d.smmod")),
         ("geometry/dini_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/dini_surface_mapping_3d.smmod")),
         ("geometry/enneper_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/enneper_surface_mapping_3d.smmod")),
+        ("geometry/boys_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/boys_surface_mapping_3d.smmod")),
+        ("geometry/morin_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/morin_surface_mapping_3d.smmod")),
+        ("geometry/generalized_prism_antiprism_retroprism_field_3d.smmod", include_str!("../assets/maker/modules/geometry/generalized_prism_antiprism_retroprism_field_3d.smmod")),
         ("coordinates/hyperbolic_model_conversion_2d.smmod", include_str!("../assets/maker/modules/coordinates/hyperbolic_model_conversion_2d.smmod")),
         ("fractals/schottky_group_limit_field_2d.smmod", include_str!("../assets/maker/modules/fractals/schottky_group_limit_field_2d.smmod")),
         ("coordinates/polygonal_conformal_mapping_2d.smmod", include_str!("../assets/maker/modules/coordinates/polygonal_conformal_mapping_2d.smmod")),
@@ -783,7 +813,7 @@ impl Library {
         ("particles/tapered_trail_field_2d.smmod",include_str!("../assets/maker/modules/particles/tapered_trail_field_2d.smmod")),
 ];
     for (path,src) in official {result.register(path,src,Trust::Official)}
-    if let Some(home)=std::env::var_os("HOME"){
+    if let Some(home)=std::env::var_os("HOME").filter(|_|include_community){
         let directory=Path::new(&home).join(".config/screenshaver/maker/modules");
         result.scan(&directory,0);
     }
@@ -794,8 +824,18 @@ impl Library {
         // Assign conservative roles to official ports without altering JSON source
         // or catalog fingerprints. Explicit semantic_role always takes precedence.
         if trust==Trust::Official {
+            // The plane/sphere projection's center translates the whole surface;
+            // it is not a sample coordinate. Inferring position3d here would
+            // synthesize an invalid Field 3D backed by Surface Mask. Leave this
+            // one explicitly generic vec3 role alone, preserving all other
+            // official role inference and all legacy callable-port layouts.
+            let projection_center_is_translation =
+                module.id=="screenshaver.coordinates.continuous_plane_to_sphere_projection_3d";
             for port in module.inputs.iter_mut().chain(module.outputs.iter_mut()) {
                 if port.semantic_role.is_empty() {
+                    if projection_center_is_translation && port.ty=="vec3" && port.id=="center" {
+                        continue;
+                    }
                     port.semantic_role=match (port.ty.as_str(),port.id.as_str()) {
                         ("vec2","uv")=>"uv", ("vec2","position"|"polar"|"path")=>"position2d",
                         ("vec2","offset"|"camera_offset")=>"offset2d",
@@ -853,4 +893,27 @@ impl Library {
  }
  pub fn module(&self,id:&str)->Option<&Module>{self.modules.get(id)}
  pub fn source(&self,id:&str)->Option<&str>{self.sources.get(id).map(String::as_str)}
+}
+
+#[cfg(test)]
+mod projection_role_regression {
+    #[test]
+    fn plane_to_sphere_center_is_translation_not_sampling_position() {
+        use crate::maker_graph::Node;
+        let library=super::Library::load(false);
+        let module=library.module("screenshaver.coordinates.continuous_plane_to_sphere_projection_3d").unwrap();
+        let center=module.inputs.iter().find(|p|p.id=="center").unwrap();
+        assert_eq!(center.ty,"vec3");
+        assert!(center.semantic_role.is_empty());
+        assert_eq!(module.outputs.len(),8);
+        assert_eq!(Node::module_callable_spec(module),None);
+        assert_eq!(Node::module_output_count(module),8);
+        assert_eq!(Node::module_output_type(module,7),Some("vec3"));
+        assert_eq!(Node::module_output_type(module,8),None);
+        // The general inference path must still recognize the position of a
+        // conventional positional scalar producer.
+        let sphere=library.module("screenshaver.geometry.sdf_sphere").unwrap();
+        assert_eq!(sphere.inputs[0].semantic_role,"position3d");
+        assert_eq!(Node::module_callable_spec(sphere),Some((0,"field3d")));
+    }
 }
