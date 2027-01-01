@@ -1,0 +1,276 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.catenoid_helicoid_transformation_surface_3d",
+  "name": "Catenoid–Helicoid Transformation Surface 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Transforms a finite catenoid patch into its conjugate helicoid through their isometric minimal-surface family.",
+  "uses": "Connect Color to Output Color for a shaded view. Connect Mesh 3D to Indexed Mesh Rasterizer 3D for a native indexed surface. Point and Surface Normal map a centered parameter square.",
+  "notes": "The normalized rectangular chart and scale remain fixed during transformation. The blend is the associate angle divided by 90 degrees; zero is a catenoid and one is a helicoid. Mean curvature is zero in the analytic interior, not necessarily in the tessellated display. Choose manual blend or automatic oscillation. The direct renderer shows the frontmost surface; the fixed 12 × 12 native mesh is an alternate lower-detail route. Area Scale is the chart area Jacobian. Signed rotation speeds control each axis.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "point",
+      "name": "Point",
+      "type": "vec3",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "area_scale",
+      "name": "Area Scale",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "validity",
+      "name": "Validity",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "blend",
+      "name": "Transformation Blend",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "motion",
+      "name": "Transformation Mode",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Manual",
+        "Oscillate"
+      ]
+    },
+    {
+      "id": "blend",
+      "name": "Transformation Blend",
+      "type": "float",
+      "default": 0.0,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "phase",
+      "name": "Transformation Phase (Degrees)",
+      "type": "float",
+      "default": 50,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "speed",
+      "name": "Transformation Speed (Cycles/min)",
+      "type": "float",
+      "default": 6,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "turns",
+      "name": "Turns",
+      "type": "float",
+      "default": 1,
+      "min": 0.5,
+      "max": 1.5
+    },
+    {
+      "id": "height",
+      "name": "Meridian Extent",
+      "type": "float",
+      "default": 1.4,
+      "min": 0.5,
+      "max": 1.75
+    },
+    {
+      "id": "size",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.54,
+      "min": 0.04,
+      "max": 1.5
+    },
+    {
+      "id": "detail",
+      "name": "Surface Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Coarse (12 × 12)",
+        "Medium (24 × 24)",
+        "Fine (36 × 36)"
+      ]
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.045,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "surface",
+      "name": "Surface Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.72,
+        0.7
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "accent",
+      "name": "Surface Accent Color",
+      "type": "color3",
+      "default": [
+        0.7,
+        0.14,
+        0.7
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.88,
+        0.48
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.008,
+        0.014,
+        0.027
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 45,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -12,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 16,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0.6,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 1.7,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0.0,
+      "min": -120,
+      "max": 120
+    }
+  ],
+  "helpers": "// Associate family of a catenoid and its conjugate helicoid.\n// The parameter rectangle and uniform scale do not change with the angle.\nstruct MakerchSpec {float ca;float sa;float uSpan;float vSpan;float scale;float bound;float pad;float blend;};\nMakerchSpec maker_ch_setup(float motion,float blend,float phase,float speed,float turns,float height,float size,float time){\n float factor=clamp(blend,0.0,1.0);\n if(motion>0.5)factor=0.5-0.5*cos(6.28318530718*fract(phase/360.0+speed*time/60.0));\n float alpha=1.57079632679*factor,U=3.14159265359*clamp(turns,0.5,1.5),V=clamp(height,0.5,1.75);\n float e=exp(V),ch=0.5*(e+1.0/e);\n float scale=max(size,0.001)/sqrt(ch*ch+U*U+V*V);\n float pad=scale*ch*(U*U+V*V)/72.0+1e-6;\n return MakerchSpec(cos(alpha),sin(alpha),U,V,scale,max(size,0.001),pad,factor);\n}\nvoid maker_ch_local(vec2 uv,MakerchSpec s,out vec3 p,out vec3 du,out vec3 dv){\n float u=(2.0*uv.x-1.0)*s.uSpan,v=(2.0*uv.y-1.0)*s.vSpan;\n float c=cos(u),t=sin(u),e=exp(v),ch=0.5*(e+1.0/e),sh=0.5*(e-1.0/e);\n vec3 x=vec3(ch*c,ch*t,v),y=vec3(sh*t,-sh*c,u);\n vec3 xu=vec3(-ch*t,ch*c,0.0),xv=vec3(sh*c,sh*t,1.0);\n p=s.scale*(s.ca*x+s.sa*y);\n du=s.scale*(2.0*s.uSpan)*(s.ca*xu+s.sa*xv);\n dv=s.scale*(2.0*s.vSpan)*(s.ca*xv-s.sa*xu);\n}\nmat3 maker_ch_rotation(vec3 angle,vec3 rpm,float time){\n vec3 a=radians(mod(angle+360.0*fract(rpm*time/60.0),360.0));\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_ch_point(vec2 uv,MakerchSpec s,mat3 rot){\n vec3 p,du,dv;maker_ch_local(clamp(uv+0.5,0.0,1.0),s,p,du,dv);return rot*p;\n}\nstruct MakerchDiff {vec3 normal;float area;float valid;};\nMakerchDiff maker_ch_diff(vec2 uv,MakerchSpec s,mat3 rot){\n vec3 p,du,dv;maker_ch_local(clamp(uv+0.5,0.0,1.0),s,p,du,dv);\n vec3 n=cross(du,dv);float a=length(n);\n return MakerchDiff(a>1e-10?rot*(n/a):vec3(0.0),a,a>1e-10&&all(lessThanEqual(abs(uv),vec2(0.500001)))?1.0:0.0);\n}\nvec3 maker_ch_vertex(vec2 uv,MakerchSpec s,mat3 rot){\n vec3 p,du,dv;maker_ch_local(uv,s,p,du,dv);return rot*p;\n}\nfloat maker_ch_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nstruct MakerchHit {float z;vec2 uv;};\nvoid maker_ch_triangle(vec2 p,vec3 a,vec3 b,vec3 c,vec2 ua,vec2 ub,vec2 uc,inout MakerchHit hit){\n vec2 x=b.xy-a.xy,y=c.xy-a.xy,q=p-a.xy;\n float det=maker_ch_cross(x,y);\n if(abs(det)<1e-12)return;\n vec2 w=vec2(maker_ch_cross(q,y),maker_ch_cross(x,q))/det;\n if(min(w.x,w.y)<-1e-6||w.x+w.y>1.000001)return;\n float z=a.z+w.x*(b.z-a.z)+w.y*(c.z-a.z);\n if(z>hit.z){hit.z=z;hit.uv=ua+w.x*(ub-ua)+w.y*(uc-ua);}\n}\nstruct MakerchRender {vec3 color;float mask;};\n// Six by six conservative chart groups; a bounded 12/24/36 grid in the\n// direct renderer. Mesh outputs use Maker's fixed 12x12 native atlas.\nMakerchRender maker_ch_render(vec2 p,MakerchSpec s,mat3 rot,float detail,float mode,float divs,float width,\n                                 vec3 surface,vec3 accent,vec3 wire,vec3 background,float pixelSize){\n MakerchRender miss=MakerchRender(background,0.0);\n if(dot(p,p)>s.bound*s.bound)return miss;\n MakerchHit hit=MakerchHit(-1e10,vec2(0));\n int sub=int(2.0+2.0*clamp(floor(detail+0.5),0.0,2.0));\n float h=1.0/(6.0*float(sub));\n for(int gy=0;gy<6;gy++){\n  for(int gx=0;gx<6;gx++){\n   vec2 low=vec2(float(gx),float(gy))/6.0,high=low+1.0/6.0;\n   vec3 a=maker_ch_vertex(low,s,rot),b=maker_ch_vertex(vec2(high.x,low.y),s,rot);\n   vec3 c=maker_ch_vertex(vec2(low.x,high.y),s,rot),d=maker_ch_vertex(high,s,rot);\n   vec3 lo=min(min(a,b),min(c,d))-s.pad,hi=max(max(a,b),max(c,d))+s.pad;\n   if(any(lessThan(p,lo.xy))||any(greaterThan(p,hi.xy))||hit.z>hi.z)continue;\n   for(int j=0;j<6;j++){\n    if(j>=sub)break;\n    vec2 l=low+vec2(0.0,float(j)*h);\n    vec3 a0=maker_ch_vertex(l,s,rot),c0=maker_ch_vertex(l+vec2(0,h),s,rot);\n    for(int i=0;i<6;i++){\n     if(i>=sub)break;\n     vec2 uv=l+vec2(float(i)*h,0.0);\n     vec2 ur=uv+vec2(h,0),ul=uv+vec2(0,h),uu=uv+vec2(h);\n     vec3 b0=maker_ch_vertex(ur,s,rot),d0=maker_ch_vertex(uu,s,rot);\n     vec3 mn=min(min(a0,b0),min(c0,d0)),mx=max(max(a0,b0),max(c0,d0));\n     if(all(greaterThanEqual(p,mn.xy-1e-7))&&all(lessThanEqual(p,mx.xy+1e-7))&&hit.z<=mx.z){\n       maker_ch_triangle(p,a0,b0,d0,uv,ur,uu,hit);\n       maker_ch_triangle(p,a0,d0,c0,uv,uu,ul,hit);\n     }\n     a0=b0;c0=d0;\n    }\n   }\n  }\n }\n if(hit.z<-1e9)return miss;\n MakerchDiff d=maker_ch_diff(hit.uv-0.5,s,rot);\n vec3 n=d.normal;\n if(n.z<0.0)n=-n;\n vec3 light=normalize(vec3(-0.5,0.75,1.0));\n float diffuse=max(dot(n,light),0.0);\n float spec=pow(max(dot(n,normalize(light+vec3(0,0,1))),0.0),30.0);\n // Two-sided shading remains continuous across the reversed Klein seam.\n vec3 base=mix(surface,accent,0.5+0.5*cos(6.28318530718*hit.uv.x));\n vec3 lit=base*(0.28+0.70*diffuse)+0.25*spec+0.08*base*(1.0-n.z);\n float f=2.0*max(1.0,floor(divs*0.5+0.5));\n vec2 line=abs(fract(hit.uv*f+0.5)-0.5);\n vec3 local,du,dv;maker_ch_local(hit.uv,s,local,du,dv);\n du=rot*du;dv=rot*dv;\n float det=abs(maker_ch_cross(du.xy,dv.xy));\n vec2 aa=clamp(0.5*f*pixelSize*vec2(abs(dv.x)+abs(dv.y),abs(du.x)+abs(du.y))/max(det,1e-10),vec2(0.001),vec2(0.5));\n vec2 coverage=clamp((min(line+aa,vec2(width))-max(line-aa,vec2(-width)))/(2.0*aa),0.0,1.0);\n float grid=1.0-(1.0-coverage.x)*(1.0-coverage.y);\n vec3 color=mode<0.5?lit:(mode<1.5?mix(background,wire,grid):mix(lit,wire,grid));\n return MakerchRender(clamp(color,0.0,1.0),mode>0.5&&mode<1.5?grid:1.0);\n}\n",
+  "glsl_outputs": {
+    "point": "maker_ch_point({position},maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time),maker_ch_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time))",
+    "normal": "maker_ch_diff({position},maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time),maker_ch_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).normal",
+    "area_scale": "maker_ch_diff({position},maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time),maker_ch_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).area",
+    "validity": "maker_ch_diff({position},maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time),maker_ch_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)).valid",
+    "color": "maker_ch_render({position},maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time),maker_ch_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{surface},{accent},{wire},{background},1.0/max(u_resolution.y,1.0)).color",
+    "mask": "maker_ch_render({position},maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time),maker_ch_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{surface},{accent},{wire},{background},1.0/max(u_resolution.y,1.0)).mask",
+    "blend": "maker_ch_setup({motion},{blend},{phase},{speed},{turns},{height},{size},u_time).blend"
+  }
+}

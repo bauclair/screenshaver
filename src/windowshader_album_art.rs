@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod embedded;
+
 const MAX_DOWNLOAD: u64 = 8 * 1024 * 1024;
 const SETTLE: Duration = Duration::from_millis(700);
 const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -330,12 +332,13 @@ fn decode_source(bytes: Vec<u8>, tier: u16) -> Result<RgbaImage, String> {
     decode(bytes, tier).ok_or_else(|| format!("{format:?} image could not be decoded within the supported dimension and memory limits."))
 }
 
-fn source_image(client: &Client, source: &str, tier: u16) -> Result<RgbaImage, String> {
+fn source_image(client: Option<&Client>, source: &str, tier: u16) -> Result<RgbaImage, String> {
     if let Some(path) = local_path(source) { return read_local_image(&path, tier) }
     let url = Url::parse(source).map_err(|_| "Artwork URL is invalid.")?;
     if !matches!(url.scheme(), "https" | "http") {
         return Err(format!("Unsupported artwork URL scheme: {}.", url.scheme()));
     }
+    let client = client.ok_or("Artwork HTTP client unavailable.")?;
     let response = client.get(url).send()
         .map_err(|error| format!("Artwork download failed: {}", error.without_url()))?;
     if !response.status().is_success() {
@@ -355,6 +358,59 @@ fn album_folder_art(track: &LyricsTrackMetadata, tier: u16) -> Option<RgbaImage>
         }
     }
     None
+}
+
+/// The media URL must be an exact local file. Never follow remote URLs or
+/// interpret untrusted MPRIS metadata as a command or a search path.
+fn embedded_media_path(source: &str) -> Option<PathBuf> {
+    match Url::parse(source) {
+        Ok(url) if url.scheme() == "file" && url.query().is_none() && url.fragment().is_none() => {
+            url.to_file_path().ok().filter(|path| path.is_absolute() && path.file_name().is_some())
+        }
+        Ok(_) => None,
+        Err(_) => {
+            let path = PathBuf::from(source);
+            (path.is_absolute() && path.file_name().is_some()).then_some(path)
+        }
+    }
+}
+
+fn embedded_stamp(metadata: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (metadata.dev(), metadata.ino(), metadata.len(), metadata.mtime(), metadata.mtime_nsec(),
+        metadata.ctime(), metadata.ctime_nsec())
+}
+
+fn embedded_album_art(track: &LyricsTrackMetadata, tier: u16) -> Option<Artwork> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = embedded_media_path(track.media_url.as_deref()?)?;
+    // The nonblocking open and fstat prevent special files (FIFOs, devices)
+    // from turning a metadata fallback into a blocking read. Refuse final
+    // symlinks; intermediate library directories may themselves be links.
+    let mut file = fs::OpenOptions::new().read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path).ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() { return None }
+    let stamp = embedded_stamp(&metadata);
+    let cache = cache_path(("embedded-front-v1", &path, stamp), tier, "png");
+    let image = if let Some(image) = cached(&cache, tier) {
+        info("Using cached embedded album artwork as a last resort.");
+        image
+    } else {
+        let Some(image) = embedded::extract(&mut file, MAX_DOWNLOAD as usize, |bytes| {
+            decode(bytes.to_vec(), tier)
+        }) else {
+            info("No supported embedded front-cover artwork in the local media file.");
+            return None;
+        };
+        // Don't cache an image if the track was retagged while it was being read.
+        if embedded_stamp(&file.metadata().ok()?) != stamp { return None }
+        save(&cache, &image);
+        info("Using embedded album artwork as a last resort.");
+        image
+    };
+    if embedded_stamp(&file.metadata().ok()?) != stamp { return None }
+    Some(Artwork { image, album: Some(track.album.clone()), year: None })
 }
 
 fn reserve(gate: &Mutex<Option<Instant>>) -> bool {
@@ -469,10 +525,86 @@ fn remember(path: &PathBuf, id: &str) {
     }
 }
 
+fn resolve_original_cover(
+    client: &Client,
+    track: &LyricsTrackMetadata,
+    tier: u16,
+    decision: &Option<PathBuf>,
+    choice: Option<String>,
+    cached_release: Option<CoverRelease>,
+) -> Option<Artwork> {
+    let release = match choice {
+        Some(id) if id.is_empty() => {
+            info("No confident original release in the recent lookup cache.");
+            return None;
+        }
+        Some(_) => cached_release?,
+        None => match search_original(client, track) {
+            Some(Some(release)) => {
+                if let (Some(path), Ok(value)) = (decision, serde_json::to_string(&release)) {
+                    remember(path, &value);
+                }
+                release
+            }
+            Some(None) => {
+                info("MusicBrainz did not identify a confident original release.");
+                if let Some(path) = decision { remember(path, ""); }
+                return None;
+            }
+            None => return None,
+        },
+    };
+    let id = &release.id;
+    if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return None }
+    let path = cache_path(("cover", id), tier, "png");
+    if let Some(image) = cached(&path, tier) {
+        return Some(Artwork { image, album: release.album, year: release.year });
+    }
+    if !reserve(&COVER_ARCHIVE) {
+        info("Cover Art Archive lookup skipped during cooldown.");
+        return None;
+    }
+    let url = format!("https://coverartarchive.org/release/{id}/front-{tier}");
+    let response = match client.get(url).send() {
+        Ok(response) => response,
+        Err(error) => {
+            info(&format!("Cover Art Archive request failed: {}", error.without_url()));
+            return None;
+        }
+    };
+    info(&format!("Cover Art Archive returned HTTP {} for {id}.", response.status()));
+    if matches!(response.status(), StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE) {
+        back_off(&COVER_ARCHIVE, &response);
+        return None;
+    }
+    if response.status() == StatusCode::NOT_FOUND {
+        if let Some(path) = decision { remember(path, ""); }
+        return None;
+    }
+    if let Some(image) = response.error_for_status().ok().and_then(read_limited).and_then(|data| decode(data, tier)) {
+        save(&path, &image);
+        Some(Artwork { image, album: release.album, year: release.year })
+    } else {
+        info("Cover Art Archive artwork could not be downloaded or decoded.");
+        None
+    }
+}
+
+/// Resolve the final image only once. A front cover extracted from an audio
+/// file is accepted only if neither earlier provisional artwork nor the
+/// final original-release lookup succeeded.
+fn final_artwork(
+    had_fallback: bool,
+    original: Option<Artwork>,
+    embedded: impl FnOnce() -> Option<Artwork>,
+) -> Option<Artwork> {
+    original.or_else(|| if had_fallback { None } else { embedded() })
+}
+
 fn resolve(track: &LyricsTrackMetadata, tier: u16, sender: &mpsc::Sender<Artwork>) {
-    let Ok(client) = Client::builder().user_agent(concat!(
+    let client = Client::builder().user_agent(concat!(
         "Screenshaver/", env!("CARGO_PKG_VERSION"), " ( https://github.com/bauclair/screenshaver )"
-    )).timeout(Duration::from_secs(5)).build() else { return };
+    )).timeout(Duration::from_secs(5)).build().ok();
     let key = (&track.artist, &track.title, track.duration_ms);
     let decision = cache_path(("original-release-v2", key, &track.album), 0, "txt");
     info(&format!("Resolving artwork for '{}' by '{}' (album '{}', {tier}px, player artwork {}).",
@@ -500,7 +632,7 @@ fn resolve(track: &LyricsTrackMetadata, tier: u16, sender: &mpsc::Sender<Artwork
     let player_image = track.art_url.as_deref().and_then(|url| {
         let path = cache_path(("player", url), tier, "png");
         cached(&path, tier).or_else(|| {
-            match source_image(&client, url, tier) {
+            match source_image(client.as_ref(), url, tier) {
                 Ok(image) => {
                     save(&path, &image);
                     Some(image)
@@ -514,72 +646,47 @@ fn resolve(track: &LyricsTrackMetadata, tier: u16, sender: &mpsc::Sender<Artwork
     });
     let fallback = player_image.map(|image| ("player", image))
         .or_else(|| album_folder_art(track, tier).map(|image| ("album folder", image)));
+    let had_fallback = fallback.is_some();
     if let Some((source, image)) = fallback {
         info(&format!("Using {source} artwork while checking for the original release."));
         if sender.send(Artwork { image, album: Some(track.album.clone()), year: None }).is_err() { return }
     } else {
         info("No usable player or local album-folder artwork.");
     }
-    let release = match choice {
-        Some(id) if id.is_empty() => {
-            info("No confident original release in the recent lookup cache.");
-            return;
-        }
-        Some(_) => match cached_release { Some(release) => release, None => return },
-        None => match search_original(&client, track) {
-            Some(Some(release)) => {
-                if let (Some(path), Ok(value)) = (&decision, serde_json::to_string(&release)) {
-                    remember(path, &value);
-                }
-                release
-            }
-            Some(None) => {
-                info("MusicBrainz did not identify a confident original release.");
-                if let Some(path) = &decision { remember(path, ""); }
-                return;
-            }
-            None => return,
-        },
-    };
-    let id = &release.id;
-    if id.len() != 36 || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return }
-    let path = cache_path(("cover", id), tier, "png");
-    if let Some(image) = cached(&path, tier) {
-        let _ = sender.send(Artwork { image, album: release.album, year: release.year });
-        return;
-    }
-    if !reserve(&COVER_ARCHIVE) {
-        info("Cover Art Archive lookup skipped during cooldown.");
-        return;
-    }
-    let url = format!("https://coverartarchive.org/release/{id}/front-{tier}");
-    let response = match client.get(url).send() {
-        Ok(response) => response,
-        Err(error) => {
-            info(&format!("Cover Art Archive request failed: {}", error.without_url()));
-            return;
-        }
-    };
-    info(&format!("Cover Art Archive returned HTTP {} for {id}.", response.status()));
-    if matches!(response.status(), StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE) {
-        back_off(&COVER_ARCHIVE, &response);
-        return;
-    }
-    if response.status() == StatusCode::NOT_FOUND {
-        if let Some(path) = &decision { remember(path, ""); }
-        return;
-    }
-    if let Some(image) = response.error_for_status().ok().and_then(read_limited).and_then(|data| decode(data, tier)) {
-        save(&path, &image);
-        let _ = sender.send(Artwork { image, album: release.album, year: release.year });
-    } else {
-        info("Cover Art Archive artwork could not be downloaded or decoded.");
+
+    let original = client.as_ref().and_then(|client| {
+        resolve_original_cover(client, track, tier, &decision, choice, cached_release)
+    });
+    if let Some(artwork) = final_artwork(had_fallback, original, || embedded_album_art(track, tier)) {
+        let _ = sender.send(artwork);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_artwork_only_runs_after_all_higher_priority_sources_miss() {
+        let sample = || Artwork { image: RgbaImage::new(1, 1), album: None, year: None };
+        assert!(final_artwork(false, Some(sample()), || panic!("embedded called despite online hit")).is_some());
+        assert!(final_artwork(true, None, || panic!("embedded called despite player/folder hit")).is_none());
+        let result = final_artwork(false, None, || Some(sample()));
+        assert!(result.is_some());
+        assert!(final_artwork(false, None, || None).is_none());
+    }
+
+    #[test]
+    fn embedded_artwork_only_accepts_exact_local_media_paths() {
+        assert_eq!(embedded_media_path("file:///tmp/My%20Album/track.flac"),
+            Some(PathBuf::from("/tmp/My Album/track.flac")));
+        assert_eq!(embedded_media_path("/tmp/track.mp3"), Some(PathBuf::from("/tmp/track.mp3")));
+        for remote in ["https://example.invalid/track.flac", "spotify:track:test",
+            "file://remote-host/track.flac", "file:///tmp/track.flac?x=1",
+            "file:///tmp/track.flac#x", "track.flac"] {
+            assert!(embedded_media_path(remote).is_none(), "{remote}");
+        }
+    }
 
     #[test]
     fn original_album_precedes_earlier_single_and_compilation() {

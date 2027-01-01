@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.pinwheel_substitution_tiling_2d",
+  "name": "Pinwheel Substitution Tiling 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Subdivides right triangles of side lengths 1, 2 and square root of 5 using the exact five-piece pinwheel substitution.",
+  "uses": "Connect Color to Output Color. Use Tile Edge Distance as a callable 2D field or Line Mask for independent styling.",
+  "notes": "Each level descends only into the containing triangle, up to eight subdivisions. A finite pair of root triangles or a repeating supertile is available; the repeated mode is a periodic repetition of a finite hierarchical patch, not an infinite aperiodic tiling. Orientation is in radians, chirality is minus or plus one and Tile Index is local to each supertile. Pan, rotation and edge styling are independent.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": ""
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Tile Edge Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "angle",
+      "name": "Tile Orientation",
+      "type": "float",
+      "semantic_role": "angle"
+    },
+    {
+      "id": "chirality",
+      "name": "Tile Chirality",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "tile",
+      "name": "Tile Index",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "scale",
+      "name": "Tile Scale",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "size",
+      "name": "Supertile Scale",
+      "type": "float",
+      "default": 1.2,
+      "min": 0.08,
+      "max": 8
+    },
+    {
+      "id": "depth",
+      "name": "Substitution Depth",
+      "type": "float",
+      "default": 3,
+      "min": 0,
+      "max": 8
+    },
+    {
+      "id": "domain",
+      "name": "Tiling Domain",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Finite Pair",
+        "Repeat Supertiles"
+      ]
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 2,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "speed_x",
+      "name": "Horizontal Pan Speed",
+      "type": "float",
+      "default": 0.012,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "speed_y",
+      "name": "Vertical Pan Speed",
+      "type": "float",
+      "default": 0.006,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "id": "color_mode",
+      "name": "Color Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Orientation",
+        "Chirality",
+        "Hierarchy"
+      ]
+    },
+    {
+      "id": "line_width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0008,
+      "min": 0.0001,
+      "max": 0.02
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.16,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "first",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.045,
+        0.15,
+        0.45
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "second",
+      "name": "Last Color",
+      "type": "color3",
+      "default": [
+        0.82,
+        0.48,
+        0.1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "line",
+      "name": "Line Color",
+      "type": "color3",
+      "default": [
+        0.91,
+        0.85,
+        0.66
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.01,
+        0.014,
+        0.03
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Finite Conway-Radin substitution of the 1:2 right triangle.\n// Inflate by the similarity [[2,-1],[1,2]], partition into five unit\n// right triangles, and descend only into the unique child containing p.\nconst float maker_pw_tau=6.28318530718;\nvec2 maker_pw_rotate(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nbool maker_pw_inside(vec2 p){return min(p.x,p.y)>=-1e-6&&p.x+2.0*p.y<=2.000002;}\nstruct MakerPWChild{vec2 p;float theta;float parity;float index;};\nMakerPWChild maker_pw_child(vec2 p){\n vec2 q=vec2(2.0*p.x-p.y,p.x+2.0*p.y);\n vec2 a=vec2(q.x,q.y-1.0);vec2 r=vec2(a.x,-a.y);\n if(maker_pw_inside(r))return MakerPWChild(max(r,vec2(0)),0.0,-1.0,0.0);\n if(maker_pw_inside(a))return MakerPWChild(max(a,vec2(0)),0.0,1.0,1.0);\n r=vec2(2.0-q.y,-q.x);\n if(maker_pw_inside(r))return MakerPWChild(max(r,vec2(0)),-1.57079632679,-1.0,2.0);\n r=vec2(2.0-q.x,2.0-q.y);\n if(maker_pw_inside(r))return MakerPWChild(max(r,vec2(0)),3.14159265359,1.0,3.0);\n r=vec2(q.x-2.0,2.0-q.y);\n return MakerPWChild(max(r,vec2(0)),0.0,-1.0,4.0);\n}\nstruct MakerPWResult {float distance;vec3 color;float mask;float angle;float chirality;float tile;float scale;};\nMakerPWResult maker_pw_eval(vec2 position,vec2 center,float time,float size,float depth,float repeatMode,\n float rotation,float spin,float speedX,float speedY,float colorMode,float lineWidth,float glow,\n vec3 first,vec3 second,vec3 lineColor,vec3 background,float pixelSize){\n float base=max(size,0.001);\n float angle=maker_pw_tau*fract(rotation/360.0+spin*time/360.0);\n vec2 p=maker_pw_rotate(position-center-vec2(speedX,speedY)*time,-angle)/base+vec2(1.0,0.5);\n if(repeatMode<0.5&&any(notEqual(clamp(p,vec2(0),vec2(2,1)),p))){\n   float d=base*length(p-clamp(p,vec2(0),vec2(2,1)));\n   return MakerPWResult(d,background,0.0,0.0,0.0,-1.0,0.0);\n }\n p=mod(p,vec2(2,1));float id=0.0,parity=1.0;\n if(p.x+2.0*p.y>2.0){p=vec2(2,1)-p;angle+=3.14159265359;id=1.0;}\n float scale=base,hash=0.0;\n for(int i=0;i<8;i++){\n  if(float(i)>=clamp(floor(depth+0.5),0.0,8.0))break;\n  MakerPWChild c=maker_pw_child(p);p=c.p;\n  angle+=parity*(c.theta-0.463647609001);\n  parity*=c.parity;id=5.0*id+c.index;hash=fract(hash*1.721+c.index*0.38196601125+0.17);\n  scale*=0.4472135955;\n }\n float d=max(0.0,min(min(p.x,p.y),(2.0-p.x-2.0*p.y)*0.4472135955))*scale;\n float t=colorMode<0.5?0.5+0.5*cos(2.0*angle):(colorMode<1.5?0.5+0.5*parity:hash);\n vec3 fill=mix(first,second,t);\n float edge=1.0-smoothstep(max(0.0,lineWidth-pixelSize),lineWidth+pixelSize,d);\n float halo=glow*exp(-d/max(4.0*lineWidth,1e-5));\n return MakerPWResult(d,clamp(mix(fill,lineColor,clamp(edge+0.5*halo,0.0,1.0)),0.0,1.0),edge,mod(angle+maker_pw_tau*10.0,maker_pw_tau),parity,id,scale);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).distance",
+    "color": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).color",
+    "mask": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).mask",
+    "angle": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).angle",
+    "chirality": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).chirality",
+    "tile": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).tile",
+    "scale": "maker_pw_eval({position},{center},{time},{size},{depth},{domain},{rotation},{spin},{speed_x},{speed_y},{color_mode},{line_width},{glow},{first},{second},{line},{background},1.0/max(u_resolution.y,1.0)).scale"
+  }
+}

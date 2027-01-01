@@ -2780,7 +2780,7 @@ fn target_name(
 
 #[derive(Clone)]
 struct LanguagePreview {
-    previous: std::collections::HashMap<String, String>,
+    previous: crate::manage_localization::RuntimeCatalog,
     locale: String,
     deadline: std::time::Instant,
 }
@@ -2810,6 +2810,10 @@ fn draw_language(ui: &mut egui::Ui) {
         if selected != current && !ui.ctx().data(|d| d.get_temp::<LanguagePreview>(preview_id()).is_some()) {
             let catalog = load_runtime_catalog(&db, &selected)?;
             let previous = swap_runtime_catalog(catalog);
+            // A Traditional Chinese preview must use the Taiwan glyph forms.
+            if previous.locale().eq_ignore_ascii_case("zh-TW") != selected.eq_ignore_ascii_case("zh-TW") {
+                crate::editor_layout::configure_editor_fonts(ui.ctx(), "EFFECTS");
+            }
             ui.ctx().data_mut(|d| {
                 d.insert_temp(preview_id(), LanguagePreview { previous, locale: selected, deadline: std::time::Instant::now() + std::time::Duration::from_secs(20) });
                 d.insert_temp(recovery_id(), false);
@@ -2823,7 +2827,12 @@ fn draw_language(ui: &mut egui::Ui) {
 
 pub fn cancel_language_preview(ctx: &egui::Context) {
     if let Some(preview) = ctx.data_mut(|d| { let old = d.get_temp::<LanguagePreview>(preview_id()); d.remove::<LanguagePreview>(preview_id()); old }) {
+        let changed_chinese_font = preview.locale.eq_ignore_ascii_case("zh-TW")
+            != preview.previous.locale().eq_ignore_ascii_case("zh-TW");
         crate::manage_localization::swap_runtime_catalog(preview.previous);
+        if changed_chinese_font {
+            crate::editor_layout::configure_editor_fonts(ctx, "EFFECTS");
+        }
     }
 }
 

@@ -1,0 +1,253 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.constant_width_curve_accumulation_2d",
+  "name": "Constant-Width Curve Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates exact regular odd-order curves of constant width with independent layer scale, rotation and displacement.",
+  "uses": "Connect Color to Output Color or use Curve Distance as a callable field and Mask for independent styling.",
+  "notes": "Each base curve is a regular Reuleaux polygon of prescribed diameter, rounded by a width-preserving disk offset. Orders 3, 5, 7, 9 and 11 are supported. Rounding one gives a circle. Each layer retains its own constant width; the union need not have constant width. The distance is the minimum signed stroke or filled-region distance across layers. Winning Curve Index and Local Curve Width identify the layer supplying that minimum. Zero speed freezes the corresponding motion.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": ""
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Curve Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "nearest",
+      "name": "Winning Curve Index",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "width",
+      "name": "Local Curve Width",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "order",
+      "name": "Curve Order",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "3 Sides",
+        "5 Sides",
+        "7 Sides",
+        "9 Sides",
+        "11 Sides"
+      ]
+    },
+    {
+      "id": "size",
+      "name": "Curve Width",
+      "type": "float",
+      "default": 0.68,
+      "min": 0.04,
+      "max": 2
+    },
+    {
+      "id": "roundness",
+      "name": "Corner Rounding",
+      "type": "float",
+      "default": 0.18,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "layers",
+      "name": "Curve Count",
+      "type": "float",
+      "default": 12,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "scale",
+      "name": "Layer Scale Ratio",
+      "type": "float",
+      "default": 0.94,
+      "min": 0.75,
+      "max": 1
+    },
+    {
+      "id": "offset",
+      "name": "Displacement Fraction",
+      "type": "float",
+      "default": 0.16,
+      "min": 0,
+      "max": 0.75
+    },
+    {
+      "id": "offset_phase",
+      "name": "Displacement Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": 0,
+      "max": 360
+    },
+    {
+      "id": "offset_speed",
+      "name": "Displacement Speed (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "rotation",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "twist",
+      "name": "Layer Rotation Step (Degrees)",
+      "type": "float",
+      "default": 23,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "drift",
+      "name": "Layer Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 8,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "stroke",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0018,
+      "min": 0.0003,
+      "max": 0.04
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.0014,
+      "min": 0.0001,
+      "max": 0.03
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.35,
+      "min": 0,
+      "max": 2
+    },
+    {
+      "id": "mode",
+      "name": "Display Mode",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Outline",
+        "Filled"
+      ]
+    },
+    {
+      "id": "first",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.7,
+        1
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "last",
+      "name": "Last Color",
+      "type": "color3",
+      "default": [
+        1,
+        0.22,
+        0.3
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.009,
+        0.014,
+        0.035
+      ],
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "helpers": "// Regular odd Reuleaux polygons are intersections of width-radius disks\n// centered at the vertices of a regular polygon of diameter = width.\n// Each active boundary arc subtends pi/n. Find the actual closest arc\n// or its endpoint. A Minkowski sum with a disk rounds the corners while\n// preserving the prescribed width.\nconst float maker_cw_pi=3.14159265359;\nconst float maker_cw_tau=6.28318530718;\nvec2 maker_cw_rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nfloat maker_cw_distance(vec2 p,int order,float width,float rounding){\n float w=width*(1.0-clamp(rounding,0.0,1.0)),rr=0.5*(width-w);\n if(w<1e-6)return length(p)-0.5*width;\n float n=float(order),rc=w/(2.0*cos(maker_cw_pi/(2.0*n)));\n float halfarc=maker_cw_pi/(2.0*n),ca=cos(halfarc),sa=sin(halfarc);\n float dist=1e10,inside=-1e10;\n float stepAngle=maker_cw_tau/n,cs=cos(stepAngle),sn=sin(stepAngle);\n vec2 axis=vec2(1.0,0.0);\n for(int i=0;i<11;i++){\n  if(i>=order)break;\n  vec2 q=p-rc*axis,dir=-axis,tangent=vec2(-dir.y,dir.x);\n  float l=length(q);inside=max(inside,l-w);\n  float xx=dot(q,dir),yy=dot(q,tangent);\n  // Interior of the arc, or the closest of its two endpoints.\n  if(xx>=l*ca)dist=min(dist,abs(l-w));\n  else dist=min(dist,length(q-w*(ca*dir+sign(yy+1e-20)*sa*tangent)));\n  axis=vec2(cs*axis.x-sn*axis.y,sn*axis.x+cs*axis.y);\n }\n return (inside<=0.0?-dist:dist)-rr;\n}\nstruct MakerCWResult {float distance;vec3 color;float mask;float nearest;float width;};\nMakerCWResult maker_cw_eval(vec2 position,vec2 center,float time,float order,float size,float roundness,float layers,\n float scale,float offset,float offsetPhase,float offsetSpeed,float rotation,float spin,float twist,float drift,\n float stroke,float softness,float glow,float mode,vec3 first,vec3 last,vec3 background){\n int n=2*int(clamp(floor(order+0.5),0.0,4.0))+3;\n int count=int(clamp(floor(layers+0.5),1.0,16.0));\n float base=max(size,0.0001),ratio=clamp(scale,0.1,1.0);\n float angle=maker_cw_tau*fract(rotation/360.0+spin*time/360.0);\n float phase=maker_cw_tau*fract(offsetPhase/360.0+offsetSpeed*time/360.0);\n float pitch=radians(twist)+maker_cw_tau*fract(drift*time/360.0);\n vec2 p=maker_cw_rot(position-center,-angle);\n float nearest=0.0,minD=1e10,nearestW=base,mask=0.0;\n vec3 sum=vec3(0.0);float total=0.0;\n float w=base;\n for(int i=0;i<16;i++){\n  if(i>=count)break;\n  float f=float(i)/max(float(count-1),1.0),a=phase+radians(twist)*float(i);\n  vec2 shift=offset*base*f*vec2(cos(a),sin(a));\n  vec2 q=maker_cw_rot(p-shift,-pitch*float(i));\n  float d=maker_cw_distance(q,n,w,roundness);\n  float line=abs(d)-max(stroke,1e-5);\n  float field=mode<0.5?line:d;\n  if(field<minD){minD=field;nearest=float(i);nearestW=w;}\n  float edge=1.0-smoothstep(0.0,max(softness,1e-5),field);\n  float halo=glow*exp(-max(line,0.0)*max(16.0,0.18/max(stroke,1e-5)));\n  float weight=edge+0.36*halo;\n  sum+=mix(first,last,f)*weight;total+=weight;\n  mask=max(mask,edge);w*=ratio;\n }\n vec3 color=background*exp(-total)+sum/max(total,1e-6)*(1.0-exp(-1.7*total));\n return MakerCWResult(minD,clamp(color,0.0,1.0),mask,nearest,nearestW);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_cw_eval({position},{center},{time},{order},{size},{roundness},{layers},{scale},{offset},{offset_phase},{offset_speed},{rotation},{spin},{twist},{drift},{stroke},{softness},{glow},{mode},{first},{last},{background}).distance",
+    "color": "maker_cw_eval({position},{center},{time},{order},{size},{roundness},{layers},{scale},{offset},{offset_phase},{offset_speed},{rotation},{spin},{twist},{drift},{stroke},{softness},{glow},{mode},{first},{last},{background}).color",
+    "mask": "maker_cw_eval({position},{center},{time},{order},{size},{roundness},{layers},{scale},{offset},{offset_phase},{offset_speed},{rotation},{spin},{twist},{drift},{stroke},{softness},{glow},{mode},{first},{last},{background}).mask",
+    "nearest": "maker_cw_eval({position},{center},{time},{order},{size},{roundness},{layers},{scale},{offset},{offset_phase},{offset_speed},{rotation},{spin},{twist},{drift},{stroke},{softness},{glow},{mode},{first},{last},{background}).nearest",
+    "width": "maker_cw_eval({position},{center},{time},{order},{size},{roundness},{layers},{scale},{offset},{offset_phase},{offset_speed},{rotation},{spin},{twist},{drift},{stroke},{softness},{glow},{mode},{first},{last},{background}).width"
+  }
+}

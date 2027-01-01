@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.poncelet_billiard_accumulation_2d",
+  "name": "Poncelet Billiard Accumulation 2D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Accumulates closed, one-winding elliptic billiard trajectories tangent to a common confocal caustic.",
+  "uses": "Connect Color to Output Color, or sample Stroke Distance and Line Mask for independent styling.",
+  "notes": "For each aspect ratio and polygon order, a compact polynomial approximation of the numerically solved confocal caustic avoids per-pixel root searches. The Closure Error output reports the largest endpoint gap in spatial units. Stroke Distance is the minimum segment distance minus line half width; the line mask and field exclude optional conic guides. Up to 16 trajectories of 12 sides. Zero speed or rotation speed freezes that motion.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec2",
+      "default": "vec2(0.0)",
+      "semantic_role": ""
+    },
+    {
+      "id": "time",
+      "name": "Time",
+      "type": "float",
+      "default": "u_time",
+      "semantic_role": "time"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Stroke Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Line Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "nearest",
+      "name": "Nearest Trajectory Index",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "caustic",
+      "name": "Caustic Semi-Axes",
+      "type": "vec2",
+      "semantic_role": ""
+    },
+    {
+      "id": "closure_error",
+      "name": "Closure Error",
+      "type": "float",
+      "semantic_role": ""
+    }
+  ],
+  "parameters": [
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.02,
+      "max": 2.0
+    },
+    {
+      "id": "aspect",
+      "name": "Aspect Ratio",
+      "type": "float",
+      "default": 0.67,
+      "min": 0.45,
+      "max": 1.0
+    },
+    {
+      "id": "sides",
+      "name": "Polygon Sides",
+      "type": "float",
+      "default": 5,
+      "min": 3,
+      "max": 12
+    },
+    {
+      "id": "layers",
+      "name": "Trajectory Count",
+      "type": "float",
+      "default": 11,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "id": "phase",
+      "name": "Trajectory Phase (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "speed",
+      "name": "Trajectory Speed (Degrees/s)",
+      "type": "float",
+      "default": 14,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "angle",
+      "name": "Rotation (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "spin",
+      "name": "Rotation Speed (Degrees/s)",
+      "type": "float",
+      "default": 4,
+      "min": -180,
+      "max": 180
+    },
+    {
+      "id": "width",
+      "name": "Line Half Width",
+      "type": "float",
+      "default": 0.0018,
+      "min": 0.0002,
+      "max": 0.035
+    },
+    {
+      "id": "softness",
+      "name": "Edge Softness",
+      "type": "float",
+      "default": 0.0014,
+      "min": 0.0001,
+      "max": 0.03
+    },
+    {
+      "id": "glow",
+      "name": "Glow Strength",
+      "type": "float",
+      "default": 0.25,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "guide",
+      "name": "Guide Visibility",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "None",
+        "Outer Ellipse",
+        "Outer Ellipse and Caustic"
+      ]
+    },
+    {
+      "id": "color_a",
+      "name": "First Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.66,
+        1.0
+      ]
+    },
+    {
+      "id": "color_b",
+      "name": "Last Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.27,
+        0.13
+      ]
+    },
+    {
+      "id": "guide_color",
+      "name": "Guide Color",
+      "type": "color3",
+      "default": [
+        0.38,
+        0.53,
+        0.74
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.012,
+        0.018,
+        0.04
+      ]
+    }
+  ],
+  "helpers": "// Confocal elliptic billiards: tangent chords on a normalized unit circle.\n// The inner conic has squared semi-axes (a^2-lambda,b^2-lambda).\n// Precomputed approximation of the one-winding rotation number avoids a per-pixel root search.\nconst float maker_pb_tau=6.28318530718;\nstruct MakerPBMetric {vec2 inverse_axes2;vec2 tangent_scale;};\nMakerPBMetric maker_pb_metric(float aspect,float lambda){\n    vec2 c2=max(vec2(1.0-lambda*aspect*aspect,1.0-lambda),vec2(1e-6));\n    float ratio=sqrt(c2.x/c2.y);\n    return MakerPBMetric(1.0/c2,vec2(ratio,1.0/ratio));\n}\nvec2 maker_pb_step(vec2 p,MakerPBMetric metric){\n    // The tangent point on the inner ellipse gives a chord direction. The\n    // common scalar factor cancels in the second intersection with the unit circle.\n    float h=sqrt(max(dot(p*p,metric.inverse_axes2)-1.0,0.0));\n    vec2 d=vec2(-p.y,p.x)*metric.tangent_scale-h*p;\n    vec2 q=p-2.0*d*dot(p,d)/max(dot(d,d),1e-12);\n    return q*inversesqrt(max(dot(q,q),1e-12));\n}\nfloat maker_pb_caustic(float aspect,int n){\n    // Uniform-parameter approximation to the confocal caustic root.\n    // Degree-twelve polynomials fit independently solved tangent maps for\n    // n=3..12 over aspect [0.45,1]. Absolute lambda error <2e-7 on 4001\n    // validation points per order (float32 Horner). No per-pixel root loop.\n    if(aspect>=0.999999){float s=sin(3.14159265359/float(n));return s*s;}\n    float x=(aspect-0.725)/0.275;\n    if(n==3)return ((((((((((((-3.9240535443e-06*x+(-1.6743766537e-05))*x+(1.3695967937e-05))*x+(1.3465755910e-04))*x+(6.8436296715e-05))*x+(-6.3249911182e-04))*x+(-1.0867402889e-03))*x+(2.0887905266e-03))*x+(8.7078697979e-03))*x+(-1.6538025811e-03))*x+(-5.8973871171e-02))*x+(-1.1933358014e-01))*x+(9.2068773508e-01));\n    if(n==4)return ((((((((((((-1.5622934058e-09*x+(4.5459866982e-08))*x+(-2.0030870473e-07))*x+(1.8215521536e-08))*x+(3.9301585275e-06))*x+(-2.0939183742e-05))*x+(3.1134597521e-05))*x+(2.5816305424e-04))*x+(-1.9893248100e-03))*x+(5.2811275236e-03))*x+(1.2285808101e-02))*x+(-1.7131882906e-01))*x+(6.5546905994e-01));\n    if(n==5)return ((((((((((((-1.6703793904e-08*x+(6.1065222212e-08))*x+(-1.9431500675e-07))*x+(8.6611981942e-07))*x+(-3.8301241148e-06))*x+(1.5424302546e-05))*x+(-5.3525825933e-05))*x+(1.3007872622e-04))*x+(6.0779049818e-05))*x+(-3.3989120275e-03))*x+(2.6782646775e-02))*x+(-1.3903473318e-01))*x+(4.6099284291e-01));\n    if(n==6)return ((((((((((((1.3035986735e-09*x+(-7.5135817568e-09))*x+(3.9023632326e-08))*x+(-2.2263132848e-07))*x+(1.2619810832e-06))*x+(-7.0363935265e-06))*x+(3.8617217797e-05))*x+(-2.0763027715e-04))*x+(1.0853409767e-03))*x+(-5.4464382119e-03))*x+(2.5623016059e-02))*x+(-1.0715079308e-01))*x+(3.3606386185e-01));\n    if(n==7)return ((((((((((((7.9152165711e-08*x+(-2.4441450819e-07))*x+(5.3330103356e-07))*x+(-1.8203303398e-06))*x+(6.6448451435e-06))*x+(-2.3711190806e-05))*x+(8.7644395535e-05))*x+(-3.3694773447e-04))*x+(1.3377718860e-03))*x+(-5.4199891165e-03))*x+(2.1868852898e-02))*x+(-8.3314500749e-02))*x+(2.5405079126e-01));\n    if(n==8)return ((((((((((((1.4065108189e-07*x+(-4.1620504021e-07))*x+(8.2724875483e-07))*x+(-2.6687509944e-06))*x+(9.2306981969e-06))*x+(-3.0478406188e-05))*x+(1.0324431059e-04))*x+(-3.6196404835e-04))*x+(1.3092581648e-03))*x+(-4.8616500571e-03))*x+(1.8232548609e-02))*x+(-6.6041499376e-02))*x+(1.9809003174e-01));\n    if(n==9)return ((((((((((((1.7269394448e-07*x+(-4.9938290658e-07))*x+(9.4268489192e-07))*x+(-2.9584994081e-06))*x+(9.9896315078e-06))*x+(-3.1783500162e-05))*x+(1.0324129835e-04))*x+(-3.4598892671e-04))*x+(1.1934210779e-03))*x+(-4.2280894704e-03))*x+(1.5204132535e-02))*x+(-5.3392883390e-02))*x+(1.5846808255e-01));\n    if(n==10)return ((((((((((((1.8356470832e-07*x+(-5.2322747024e-07))*x+(9.5573989256e-07))*x+(-2.9504744816e-06))*x+(9.8282926047e-06))*x+(-3.0591902032e-05))*x+(9.6936761111e-05))*x+(-3.1629792647e-04))*x+(1.0602768743e-03))*x+(-3.6489858758e-03))*x+(1.2774346396e-02))*x+(-4.3947067112e-02))*x+(1.2949539721e-01));\n    if(n==11)return ((((((((((((1.8212010389e-07*x+(-5.1407346291e-07))*x+(9.1804639624e-07))*x+(-2.8035112791e-06))*x+(9.2588470579e-06))*x+(-2.8407570426e-05))*x+(8.8563159807e-05))*x+(-2.8396068956e-04))*x+(9.3408126850e-04))*x+(-3.1527800020e-03))*x+(1.0836456902e-02))*x+(-3.6745809019e-02))*x+(1.0771805048e-01));\n    if(n==12)return ((((((((((((1.7427679211e-07*x+(-4.8852530199e-07))*x+(8.5831834440e-07))*x+(-2.6012141916e-06))*x+(8.5405899881e-06))*x+(-2.5941006243e-05))*x+(7.9957921116e-05))*x+(-2.5325056049e-04))*x+(8.2208920503e-04))*x+(-2.7367870789e-03))*x+(9.2833125964e-03))*x+(-3.1148249283e-02))*x+(9.0959683061e-02));\n    return 0.0669872981078;\n}\nfloat maker_pb_seg2(vec2 p,vec2 a,vec2 b){\n    vec2 d=b-a;\n    vec2 q=p-a-d*clamp(dot(p-a,d)/max(dot(d,d),1e-12),0.0,1.0);\n    return dot(q,q);\n}\nvec2 maker_pb_cs(float a){return vec2(cos(a),sin(a));}\nvec2 maker_pb_rotate(vec2 p,float a){vec2 c=maker_pb_cs(a);return vec2(c.x*p.x-c.y*p.y,c.y*p.x+c.x*p.y);}\nfloat maker_pb_ellipse_residual(vec2 p,vec2 axes){\n    // Regularized first-order distance to a guide, not used as the callable.\n    vec2 q=p/axes;\n    return abs(dot(q,q)-1.0)/max(2.0*length(q/axes),1.0/max(axes.x,axes.y));\n}\nstruct MakerPBResult {float distance;vec3 color;float mask;float nearest;vec2 caustic;float closure_error;};\nMakerPBResult maker_pb_eval(vec2 position,vec2 center,float time,float radius,float aspect,float sides,float layers,\n    float phase,float speed,float angle,float spin,float width,float softness,float glow,float guide,\n    vec3 color_a,vec3 color_b,vec3 guide_color,vec3 background){\n    int n=int(clamp(floor(sides+0.5),3.0,12.0)),count=int(clamp(floor(layers+0.5),1.0,16.0));\n    float r=max(radius,0.001),b=clamp(aspect,0.45,1.0);\n    vec2 axes=r*vec2(1.0,b);\n    float lambda=maker_pb_caustic(b,n);\n    vec2 inner=r*sqrt(max(vec2(1.0-lambda*b*b,b*b*(1.0-lambda)),vec2(1e-8)));\n    MakerPBMetric metric=maker_pb_metric(b,lambda);\n    float rotation=radians(mod(angle+mod(spin*time,360.0),360.0));\n    vec2 p=maker_pb_rotate(position-center,-rotation);\n    float phase0=maker_pb_tau*fract(phase/360.0+speed*time/360.0);\n    // The initial family spans roughly one vertex interval. In the circular\n    // limit it exactly spans one interval, avoiding duplicate polygons.\n    float best=1e10,closest=0.0,mask=0.0,error=0.0;\n    vec3 light=vec3(0.0);\n    float w=max(width,0.0001),blur=max(softness,0.0001);\n    for(int j=0;j<16;j++){\n        if(j>=count)break;\n        float t=float(j)/float(count);\n        vec2 start=maker_pb_cs(phase0+maker_pb_tau*t/float(n)),a=start;\n        float d=1e10;\n        for(int k=0;k<12;k++){\n            if(k>=n)break;\n            vec2 next=maker_pb_step(a,metric);\n            // Preserve the actual tangent endpoint, never artificially snap\n            // to the start. Report the numerical closure error separately.\n            d=min(d,maker_pb_seg2(p,a*axes,next*axes));a=next;\n        }\n        d=sqrt(d);\n        error=max(error,length((a-start)*axes));\n        if(d<best){best=d;closest=float(j);}\n        float stroke=1.0-smoothstep(w,w+blur,d);\n        float halo=clamp(glow,0.0,1.0)*exp(-d/max(4.0*w,0.0005));\n        float tone=count==1?0.5:float(j)/float(count-1);\n        light+=(stroke+halo)*mix(color_a,color_b,tone);\n        mask=max(mask,stroke);\n    }\n    float guides=0.0;\n    if(guide>0.5){\n        float g=maker_pb_ellipse_residual(p,axes);\n        if(guide>1.5)g=min(g,maker_pb_ellipse_residual(p,inner));\n        guides=1.0-smoothstep(w*0.75,w+blur,g);\n    }\n    // Exponential white-safe blend; guide and background do not alter the field.\n    vec3 rgb=background+vec3(1.0)-exp(-light*1.2)+(guide_color-background)*guides*0.65;\n    return MakerPBResult(best-w,clamp(rgb,0.0,1.0),mask,closest,inner,error);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_pb_eval({position},{center},{time},{radius},{aspect},{sides},{layers},{phase},{speed},{angle},{spin},{width},{softness},{glow},{guide},{color_a},{color_b},{guide_color},{background}).distance",
+    "color": "maker_pb_eval({position},{center},{time},{radius},{aspect},{sides},{layers},{phase},{speed},{angle},{spin},{width},{softness},{glow},{guide},{color_a},{color_b},{guide_color},{background}).color",
+    "mask": "maker_pb_eval({position},{center},{time},{radius},{aspect},{sides},{layers},{phase},{speed},{angle},{spin},{width},{softness},{glow},{guide},{color_a},{color_b},{guide_color},{background}).mask",
+    "nearest": "maker_pb_eval({position},{center},{time},{radius},{aspect},{sides},{layers},{phase},{speed},{angle},{spin},{width},{softness},{glow},{guide},{color_a},{color_b},{guide_color},{background}).nearest",
+    "caustic": "maker_pb_eval({position},{center},{time},{radius},{aspect},{sides},{layers},{phase},{speed},{angle},{spin},{width},{softness},{glow},{guide},{color_a},{color_b},{guide_color},{background}).caustic",
+    "closure_error": "maker_pb_eval({position},{center},{time},{radius},{aspect},{sides},{layers},{phase},{speed},{angle},{spin},{width},{softness},{glow},{guide},{color_a},{color_b},{guide_color},{background}).closure_error"
+  }
+}

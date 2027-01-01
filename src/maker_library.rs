@@ -13,6 +13,17 @@ impl Library {
  fn load(include_community:bool)->Self{
     let mut result=Self{modules:BTreeMap::new(),categories:BTreeMap::new(),sources:BTreeMap::new(),errors:Vec::new(),catalog_fingerprint:0xcbf29ce484222325};
     let official=[
+        ("geometry/costa_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/costa_surface_mapping_3d.smmod")),
+        ("geometry/hyperbolic_honeycomb_field_3d.smmod", include_str!("../assets/maker/modules/geometry/hyperbolic_honeycomb_field_3d.smmod")),
+        ("geometry/pinwheel_substitution_tiling_2d.smmod", include_str!("../assets/maker/modules/geometry/pinwheel_substitution_tiling_2d.smmod")),
+        ("geometry/oloid_sphericon_field_3d.smmod", include_str!("../assets/maker/modules/geometry/oloid_sphericon_field_3d.smmod")),
+        ("geometry/archimedean_catalan_polyhedral_field_3d.smmod", include_str!("../assets/maker/modules/geometry/archimedean_catalan_polyhedral_field_3d.smmod")),
+        ("geometry/poncelet_billiard_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/poncelet_billiard_accumulation_2d.smmod")),
+        ("geometry/klein_bottle_surface_mapping_3d.smmod", include_str!("../assets/maker/modules/geometry/klein_bottle_surface_mapping_3d.smmod")),
+        ("geometry/catenoid_helicoid_transformation_surface_3d.smmod", include_str!("../assets/maker/modules/geometry/catenoid_helicoid_transformation_surface_3d.smmod")),
+        ("geometry/constant_width_curve_accumulation_2d.smmod", include_str!("../assets/maker/modules/geometry/constant_width_curve_accumulation_2d.smmod")),
+        ("geometry/hopf_fibration_fiber_field_3d.smmod", include_str!("../assets/maker/modules/geometry/hopf_fibration_fiber_field_3d.smmod")),
+        ("geometry/jitterbug_polyhedral_transformation_field_3d.smmod", include_str!("../assets/maker/modules/geometry/jitterbug_polyhedral_transformation_field_3d.smmod")),
         ("geometry/seeded_curved_lattice_bond_field_3d.smmod",include_str!("../assets/maker/modules/geometry/seeded_curved_lattice_bond_field_3d.smmod")),
         ("coordinates/continuous_plane_to_sphere_projection_3d.smmod",include_str!("../assets/maker/modules/coordinates/continuous_plane_to_sphere_projection_3d.smmod")),
         ("optics/spectrally_dispersed_ribbon_field_2d.smmod",include_str!("../assets/maker/modules/optics/spectrally_dispersed_ribbon_field_2d.smmod")),
