@@ -1050,6 +1050,10 @@ fn isolated_source_survivals(english_text: &str, translated_text: &str) -> Vec<S
 }
 
 fn online_language_code(locale: &str) -> &str {
+    // Google and MyMemory distinguish Traditional from Simplified Chinese.
+    if locale.eq_ignore_ascii_case("zh-TW") || locale.eq_ignore_ascii_case("zh_TW") {
+        return "zh-TW";
+    }
     locale.split(['-', '_']).next().unwrap_or(locale)
 }
 

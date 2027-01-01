@@ -34,7 +34,12 @@ impl Node {
   /// existing legacy slot, not an inference callers should repeat. Future
   /// generated resource ports must be appended AFTER this legacy layout.
   pub(crate) fn module_callable_output_index(m:&crate::maker_module::Module)->Option<usize>{
-   Self::module_callable_spec(m).map(|_|m.outputs.len())
+   Self::module_callable_spec(m).map(|_|{
+    // An official reserved callable slot is already represented in the
+    // output array; all older implicit callable slots remain unchanged.
+    if m.trust==crate::maker_module::Trust::Official && m.id=="screenshaver.geometry.dupin_cyclide_field_3d"
+      && m.outputs.get(4).is_some_and(|p|p.id=="callable_field"&&p.ty=="field3d"){4}else{m.outputs.len()}
+   })
   }
   pub(crate) fn callable_output_index(&self)->Option<usize>{
    Self::module_callable_output_index(self.resolved_definition()?)
@@ -50,8 +55,11 @@ impl Node {
   pub(crate) fn module_input_type(m:&crate::maker_module::Module,index:usize)->Option<&str>{
    m.inputs.get(index).map(|p|p.ty.as_str()).or_else(||resources::port_at(m,Direction::Input,index).map(|p|p.declaration.contract.type_identifier()))
   }
+  pub(crate) fn module_legacy_output_count(m:&crate::maker_module::Module)->usize{
+   m.outputs.len()+usize::from(Self::module_callable_output_index(m)==Some(m.outputs.len()))
+  }
   pub(crate) fn module_output_count(m:&crate::maker_module::Module)->usize{
-   m.outputs.len()+usize::from(Self::module_callable_output_index(m).is_some())+resources::port_count(m,Direction::Output)
+   Self::module_legacy_output_count(m)+resources::port_count(m,Direction::Output)
   }
   pub(crate) fn module_input_count(m:&crate::maker_module::Module)->usize{
    m.inputs.len()+resources::port_count(m,Direction::Input)
@@ -66,7 +74,7 @@ impl Node {
    }
    resources::port_at(self.resolved_definition()?,Direction::Output,index).map(resources::descriptor)
   }
-  pub(crate) fn legacy_output_count(&self)->usize{self.definition().outputs.len()+usize::from(self.callable_output_index().is_some())}
+  pub(crate) fn legacy_output_count(&self)->usize{self.definition().outputs.len()+usize::from(self.callable_output_index()==Some(self.definition().outputs.len()))}
   pub(crate) fn legacy_input_count(&self)->usize{self.definition().inputs.len()}
   pub fn output_count(&self)->usize{self.legacy_output_count()+self.resolved_definition().map_or(0,|m|resources::port_count(m,Direction::Output))}
   pub fn input_count(&self)->usize{self.legacy_input_count()+self.resolved_definition().map_or(0,|m|resources::port_count(m,Direction::Input))}
@@ -361,13 +369,13 @@ mod legacy_port_layout_tests {
    else if m.inputs.iter().any(|p|p.ty=="vec2"&&(p.semantic_role=="position2d"||p.semantic_role=="uv"||p.id=="uv")){Some("field2d")}
    else{None};
    let expected=m.outputs.iter().position(|p|p.ty=="float").zip(dimension);
-   let legacy_index=expected.map(|_|m.outputs.len());
+   let legacy_index=expected.map(|_|if m.id=="screenshaver.geometry.dupin_cyclide_field_3d"{4}else{m.outputs.len()});
    assert_eq!(Node::module_callable_spec(m),expected,"{}",m.id);
    assert_eq!(Node::module_callable_output_index(m),legacy_index,"{}",m.id);
    let id=if m.terminal {g.nodes[0].id}else{g.add(&m.id,[0.0;2]).unwrap()};
    let node=g.node(id).unwrap();
    assert_eq!(node.callable_output_index(),legacy_index,"{}",m.id);
-   assert_eq!(node.legacy_output_count(),m.outputs.len()+usize::from(expected.is_some()),"{}",m.id);
+   assert_eq!(node.legacy_output_count(),m.outputs.len()+usize::from(legacy_index==Some(m.outputs.len())),"{}",m.id);
    assert_eq!(node.output_count(),Node::module_output_count(m));
    assert_eq!(node.input_count(),Node::module_input_count(m));
    for (i,p) in m.outputs.iter().enumerate(){
@@ -385,6 +393,6 @@ mod legacy_port_layout_tests {
    assert!(node.output_port(node.output_count()).is_none());
    assert!(Node::module_output_type(m,node.output_count()).is_none());
   }
-  assert_eq!(official,780);
+  assert_eq!(official,791);
  }
 }

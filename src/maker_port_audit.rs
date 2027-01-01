@@ -75,8 +75,9 @@ fn collect() -> Value {
         let mut resources = Vec::new();
         let mut legacy_outputs = legacy_ports(&m.outputs);
         if let Some((source, ty)) = Node::module_callable_spec(m) {
-            legacy_outputs.push(json!({"slot":m.outputs.len(), "id":"callable_field",
-                "type":ty, "source_slot":source}));
+            let slot=Node::module_callable_output_index(m).expect("callable slot");
+            let descriptor=json!({"slot":slot, "id":"callable_field","type":ty,"source_slot":source});
+            if slot<legacy_outputs.len(){legacy_outputs[slot]=descriptor;}else{legacy_outputs.push(descriptor);}
         }
         let legacy_inputs = legacy_ports(&m.inputs);
         let declared = pilot_declarations(m);
@@ -226,8 +227,8 @@ mod tests {
         let _ = crate::maker_library::initialize();
         let report = collect();
         assert_eq!(report["errors"],json!([]),"{:#}",report["errors"]);
-        assert_eq!(report["official_modules"],json!(780));
-        assert_eq!(report["dock_modules"],json!(779));
+        assert_eq!(report["official_modules"],json!(791));
+        assert_eq!(report["dock_modules"],json!(790));
         assert!(report["wire_pairs_admitted"].as_u64().unwrap() > 0);
         assert!(report["wire_pairs_rejected"].as_u64().unwrap() > 0);
         assert!(report["wrong_timing_checks"].as_u64().unwrap() > 0);

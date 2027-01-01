@@ -342,8 +342,7 @@ impl ResourceRegistry {
                 }
             },
         }
-        let base = legacy.len() + usize::from(direction == Direction::Output
-            && Node::module_callable_output_index(module).is_some());
+        let base = if direction==Direction::Output {Node::module_legacy_output_count(module)} else {legacy.len()};
         let registered = RegisteredPort {
             declaration,
             slot: base + existing.map_or(0, Vec::len),
@@ -1095,6 +1094,11 @@ const OFFSET_PRODUCERS:&[&str]=&[
     "screenshaver.coordinates.vortex_street_advection_2d",
 ];
 const CARDIOID_ID:&str="screenshaver.geometry.modular_cardioid_web_2d";
+const HONEYCOMB_ID:&str="screenshaver.geometry.hyperbolic_honeycomb_field_3d";
+const PINWHEEL_ID:&str="screenshaver.geometry.pinwheel_substitution_tiling_2d";
+const CONSTANT_WIDTH_ID:&str="screenshaver.geometry.constant_width_curve_accumulation_2d";
+const PONCELET_ID:&str="screenshaver.geometry.poncelet_billiard_accumulation_2d";
+const HOPF_FIBERS_ID:&str="screenshaver.geometry.hopf_fibration_fiber_field_3d";
 const SPIRO_ID:&str="screenshaver.geometry.spirographic_gear_curve_field_2d";
 const BRANCH_ID:&str="screenshaver.geometry.branching_nested_contour_accumulation_2d";
 const TANGENT_ID:&str="screenshaver.geometry.tangent_normal_envelope_accumulation_2d";
@@ -1122,6 +1126,7 @@ const TEXT_PORTS:&[PortDeclaration]=&[
 ];
 const CARDIOID_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("line_mask")];
 const SPIRO_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("mask")];
+const JITTERBUG_PORTS:&[PortDeclaration]=&[super::meshes::OUT,RGB_CAPTURE,mask_capture("mask")];
 const CONTOUR_MASK_PORTS:&[PortDeclaration]=&[mask_capture("line_mask")];
 const SECTOR_MASK_PORTS:&[PortDeclaration]=&[mask_capture("mask")];
 // Batch 7: signed derivatives of a scalar surface in planar position
@@ -1217,6 +1222,7 @@ const CHROMATIC_VOLUME_PORTS:&[PortDeclaration]=&[rgb_sample("background_buffer"
 const LOCAL_VOLUME_PORTS:&[PortDeclaration]=&[STOP_DEPTH,RGB_CAPTURE,super::volumes::INPUT];
 fn pilot_declarations(m:&Module)->&'static [PortDeclaration] {
     if m.trust != Trust::Official { return &[]; }
+    if matches!(m.id.as_str(),super::meshes::JITTERBUG|super::meshes::KLEIN|super::meshes::CATENOID|super::meshes::ROLLER|super::meshes::ARCHIM|super::meshes::COSTA|super::meshes::DUPIN){return JITTERBUG_PORTS}
     let mesh=super::meshes::declarations(m);
     if !mesh.is_empty(){return mesh}
     let volume=super::volumes::declarations(m);
@@ -1255,7 +1261,7 @@ fn pilot_declarations(m:&Module)->&'static [PortDeclaration] {
         super::CHROMATIC_VOLUME_ID=>CHROMATIC_VOLUME_PORTS,
         super::LOCAL_VOLUME_ID=>LOCAL_VOLUME_PORTS,
         CARDIOID_ID=>CARDIOID_PORTS,
-        SPIRO_ID=>SPIRO_PORTS,
+        SPIRO_ID|PONCELET_ID|HOPF_FIBERS_ID|CONSTANT_WIDTH_ID|PINWHEEL_ID|HONEYCOMB_ID=>SPIRO_PORTS,
         BRANCH_ID|TANGENT_ID=>CONTOUR_MASK_PORTS,
         SECTOR_ID=>SECTOR_MASK_PORTS,
         OUTPUT_ID=>&[OUTPUT_RGB],
@@ -1296,7 +1302,7 @@ fn active_registry()->&'static ResourceRegistry {
             .chain(super::particles3d::MODULES)
             .chain(super::volumes::MODULES)
             .chain(super::meshes::MODULES)
-            .chain([OUTPUT_ID])
+            .chain([OUTPUT_ID,PONCELET_ID,HOPF_FIBERS_ID,CONSTANT_WIDTH_ID,PINWHEEL_ID,HONEYCOMB_ID])
             .chain([OPTICAL_GRADIENT_ID,METABALL_ID,RADIAL_GRADIENT_ID,DIRECTIONAL_ID,FRESNEL_ID,FILM_ID,SPECTRAL_ID,HARMONIC_LIGHT_ID])
             .chain([BRANCH_ID,TANGENT_ID,SECTOR_ID,RGB_VECTOR_ID,VECTOR_DISPLACE_ID,MASK_BLEND_ID,MASK_EDGE_ID,super::text_block::ID])
             .chain([super::MULTI_SURFACE_ID,ENCLOSURE_ID,PLANE_ID,super::DEFOCUS_ID,super::FIBER_OPTIC_ID,TONAL_ID,super::CHROMATIC_VOLUME_ID,super::LOCAL_VOLUME_ID]) {

@@ -1,0 +1,319 @@
+{
+  "schema_version": 1,
+  "id": "screenshaver.geometry.hyperbolic_honeycomb_field_3d",
+  "name": "Hyperbolic Honeycomb Field 3D",
+  "category": "Geometry",
+  "created_by": "Screenshaver",
+  "creator_email": "screenshaver@proton.me",
+  "header_color": "#A94F1F",
+  "terminal": false,
+  "description": "Constructs all four compact regular hyperbolic three-dimensional honeycombs in the Poincare ball using Lorentz-space Coxeter reflections.",
+  "uses": "Connect Color to Output Color for direct rendering. Connect Field 3D to a signed-field consumer, or use the RGB and mask render buffers for composition.",
+  "notes": "Select edge cages, vertex nodes, face walls or combined geometry. The Ball Cutoff clips the infinite tiling to a finite ball; Front Cutaway exposes interior cells. Strut, wall and vertex sizes are hyperbolic metric radii. Surface Distance Bound is a signed, conservative Euclidean step bound, not an exact Euclidean signed distance. The three hyperbolic distance ports report unsigned distances in unit-curvature hyperbolic space, returning eight outside the supported domain. Signed RPM rotates each axis; travel is an optional oscillatory hyperbolic translation, not Euclidean distortion. Higher detail raises the bounded ray step count. Direct rendering reuses the folded ray chamber and periodically restarts its reflection state to limit numerical drift.",
+  "inputs": [
+    {
+      "id": "position",
+      "name": "Position",
+      "type": "vec3",
+      "default": "vec3(maker_uv,0.0)",
+      "semantic_role": "position3d"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
+    },
+    {
+      "id": "center",
+      "name": "Center",
+      "type": "vec3",
+      "default": "vec3(0.0)",
+      "semantic_role": ""
+    }
+  ],
+  "outputs": [
+    {
+      "id": "distance",
+      "name": "Surface Distance Bound",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "normal",
+      "name": "Visible Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "surface_z",
+      "name": "Visible Surface Z",
+      "type": "float",
+      "semantic_role": ""
+    },
+    {
+      "id": "edge_distance",
+      "name": "Hyperbolic Edge Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "face_distance",
+      "name": "Hyperbolic Face Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    },
+    {
+      "id": "vertex_distance",
+      "name": "Hyperbolic Vertex Distance",
+      "type": "float",
+      "semantic_role": "distance"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "family",
+      "name": "Honeycomb Family",
+      "type": "choice",
+      "default": 0,
+      "min": 0,
+      "max": 3,
+      "options": [
+        "Order-5 Cubic (4,3,5)",
+        "Order-4 Dodecahedral (5,3,4)",
+        "Order-5 Dodecahedral (5,3,5)",
+        "Icosahedral (3,5,3)"
+      ]
+    },
+    {
+      "id": "mode",
+      "name": "Display Mode",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 4,
+      "options": [
+        "Edge Cage",
+        "Edges and Vertices",
+        "Face Walls",
+        "Vertex Nodes",
+        "Edges, Faces and Vertices"
+      ]
+    },
+    {
+      "id": "radius",
+      "name": "Radius",
+      "type": "float",
+      "default": 0.48,
+      "min": 0.02,
+      "max": 1.5
+    },
+    {
+      "id": "extent",
+      "name": "Ball Cutoff",
+      "type": "float",
+      "default": 0.88,
+      "min": 0.4,
+      "max": 0.92
+    },
+    {
+      "id": "cutaway",
+      "name": "Front Cutaway",
+      "type": "float",
+      "default": 0.2,
+      "min": 0,
+      "max": 0.9
+    },
+    {
+      "id": "edge_width",
+      "name": "Strut Radius",
+      "type": "float",
+      "default": 0.09,
+      "min": 0.012,
+      "max": 0.28
+    },
+    {
+      "id": "face_width",
+      "name": "Wall Half Thickness",
+      "type": "float",
+      "default": 0.025,
+      "min": 0.006,
+      "max": 0.15
+    },
+    {
+      "id": "vertex_width",
+      "name": "Vertex Radius",
+      "type": "float",
+      "default": 0.14,
+      "min": 0.015,
+      "max": 0.4
+    },
+    {
+      "id": "quality",
+      "name": "Ray Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Fast",
+        "Balanced",
+        "High"
+      ]
+    },
+    {
+      "id": "travel",
+      "name": "Hyperbolic Travel Amount",
+      "type": "float",
+      "default": 0.24,
+      "min": 0,
+      "max": 0.45
+    },
+    {
+      "id": "travel_speed",
+      "name": "Hyperbolic Travel Speed (Cycles/min)",
+      "type": "float",
+      "default": 2.0,
+      "min": -30,
+      "max": 30
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 21,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": -26,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 11,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0.6,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 1.7,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": -0.35,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "edge_color",
+      "name": "Edge Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.67,
+        0.98
+      ]
+    },
+    {
+      "id": "face_color",
+      "name": "Face Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.32,
+        0.76
+      ]
+    },
+    {
+      "id": "vertex_color",
+      "name": "Vertex Color",
+      "type": "color3",
+      "default": [
+        1.0,
+        0.68,
+        0.19
+      ]
+    },
+    {
+      "id": "outer_color",
+      "name": "Outer Color",
+      "type": "color3",
+      "default": [
+        0.71,
+        0.21,
+        0.96
+      ]
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.011,
+        0.03
+      ]
+    },
+    {
+      "id": "gradient",
+      "name": "Radial Color Blend",
+      "type": "float",
+      "default": 0.68,
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "haze",
+      "name": "Depth Haze",
+      "type": "float",
+      "default": 0.72,
+      "min": 0,
+      "max": 3
+    }
+  ],
+  "helpers": "// Compact regular H3 honeycombs constructed from Lorentz-space Coxeter mirrors.\n// Whole cell edge = orbit of the chamber's wall-2/3 intersection segment.\n// Cell face = orbit of wall 3; vertex = intersection of walls 1,2,3.\nstruct MakerHHSpec{vec4 n1;vec4 n2;vec4 n3;vec4 vertex;float cr;float invSin2;};\nMakerHHSpec maker_hh_setup(float family){\n int i=int(clamp(floor(family+0.5),0.0,3.0));\n if(i==0)return MakerHHSpec(vec4(-0.7071067812,0.7071067812,0.0,0.0),vec4(0.0,-0.7071067812,0.7071067812,0.0),vec4(0.0,0.0,-1.1441228056,0.5558929703),vec4(-0.89945372,-0.89945372,-0.89945372,1.8512295868),0.8090169944,2.894427191);\n if(i==1)return MakerHHSpec(vec4(-0.8090169944,0.5877852523,0.0,0.0),vec4(0.0,-0.8506508084,0.5257311121,0.0),vec4(0.0,0.0,-1.3449970239,0.89945372),vec4(-0.5558929703,-0.765121034,-1.2379918385,1.8512295868),0.7071067812,2.0);\n if(i==2)return MakerHHSpec(vec4(-0.8090169944,0.5877852523,0.0,0.0),vec4(0.0,-0.8506508084,0.5257311121,0.0),vec4(0.0,0.0,-1.5388417686,1.1696298512),vec4(-1.1696298512,-1.6098573808,-2.6048039592,3.4270509831),0.8090169944,2.894427191);\n return MakerHHSpec(vec4(-0.5,0.8660254038,0.0,0.0),vec4(0.0,-0.934172359,0.3568220898,0.0),vec4(0.0,0.0,-1.4012585384,0.9815933433),vec4(-0.9815933433,-0.566723181,-1.48370055,2.1180339887),0.5,1.3333333333);\n}\n\nfloat maker_hh_lorentz(vec4 a,vec4 b){return dot(a.xyz,b.xyz)-a.w*b.w;}\nvec4 maker_hh_reflect(vec4 x,vec4 n){return x-2.0*maker_hh_lorentz(x,n)*n;}\nvec4 maker_hh_walls(vec4 x,MakerHHSpec s){return vec4(x.x,dot(x.xy,s.n1.xy),dot(x.yz,s.n2.yz),x.z*s.n3.z-x.w*s.n3.w);}\nint maker_hh_wall(vec4 w){\n if(w.x>=max(w.y,max(w.z,w.w)))return 0;\n if(w.y>=max(w.z,w.w))return 1;\n return w.z>=w.w?2:3;\n}\nvec4 maker_hh_normal(int k,MakerHHSpec s){return k==0?vec4(1,0,0,0):(k==1?s.n1:(k==2?s.n2:s.n3));}\nfloat maker_hh_max4(vec4 w){return max(max(w.x,w.y),max(w.z,w.w));}\nmat3 maker_hh_rotation(vec3 deg,vec3 rpm,float time){\n vec3 a=radians(mod(deg+360.0*fract(rpm*time/60.0),360.0));vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_hh_inverse(mat3 r,vec3 p){return vec3(dot(r[0],p),dot(r[1],p),dot(r[2],p));}\nvec2 maker_hh_cs(float x){float e=exp(x),f=1.0/e;return 0.5*vec2(e+f,e-f);}\nfloat maker_hh_asinh(float x){return log(max(1.0,x+sqrt(1.0+x*x)));}\nvec2 maker_hh_travel(float amount,float speed,float time){return maker_hh_cs(amount*sin(6.28318530718*fract(speed*time/60.0)));}\nvec4 maker_hh_boost(vec4 h,vec2 cs){return vec4(h.xy,cs.x*h.z-cs.y*h.w,cs.x*h.w-cs.y*h.z);}\nstruct MakerHHFold{vec4 h;bool valid;};\nMakerHHFold maker_hh_fold(vec4 h,MakerHHSpec s){\n for(int i=0;i<56;i++){\n  vec4 w=maker_hh_walls(h,s);\n  if(maker_hh_max4(w)<=0.000001)return MakerHHFold(h,true);\n  h=maker_hh_reflect(h,maker_hh_normal(maker_hh_wall(w),s));\n }\n return MakerHHFold(h,maker_hh_max4(maker_hh_walls(h,s))<0.00002);\n}\n// A fixed orthographic ray has a quadratic unnormalized Lorentz vector.\n// Keep its three reflected coefficients and cross chamber walls only as\n// needed, rather than independently unfolding every march sample.\nstruct MakerHHRay{vec4 a;vec4 b;vec4 c;};\nMakerHHRay maker_hh_ray(vec2 xy,mat3 r,vec2 boost){\n return MakerHHRay(maker_hh_boost(vec4(2.0*maker_hh_inverse(r,vec3(xy,0.0)),1.0+dot(xy,xy)),boost),\n maker_hh_boost(vec4(2.0*maker_hh_inverse(r,vec3(0,0,1)),0.0),boost),maker_hh_boost(vec4(0,0,0,1),boost));\n}\nMakerHHFold maker_hh_fold_ray(inout MakerHHRay ray,float z,float den,MakerHHSpec s){\n vec4 h=(ray.a+z*(ray.b+z*ray.c))/den;\n for(int i=0;i<56;i++){\n  vec4 w=maker_hh_walls(h,s);\n  if(maker_hh_max4(w)<=0.000001)return MakerHHFold(h,true);\n  vec4 n=maker_hh_normal(maker_hh_wall(w),s);\n  h=maker_hh_reflect(h,n);\n  ray.a=maker_hh_reflect(ray.a,n);ray.b=maker_hh_reflect(ray.b,n);ray.c=maker_hh_reflect(ray.c,n);\n }\n return MakerHHFold(h,maker_hh_max4(maker_hh_walls(h,s))<0.00002);\n}\n// sinh of exact intrinsic distances to the feature orbits in the chamber.\n// Projection to walls 2/3 stays in the chamber: its other wall products\n// cannot increase. Thus the foot lies on the vertex-to-midpoint segment.\nfloat maker_hh_edge(vec4 h,MakerHHSpec s){\n float a=dot(h.yz,s.n2.yz),b=h.z*s.n3.z-h.w*s.n3.w;\n return sqrt(max(0.0,(a*a+2.0*s.cr*a*b+b*b)*s.invSin2));\n}\nfloat maker_hh_face(vec4 h,MakerHHSpec s){return abs(h.z*s.n3.z-h.w*s.n3.w);}\nfloat maker_hh_vertex(vec4 h,MakerHHSpec s){\n float norm=sqrt(max(0.000001,h.w*h.w-dot(h.xyz,h.xyz)));\n float c=max(1.0,-maker_hh_lorentz(h,s.vertex)/norm);\n return sqrt(max(0.0,(c-1.0)*(c+1.0)));\n}\nvec3 maker_hh_metrics(vec3 p,vec3 center,float radius,mat3 r,vec2 boost,MakerHHSpec s){\n vec3 q=maker_hh_inverse(r,p-center)/max(radius,0.001);float rr=dot(q,q);\n if(rr>0.9025)return vec3(8.0);\n MakerHHFold f=maker_hh_fold(maker_hh_boost(vec4(2.0*q,1.0+rr)/(1.0-rr),boost),s);\n if(!f.valid)return vec3(8.0);\n return vec3(maker_hh_asinh(maker_hh_edge(f.h,s)),maker_hh_asinh(maker_hh_face(f.h,s)),maker_hh_asinh(maker_hh_vertex(f.h,s)));\n}\n// A hyperbolic ball at p of radius d is a Euclidean ball. Its closest\n// boundary lies (1-|p|^2)*tanh(d/2)/(1+|p|*tanh(d/2)) away.\n// This provides a conservative Euclidean step (not exact Euclidean SDF).\nstruct MakerHHStyle{vec2 edge;vec2 face;vec2 node;float mode;float extent;float cut;};\nMakerHHStyle maker_hh_style(float mode,float extent,float cutaway,float edge,float face,float vertex){\n float e=clamp(extent,0.40,0.92);\n return MakerHHStyle(maker_hh_cs(edge),maker_hh_cs(face),maker_hh_cs(vertex),mode,e,e*(1.0-2.0*clamp(cutaway,0.0,0.90)));\n}\nfloat maker_hh_offset(float sh,vec2 cs){return sh*cs.x-sqrt(1.0+sh*sh)*cs.y;}\nstruct MakerHHDistance{float d;float kind;};\nMakerHHDistance maker_hh_skeleton(vec4 h,MakerHHSpec s,MakerHHStyle a,float r2){\n float d=1e6,kind=0.0;\n if(a.mode<1.5||a.mode>3.5)d=maker_hh_offset(maker_hh_edge(h,s),a.edge);\n if((a.mode>1.5&&a.mode<2.5)||a.mode>3.5){\n  float v=maker_hh_offset(maker_hh_face(h,s),a.face);if(v<d){d=v;kind=1.0;}\n }\n if((a.mode>0.5&&a.mode<1.5)||a.mode>2.5){\n  float v=maker_hh_offset(maker_hh_vertex(h,s),a.node);if(v<d){d=v;kind=2.0;}\n }\n float hstep=d/(sqrt(1.0+d*d)+1.0);\n return MakerHHDistance((1.0-r2)*hstep/(1.0+sqrt(max(0.0,r2))*abs(hstep)),kind);\n}\nfloat maker_hh_clip(vec3 p,MakerHHStyle a){return max(length(p)-a.extent,p.z-a.cut);}\nMakerHHDistance maker_hh_unit(vec3 p,mat3 r,vec2 boost,MakerHHSpec s,MakerHHStyle a){\n float r2=dot(p,p),clip=maker_hh_clip(p,a);\n // Domain guard is outside actual cutoff; do not return a false sphere\n // at the geometric boundary to callable SDF consumers.\n if(r2>0.9025)return MakerHHDistance(max(clip,0.001),0.0);\n vec3 q=maker_hh_inverse(r,p);\n MakerHHFold f=maker_hh_fold(maker_hh_boost(vec4(2.0*q,1.0+r2)/(1.0-r2),boost),s);\n if(!f.valid)return MakerHHDistance(max(clip,0.006),0.0);\n MakerHHDistance d=maker_hh_skeleton(f.h,s,a,r2);d.d=max(d.d,clip);return d;\n}\nfloat maker_hh_field(vec3 p,vec3 center,float radius,mat3 r,vec2 boost,MakerHHSpec s,MakerHHStyle a){\n float scale=max(radius,0.001);return scale*maker_hh_unit((p-center)/scale,r,boost,s,a).d;\n}\nvec3 maker_hh_surface_normal(vec3 p,mat3 r,vec2 boost,MakerHHSpec s,MakerHHStyle a,float e){\n vec2 k=vec2(1.0,-1.0);\n vec3 n=k.xyy*maker_hh_unit(p+e*k.xyy,r,boost,s,a).d+k.yyx*maker_hh_unit(p+e*k.yyx,r,boost,s,a).d\n       +k.yxy*maker_hh_unit(p+e*k.yxy,r,boost,s,a).d+k.xxx*maker_hh_unit(p+e*k.xxx,r,boost,s,a).d;\n return dot(n,n)>1e-14?normalize(n):vec3(0,0,1);\n}\nstruct MakerHHRend{vec3 color;float mask;vec3 normal;float surface_z;};\nMakerHHRend maker_hh_render(vec2 view,vec3 center,float radius,mat3 r,vec2 boost,MakerHHSpec s,MakerHHStyle a,\n float quality,vec3 edges,vec3 faces,vec3 nodes,vec3 outer,vec3 bg,float grad,float haze,float pixel){\n MakerHHRend miss=MakerHHRend(bg,0.0,vec3(0.0),0.0);\n float scale=max(radius,0.001);vec2 xy=(view-center.xy)/scale;float rr=dot(xy,xy);\n float disc=a.extent*a.extent-rr;if(disc<=0.0)return miss;\n float zmax=sqrt(disc),z0=min(zmax,a.cut),zmin=-zmax;if(z0<zmin)return miss;\n float eps=clamp(0.33*pixel/scale,0.00018,0.012);\n float z=z0;MakerHHDistance hit=MakerHHDistance(1.0,0.0);bool found=false;\n int budget=quality<0.5?48:(quality<1.5?72:96);\n MakerHHRay original=maker_hh_ray(xy,r,boost),ray=original;\n for(int i=0;i<96;i++){\n  if(i>=budget||z<zmin)break;\n  // Restart periodically to bound floating-point reflection drift.\n  if(i==24||i==48||i==72)ray=original;\n  float r2=rr+z*z;\n  MakerHHFold f=maker_hh_fold_ray(ray,z,1.0-r2,s);\n  if(!f.valid){ray=original;f=maker_hh_fold_ray(ray,z,1.0-r2,s);}\n  if(!f.valid)break;\n  hit=maker_hh_skeleton(f.h,s,a,r2);\n  float d=max(hit.d,maker_hh_clip(vec3(xy,z),a));\n  if(d<=eps){found=true;break;}\n  z-=0.95*d;\n }\n if(!found)return miss;\n vec3 p=vec3(xy,z);\n vec3 n=maker_hh_surface_normal(p,r,boost,s,a,max(0.0003,eps*0.35));\n if(n.z<0.0)n=-n;\n vec3 base=hit.kind<0.5?edges:(hit.kind<1.5?faces:nodes);\n base=mix(base,outer,clamp(grad,0.0,1.0)*smoothstep(0.18,a.extent,length(p)));\n vec3 light=normalize(vec3(-0.42,0.7,1.0));float diffuse=max(0.0,dot(n,light));\n float spec=pow(max(0.0,dot(n,normalize(light+vec3(0,0,1)))),36.0);\n float rim=pow(max(0.0,1.0-n.z),2.0);\n vec3 col=base*(0.32+0.68*diffuse)+vec3(0.22*spec)+0.18*rim*base;\n col=mix(bg,col,exp(-max(0.0,haze)*max(0.0,z0-z)));\n return MakerHHRend(clamp(col,0.0,1.0),1.0,n,center.z+scale*z);\n}\n",
+  "glsl_outputs": {
+    "distance": "maker_hh_field({position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family}),maker_hh_style({mode},{extent},{cutaway},{edge_width},{face_width},{vertex_width}))",
+    "color": "maker_hh_render({view_position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family}),maker_hh_style({mode},{extent},{cutaway},{edge_width},{face_width},{vertex_width}),{quality},{edge_color},{face_color},{vertex_color},{outer_color},{background},{gradient},{haze},1.0/max(u_resolution.y,1.0)).color",
+    "mask": "maker_hh_render({view_position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family}),maker_hh_style({mode},{extent},{cutaway},{edge_width},{face_width},{vertex_width}),{quality},{edge_color},{face_color},{vertex_color},{outer_color},{background},{gradient},{haze},1.0/max(u_resolution.y,1.0)).mask",
+    "normal": "maker_hh_render({view_position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family}),maker_hh_style({mode},{extent},{cutaway},{edge_width},{face_width},{vertex_width}),{quality},{edge_color},{face_color},{vertex_color},{outer_color},{background},{gradient},{haze},1.0/max(u_resolution.y,1.0)).normal",
+    "surface_z": "maker_hh_render({view_position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family}),maker_hh_style({mode},{extent},{cutaway},{edge_width},{face_width},{vertex_width}),{quality},{edge_color},{face_color},{vertex_color},{outer_color},{background},{gradient},{haze},1.0/max(u_resolution.y,1.0)).surface_z",
+    "edge_distance": "maker_hh_metrics({position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family})).x",
+    "face_distance": "maker_hh_metrics({position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family})).y",
+    "vertex_distance": "maker_hh_metrics({position},{center},{radius},maker_hh_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),maker_hh_travel({travel},{travel_speed},u_time),maker_hh_setup({family})).z"
+  }
+}

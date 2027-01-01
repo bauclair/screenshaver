@@ -37,7 +37,12 @@ impl Module {
     if color.len()!=7||!color.starts_with('#'){return Err(runtime_text_or_factory_english("maker.module.validation.header_format"))}
     let rgb=|i|u8::from_str_radix(&color[i..i+2],16).map_err(|_|runtime_text_or_factory_english("maker.module.validation.header_value"));
     let inputs=ports(&v,"inputs")?;let outputs=ports(&v,"outputs")?;
-     if outputs.iter().any(|p|p.ty.starts_with("field")) && id!="screenshaver.test.universal_test" {return Err(runtime_text_or_factory_english("maker.module.validation.callable_outputs"))}
+     // Reserve the historically implicit callable at slot four in the upgraded
+     // official cyclide. It is still synthesized from the original residual.
+     let reserved_cyclide=trust==Trust::Official && id=="screenshaver.geometry.dupin_cyclide_field_3d"
+        && outputs.get(4).is_some_and(|p|p.id=="callable_field" && p.ty=="field3d")
+        && outputs.iter().filter(|p|p.ty.starts_with("field")).count()==1;
+     if outputs.iter().any(|p|p.ty.starts_with("field")) && id!="screenshaver.test.universal_test" && !reserved_cyclide {return Err(runtime_text_or_factory_english("maker.module.validation.callable_outputs"))}
      if id=="screenshaver.test.universal_test" && outputs.iter().filter(|p|p.ty.starts_with("field")).any(|p|!matches!((p.id.as_str(),p.ty.as_str()),("producer2d","field2d")|("producer3d","field3d"))){return Err(runtime_text_or_factory_english("maker.module.validation.universal_producer"))}
     let valid_ident=|s:&str|{let mut chars=s.chars();chars.next().is_some_and(|c|c.is_ascii_alphabetic()||c=='_')&&chars.all(|c|c.is_ascii_alphanumeric()||c=='_')};
     if inputs.iter().chain(outputs.iter()).any(|p|!valid_ident(&p.id)){return Err(runtime_text_or_factory_english("maker.module.validation.port_identifier"))}
@@ -73,8 +78,10 @@ impl Module {
     if !unique(inputs.iter().map(|p|p.id.as_str()).collect())||!unique(outputs.iter().map(|p|p.id.as_str()).collect())||!unique(parameters.iter().map(|p|p.id.as_str()).collect()){return Err(runtime_text_or_factory_english("maker.module.validation.duplicate_identifier"))}
     let terminal=v.get("terminal").and_then(Value::as_bool).unwrap_or(false);
     if terminal && (!outputs.is_empty()||inputs.len()!=1||inputs[0].ty!="vec3"){return Err(runtime_text_or_factory_english("maker.module.validation.terminal_ports"))}
-    // Append-only extension for the audited official Truchet definition.
-    let output_limit=if trust==Trust::Official && id=="screenshaver.fields.truchet_tile_distance_field_2d" {11}else if id=="screenshaver.test.universal_test" {10}else{8};
+    // Audited official exceptions retain the general eight-output limit.
+    let output_limit=if trust==Trust::Official && id=="screenshaver.fields.truchet_tile_distance_field_2d" {11}
+        else if trust==Trust::Official && id=="screenshaver.geometry.hopf_fibration_fiber_field_3d" {10}
+        else if id=="screenshaver.test.universal_test" {10}else{8};
     if !terminal && (outputs.is_empty() || outputs.len()>output_limit){return Err(runtime_text_or_factory_english("maker.module.validation.output_count"))}
      if inputs.len()>8{return Err(runtime_text_or_factory_english("maker.module.validation.input_count"))}
      let glsl_outputs=if terminal {Vec::new()} else if outputs.len()==1 {vec![required(&v,"glsl")?.to_string()]} else {

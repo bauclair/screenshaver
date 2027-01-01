@@ -643,7 +643,13 @@ fn bundled_overlay_font(text: &str) -> Option<&'static [u8]> {
     if text.chars().any(|c| matches!(c, '\u{0900}'..='\u{097f}' | '\u{a8e0}'..='\u{a8ff}')) {
         Some(include_bytes!("../assets/fonts/ScreenshaverHindiUI-Regular.ttf"))
     } else if text.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}')) {
-        Some(include_bytes!("../assets/fonts/ScreenshaverJapaneseUI-Regular.otf"))
+        if crate::manage_localization::runtime_locale().eq_ignore_ascii_case("zh-TW")
+            && !text.chars().any(|c| matches!(c, '\u{3040}'..='\u{30ff}'))
+        {
+            Some(include_bytes!("../assets/fonts/ScreenshaverTraditionalChineseUI-Regular.otf"))
+        } else {
+            Some(include_bytes!("../assets/fonts/ScreenshaverJapaneseUI-Regular.otf"))
+        }
     } else {
         None
     }

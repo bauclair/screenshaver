@@ -32,6 +32,7 @@ pub(crate) mod fr_fr;
 pub(crate) mod ja_jp;
 pub(crate) mod hi_in;
 pub(crate) mod de_de;
+pub(crate) mod zh_tw;
 
 pub(crate) const FACTORY_LANGUAGES: &[FactoryLanguage] = &[
     FactoryLanguage {
@@ -72,6 +73,12 @@ pub(crate) const FACTORY_LANGUAGES: &[FactoryLanguage] = &[
         native_name: "Deutsch (Deutschland)",
         text_direction: "ltr",
     },
+    FactoryLanguage {
+        locale: "zh-TW",
+        english_name: "Chinese (Traditional, Taiwan)",
+        native_name: "繁體中文（臺灣）",
+        text_direction: "ltr",
+    },
 ];
 
 pub(crate) const FACTORY_TRANSLATION_CATALOGS: &[&[FactoryTranslation]] = &[
@@ -80,6 +87,7 @@ pub(crate) const FACTORY_TRANSLATION_CATALOGS: &[&[FactoryTranslation]] = &[
     ja_jp::TRANSLATIONS,
     hi_in::TRANSLATIONS,
     de_de::TRANSLATIONS,
+    zh_tw::TRANSLATIONS,
 ];
 #[cfg(test)]
 mod german_catalog_tests {
@@ -88,7 +96,7 @@ mod german_catalog_tests {
 
     // The same named/positional placeholders are substituted by the runtime.
     // Retain multiplicity because a translated sentence can reorder arguments.
-    fn placeholders(text: &str) -> BTreeMap<&str, usize> {
+    pub(super) fn placeholders(text: &str) -> BTreeMap<&str, usize> {
         let mut result = BTreeMap::new();
         let mut remaining = text;
         while let Some(start) = remaining.find('{') {
@@ -115,6 +123,34 @@ mod german_catalog_tests {
             assert!(seen.insert(entry.key), "duplicate German key {}", entry.key);
             let original = english.get(entry.key)
                 .unwrap_or_else(|| panic!("unknown German key {}", entry.key));
+            assert!(!entry.translated_text.trim().is_empty(), "blank {}", entry.key);
+            assert_eq!(placeholders(original), placeholders(entry.translated_text),
+                "mismatched placeholders for {}", entry.key);
+        }
+        assert_eq!(seen, english.keys().copied().collect());
+    }
+}
+
+#[cfg(test)]
+mod traditional_chinese_catalog_tests {
+    use super::*;
+    use super::german_catalog_tests::placeholders;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    #[test]
+    fn traditional_chinese_catalog_matches_every_canonical_key() {
+        let english: BTreeMap<_, _> = keys::TRANSLATION_KEYS.iter()
+            .map(|entry| (entry.key, entry.english_text)).collect();
+        let language = FACTORY_LANGUAGES.iter().find(|entry| entry.locale == "zh-TW")
+            .expect("Traditional Chinese interface locale missing");
+        assert_eq!(language.text_direction, "ltr");
+        assert_eq!(language.native_name, "繁體中文（臺灣）");
+        let mut seen = BTreeSet::new();
+        for entry in zh_tw::TRANSLATIONS {
+            assert_eq!(entry.locale, "zh-TW");
+            assert!(seen.insert(entry.key), "duplicate Traditional Chinese key {}", entry.key);
+            let original = english.get(entry.key)
+                .unwrap_or_else(|| panic!("unknown Traditional Chinese key {}", entry.key));
             assert!(!entry.translated_text.trim().is_empty(), "blank {}", entry.key);
             assert_eq!(placeholders(original), placeholders(entry.translated_text),
                 "mismatched placeholders for {}", entry.key);

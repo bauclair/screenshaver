@@ -417,7 +417,8 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
             | "screenshaver.coordinates.iterative_inversion_fold_3d"
             | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
             | "screenshaver.fields.standing_wave_nodal_field_2d"
-            | "screenshaver.fields.truchet_tile_distance_field_2d")) {
+            | "screenshaver.fields.truchet_tile_distance_field_2d"
+            | "screenshaver.geometry.dupin_cyclide_field_3d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());
             }
@@ -1379,7 +1380,7 @@ fn initialize_maker_localization() {
     match result {
         Ok(locale) => operational_log(format_args!("[MAKER LOCALIZATION] locale={locale}")),
         Err(error) => {
-            crate::manage_localization::swap_runtime_catalog(std::collections::HashMap::new());
+            crate::manage_localization::swap_runtime_catalog(crate::manage_localization::RuntimeCatalog::default());
             operational_log(format_args!("[MAKER LOCALIZATION] English fallback: {error}"));
         }
     }

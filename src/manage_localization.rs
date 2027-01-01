@@ -12,9 +12,36 @@ pub const DEFAULT_LOCALE: &str =
     "en-US";
 
 
-static RUNTIME_TEXT:
-    OnceLock<RwLock<HashMap<String, String>>> =
-        OnceLock::new();
+/// Keep the actual locale alongside its text so font selection follows the
+/// loaded catalog, including a temporary interface-language preview.
+#[derive(Clone)]
+pub(crate) struct RuntimeCatalog {
+    locale: String,
+    text: HashMap<String, String>,
+}
+
+impl Default for RuntimeCatalog {
+    fn default() -> Self {
+        Self { locale: DEFAULT_LOCALE.to_owned(), text: HashMap::new() }
+    }
+}
+
+impl RuntimeCatalog {
+    pub(crate) fn get(&self, key: &str) -> Option<&String> {
+        self.text.get(key)
+    }
+    pub(crate) fn locale(&self) -> &str {
+        &self.locale
+    }
+}
+
+static RUNTIME_TEXT: OnceLock<RwLock<RuntimeCatalog>> = OnceLock::new();
+
+pub(crate) fn runtime_locale() -> String {
+    RUNTIME_TEXT.get()
+        .map(|lock| lock.read().unwrap_or_else(|e| e.into_inner()).locale.clone())
+        .unwrap_or_else(|| DEFAULT_LOCALE.to_owned())
+}
 
 
 pub fn initialize_runtime(
@@ -32,7 +59,7 @@ pub fn initialize_runtime(
     Ok(())
 }
 
-pub fn load_runtime_catalog(connection: &Connection, requested_locale: &str) -> Result<HashMap<String, String>, String> {
+pub(crate) fn load_runtime_catalog(connection: &Connection, requested_locale: &str) -> Result<RuntimeCatalog, String> {
     let localization =
         Localization::load(
             connection,
@@ -108,12 +135,12 @@ pub fn load_runtime_catalog(connection: &Connection, requested_locale: &str) -> 
         );
     }
 
-    Ok(runtime_text)
+    Ok(RuntimeCatalog { locale: localization.active_locale().to_owned(), text: runtime_text })
 }
 
 /// Swap a fully loaded catalog atomically; return the previous catalog for rollback.
-pub fn swap_runtime_catalog(catalog: HashMap<String, String>) -> HashMap<String, String> {
-    let lock = RUNTIME_TEXT.get_or_init(|| RwLock::new(HashMap::new()));
+pub(crate) fn swap_runtime_catalog(catalog: RuntimeCatalog) -> RuntimeCatalog {
+    let lock = RUNTIME_TEXT.get_or_init(|| RwLock::new(RuntimeCatalog::default()));
     let mut guard = lock.write().unwrap_or_else(|e| e.into_inner());
     std::mem::replace(&mut *guard, catalog)
 }

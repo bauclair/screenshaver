@@ -9,6 +9,13 @@ use std::collections::{HashMap,HashSet};
 
 pub(crate) const PORT_TYPE:&str="mesh3d";
 pub(crate) const PORT_ID:&str="indexed_mesh3d";
+pub(crate) const ROLLER:&str="screenshaver.geometry.oloid_sphericon_field_3d";
+pub(crate) const ARCHIM:&str="screenshaver.geometry.archimedean_catalan_polyhedral_field_3d";
+pub(crate) const KLEIN:&str="screenshaver.geometry.klein_bottle_surface_mapping_3d";
+pub(crate) const DUPIN:&str="screenshaver.geometry.dupin_cyclide_field_3d";
+pub(crate) const COSTA:&str="screenshaver.geometry.costa_surface_mapping_3d";
+pub(crate) const CATENOID:&str="screenshaver.geometry.catenoid_helicoid_transformation_surface_3d";
+pub(crate) const JITTERBUG:&str="screenshaver.geometry.jitterbug_polyhedral_transformation_field_3d";
 pub(crate) const PRISM:&str="screenshaver.geometry.generalized_prism_antiprism_retroprism_field_3d";
 pub(crate) const MORIN:&str="screenshaver.geometry.morin_surface_mapping_3d";
 pub(crate) const BOY:&str="screenshaver.geometry.boys_surface_mapping_3d";
@@ -20,7 +27,7 @@ pub(crate) const WAVE:&str="screenshaver.fields.gerstner_wave_surface_mapping_3d
 pub(crate) const ROTATE:&str=super::particles3d::ROTATE;
 pub(crate) const RASTER:&str="screenshaver.geometry.indexed_mesh_rasterizer_3d";
 // WAVE and ROTATE already belong to the height and particle registries.
-pub(super) const MODULES:[&str;8]=[ENNEPER,PETAL,RULED,MOBIUS,RASTER,BOY,MORIN,PRISM];
+pub(super) const MODULES:[&str;15]=[DUPIN,COSTA,ENNEPER,PETAL,RULED,MOBIUS,RASTER,BOY,MORIN,PRISM,JITTERBUG,KLEIN,CATENOID,ROLLER,ARCHIM];
 pub(super) const WIDTH:u32=672;
 pub(super) const PHYSICAL:BufferContract=BufferContract{payload:BufferPayload::IndexedMesh,domain:BufferDomain::MeshAtlas,size:BufferSize::Fixed{width:WIDTH,height:1}};
 pub(super) const IN:PortDeclaration=PortDeclaration{id:PORT_ID,contract:ResourceContract::Mesh3D,binding:Binding::MeshSample};
@@ -30,7 +37,7 @@ const ROTATE_PORTS:[PortDeclaration;4]=[super::particles3d::IN,super::particles3
 pub(super) fn declarations(m:&Module)->&'static [PortDeclaration]{
     if m.trust!=Trust::Official{return &[]}
     match m.id.as_str(){
-        ENNEPER|PETAL|RULED|MOBIUS|BOY|MORIN|PRISM=>&[OUT],
+        ENNEPER|PETAL|RULED|MOBIUS|BOY|MORIN|PRISM|JITTERBUG|KLEIN|CATENOID|ROLLER|ARCHIM|COSTA|DUPIN=>&[OUT],
         WAVE=>&WAVE_PORTS,
         ROTATE=>&ROTATE_PORTS,
         RASTER=>&[IN],_=>&[]
@@ -41,7 +48,7 @@ pub(crate) fn input_slot(m:&Module)->Option<usize>{
     resources::port_id(m,Direction::Input,PORT_ID).filter(|p|p.declaration==IN).map(|p|p.slot)
 }
 fn output_slot(m:&Module)->Option<usize>{
-    if !matches!(m.id.as_str(),ENNEPER|PETAL|RULED|MOBIUS|WAVE|ROTATE|BOY|MORIN|PRISM){return None}
+    if !matches!(m.id.as_str(),ENNEPER|PETAL|RULED|MOBIUS|WAVE|ROTATE|BOY|MORIN|PRISM|JITTERBUG|KLEIN|CATENOID|ROLLER|ARCHIM|COSTA|DUPIN){return None}
     resources::port_id(m,Direction::Output,PORT_ID).filter(|p|p.declaration==OUT).map(|p|p.slot)
 }
 pub(crate) fn input_wire(g:&Graph,id:NodeId)->Option<Connection>{input_slot(g.node(id)?.resolved_definition()?).and_then(|slot|g.input_connection(id,slot))}
@@ -65,7 +72,7 @@ pub(crate) fn validate_use(g:&Graph,reachable:&HashSet<NodeId>)->Result<(),Strin
         let used=output_slot(n.definition()).is_some_and(|slot|g.connections.iter().any(|c|c.from==n.id&&c.from_port==slot&&reachable.contains(&c.to)));
         if n.module_id==ROTATE{
             if used!=input_wire(g,n.id).is_some(){return Err(tr("maker.mesh.rotation_pair"))}
-        }else if used && g.input_connection(n.id,0).is_some(){return Err(tr("maker.mesh.domain"))}
+        }else if used && (g.input_connection(n.id,0).is_some() || (matches!(n.module_id.as_str(),ROLLER|ARCHIM)&&g.input_connection(n.id,2).is_some())){return Err(tr("maker.mesh.domain"))}
     }
     Ok(())
 }
@@ -86,6 +93,15 @@ vec4 maker_mesh_normal_record(vec3 n){float q=dot(n,n);return maker_mesh_finite(
 "#;
 // The capture runs once per record at the fixed atlas viewport. The
 // producer's original Position port is intentionally not rebound by a wire.
+pub(crate) fn extra_capture_helpers(id:&str)->&'static str{
+    match id{
+        DUPIN=>include_str!("../assets/maker/runtime/solid_mesh_atlases/dupin_cyclide_mesh.glsl"),
+        COSTA=>include_str!("../assets/maker/runtime/solid_mesh_atlases/costa_mesh_atlas.glsl"),
+        ROLLER=>include_str!("../assets/maker/runtime/solid_mesh_atlases/oloid_sphericon_mesh.glsl"),
+        ARCHIM=>include_str!("../assets/maker/runtime/solid_mesh_atlases/archimedean_mesh.glsl"),
+        _=>""
+    }
+}
 pub(super) fn capture_source(g:&Graph,id:NodeId,stage:&resources::ResourceStage)->Result<String,String>{
     let m=g.node(id).ok_or_else(||tr("maker.resource.plan"))?.definition();
     let mut vars=HashMap::new();
@@ -111,6 +127,21 @@ pub(super) fn capture_source(g:&Graph,id:NodeId,stage:&resources::ResourceStage)
     }}fragColor=vec4(lo,hi);
   }}else fragColor=vec4(0);
 "#));
+    }else if m.id==DUPIN{
+        let expr=super::substitute("maker_dc_atlas(maker_dc_frame({major_radius},{minor_radius},{inversion_offset}),maker_dc_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{size},slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
+    }else if m.id==COSTA{
+        let expr=super::substitute("maker_costa_atlas(maker_costa_setup({size},{extent}),maker_costa_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
+    }else if m.id==ROLLER{
+        let expr=super::substitute("maker_or_atlas({shape},maker_or_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
+    }else if m.id==ARCHIM{
+        let expr=super::substitute("maker_ac_atlas(maker_ac_setup({family},{dual}),maker_ac_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},{hand},slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
+    }else if m.id==JITTERBUG{
+        let expr=super::substitute("maker_jb_atlas(maker_jb_setup({motion},{fold},{phase},{speed},u_time,{size},{separation}),maker_jb_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),vec3(0.0),slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
     }else if m.id==PRISM{
         let expr=super::substitute("maker_prism_atlas(maker_prism_setup({family},{order},{density},{proportions},{height}),maker_prism_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{radius},slot)",&vars)?;
         s.push_str(&format!("  fragColor={expr};\n"));
@@ -215,6 +246,83 @@ mod tests{
         crate::maker_ui::rendering_admission_with_limit(g,96,72,u64::MAX).unwrap();s
     }
     #[test]
+    fn dupin_cyclide_upgrade_preserves_callable_and_native_mesh(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let n=g.add(DUPIN,[0.,0.]).unwrap();
+        let node=g.node(n).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(4));
+        assert_eq!(node.legacy_output_count(),8);
+        for (i,id) in ["residual","shell","negative_mask","valid","callable_field","color","normal","mask",PORT_ID,"rgb_buffer","mask_buffer"].iter().enumerate(){
+            assert_eq!(node.output_port(i).unwrap().id,*id);
+        }
+        for axis in ["x","y","z"]{
+            let p=node.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+            assert_eq!((p.min,p.max),(-120.,120.));assert_eq!(p.default,json!(0));
+        }
+        let normal=g.add("screenshaver.geometry.sdf_normal_estimation",[0.,0.]).unwrap();
+        g.connect(n,4,normal,0).unwrap();g.connect(normal,0,out,0).unwrap();
+        for named in [true,false]{
+            let mut saved=crate::maker::project_graph_to_wire(&g);
+            let record=saved["nodes"].as_array_mut().unwrap().iter_mut().find(|v|v["id"]==json!(n)).unwrap();
+            record["saved_inputs"].as_array_mut().unwrap().truncate(2);
+            record["saved_outputs"].as_array_mut().unwrap().truncate(4);
+            record["parameters"].as_object_mut().unwrap().retain(|k,_|matches!(k.as_str(),"major_radius"|"minor_radius"|"inversion_offset"|"inversion_radius"|"width"));
+            if !named{
+                for c in saved["connections"].as_array_mut().unwrap(){
+                    let c=c.as_object_mut().unwrap();
+                    for key in ["from_port_id","to_port_id","from_callable_output_id"]{c.remove(key);}
+                }
+            }
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(restored.connections,g.connections);
+            assert!(restored.unresolved_connections.is_empty());
+            let src=fragment_source(&restored).unwrap();
+            assert!(src.contains(&format!("maker_callable_{n}_0(")));
+            assert_eq!(restored.node(n).unwrap().parameters["rpm_z"],json!(0));
+        }
+        let mut direct=Graph::blank();let terminal=direct.nodes[0].id;
+        let src=direct.add(DUPIN,[0.,0.]).unwrap();
+        wire(&mut direct,src,"color",terminal,"color");
+        crate::maker_ui::candidate_admission(&direct).unwrap();
+        for format in ExportFormat::ALL{
+            let text=fragment_source_for_file_export(&direct,"",format).unwrap();
+            assert!(text.contains("maker_dc_render("));
+            assert!(!text.contains("Screenshaver-Multipass-v1:"));
+            if format==ExportFormat::Native{
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                assert!(errors.is_empty(),"{errors:?}");
+                crate::maker::candidate_complexity_gate(&text).unwrap();
+                if let Ok(dir)=std::env::var("MAKER_DUPIN_TEST_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join("dupin_direct_native.glsl"),text).unwrap();
+                }
+            }
+        }
+        let (mesh,producer,_,_)=demo(DUPIN,false);
+        let text=check(&mesh,1);
+        assert!(text.contains("maker_dc_atlas("));
+        for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            assert!(fragment_source_for_file_export(&mesh,"",format).is_err());
+        }
+        if let Ok(dir)=std::env::var("MAKER_DUPIN_TEST_EXPORT_DIR"){
+            std::fs::write(std::path::Path::new(&dir).join("dupin_mesh_native.glsl"),text).unwrap();
+            let mut mesh=mesh.clone();
+            mesh.node_mut(producer).unwrap().parameters.insert("rpm_y".into(),json!(-15));
+            let animated=check(&mesh,1);
+            std::fs::write(std::path::Path::new(&dir).join("dupin_mesh_animated_native.glsl"),animated).unwrap();
+        }
+        let (rotated,_,_,_)=demo(DUPIN,true);
+        check(&rotated,2);
+        let mut buffered=Graph::blank();let terminal=buffered.nodes[0].id;
+        let producer=buffered.add(DUPIN,[0.,0.]).unwrap();
+        wire(&mut buffered,producer,"rgb_buffer",terminal,"rgb_buffer");
+        let text=fragment_source_for_file_export(&buffered,"",ExportFormat::Native).unwrap();
+        assert!(text.contains("Screenshaver-Multipass-v1:"));
+        let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+        assert!(errors.is_empty(),"{errors:?}");
+    }
+    #[test]
     fn boy_surface_direct_and_mesh_exports(){
         let _=crate::maker_library::initialize();
         let mut g=Graph::blank();let out=g.nodes[0].id;
@@ -296,6 +404,55 @@ mod tests{
             assert!(fragment_source_for_file_export(&mesh,"",format).is_err());
         }
     }
+    #[test]
+    fn geometry_batch3_convex_meshes_native_only(){
+        for (id,outputs,prefix) in [(ROLLER,5,"maker_or_atlas"),(ARCHIM,7,"maker_ac_atlas")]{
+            let (g,a,_,_)=demo(id,false);
+            let n=g.node(a).unwrap();
+            assert_eq!(n.callable_spec(),Some((0,"field3d")));
+            assert_eq!(n.legacy_output_count(),outputs+1);
+            assert_eq!(output_slot(n.definition()),Some(outputs+1));
+            assert!(check(&g,1).contains(prefix));
+            for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+                assert!(fragment_source_for_file_export(&g,"",format).is_err());
+            }
+            let (rotated,_,_,_)=demo(id,true);
+            check(&rotated,2);
+        }
+    }
+    #[test]
+    fn geometry_batch2_parametric_meshes_native_only(){
+        for (id,outputs,prefix) in [(KLEIN,6,"maker_kb_point"),(CATENOID,7,"maker_ch_point"),(COSTA,6,"maker_costa_atlas")]{
+            let (g,a,_,_)=demo(id,false);
+            let n=g.node(a).unwrap();
+            assert_eq!(n.callable_spec(),Some((2,"field2d")));
+            assert_eq!(n.legacy_output_count(),outputs+1);
+            assert_eq!(output_slot(n.definition()),Some(outputs+1));
+            let source=check(&g,1);
+            assert!(source.contains(prefix));
+            for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+                assert!(fragment_source_for_file_export(&g,"",format).is_err());
+            }
+            let (rotated,_,_,_)=demo(id,true);
+            check(&rotated,2);
+        }
+    }
+    #[test]
+    fn jitterbug_indexed_mesh_is_append_only_and_native_only(){
+        let (g,a,_,_)=demo(JITTERBUG,false);
+        let node=g.node(a).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.legacy_output_count(),8);
+        assert_eq!(output_slot(node.definition()),Some(8));
+        let src=check(&g,1);
+        assert!(src.contains("maker_jb_atlas("));
+        for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            assert!(fragment_source_for_file_export(&g,"",format).is_err());
+        }
+        let (rotated,_,_,_)=demo(JITTERBUG,true);
+        check(&rotated,2);
+    }
+
     #[test]
     fn prism_retroprism_direct_distance_and_mesh_exports(){
         let _=crate::maker_library::initialize();
@@ -492,7 +649,7 @@ void main(){
             }
         }
         eprintln!("BATCH18_NATIVE_GL raw positions, normals, topology and bounds verified");
-        for source in [ENNEPER,PETAL,RULED,MOBIUS,WAVE,BOY,MORIN,PRISM]{
+        for source in [ENNEPER,PETAL,RULED,MOBIUS,WAVE,BOY,MORIN,PRISM,JITTERBUG,KLEIN,CATENOID,COSTA]{
             let (g,_,_,_)=demo(source,true);let mut frames=Vec::new();
             crate::maker_preview::render_mp4_frames(&g,96,72,3,2,|_,p|{frames.push(p.to_vec());Ok(())}).unwrap_or_else(|e|panic!("{source}: {e}"));
             assert!(frames[0].chunks_exact(4).all(|p|p[3]==255));

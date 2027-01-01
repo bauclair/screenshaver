@@ -34,6 +34,20 @@ fn choose_locale(preferences: &[String], locales: &[String]) -> String {
         if let Some(exact) = locales.iter().find(|v| v.eq_ignore_ascii_case(&value)) { return exact.clone(); }
         // Use the configured representative locale for supported languages.
         let language = value.split('-').next().unwrap_or("");
+        // An explicit Traditional Chinese script or region selects Taiwan's catalog.
+        // Do not silently substitute Traditional Chinese for an explicit Simplified
+        // Chinese preference, or for an unspecified Chinese script.
+        if language == "zh" {
+            let parts: Vec<_> = value.split('-').collect();
+            let traditional = !parts.contains(&"hans")
+                && (parts.contains(&"hant") || parts.iter().any(|p| matches!(*p, "tw" | "hk" | "mo")));
+            if traditional {
+                if let Some(locale) = locales.iter().find(|v| v.as_str() == "zh-TW") {
+                    return locale.clone();
+                }
+            }
+            continue;
+        }
         let fallback = match language { "en" => "en-US", "es" => "es-US", "fr" => "fr-FR", "ja" => "ja-JP", "hi" => "hi-IN", "de" => "de-DE", _ => continue };
         if let Some(locale) = locales.iter().find(|v| v.as_str() == fallback) { return locale.clone(); }
     }
@@ -57,8 +71,8 @@ mod tests {
     use super::*;
     #[test]
     fn regional_matching() {
-        let locales = vec!["en-US".into(), "es-US".into(), "fr-FR".into(), "ja-JP".into(), "hi-IN".into(), "de-DE".into()];
-        for (input, expected) in [("fr_CA.UTF-8", "fr-FR"), ("es_MX", "es-US"), ("en_GB", "en-US"), ("ja", "ja-JP"), ("ja_JP.UTF-8", "ja-JP"), ("hi", "hi-IN"), ("hi_IN.UTF-8", "hi-IN"), ("de", "de-DE"), ("de_DE.UTF-8", "de-DE"), ("de_AT.UTF-8", "de-DE"), ("de_CH", "de-DE"), ("zh_Hant", "en-US"), ("C.UTF-8", "en-US")] {
+        let locales = vec!["en-US".into(), "es-US".into(), "fr-FR".into(), "ja-JP".into(), "hi-IN".into(), "de-DE".into(), "zh-TW".into()];
+        for (input, expected) in [("fr_CA.UTF-8", "fr-FR"), ("es_MX", "es-US"), ("en_GB", "en-US"), ("ja", "ja-JP"), ("ja_JP.UTF-8", "ja-JP"), ("hi", "hi-IN"), ("hi_IN.UTF-8", "hi-IN"), ("de", "de-DE"), ("de_DE.UTF-8", "de-DE"), ("de_AT.UTF-8", "de-DE"), ("de_CH", "de-DE"), ("zh_Hant", "zh-TW"), ("zh_TW.UTF-8", "zh-TW"), ("zh_HK.UTF-8", "zh-TW"), ("zh_MO", "zh-TW"), ("zh-Hant-HK", "zh-TW"), ("zh_Hans", "en-US"), ("zh_CN.UTF-8", "en-US"), ("zh_SG", "en-US"), ("zh-Hans-TW", "en-US"), ("zh", "en-US"), ("C.UTF-8", "en-US")] {
             assert_eq!(choose_locale(&[input.into()], &locales), expected);
         }
     }

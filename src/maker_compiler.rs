@@ -976,10 +976,19 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    if m.id == LOCAL_VOLUME_ID { continue; } // emitted per node after source prototypes
    if aesthetic_callable_spec(&m.id).is_some() { continue; } // emitted per node after source prototypes
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
-    src.push_str(&particle_module_helpers(m));
+    let mesh_capture=matches!(resource_stage.and_then(|stage|stage.capture),Some(resources::CaptureOutput::IndexedMesh{node:id}) if id==n.id);
+    if mesh_capture && reachable.len()==1 && matches!(m.id.as_str(),meshes::ROLLER|meshes::ARCHIM|meshes::COSTA|meshes::DUPIN){
+     // Capture needs only the shape setup and rotation, not the direct renderer.
+     let marker=if m.id==meshes::ROLLER{"vec3 maker_or_inverse"}else if m.id==meshes::COSTA{"#if __VERSION__ >= 130"}else if m.id==meshes::DUPIN{"// Direct analytic renderer."}else{"vec3 maker_ac_inverse"};
+     src.push_str(m.helpers.split_once(marker).map_or(m.helpers.as_str(),|(prefix,_)|prefix));
+    }else{src.push_str(&particle_module_helpers(m));}
     src.push('\n');
    }
    if m.id==delaunay::ID {src.push_str(&delaunay::source(n));}
+  }
+  // Mesh-only atlas tables stay out of conventional and portable GLSL.
+  if let Some(resources::CaptureOutput::IndexedMesh{node:id})=resource_stage.and_then(|stage|stage.capture){
+   if let Some(n)=graph.node(id){src.push_str(meshes::extra_capture_helpers(&n.module_id));}
   }
   if let Some(node) = exported_flock.filter(|_| isf_flock.is_none()) {
    src.push_str(&multipass_export::mask(node, graph.input_connection(node.id, 1).is_some()));
@@ -2295,6 +2304,14 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   let temporary=format!("maker_del_shared_{id}");
   if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary){
    src.push_str(&format!("  MakerDelDistances {temporary}={call};\n"));
+  }
+ }
+ if m.id==meshes::DUPIN && m.trust==crate::maker_module::Trust::Official{
+  for (function,ty,suffix) in [("maker_dc_render","MakerDCRender","render"),("maker_dupin_cyclide_field_3d","MakerDCField","field")]{
+   let temporary=format!("maker_dc_{suffix}_{id}");
+   if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
+    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+   }
   }
  }
  let aesthetic_pure=match m.id.as_str() {
