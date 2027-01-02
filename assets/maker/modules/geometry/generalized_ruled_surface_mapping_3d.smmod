@@ -7,13 +7,19 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
   "description": "Parametric ruled surfaces interpolating two circular or helical directrices; analytical local normal.",
-  "uses": "Procedural geometry, masks and coloration.",
-  "notes": "Bounded stateless evaluation; distances to sampled curves are polyline approximations.",
+  "uses": "Procedural geometry, masks and coloration. Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D.",
+  "notes": "Bounded stateless evaluation; distances to sampled curves are polyline approximations. View Size frames only the direct view; the original Position chart and mesh scale are preserved. Signed RPM rotate each axis. The direct view tessellates the surface; narrow details may require Fine detail.",
   "terminal": false,
   "inputs": [
     {
       "id": "position",
       "name": "Position",
+      "type": "vec2",
+      "default": "maker_uv"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
       "type": "vec2",
       "default": "maker_uv"
     }
@@ -58,6 +64,152 @@
       "default": 0,
       "min": -2,
       "max": 2
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "detail",
+      "name": "Surface Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Coarse",
+        "Medium",
+        "Fine"
+      ]
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.05,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.53,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.31,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -80,13 +232,47 @@
       "id": "valid",
       "name": "Valid",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 2D",
+      "type": "field2d",
+      "semantic_role": ""
+    },
+    {
+      "id": "indexed_mesh3d",
+      "name": "Mesh 3D",
+      "type": "mesh3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "struct MakerY_generalized_ruled_surface_mapping_3d{vec3 point;vec3 normal;float area_scale;float valid;};\nMakerY_generalized_ruled_surface_mapping_3d maker_y_generalized_ruled_surface_mapping_3d(vec2 position,float radius_a,float radius_b,float height,float twist,float pitch){\nfloat t=position.x*6.28318530718,v=position.y;vec3 a=vec3(radius_a*cos(t),radius_a*sin(t),pitch*position.x);vec3 b=vec3(radius_b*cos(t+twist),radius_b*sin(t+twist),height+pitch*position.x);vec3 da=vec3(-radius_a*sin(t)*6.28318530718,radius_a*cos(t)*6.28318530718,pitch);vec3 db=vec3(-radius_b*sin(t+twist)*6.28318530718,radius_b*cos(t+twist)*6.28318530718,pitch);vec3 n=cross(mix(da,db,v),b-a);float area=length(n);return MakerY_generalized_ruled_surface_mapping_3d(mix(a,b,v),n/max(area,1e-8),area,area>1e-8?1.:0.);\n}",
+  "helpers": "struct MakerY_generalized_ruled_surface_mapping_3d{vec3 point;vec3 normal;float area_scale;float valid;};\nMakerY_generalized_ruled_surface_mapping_3d maker_y_generalized_ruled_surface_mapping_3d(vec2 position,float radius_a,float radius_b,float height,float twist,float pitch){\nfloat t=position.x*6.28318530718,v=position.y;vec3 a=vec3(radius_a*cos(t),radius_a*sin(t),pitch*position.x);vec3 b=vec3(radius_b*cos(t+twist),radius_b*sin(t+twist),height+pitch*position.x);vec3 da=vec3(-radius_a*sin(t)*6.28318530718,radius_a*cos(t)*6.28318530718,pitch);vec3 db=vec3(-radius_b*sin(t+twist)*6.28318530718,radius_b*cos(t+twist)*6.28318530718,pitch);vec3 n=cross(mix(da,db,v),b-a);float area=length(n);return MakerY_generalized_ruled_surface_mapping_3d(mix(a,b,v),n/max(area,1e-8),area,area>1e-8?1.:0.);\n}\nmat3 maker_rl_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\n\n\n// Direct parametric renderer. Legacy chart and mesh capture remain unscaled.\nstruct maker_rlSpec {float scale;vec4 a;vec2 b;float shift;float radius;int gx;int gy;vec2 derivative;};\nmaker_rlSpec maker_rl_setup(float radius_a, float radius_b, float height, float twist, float pitch, float viewSize){float r=max(radius_a,radius_b);float b=length(vec2(r,.5*(height+abs(pitch))));float d=length(vec2(6.2831853*r,pitch));float chord=length(vec2(radius_b*cos(twist)-radius_a,radius_b*sin(twist)));return maker_rlSpec(viewSize/max(b,1e-5),vec4(radius_a,radius_b,height,twist),vec2(pitch,0),0.,viewSize,8,4,vec2(d,length(vec2(chord,height))));}\nvoid maker_rl_local(vec2 uv,maker_rlSpec s,out vec3 p,out vec3 du,out vec3 dv){float t=uv.x*6.2831853,v=uv.y,pitch=s.b.x;vec3 a=vec3(s.a.x*cos(t),s.a.x*sin(t),pitch*uv.x);vec3 b=vec3(s.a.y*cos(t+s.a.w),s.a.y*sin(t+s.a.w),s.a.z+pitch*uv.x);vec3 da=vec3(-s.a.x*sin(t)*6.2831853,s.a.x*cos(t)*6.2831853,pitch);vec3 db=vec3(-s.a.y*sin(t+s.a.w)*6.2831853,s.a.y*cos(t+s.a.w)*6.2831853,pitch);p=mix(a,b,v)-vec3(0,0,.5*(s.a.z+pitch));du=mix(da,db,v);dv=b-a;p*=s.scale;du*=s.scale;dv*=s.scale;}\nfloat maker_rl_group_radius(vec2 lo,vec2 stepSize,maker_rlSpec s){return .5*s.scale*dot(stepSize,s.derivative)+2e-5*(1.+s.radius);}\nvec3 maker_rl_view_point(vec2 uv,maker_rlSpec s,mat3 rot){\n vec3 p,du,dv;maker_rl_local(uv,s,p,du,dv);return rot*p;\n}\nvec3 maker_rl_view_normal(vec2 uv,maker_rlSpec s,mat3 rot){\n vec3 p,du,dv;maker_rl_local(uv,s,p,du,dv);\n vec3 n=cross(du,dv);float m=length(n);return m>1e-12?rot*(n/m):vec3(0);\n}\nmat3 maker_rl_view_rotation(vec3 angles,vec3 rpm,float t){\n return maker_rl_rotation(angles,rpm,t)*maker_rl_rotation(vec3(60.,-15.,-12.),vec3(0),0.);\n}\n// Direct parametric renderer.\nstruct maker_rlHit {float z;vec2 uv;vec3 face;};\nfloat maker_rl_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nvoid maker_rl_triangle(vec2 q,vec3 a,vec3 b,vec3 c,vec2 uv,vec2 stepSize,bool upper,inout maker_rlHit hit){\n vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,ap=q-a.xy;\n float det=maker_rl_cross(ab,ac);\n if(abs(det)<1e-12)return;\n float v=maker_rl_cross(ap,ac)/det,w=maker_rl_cross(ab,ap)/det,u=1.-v-w;\n if(min(u,min(v,w))<-1e-6)return;\n float z=dot(vec3(u,v,w),vec3(a.z,b.z,c.z));if(z<=hit.z)return;\n vec3 face=cross(b-a,c-a);\n if(dot(face,face)<1e-20)return;\n hit.z=z;hit.uv=uv+stepSize*(upper?vec2(v,v+w):vec2(v+w,w));hit.face=normalize(face);\n}\nstruct maker_rlRender {vec3 color;vec3 normal;float mask;};\nmaker_rlRender maker_rl_render(vec2 q,maker_rlSpec s,mat3 rot,float detail,float mode,float divisions,float width,vec3 front,vec3 back,vec3 wire,vec3 background){\n maker_rlRender miss=maker_rlRender(background,vec3(0),0.);\n if(dot(q,q)>s.radius*s.radius)return miss;\n int sub=int(clamp(floor(detail+0.5),0.,2.))+2;\n maker_rlHit best=maker_rlHit(-1e20,vec2(0),vec3(0,0,1));\n vec2 groupStep=1./vec2(float(s.gx),float(s.gy));\n vec2 cellStep=groupStep/float(sub);\n for(int y=0;y<12;y++){\n  if(y>=s.gy)break;\n  for(int x=0;x<12;x++){\n   if(x>=s.gx)break;\n   vec2 lo=vec2(float(x),float(y))*groupStep;\n   vec3 center=maker_rl_view_point(lo+0.5*groupStep,s,rot);\n   float radius=maker_rl_group_radius(lo,groupStep,s);\n   vec2 d=q-center.xy;\n   if(dot(d,d)>radius*radius||center.z+radius<best.z)continue;\n   for(int j=0;j<4;j++){\n    if(j>=sub)break;\n    vec2 start=lo+vec2(0,float(j))*cellStep;\n    vec3 a=maker_rl_view_point(start,s,rot),c=maker_rl_view_point(start+vec2(0,cellStep.y),s,rot);\n    for(int i=0;i<4;i++){\n     if(i>=sub)break;\n     vec2 uv=start+vec2(float(i),0)*cellStep;\n     vec3 b=maker_rl_view_point(uv+vec2(cellStep.x,0),s,rot),d=maker_rl_view_point(uv+cellStep,s,rot);\n     maker_rl_triangle(q,a,b,d,uv,cellStep,false,best);\n     maker_rl_triangle(q,a,d,c,uv,cellStep,true,best);\n     a=b;c=d;\n    }\n   }\n  }\n }\n if(best.z<-1e19)return miss;\n vec3 n=maker_rl_view_normal(best.uv,s,rot);\n if(dot(n,n)<1e-12)n=best.face;\n if(dot(n,best.face)<0.)n=-n;\n bool facing=n.z>=0.;if(!facing)n=-n;\n vec3 light=normalize(vec3(-0.45,0.65,0.9));\n float lambert=0.27+0.73*max(dot(n,light),0.);\n float spec=0.28*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),40.);\n vec3 col=mix(back,front,facing?1.:0.)*lambert+spec;\n vec2 g=abs(fract(best.uv*max(floor(divisions+0.5),1.)+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(g.x,g.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n return maker_rlRender(mode<0.5?col:mode<1.5?mix(background,wire,line):mix(col,wire,line),n,mask);\n}\n",
   "glsl_outputs": {
-    "point": "maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).point",
-    "normal": "maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).normal",
+    "point": "maker_rl_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).point)",
+    "normal": "maker_rl_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).normal)",
     "area_scale": "maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).area_scale",
-    "valid": "maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).valid"
+    "valid": "maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).valid",
+    "indexed_mesh3d": "0.0",
+    "color": "maker_rl_render({view_position},maker_rl_setup({radius_a},{radius_b},{height},{twist},{pitch},{view_size}),maker_rl_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_rl_render({view_position},maker_rl_setup({radius_a},{radius_b},{height},{twist},{pitch},{view_size}),maker_rl_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "mask": "maker_rl_render({view_position},maker_rl_setup({radius_a},{radius_b},{height},{twist},{pitch},{view_size}),maker_rl_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask",
+    "callable_field": "maker_y_generalized_ruled_surface_mapping_3d({position},{radius_a},{radius_b},{height},{twist},{pitch}).area_scale"
   }
 }

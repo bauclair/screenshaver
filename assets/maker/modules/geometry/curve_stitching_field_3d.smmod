@@ -8,8 +8,8 @@
   "header_color": "#5275A5",
   "terminal": false,
   "description": "Connects two curved rails with a family of tubular stitches in 3D.",
-  "uses": "Connect Field 3D to SDF Ray March. Colorize Stitch Progress to show the ordering of the threads.",
-  "notes": "The bend vectors offset the quadratic control points. Pairing values at or above 0.5 reverse Rail B. At most 48 capsules; overlapping tubes use the minimum distance.",
+  "uses": "Connect Field 3D to SDF Ray March. Colorize Stitch Progress to show the ordering of the threads. Connect Color to Output Color for a direct view; use Coverage Mask and Surface Normal for custom compositing.",
+  "notes": "The bend vectors offset the quadratic control points. Pairing values at or above 0.5 reverse Rail B. At most 48 capsules; overlapping tubes use the minimum distance. Signed X/Y/Z RPM controls add rotation. The direct wireframe highlights tube centerlines rather than polygon edges. The direct view uses View Size as a world-space scale and supports both native rail-stream inputs.",
   "inputs": [
     {
       "id": "position",
@@ -77,6 +77,30 @@
       "type": "float",
       "name": "Interior Mask",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -111,13 +135,142 @@
       "default": 0.015,
       "min": 0.001,
       "max": 0.15
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.53,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.31,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
     }
   ],
-  "helpers": "struct MakerSpatialStitches { float distance; float progress; float along; float mask; };\n\nvec3 maker_stitch_rail_3d(vec3 a, vec3 control, vec3 b, float t) {\n    return mix(mix(a,control,t),mix(control,b,t),t);\n}\n\nMakerSpatialStitches maker_spatial_stitches(vec3 position, vec3 a_start, vec3 a_end, vec3 a_bend,\n        vec3 b_start, vec3 b_end, vec3 b_bend, float count, float reverse_b,\n        float spacing, float tube_radius) {\n    int n = int(clamp(round(count),2.0,48.0));\n    vec3 a_control = (a_start+a_end)*0.5+a_bend;\n    vec3 b_control = (b_start+b_end)*0.5+b_bend;\n    float exponent = clamp(spacing,0.25,4.0);\n    float best = 1e30;\n    float progress = 0.0;\n    float along = 0.0;\n    for (int i=0; i<48; ++i) {\n        if (i>=n) break;\n        float t = float(i)/float(n-1);\n        float u = pow(reverse_b >= 0.5 ? 1.0-t : t,exponent);\n        vec3 a = maker_stitch_rail_3d(a_start,a_control,a_end,t);\n        vec3 b = maker_stitch_rail_3d(b_start,b_control,b_end,u);\n        vec3 d = b-a;\n        float along_stitch = clamp(dot(position-a,d)/max(dot(d,d),1e-12),0.0,1.0);\n        vec3 residual = position-a-along_stitch*d;\n        float squared = dot(residual,residual);\n        if (squared < best) {\n            best = squared;\n            progress = t;\n            along = along_stitch;\n        }\n    }\n    float distance = sqrt(best)-max(tube_radius,0.0001);\n    return MakerSpatialStitches(distance,progress,along,step(distance,0.0));\n}\n",
+  "helpers": "struct MakerSpatialStitches { float distance; float progress; float along; float mask; };\n\nvec3 maker_stitch_rail_3d(vec3 a, vec3 control, vec3 b, float t) {\n    return mix(mix(a,control,t),mix(control,b,t),t);\n}\n\nMakerSpatialStitches maker_spatial_stitches(vec3 position, vec3 a_start, vec3 a_end, vec3 a_bend,\n        vec3 b_start, vec3 b_end, vec3 b_bend, float count, float reverse_b,\n        float spacing, float tube_radius) {\n    int n = int(clamp(round(count),2.0,48.0));\n    vec3 a_control = (a_start+a_end)*0.5+a_bend;\n    vec3 b_control = (b_start+b_end)*0.5+b_bend;\n    float exponent = clamp(spacing,0.25,4.0);\n    float best = 1e30;\n    float progress = 0.0;\n    float along = 0.0;\n    for (int i=0; i<48; ++i) {\n        if (i>=n) break;\n        float t = float(i)/float(n-1);\n        float u = pow(reverse_b >= 0.5 ? 1.0-t : t,exponent);\n        vec3 a = maker_stitch_rail_3d(a_start,a_control,a_end,t);\n        vec3 b = maker_stitch_rail_3d(b_start,b_control,b_end,u);\n        vec3 d = b-a;\n        float along_stitch = clamp(dot(position-a,d)/max(dot(d,d),1e-12),0.0,1.0);\n        vec3 residual = position-a-along_stitch*d;\n        float squared = dot(residual,residual);\n        if (squared < best) {\n            best = squared;\n            progress = t;\n            along = along_stitch;\n        }\n    }\n    float distance = sqrt(best)-max(tube_radius,0.0001);\n    return MakerSpatialStitches(distance,progress,along,step(distance,0.0));\n}\n\n#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1\n#define MAKER_GEOMETRY_CAPSULE_VIEW_V1\nmat3 maker_cv_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_cv_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nstruct MakerCVResult {vec3 color;vec3 normal;float mask;};\nstruct MakerCVHit {float z;float coverage;vec3 normal;vec3 color;float dominant;float dominantZ;vec3 dominantColor;vec3 dominantNormal;};\nMakerCVHit maker_cv_empty(){return MakerCVHit(-1e20,0.,vec3(0),vec3(0),0.,-1e20,vec3(0),vec3(0));}\n// Work in view space. Stable projected-footprint cull before exact capsule intersection.\nfloat maker_cv_sphere(vec3 ro,vec3 c,float r){\n vec3 o=ro-c;float h=r*r-dot(o.xy,o.xy);\n return h>=0.?o.z-sqrt(max(h,0.)):1e20;\n}\nfloat maker_cv_capsule(vec3 ro,vec3 a,vec3 b,float r){\n float t=min(maker_cv_sphere(ro,a,r),maker_cv_sphere(ro,b,r));\n vec3 axis=b-a;float len=length(axis);if(len<1e-7)return t;\n vec3 u=axis/len,rd=vec3(0,0,-1),o=ro-a;\n vec3 ray=rd-u*dot(rd,u),orig=o-u*dot(o,u);float k=dot(ray,ray);\n if(k>1e-12){\n  float mid=-dot(orig,ray)/k;vec3 d=orig+mid*ray;float h=r*r-dot(d,d);\n  if(h>=0.){float hit=mid-sqrt(max(h,0.)/k);float z=dot(o+rd*hit,u);\n   if(hit>=0.&&z>=0.&&z<=len)t=min(t,hit);}\n }\n return t;\n}\nvoid maker_cv_add(inout MakerCVHit hit,vec2 p,vec3 a,vec3 b,float radius,float aa,float mode,float width,vec3 base,vec3 wire){\n radius=max(radius,1e-6);float renderRadius=mode>0.5&&mode<1.5?max(radius*width,0.45*aa):radius;\n vec2 axis=b.xy-a.xy;float t=dot(axis,axis)>1e-12?clamp(dot(p-a.xy,axis)/dot(axis,axis),0.,1.):(a.z>=b.z?0.:1.);\n vec2 q=p-mix(a.xy,b.xy,t);float ds=dot(q,q),outer=renderRadius+aa;\n if(ds>=outer*outer)return;\n float d=sqrt(max(ds,0.)),cov=1.-smoothstep(-aa,aa,d-renderRadius);\n float origin=max(a.z,b.z)+2.*renderRadius+aa+1e-4;vec3 ro=vec3(p,origin);\n float dist=d<=renderRadius?maker_cv_capsule(ro,a,b,renderRadius):1e20;\n float z;vec3 n;\n if(dist<1e19){z=origin-dist;vec3 point=vec3(p,z);vec3 v=b-a;\n  vec3 off=point-a-clamp(dot(point-a,v)/max(dot(v,v),1e-12),0.,1.)*v;\n  n=dot(off,off)>1e-14?normalize(off):vec3(0,0,1);\n }else{z=mix(a.z,b.z,t);n=d>1e-7?vec3(q/d,0):vec3(0,0,1);}\n vec3 light=normalize(vec3(-.45,.65,.9));\n vec3 c=base*(.27+.73*max(dot(n,light),0.))+.23*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),32.);\n if(mode>0.5&&mode<1.5)c=wire;else if(mode>=1.5)c=mix(c,wire,1.-smoothstep(radius*width-aa,radius*width+aa,d));\n if(z>hit.z){hit.z=z;hit.coverage=cov;hit.color=c;hit.normal=n;}\n if(cov>hit.dominant||(cov==hit.dominant&&z>hit.dominantZ)){hit.dominant=cov;hit.dominantZ=z;hit.dominantColor=c;hit.dominantNormal=n;}\n}\nMakerCVResult maker_cv_finish(MakerCVHit h,vec3 bg){\n if(h.dominant<=0.)return MakerCVResult(bg,vec3(0),0.);\n float w=h.coverage/max(h.dominant,1e-6);vec3 n=mix(h.dominantNormal,h.normal,w);\n return MakerCVResult(mix(bg,mix(h.dominantColor,h.color,w),h.dominant),dot(n,n)>1e-12?normalize(n):vec3(0,0,1),h.dominant);\n}\n#endif\n\n// Maker stitch direct view (separate from the original callable field).\nMakerCVResult maker_stitch_view(vec2 q,vec3 a_start,vec3 a_end,vec3 a_bend,vec3 b_start,vec3 b_end,vec3 b_bend,float count,float reverse_b,float spacing,float tube_radius,float viewSize,mat3 rot,float mode,float lineWidth,vec3 front,vec3 back,vec3 wire,vec3 bg){\n int n=int(clamp(round(count),2.,48.));vec3 a_control=(a_start+a_end)*.5+a_bend,b_control=(b_start+b_end)*.5+b_bend;\n float factor=viewSize,aa=.65/max(u_resolution.y,1.);MakerCVHit hit=maker_cv_empty();\n for(int i=0;i<48;i++){if(i>=n)break;float t=float(i)/float(n-1),u=pow(reverse_b>=.5?1.-t:t,clamp(spacing,.25,4.));\n  vec3 a=maker_stitch_rail_3d(a_start,a_control,a_end,t);\n  vec3 b=maker_stitch_rail_3d(b_start,b_control,b_end,u);\n  a=rot*a*factor;b=rot*b*factor;\n  maker_cv_add(hit,q,a,b,tube_radius*factor,aa,mode,lineWidth,mix(front,back,t),wire);\n }\n return maker_cv_finish(hit,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).distance",
-    "progress": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).progress",
-    "along": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).along",
-    "mask": "maker_spatial_stitches({position},{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).mask"
+    "distance": "maker_spatial_stitches(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).distance",
+    "progress": "maker_spatial_stitches(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).progress",
+    "along": "maker_spatial_stitches(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).along",
+    "mask": "maker_spatial_stitches(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).mask",
+    "callable_field": "maker_spatial_stitches(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius}).distance",
+    "color": "maker_stitch_view(maker_uv,{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_stitch_view(maker_uv,{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_stitch_view(maker_uv,{a_start},{a_end},{a_bend},{b_start},{b_end},{b_bend},{count},{reverse_b},{spacing},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

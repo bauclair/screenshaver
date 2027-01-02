@@ -1,4 +1,5 @@
 uniform float u_order,u_form,u_interval,u_spin,u_pitch,u_scale,u_thickness,u_time;
+uniform vec3 u_angles,u_rpm;
 flat out vec3 segmentA;
 flat out vec3 segmentB;
 flat out float segmentProgress;
@@ -8,7 +9,7 @@ void main() {
     int order=int(clamp(floor(u_order+0.5),1.0,4.0));
     int side=1<<order;
     int segments=side*side*side-1;
-    MakerHilbertView view=maker_hilbert_view(u_time,u_form,u_interval,u_spin,u_pitch,u_scale);
+    MakerHilbertView view=maker_hilbert_view(u_time,u_form,u_interval,u_spin,u_pitch,u_scale,maker_cv_rotation(u_angles,u_rpm,u_time));
     segmentA=maker_hilbert_project((vec3(maker_hilbert_cell(gl_InstanceID,side))+0.5)/float(side)-0.5,view);
     segmentB=maker_hilbert_project((vec3(maker_hilbert_cell(gl_InstanceID+1,side))+0.5)/float(side)-0.5,view);
     segmentProgress=float(gl_InstanceID);

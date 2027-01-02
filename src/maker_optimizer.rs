@@ -1793,7 +1793,7 @@ mod tests {
                 && !m.parameters.iter().any(|p|p.ty=="text");
             let old=safe && m.parameters.iter().any(|p|crate::maker_compiler::snapshot_parameter_eligible(n,p));
             let new=safe && m.parameters.iter().any(|p|full_snapshot_declaration(n,p).is_some());
-            let capture=safe && (n.legacy_output_count()..n.output_count()).any(|i|
+            let capture=safe && (0..n.output_count()).any(|i|
                 r::port_at(m,r::Direction::Output,i).is_some_and(|p|
                     matches!(p.declaration.binding,r::Binding::Capture{..}) &&
                     matches!(p.declaration.contract,r::ResourceContract::RenderBuffer2D(c)

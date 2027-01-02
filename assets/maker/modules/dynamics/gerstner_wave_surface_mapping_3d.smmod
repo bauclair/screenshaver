@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#B34E70",
   "description": "Single directional Gerstner wave with horizontal displacement and analytical normal.",
-  "uses": "Stateless wave and stochastic morphology.",
-  "notes": "Bounded analytical or numerical approximation; no persistent state.",
+  "uses": "Stateless wave and stochastic morphology. Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D.",
+  "notes": "Bounded analytical or numerical approximation; no persistent state. View Size frames only the direct view; the original Position chart and mesh scale are preserved. Signed RPM rotate each axis. The direct view tessellates the surface; narrow details may require Fine detail.",
   "terminal": false,
   "inputs": [
     {
@@ -16,6 +16,12 @@
       "name": "Position",
       "type": "vec2",
       "default": "maker_uv-vec2(0.5)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -66,6 +72,152 @@
       "default": 0.7,
       "min": 0,
       "max": 1
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "detail",
+      "name": "Surface Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Coarse",
+        "Medium",
+        "Fine"
+      ]
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.05,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.53,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.31,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -88,13 +240,53 @@
       "id": "area_scale",
       "name": "Area Scale",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 2D",
+      "type": "field2d",
+      "semantic_role": ""
+    },
+    {
+      "id": "height_buffer",
+      "name": "Height Buffer",
+      "type": "render_buffer_2d"
+    },
+    {
+      "id": "indexed_mesh3d",
+      "name": "Mesh 3D",
+      "type": "mesh3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "\nstruct MakerV_gerstner_wave_surface_mapping_3d {vec3 point;vec3 normal;float height;float area_scale;};\nMakerV_gerstner_wave_surface_mapping_3d maker_v_gerstner_wave_surface_mapping_3d(vec2 position,float wavelength,float amplitude,float direction,float phase,float speed,float steepness){\nvec2 d=vec2(cos(direction),sin(direction));float k=6.2831853/wavelength;float a=min(amplitude,.95/k);float q=k*dot(position,d)-sqrt(9.81*k)*speed*u_time+phase;float h=a*sin(q);vec2 p=position+steepness*a*d*cos(q);vec2 dx=vec2(1,0)-steepness*a*k*d*d.x*sin(q),dy=vec2(0,1)-steepness*a*k*d*d.y*sin(q);vec3 tx=vec3(dx.x,a*k*d.x*cos(q),dx.y),ty=vec3(dy.x,a*k*d.y*cos(q),dy.y);vec3 n=cross(ty,tx);float m=length(n);return MakerV_gerstner_wave_surface_mapping_3d(vec3(p.x,h,p.y),n/max(m,1e-6),h,m);\n}",
+  "helpers": "\nstruct MakerV_gerstner_wave_surface_mapping_3d {vec3 point;vec3 normal;float height;float area_scale;};\nMakerV_gerstner_wave_surface_mapping_3d maker_v_gerstner_wave_surface_mapping_3d(vec2 position,float wavelength,float amplitude,float direction,float phase,float speed,float steepness){\nvec2 d=vec2(cos(direction),sin(direction));float k=6.2831853/wavelength;float a=min(amplitude,.95/k);float q=k*dot(position,d)-sqrt(9.81*k)*speed*u_time+phase;float h=a*sin(q);vec2 p=position+steepness*a*d*cos(q);vec2 dx=vec2(1,0)-steepness*a*k*d*d.x*sin(q),dy=vec2(0,1)-steepness*a*k*d*d.y*sin(q);vec3 tx=vec3(dx.x,a*k*d.x*cos(q),dx.y),ty=vec3(dy.x,a*k*d.y*cos(q),dy.y);vec3 n=cross(ty,tx);float m=length(n);return MakerV_gerstner_wave_surface_mapping_3d(vec3(p.x,h,p.y),n/max(m,1e-6),h,m);\n}\nmat3 maker_gw_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\n\n\n// Direct parametric renderer. Legacy chart and mesh capture remain unscaled.\nstruct maker_gwSpec {float scale;vec4 a;vec2 b;float shift;float radius;int gx;int gy;vec2 derivative;};\nmaker_gwSpec maker_gw_setup(float wavelength, float amplitude, float direction, float phase, float speed, float steepness, float viewSize){float k=6.2831853/wavelength,a=min(amplitude,.95/k);vec2 d=vec2(cos(direction),sin(direction));float b=length(vec2(.70710678118+steepness*a,a));vec2 g=clamp(ceil(3.+2.*abs(d)/wavelength),vec2(4),vec2(12));return maker_gwSpec(viewSize/max(b,1e-5),vec4(k,a,steepness,phase-sqrt(9.81*k)*speed*u_time),d,0.,viewSize,int(g.x),int(g.y),vec2(1.)+(steepness+1.)*a*k*abs(d));}\nvoid maker_gw_local(vec2 uv,maker_gwSpec s,out vec3 p,out vec3 du,out vec3 dv){vec2 pos=uv-.5,d=s.b;float k=s.a.x,a=s.a.y,q=k*dot(pos,d)+s.a.w,h=a*sin(q);vec2 f=pos+s.a.z*a*d*cos(q);vec2 dx=vec2(1,0)-s.a.z*a*k*d*d.x*sin(q),dy=vec2(0,1)-s.a.z*a*k*d*d.y*sin(q);p=vec3(f.x,h,f.y);du=vec3(dx.x,a*k*d.x*cos(q),dx.y);dv=vec3(dy.x,a*k*d.y*cos(q),dy.y);p*=s.scale;du*=s.scale;dv*=s.scale;}\nfloat maker_gw_group_radius(vec2 lo,vec2 stepSize,maker_gwSpec s){return .5*s.scale*dot(stepSize,s.derivative)+2e-5*(1.+s.radius);}\nvec3 maker_gw_view_point(vec2 uv,maker_gwSpec s,mat3 rot){\n vec3 p,du,dv;maker_gw_local(uv,s,p,du,dv);return rot*p;\n}\nvec3 maker_gw_view_normal(vec2 uv,maker_gwSpec s,mat3 rot){\n vec3 p,du,dv;maker_gw_local(uv,s,p,du,dv);\n vec3 n=cross(dv,du);float m=length(n);return m>1e-12?rot*(n/m):vec3(0);\n}\nmat3 maker_gw_view_rotation(vec3 angles,vec3 rpm,float t){\n return maker_gw_rotation(angles,rpm,t)*maker_gw_rotation(vec3(-55.,-8.,-12.),vec3(0),0.);\n}\n// Direct parametric renderer.\nstruct maker_gwHit {float z;vec2 uv;vec3 face;};\nfloat maker_gw_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nvoid maker_gw_triangle(vec2 q,vec3 a,vec3 b,vec3 c,vec2 uv,vec2 stepSize,bool upper,inout maker_gwHit hit){\n vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,ap=q-a.xy;\n float det=maker_gw_cross(ab,ac);\n if(abs(det)<1e-12)return;\n float v=maker_gw_cross(ap,ac)/det,w=maker_gw_cross(ab,ap)/det,u=1.-v-w;\n if(min(u,min(v,w))<-1e-6)return;\n float z=dot(vec3(u,v,w),vec3(a.z,b.z,c.z));if(z<=hit.z)return;\n vec3 face=cross(b-a,c-a);\n if(dot(face,face)<1e-20)return;\n hit.z=z;hit.uv=uv+stepSize*(upper?vec2(v,v+w):vec2(v+w,w));hit.face=normalize(face);\n}\nstruct maker_gwRender {vec3 color;vec3 normal;float mask;};\nmaker_gwRender maker_gw_render(vec2 q,maker_gwSpec s,mat3 rot,float detail,float mode,float divisions,float width,vec3 front,vec3 back,vec3 wire,vec3 background){\n maker_gwRender miss=maker_gwRender(background,vec3(0),0.);\n if(dot(q,q)>s.radius*s.radius)return miss;\n int sub=int(clamp(floor(detail+0.5),0.,2.))+2;\n maker_gwHit best=maker_gwHit(-1e20,vec2(0),vec3(0,0,1));\n vec2 groupStep=1./vec2(float(s.gx),float(s.gy));\n vec2 cellStep=groupStep/float(sub);\n for(int y=0;y<12;y++){\n  if(y>=s.gy)break;\n  for(int x=0;x<12;x++){\n   if(x>=s.gx)break;\n   vec2 lo=vec2(float(x),float(y))*groupStep;\n   vec3 center=maker_gw_view_point(lo+0.5*groupStep,s,rot);\n   float radius=maker_gw_group_radius(lo,groupStep,s);\n   vec2 d=q-center.xy;\n   if(dot(d,d)>radius*radius||center.z+radius<best.z)continue;\n   for(int j=0;j<4;j++){\n    if(j>=sub)break;\n    vec2 start=lo+vec2(0,float(j))*cellStep;\n    vec3 a=maker_gw_view_point(start,s,rot),c=maker_gw_view_point(start+vec2(0,cellStep.y),s,rot);\n    for(int i=0;i<4;i++){\n     if(i>=sub)break;\n     vec2 uv=start+vec2(float(i),0)*cellStep;\n     vec3 b=maker_gw_view_point(uv+vec2(cellStep.x,0),s,rot),d=maker_gw_view_point(uv+cellStep,s,rot);\n     maker_gw_triangle(q,a,b,d,uv,cellStep,false,best);\n     maker_gw_triangle(q,a,d,c,uv,cellStep,true,best);\n     a=b;c=d;\n    }\n   }\n  }\n }\n if(best.z<-1e19)return miss;\n vec3 n=maker_gw_view_normal(best.uv,s,rot);\n if(dot(n,n)<1e-12)n=best.face;\n if(dot(n,best.face)>0.)n=-n;\n bool facing=n.z>=0.;if(!facing)n=-n;\n vec3 light=normalize(vec3(-0.45,0.65,0.9));\n float lambert=0.27+0.73*max(dot(n,light),0.);\n float spec=0.28*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),40.);\n vec3 col=mix(back,front,facing?1.:0.)*lambert+spec;\n vec2 g=abs(fract(best.uv*max(floor(divisions+0.5),1.)+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(g.x,g.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n return maker_gwRender(mode<0.5?col:mode<1.5?mix(background,wire,line):mix(col,wire,line),n,mask);\n}\n",
   "glsl_outputs": {
-    "point": "maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).point",
-    "normal": "maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).normal",
+    "point": "maker_gw_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).point)",
+    "normal": "maker_gw_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).normal)",
     "height": "maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).height",
-    "area_scale": "maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).area_scale"
+    "area_scale": "maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).area_scale",
+    "height_buffer": "0.0",
+    "indexed_mesh3d": "0.0",
+    "color": "maker_gw_render({view_position},maker_gw_setup({wavelength},{amplitude},{direction},{phase},{speed},{steepness},{view_size}),maker_gw_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_gw_render({view_position},maker_gw_setup({wavelength},{amplitude},{direction},{phase},{speed},{steepness},{view_size}),maker_gw_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "mask": "maker_gw_render({view_position},maker_gw_setup({wavelength},{amplitude},{direction},{phase},{speed},{steepness},{view_size}),maker_gw_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask",
+    "callable_field": "maker_v_gerstner_wave_surface_mapping_3d({position},{wavelength},{amplitude},{direction},{phase},{speed},{steepness}).height"
   }
 }

@@ -977,10 +977,16 @@ vec3 maker_rotate_3d(vec3 p,float xy,float yz,float xz){
    if aesthetic_callable_spec(&m.id).is_some() { continue; } // emitted per node after source prototypes
    if !m.helpers.is_empty() && helpers.insert(m.helpers.as_str()) {
     let mesh_capture=matches!(resource_stage.and_then(|stage|stage.capture),Some(resources::CaptureOutput::IndexedMesh{node:id}) if id==n.id);
-    if mesh_capture && reachable.len()==1 && matches!(m.id.as_str(),meshes::ROLLER|meshes::ARCHIM|meshes::COSTA|meshes::DUPIN){
+    if mesh_capture && reachable.len()==1 && matches!(m.id.as_str(),meshes::ROLLER|meshes::ARCHIM|meshes::COSTA|meshes::DUPIN|meshes::TORUS_KNOT|meshes::DINI|meshes::PROJECTIVE|meshes::ENNEPER|meshes::PETAL|meshes::MOBIUS|meshes::RULED|meshes::WAVE){
      // Capture needs only the shape setup and rotation, not the direct renderer.
-     let marker=if m.id==meshes::ROLLER{"vec3 maker_or_inverse"}else if m.id==meshes::COSTA{"#if __VERSION__ >= 130"}else if m.id==meshes::DUPIN{"// Direct analytic renderer."}else{"vec3 maker_ac_inverse"};
+     let marker=if m.id==meshes::ROLLER{"vec3 maker_or_inverse"}else if m.id==meshes::COSTA{"#if __VERSION__ >= 130"}else if m.id==meshes::DUPIN{"// Direct analytic renderer."}else if m.id==meshes::TORUS_KNOT{"// Legacy field evaluation."}else if matches!(m.id.as_str(),meshes::DINI|meshes::PROJECTIVE|meshes::ENNEPER|meshes::PETAL|meshes::MOBIUS|meshes::RULED|meshes::WAVE){"// Direct parametric renderer."}else{"vec3 maker_ac_inverse"};
      src.push_str(m.helpers.split_once(marker).map_or(m.helpers.as_str(),|(prefix,_)|prefix));
+    }else if m.trust==crate::maker_module::Trust::Official && geometry_retrofit4b_legacy_slot(&m.id).is_some()
+        && (resource_stage.is_none() || (matches!(m.id.as_str(),"screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"|"screenshaver.geometry.pursuit_polygon_stack_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d")
+            && !matches!(resource_stage.and_then(|stage|stage.capture),Some(resources::CaptureOutput::Value{node:id,port,..}) if graph.node(id).is_some_and(|other|other.module_id==m.id) && port>geometry_retrofit4b_legacy_slot(&m.id).unwrap_or(usize::MAX))))
+        && !graph.nodes.iter().filter(|other|other.module_id==m.id&&reachable.contains(&other.id))
+            .any(|other|geometry_retrofit4b_direct_requested(graph,other.id,&reachable)){
+     src.push_str(m.helpers.split_once(GEOMETRY_RETROFIT4B_DIRECT_MARKER).map_or(m.helpers.as_str(),|(prefix,_)|prefix));
     }else{src.push_str(&particle_module_helpers(m));}
     src.push('\n');
    }
@@ -2105,7 +2111,7 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   let expression=curves3d::output_expression(m,&vars,paths3[0].as_deref())?;
   src.push_str(&format!("  MakerCurveStream3D v{id}_p{port}={expression};\n"));
  }
- let ordinary3=forced.iter().any(|&p|p<m.outputs.len())||graph.connections.iter().any(|c|c.from==id&&c.from_port<m.outputs.len()&&reachable.contains(&c.to));
+ let ordinary3=forced.iter().any(|&p|p<m.outputs.len()&&Some(p)!=curve3_output&&!curves3d::direct_curve_output(m,p))||graph.connections.iter().any(|c|c.from==id&&c.from_port<m.outputs.len()&&Some(c.from_port)!=curve3_output&&!curves3d::direct_curve_output(m,c.from_port)&&reachable.contains(&c.to));
  let curve3_result=if ordinary3{curves3d::bind_consumer(id,m,&vars,src,&paths3)?}else{None};
  let particle_path=particles2d::bind_input(graph,id,src,|c|Ok(format!("v{}_p{}",c.from,c.from_port)))?;
  if let Some(port)=particle_output{
@@ -2217,11 +2223,11 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
  }
  let mut expressions=Vec::new();
  for (port,output) in m.outputs.iter().enumerate(){
-  if output.ty.starts_with("field"){continue}
+  if output.ty.starts_with("field") || (m.trust==crate::maker_module::Trust::Official && crate::maker_module::reserved_resource_slot(&m.id,&output.id,&output.ty)==Some(port)){continue}
   // Keep every output consumed by a reachable node. This intentionally retains
   // conservative dependencies for specialized consumers and callable contexts.
   if !forced.contains(&port) && !graph.connections.iter().any(|c|c.from==id && c.from_port==port && reachable.contains(&c.to)){continue}
-  let expression=if let Some(ref result)=curve_result.as_ref().or(curve3_result.as_ref()).or(particle_result.as_ref()).or(particle3_result.as_ref()){format!("{result}.{}",output.id)}else if m.id==materials::PATINA_ID && material_output.is_some(){format!("maker_material_patina_{id}.{}",output.id)}else if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
+  let expression=if curves3d::direct_curve_output(m,port){curves3d::direct_curve_expression(id,m,port,&vars,&paths3)?}else if let Some(ref result)=curve_result.as_ref().or(curve3_result.as_ref()).or(particle_result.as_ref()).or(particle3_result.as_ref()){format!("{result}.{}",output.id)}else if m.id==materials::PATINA_ID && material_output.is_some(){format!("maker_material_patina_{id}.{}",output.id)}else if m.id=="screenshaver.test.universal_test" && output.id=="preview_color" { universal_preview_expression(graph,id) } else if m.id=="screenshaver.fields.traversal" && graph.input_connection(id,0).is_some(){format!("maker_traverse_connected_{}({},{},{},{},{})",id,vars["position"],vars["depth"],vars["density"],vars["speed"],vars["mode"])}else{substitute(&m.glsl_outputs[port],&vars)?};
   expressions.push((port,output.ty.as_str(),expression));
  }
  // A mask-only evaluation can reject noncontributing segments without
@@ -2304,6 +2310,78 @@ fn emit_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>,emitted:&mut
   let temporary=format!("maker_del_shared_{id}");
   if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary){
    src.push_str(&format!("  MakerDelDistances {temporary}={call};\n"));
+  }
+ }
+ if m.trust==crate::maker_module::Trust::Official && matches!(m.id.as_str(),meshes::DINI|meshes::PROJECTIVE|meshes::ENNEPER|meshes::PETAL|meshes::MOBIUS|meshes::RULED|meshes::WAVE){
+  let prefix=match m.id.as_str(){meshes::DINI=>"maker_ds",meshes::PROJECTIVE=>"maker_ps",meshes::ENNEPER=>"maker_en",meshes::PETAL=>"maker_pt",meshes::MOBIUS=>"maker_mb",meshes::RULED=>"maker_rl",_=>"maker_gw"};
+  let temporary=format!("maker_retrofit_surface_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&format!("{prefix}_render"),&temporary){
+   src.push_str(&format!("  {prefix}Render {temporary}={call};\n"));
+  }
+ }
+ if m.trust==crate::maker_module::Trust::Official{
+  let shared=match m.id.as_str(){
+   "screenshaver.fields.chaotic_trajectory_proximity_field_3d"=>Some(("maker_chaotic_view","MakerCVResult")),
+   "screenshaver.geometry.curve_stitching_field_3d"=>Some((if paths3.iter().any(Option::is_some){""}else{"maker_stitch_view"},"MakerCVResult")),
+   "screenshaver.geometry.fullerene_cage_field_3d"=>Some(("maker_full_view","MakerCVResult")),
+   "screenshaver.geometry.deforming_hilbert_curve_3d"=>Some(("maker_hilbert_curve","MakerHilbertResult")),
+   "screenshaver.geometry.differential_growth_curve_field_3d"=>Some(("maker_dgc3_render","MakerDGCView")),
+   "screenshaver.fields.generalized_spatial_braid_field_3d"=>Some(("maker_braid_view","MakerCVResult")),
+   "screenshaver.geometry.parametric_bridge_tube_field_3d"=>Some((if paths3[0].is_some(){""}else{"maker_bridge_view"},"MakerCVResult")),
+   "screenshaver.geometry.polyhedral_edge_network_field_3d"=>Some(("maker_poly_edge_view","MakerCVResult")),
+   "screenshaver.geometry.projected_curve_stitching_field_4d"=>Some(("maker_projected_stitch_view","MakerCVResult")),
+   "screenshaver.geometry.recursive_botanical_branch_field_3d"=>Some(("maker_botanical_view","MakerCVResult")),
+   "screenshaver.geometry.regular_polytope_spatial_projection_field_3d"=>Some(("maker_polytope_view","MakerCVResult")),
+   "screenshaver.geometry.spherical_geodesic_web_accumulation_3d"=>Some(("maker_geodesic_web_view","MakerCVResult")),
+   "screenshaver.geometry.spherical_loxodrome_field_3d"=>Some(("maker_loxodrome_view","MakerCVResult")),
+   "screenshaver.fields.villarceau_circle_field_3d"=>Some(("maker_villarceau_view","MakerCVResult")),
+   "screenshaver.fields.viviani_curve_field_3d"=>Some(("maker_viviani_view","MakerCVResult")),
+   "screenshaver.geometry.animated_pleat_field_3d"=>Some(("maker_b4_pleat_render","MakerB4View")),
+   "screenshaver.geometry.axial_harmonic_tube_field_3d"=>Some(("maker_b4_axial_render","MakerB4View")),
+   "screenshaver.geometry.capped_lobed_extrusion_sdf_3d"=>Some(("maker_b4_lobed_render","MakerB4View")),
+   "screenshaver.geometry.generalized_annular_cross_section_field_3d"=>Some(("maker_b4_annular_render","MakerB4View")),
+   "screenshaver.geometry.superquadric_surface_field_3d"=>Some(("maker_b4_superquad_render","MakerB4View")),
+   "screenshaver.geometry.implicit_pleat_surface_3d"=>Some(("maker_b4b_curlpleat_render","MakerB4View")),
+   "screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"=>Some(("maker_b4b_depth_render","MakerB4View")),
+   "screenshaver.geometry.gyroid_surface_field_3d"=>Some(("maker_b4b_gyroid_render","MakerB4View")),
+   "screenshaver.geometry.triply_periodic_surface_field_3d"=>Some(("maker_b4b_tpms_render","MakerB4View")),
+   "screenshaver.geometry.algebraic_implicit_surface_field_3d"=>Some(("maker_b4c_algebraic_render","MakerB4View")),
+   "screenshaver.geometry.radiolarian_shell_3d"=>Some(("maker_b4c_radiolarian_render","MakerB4View")),
+   "screenshaver.geometry.soap_bubble_cluster_field_3d"=>Some(("maker_b4c_bubbles_render","MakerB4View")),
+   "screenshaver.geometry.superformula_surface_field_3d"=>Some(("maker_b4c_supershape_render","MakerB4View")),
+   "screenshaver.geometry.finite_cube_cluster_field"=>Some(("maker_b5a_cubes_render","MakerB4View")),
+   "screenshaver.geometry.beveled_polygon_stack_field_3d"=>Some(("maker_b5a_bevel_render","MakerB4View")),
+   "screenshaver.geometry.faceted_crystal_cluster_field_3d"=>Some(("maker_b5a_crystal_render","MakerB4View")),
+   "screenshaver.geometry.radial_tapered_primitive_array_field_3d"=>Some(("maker_b5a_taper_render","MakerB4View")),
+   "screenshaver.geometry.dislocated_polygon_stack_field_3d"=>Some(("maker_b5b_polygon_render","MakerCVResult")),
+   "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"=>Some(("maker_b5b_cage_render","MakerCVResult")),
+   "screenshaver.geometry.dislocated_nested_shell_field_3d"=>Some(("maker_b5b_shell_render","MakerB4View")),
+   "screenshaver.geometry.pursuit_polygon_stack_3d"=>Some(("maker_b5b_pursuit_render","MakerCVResult")),
+   "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"=>Some(("maker_hvox_render","maker_hvox_View")),
+   "screenshaver.geometry.indexed_spatial_ring_field_3d"=>Some(("maker_b5c_ring_render","MakerB4View")),
+
+   _=>None,
+  };
+  if let Some((function,ty))=shared{
+   let function=if function.is_empty(){format!("maker_curve3_view_{id}")}else{function.to_owned()};
+   let temporary=format!("maker_curve_view_shared_{id}");
+   if let Some(call)=reuse_audited_call(&mut expressions,&function,&temporary){
+    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+   }
+  }
+ }
+ if m.id==ADAPTIVE_VOXEL_ID && m.trust==crate::maker_module::Trust::Official{
+  let temporary=format!("maker_voxel_view_shared_{id}");
+  if let Some(call)=reuse_audited_call(&mut expressions,&format!("maker_avox_{id}_render"),&temporary){
+   src.push_str(&format!("  maker_avox_{id}_View {temporary}={call};\n"));
+  }
+ }
+ if m.id==meshes::TORUS_KNOT && m.trust==crate::maker_module::Trust::Official{
+  for (function,ty,suffix) in [("maker_tkl_render","MakerTKLRender","render"),("maker_torus_knot_link_field_3d","MakerTopology_torus_knot_link_field_3d","field")]{
+   let temporary=format!("maker_tkl_{suffix}_{id}");
+   if let Some(call)=reuse_audited_call(&mut expressions,function,&temporary){
+    src.push_str(&format!("  {ty} {temporary}={call};\n"));
+   }
   }
  }
  if m.id==meshes::DUPIN && m.trust==crate::maker_module::Trust::Official{
@@ -2412,6 +2490,35 @@ const BEZIER_ARC_FAST:&str=r#"float maker_bezier_arc_entry(float arc[25], int in
 }"#;
 const BEZIER_FRACTION_LEGACY:&str="float f=clamp((target-maker_bezier_arc_entry(arc,lo))/max(maker_bezier_arc_entry(arc,hi)-maker_bezier_arc_entry(arc,lo),1e-6),0.0,1.0);";
 const BEZIER_FRACTION_FAST:&str="float arcLo=maker_bezier_arc_entry(arc,lo),arcHi=maker_bezier_arc_entry(arc,hi);\n        float f=clamp((target-arcLo)/max(arcHi-arcLo,1e-6),0.0,1.0);";
+
+// Retrofits 4B and 4C: the original field is a separate, small shader library.
+// Avoid adding dormant interval-view loops to old field-only graph exports.
+pub(crate) fn geometry_retrofit4b_legacy_slot(id:&str)->Option<usize>{
+ match id{
+  "screenshaver.geometry.implicit_pleat_surface_3d"=>Some(1),
+  "screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"=>Some(6),
+  "screenshaver.geometry.gyroid_surface_field_3d"=>Some(2),
+  "screenshaver.geometry.triply_periodic_surface_field_3d"=>Some(3),
+  "screenshaver.geometry.algebraic_implicit_surface_field_3d"=>Some(7),
+  "screenshaver.geometry.radiolarian_shell_3d"=>Some(1),
+  "screenshaver.geometry.soap_bubble_cluster_field_3d"=>Some(3),
+  "screenshaver.geometry.superformula_surface_field_3d"=>Some(6),
+  "screenshaver.geometry.finite_cube_cluster_field"=>Some(1),
+  "screenshaver.geometry.beveled_polygon_stack_field_3d"=>Some(6),
+  "screenshaver.geometry.faceted_crystal_cluster_field_3d"=>Some(5),
+  "screenshaver.geometry.radial_tapered_primitive_array_field_3d"=>Some(4),
+  "screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"=>Some(8),
+  "screenshaver.geometry.pursuit_polygon_stack_3d"=>Some(4),
+  "screenshaver.geometry.indexed_spatial_ring_field_3d"=>Some(7),
+  _=>None,
+ }
+}
+pub(crate) const GEOMETRY_RETROFIT4B_DIRECT_MARKER:&str="// MAKER_B4B_DIRECT_VIEW_START";
+pub(crate) fn geometry_retrofit4b_direct_requested(graph:&Graph,id:NodeId,reachable:&HashSet<NodeId>)->bool{
+ graph.node(id).and_then(|node|geometry_retrofit4b_legacy_slot(&node.module_id)).is_some_and(|slot|
+  graph.connections.iter().any(|c|c.from==id&&c.from_port>slot&&reachable.contains(&c.to)))
+}
+
 fn particle_module_helpers(m:&crate::maker_module::Module)->std::borrow::Cow<'_,str>{
  use std::borrow::Cow;
  if m.trust==crate::maker_module::Trust::Official && m.id=="screenshaver.particles.bezier_curve_particle_system_3d"
@@ -2819,7 +2926,7 @@ impl<'a> CallableGenerator<'a> {
      let c=self.graph.input_connection(id,index).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.compiler.validation.connected_field"), &[("module", &m.name)]))?;
      self.require(c.from,c.from_port,&input.ty)?;
      format!("{}({domain_position})",Self::name(c.from,c.from_port))
-    }else if matches!(m.id.as_str(),"screenshaver.geometry.fullerene_cage_field_3d" | "screenshaver.geometry.spirographic_gear_curve_field_3d") && input.id=="center" && self.graph.input_connection(id,index).is_none(){
+    }else if matches!(m.id.as_str(), "screenshaver.geometry.fullerene_cage_field_3d" | "screenshaver.geometry.spirographic_gear_curve_field_3d" | meshes::TORUS_KNOT | "screenshaver.geometry.algebraic_implicit_surface_field_3d" | "screenshaver.geometry.superformula_surface_field_3d" | "screenshaver.geometry.radial_tapered_primitive_array_field_3d" | "screenshaver.geometry.pursuit_polygon_stack_3d" | "screenshaver.geometry.indexed_spatial_ring_field_3d") && input.id=="center" && self.graph.input_connection(id,index).is_none(){
      // The inferred position3d role describes the fixed object center, not a
      // second ray-march sample. Rebinding it to maker_position collapses the SDF.
      // Keep the authored default; wired centers still follow the normal callable path.
@@ -2876,7 +2983,7 @@ impl<'a> CallableGenerator<'a> {
     self.require(c.from,c.from_port,curves3d::PORT_TYPE)?;
     Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
    })?;
-   let curve3_result=if curve3||particle3{None}else{curves3d::bind_consumer(id,m,&vars,&mut setup,&paths3)?};
+   let curve3_result=if curve3||particle3||curves3d::direct_curve_output(m,port){None}else{curves3d::bind_consumer(id,m,&vars,&mut setup,&paths3)?};
    let particle_path=particles2d::bind_input(self.graph,id,&mut setup,|c|{
     self.require(c.from,c.from_port,particles2d::PORT_TYPE)?;
     Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
@@ -2887,7 +2994,7 @@ impl<'a> CallableGenerator<'a> {
     Ok(format!("{}({position})",Self::name(c.from,c.from_port)))
    })?;
    let particle3_result=if particle3||particle{None}else{particles3d::bind_consumer(id,m,&vars,&mut setup,particle3_path.as_deref())?};
-   let expression=if particle3{particles3d::output_expression(m,&vars,particle3_path.as_deref(),paths3[0].as_deref())?}else if let Some(result)=particle3_result{format!("{result}.{}",m.outputs[port].id)}else if particle{particles2d::output_expression(m,&vars,particle_path.as_deref())?}else if let Some(result)=particle_result{format!("{result}.{}",m.outputs[port].id)}else if curve3{curves3d::output_expression(m,&vars,paths3[0].as_deref())?}else if let Some(result)=curve3_result{format!("{result}.{}",m.outputs[port].id)}else if curve{curves::output_expression(m,&vars)?}else if let Some(result)=curve_result{format!("{result}.{}",m.outputs[port].id)}else if material{materials::output_expression(m,id,&vars,&mut setup)?}else{substitute(&m.glsl_outputs[port],&vars)?};
+   let expression=if curves3d::direct_curve_output(m,port){curves3d::direct_curve_expression(id,m,port,&vars,&paths3)?}else if particle3{particles3d::output_expression(m,&vars,particle3_path.as_deref(),paths3[0].as_deref())?}else if let Some(result)=particle3_result{format!("{result}.{}",m.outputs[port].id)}else if particle{particles2d::output_expression(m,&vars,particle_path.as_deref())?}else if let Some(result)=particle_result{format!("{result}.{}",m.outputs[port].id)}else if curve3{curves3d::output_expression(m,&vars,paths3[0].as_deref())?}else if let Some(result)=curve3_result{format!("{result}.{}",m.outputs[port].id)}else if curve{curves::output_expression(m,&vars)?}else if let Some(result)=curve_result{format!("{result}.{}",m.outputs[port].id)}else if material{materials::output_expression(m,id,&vars,&mut setup)?}else{substitute(&m.glsl_outputs[port],&vars)?};
    let expression=preview_hotspots::mask_expression(m,&expression).unwrap_or(expression);
    Ok((setup,expression))
   })();

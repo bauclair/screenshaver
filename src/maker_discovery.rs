@@ -1126,6 +1126,27 @@ mod current_resource_tests{
     }
 
     #[test]
+    fn geometry_retrofit_batch2_discovery_retains_reserved_resources(){
+        use crate::maker_compiler::{meshes,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let wave=g.add(meshes::WAVE,[0.;2]).unwrap();
+        let raster=g.add(meshes::RASTER,[0.;2]).unwrap();
+        let normal=g.add(resources::GRID_ID,[0.;2]).unwrap();
+        let ras=resources::port_id(g.node(raster).unwrap().definition(),Direction::Input,"indexed_mesh3d").unwrap().slot;
+        let hn=resources::port_id(g.node(normal).unwrap().definition(),Direction::Input,"height_buffer").unwrap().slot;
+        let height=(wave,5,normal,hn);let mesh=(wave,6,raster,ras);
+        let conventional=ConnectionFeasibility::build(&g,out,12);
+        assert!(!conventional.edges.iter().any(|e|e.key==height||e.key==mesh));
+        let buffers=maker_resource_discovery::build(&g,out,12);
+        assert!(buffers.edges.iter().any(|e|e.key==height));
+        assert!(!buffers.edges.iter().any(|e|e.key==mesh));
+        let all=maker_expanded_discovery::build(&g,out,12);
+        assert!(all.edges.iter().any(|e|e.key==height));
+        assert!(all.edges.iter().any(|e|e.key==mesh));
+    }
+
+    #[test]
     fn expanded_scope_checkpoint_and_cpu_pipeline(){
         let mut base=maker_expanded_discovery::fixtures().into_iter().find(|(n,_)|*n=="mesh").unwrap().1;
         base.connections.clear();

@@ -8,8 +8,8 @@
   "header_color": "#A94F1F",
   "terminal": false,
   "description": "A hollow silica-like sphere with a perforated web and twelve tapered spines.",
-  "uses": "Connect March Distance to Distance on SDF Ray March. Set Spine Length to zero for a porous sphere.",
-  "notes": "Use a small Hit Threshold on SDF Ray March to reveal thin ribs and spine tips.",
+  "uses": "Connect March Distance to Distance on SDF Ray March. Set Spine Length to zero for a porous sphere. Connect Color to Output Color for a direct view with independent signed XYZ rotation and native RGB and Mask buffers.",
+  "notes": "Use a small Hit Threshold on SDF Ray March to reveal thin ribs and spine tips. The direct view uses the original conservative shell and spine distance in a bounded ray search. Wireframe shows a spherical coordinate grid on the visible surface.",
   "inputs": [
     {
       "id": "position",
@@ -17,6 +17,13 @@
       "type": "vec3",
       "default": "vec3(maker_uv,0.0)",
       "semantic_role": "position3d"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -25,6 +32,30 @@
       "name": "March Distance",
       "type": "float",
       "semantic_role": "distance"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -75,8 +106,147 @@
       "default": 0.075,
       "min": 0.03,
       "max": 0.16
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.32,
+        0.68,
+        0.75
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.88,
+        0.79,
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.93,
+        0.72
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "#if __VERSION__ < 130\nvec3 maker_isf_radiolarian_shell_3d_axes(int index) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    if (index == 0) return vec3(0, short_axis, long_axis);\n    if (index == 1) return vec3(0, -short_axis, long_axis);\n    if (index == 2) return vec3(0, short_axis, -long_axis);\n    if (index == 3) return vec3(0, -short_axis, -long_axis);\n    if (index == 4) return vec3(short_axis, long_axis, 0);\n    if (index == 5) return vec3(-short_axis, long_axis, 0);\n    if (index == 6) return vec3(short_axis, -long_axis, 0);\n    if (index == 7) return vec3(-short_axis, -long_axis, 0);\n    if (index == 8) return vec3(long_axis, 0, short_axis);\n    if (index == 9) return vec3(long_axis, 0, -short_axis);\n    if (index == 10) return vec3(-long_axis, 0, short_axis);\n    return vec3(-long_axis, 0, -short_axis);\n}\nfloat maker_radiolarian_shell(vec3 p, float radius, float thickness,\n                              float pore_scale, float pore_opening,\n                              float spine_length, float spine_width) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    \n    float r = length(p);\n    float half_wall = 0.5 * min(thickness, radius * 0.4);\n    float shell = abs(r - radius) - half_wall;\n    float join = min(0.5 * spine_width, half_wall);\n    float outer_bound = r - (radius + max(half_wall, spine_length) + 2.0 * spine_width + join);\n    if (outer_bound > 0.15 * radius) {\n        return outer_bound;\n    }\n\n    // Radial projection has gradient norm at most 1/projection_floor.\n    // Each partial derivative of the trigonometric sum is bounded by 2.\n    float projection_floor = 0.75 * radius;\n    vec3 u = (p / max(r, projection_floor)) * pore_scale;\n    float pore = abs(dot(sin(u), cos(u.yzx)));\n    float pore_distance = (pore_opening - pore) * projection_floor / (3.464102 * pore_scale);\n    if (spine_length <= 0.0) {\n        return max(shell, pore_distance);\n    }\n\n    float base = radius - half_wall;\n    float length_with_base = spine_length + half_wall;\n    float spine = r + radius + spine_length;\n    float collar = spine;\n    for (int i = 0; i < 12; ++i) {\n        vec3 axis = maker_isf_radiolarian_shell_3d_axes(i);\n        float axial = dot(p, axis);\n        float radial = length(p - axis * axial);\n        // Distance estimate from the normalized cone side and its end caps.\n        float slope = spine_width / length_with_base;\n        float side = (radial - (radius + spine_length - axial) * slope)\n                   * inversesqrt(1.0 + slope * slope);\n        spine = min(spine, max(side, max(base - axial, axial - radius - spine_length)));\n        collar = min(collar, length(p - radius * axis) - 1.35 * spine_width);\n    }\n\n    // Solid shell patches anchor the spines even where a pore crosses an axis.\n    float web = max(shell, min(pore_distance, collar));\n    float blend = max(join - abs(web - spine), 0.0) / join;\n    return min(web, spine) - 0.25 * join * blend * blend;\n}\n#else\nfloat maker_radiolarian_shell(vec3 p, float radius, float thickness,\n                              float pore_scale, float pore_opening,\n                              float spine_length, float spine_width) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    const vec3 axes[12] = vec3[12](\n        vec3(0, short_axis, long_axis), vec3(0, -short_axis, long_axis),\n        vec3(0, short_axis, -long_axis), vec3(0, -short_axis, -long_axis),\n        vec3(short_axis, long_axis, 0), vec3(-short_axis, long_axis, 0),\n        vec3(short_axis, -long_axis, 0), vec3(-short_axis, -long_axis, 0),\n        vec3(long_axis, 0, short_axis), vec3(long_axis, 0, -short_axis),\n        vec3(-long_axis, 0, short_axis), vec3(-long_axis, 0, -short_axis)\n    );\n    float r = length(p);\n    float half_wall = 0.5 * min(thickness, radius * 0.4);\n    float shell = abs(r - radius) - half_wall;\n    float join = min(0.5 * spine_width, half_wall);\n    float outer_bound = r - (radius + max(half_wall, spine_length) + 2.0 * spine_width + join);\n    if (outer_bound > 0.15 * radius) {\n        return outer_bound;\n    }\n\n    // Radial projection has gradient norm at most 1/projection_floor.\n    // Each partial derivative of the trigonometric sum is bounded by 2.\n    float projection_floor = 0.75 * radius;\n    vec3 u = (p / max(r, projection_floor)) * pore_scale;\n    float pore = abs(dot(sin(u), cos(u.yzx)));\n    float pore_distance = (pore_opening - pore) * projection_floor / (3.464102 * pore_scale);\n    if (spine_length <= 0.0) {\n        return max(shell, pore_distance);\n    }\n\n    float base = radius - half_wall;\n    float length_with_base = spine_length + half_wall;\n    float spine = r + radius + spine_length;\n    float collar = spine;\n    for (int i = 0; i < 12; ++i) {\n        vec3 axis = axes[i];\n        float axial = dot(p, axis);\n        float radial = length(p - axis * axial);\n        // Distance estimate from the normalized cone side and its end caps.\n        float slope = spine_width / length_with_base;\n        float side = (radial - (radius + spine_length - axial) * slope)\n                   * inversesqrt(1.0 + slope * slope);\n        spine = min(spine, max(side, max(base - axial, axial - radius - spine_length)));\n        collar = min(collar, length(p - radius * axis) - 1.35 * spine_width);\n    }\n\n    // Solid shell patches anchor the spines even where a pore crosses an axis.\n    float web = max(shell, min(pore_distance, collar));\n    float blend = max(join - abs(web - spine), 0.0) / join;\n    return min(web, spine) - 0.25 * join * blend * blend;\n}\n#endif\n",
-  "glsl": "maker_radiolarian_shell({position}, {radius}, {thickness}, {pore_scale}, {pore_opening}, {spine_length}, {spine_width})"
+  "helpers": "#if __VERSION__ < 130\nvec3 maker_isf_radiolarian_shell_3d_axes(int index) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    if (index == 0) return vec3(0, short_axis, long_axis);\n    if (index == 1) return vec3(0, -short_axis, long_axis);\n    if (index == 2) return vec3(0, short_axis, -long_axis);\n    if (index == 3) return vec3(0, -short_axis, -long_axis);\n    if (index == 4) return vec3(short_axis, long_axis, 0);\n    if (index == 5) return vec3(-short_axis, long_axis, 0);\n    if (index == 6) return vec3(short_axis, -long_axis, 0);\n    if (index == 7) return vec3(-short_axis, -long_axis, 0);\n    if (index == 8) return vec3(long_axis, 0, short_axis);\n    if (index == 9) return vec3(long_axis, 0, -short_axis);\n    if (index == 10) return vec3(-long_axis, 0, short_axis);\n    return vec3(-long_axis, 0, -short_axis);\n}\nfloat maker_radiolarian_shell(vec3 p, float radius, float thickness,\n                              float pore_scale, float pore_opening,\n                              float spine_length, float spine_width) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    \n    float r = length(p);\n    float half_wall = 0.5 * min(thickness, radius * 0.4);\n    float shell = abs(r - radius) - half_wall;\n    float join = min(0.5 * spine_width, half_wall);\n    float outer_bound = r - (radius + max(half_wall, spine_length) + 2.0 * spine_width + join);\n    if (outer_bound > 0.15 * radius) {\n        return outer_bound;\n    }\n\n    // Radial projection has gradient norm at most 1/projection_floor.\n    // Each partial derivative of the trigonometric sum is bounded by 2.\n    float projection_floor = 0.75 * radius;\n    vec3 u = (p / max(r, projection_floor)) * pore_scale;\n    float pore = abs(dot(sin(u), cos(u.yzx)));\n    float pore_distance = (pore_opening - pore) * projection_floor / (3.464102 * pore_scale);\n    if (spine_length <= 0.0) {\n        return max(shell, pore_distance);\n    }\n\n    float base = radius - half_wall;\n    float length_with_base = spine_length + half_wall;\n    float spine = r + radius + spine_length;\n    float collar = spine;\n    for (int i = 0; i < 12; ++i) {\n        vec3 axis = maker_isf_radiolarian_shell_3d_axes(i);\n        float axial = dot(p, axis);\n        float radial = length(p - axis * axial);\n        // Distance estimate from the normalized cone side and its end caps.\n        float slope = spine_width / length_with_base;\n        float side = (radial - (radius + spine_length - axial) * slope)\n                   * inversesqrt(1.0 + slope * slope);\n        spine = min(spine, max(side, max(base - axial, axial - radius - spine_length)));\n        collar = min(collar, length(p - radius * axis) - 1.35 * spine_width);\n    }\n\n    // Solid shell patches anchor the spines even where a pore crosses an axis.\n    float web = max(shell, min(pore_distance, collar));\n    float blend = max(join - abs(web - spine), 0.0) / join;\n    return min(web, spine) - 0.25 * join * blend * blend;\n}\n#else\nfloat maker_radiolarian_shell(vec3 p, float radius, float thickness,\n                              float pore_scale, float pore_opening,\n                              float spine_length, float spine_width) {\n    const float short_axis = 0.5257311121;\n    const float long_axis = 0.8506508084;\n    const vec3 axes[12] = vec3[12](\n        vec3(0, short_axis, long_axis), vec3(0, -short_axis, long_axis),\n        vec3(0, short_axis, -long_axis), vec3(0, -short_axis, -long_axis),\n        vec3(short_axis, long_axis, 0), vec3(-short_axis, long_axis, 0),\n        vec3(short_axis, -long_axis, 0), vec3(-short_axis, -long_axis, 0),\n        vec3(long_axis, 0, short_axis), vec3(long_axis, 0, -short_axis),\n        vec3(-long_axis, 0, short_axis), vec3(-long_axis, 0, -short_axis)\n    );\n    float r = length(p);\n    float half_wall = 0.5 * min(thickness, radius * 0.4);\n    float shell = abs(r - radius) - half_wall;\n    float join = min(0.5 * spine_width, half_wall);\n    float outer_bound = r - (radius + max(half_wall, spine_length) + 2.0 * spine_width + join);\n    if (outer_bound > 0.15 * radius) {\n        return outer_bound;\n    }\n\n    // Radial projection has gradient norm at most 1/projection_floor.\n    // Each partial derivative of the trigonometric sum is bounded by 2.\n    float projection_floor = 0.75 * radius;\n    vec3 u = (p / max(r, projection_floor)) * pore_scale;\n    float pore = abs(dot(sin(u), cos(u.yzx)));\n    float pore_distance = (pore_opening - pore) * projection_floor / (3.464102 * pore_scale);\n    if (spine_length <= 0.0) {\n        return max(shell, pore_distance);\n    }\n\n    float base = radius - half_wall;\n    float length_with_base = spine_length + half_wall;\n    float spine = r + radius + spine_length;\n    float collar = spine;\n    for (int i = 0; i < 12; ++i) {\n        vec3 axis = axes[i];\n        float axial = dot(p, axis);\n        float radial = length(p - axis * axial);\n        // Distance estimate from the normalized cone side and its end caps.\n        float slope = spine_width / length_with_base;\n        float side = (radial - (radius + spine_length - axial) * slope)\n                   * inversesqrt(1.0 + slope * slope);\n        spine = min(spine, max(side, max(base - axial, axial - radius - spine_length)));\n        collar = min(collar, length(p - radius * axis) - 1.35 * spine_width);\n    }\n\n    // Solid shell patches anchor the spines even where a pore crosses an axis.\n    float web = max(shell, min(pore_distance, collar));\n    float blend = max(join - abs(web - spine), 0.0) / join;\n    return min(web, spine) - 0.25 * join * blend * blend;\n}\n#endif\n\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n\n\n// MAKER_B4B_DIRECT_VIEW_START\n\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\n#ifndef MAKER_B4B_INTERVAL_V1\n#define MAKER_B4B_INTERVAL_V1\nvec2 maker_b4b_sort(float a,float b){return vec2(min(a,b),max(a,b));}\nvec2 maker_b4b_scale(vec2 a,float s){return maker_b4b_sort(a.x*s,a.y*s);}\nvec2 maker_b4b_mul(vec2 a,vec2 b){\n vec4 v=vec4(a.x*b.x,a.x*b.y,a.y*b.x,a.y*b.y);\n return vec2(min(min(v.x,v.y),min(v.z,v.w)),max(max(v.x,v.y),max(v.z,v.w)));\n}\nvec2 maker_b4b_sin(vec2 a){return maker_b4_sin_range(a.x,a.y);}\nvec2 maker_b4b_cos(vec2 a){return maker_b4_sin_range(a.x+1.57079632679,a.y+1.57079632679);}\nvec2 maker_b4b_sub(vec2 a,vec2 b){return vec2(a.x-b.y,a.y-b.x);}\nbool maker_b4b_clip(inout MakerB4Ray ray,vec3 h){\n // The common view permits subpixel padding; reclip to exact patch/block bounds.\n for(int k=0;k<3;k++){\n  if(abs(ray.rd[k])<1e-8){if(abs(ray.ro[k])>h[k])return false;}\n  else {vec2 v=maker_b4b_sort((-h[k]-ray.ro[k])/ray.rd[k],(h[k]-ray.ro[k])/ray.rd[k]);ray.start=max(ray.start,v.x);ray.end=min(ray.end,v.y);}\n }\n return ray.start<=ray.end;\n}\nbool maker_b4b_cross(float a,float b,float level){\n return min(a,b)<=level&&max(a,b)>=level;\n}\nbool maker_b4b_bracket(float a,float b,float band,out float level){\n // Both borders of a thin band may cross in one interval even when abs(F)-band\n // has the same sign at both endpoints. Test the two residual levels separately.\n bool lower=maker_b4b_cross(a,b,-band),upper=maker_b4b_cross(a,b,band);\n level=lower&&upper?(a>b?band:-band):(lower?-band:band);\n return lower||upper;\n}\nvec3 maker_b4b_face_normal(vec3 p,vec3 h){\n vec3 u=abs(p/h);if(u.x>=max(u.y,u.z))return vec3(sign(p.x),0,0);\n if(u.y>=u.z)return vec3(0,sign(p.y),0);return vec3(0,0,sign(p.z));\n}\nvec2 maker_b4b_grid(vec3 p,vec3 n,float extent){\n vec3 a=abs(n);\n vec2 u=a.x>=max(a.y,a.z)?p.yz:(a.y>=a.z?p.xz:p.xy);\n return u/(2.*extent)+.5;\n}\n#endif\n\n\n\n#ifndef MAKER_B4C_COMMON_V1\n#define MAKER_B4C_COMMON_V1\nvec2 maker_b4c_square(vec2 range){\n vec2 a=maker_b4_abs_range(range.x,range.y);return a*a;\n}\nvec2 maker_b4c_length_range(vec3 a,vec3 b){\n vec3 d=b-a;\n float t=clamp(-dot(a,d)/max(dot(d,d),1e-30),0.,1.);\n return vec2(length(a+t*d),max(length(a),length(b)));\n}\nMakerB4Ray maker_b4c_sphere_ray(vec2 screen,vec3 center,float bound,float size,mat3 rot){\n float scale=max(size,1e-5)/max(bound,1e-9);\n vec2 q=screen-center.xy*scale;\n float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n vec2 xy=q/scale;float d2=bound*bound-dot(xy,xy);\n if(d2<0.)return ray;\n float z=sqrt(max(d2,0.));\n ray.ro=maker_b4_inverse(rot,vec3(xy,z));ray.rd=maker_b4_inverse(rot,vec3(0,0,-1));\n ray.start=0.;ray.end=2.*z;ray.valid=true;return ray;\n}\nvec2 maker_b4c_spherical_grid(vec3 p){\n float lon=length(p.xy)>1e-10?atan(p.y,p.x):0.;\n float lat=length(p)>1e-10?atan(p.z,length(p.xy)):0.;\n return vec2(lon/6.28318530718+.5,lat/3.14159265359+.5);\n}\n#endif\nstruct MakerB4CRadiolarian {float radius;float thickness;float poreScale;float opening;float spineLength;float spineWidth;};\n// The six antipodal pairs have identical radial distance. For either\n// cone in a pair the one on the same side as p is at least as close to\n// its solid as the opposite cone. Evaluating only this nearer cone\n// retains a conservative bound to the union and the original zero set.\n// A discarded cone has axial cap distance >= base, beyond the blend\n// radius, so it cannot affect a zero crossing or its collar.\nvec2 maker_b4c_radiolarian_cones(vec2 axial,float r2,float base,float tip,float slope,float invSlope){\n vec2 radial=sqrt(max(vec2(r2)-axial*axial,vec2(0.)));\n return max((radial-(tip-axial)*slope)*invSlope,max(base-axial,axial-tip));\n}\nfloat maker_b4c_radiolarian_field(vec3 p,MakerB4CRadiolarian c){\n float r2=dot(p,p),r=sqrt(r2),halfWall=.5*min(c.thickness,c.radius*.4);\n float shell=abs(r-c.radius)-halfWall,join=min(.5*c.spineWidth,halfWall);\n float outer=r-(c.radius+max(halfWall,c.spineLength)+2.*c.spineWidth+join);\n if(outer>.15*c.radius)return outer;\n float floorR=.75*c.radius;vec3 u=p*(c.poreScale/max(r,floorR));\n float pore=(c.opening-abs(dot(sin(u),cos(u.yzx))))*floorR/(3.464102*c.poreScale);\n if(c.spineLength<=0.)return max(shell,pore);\n const float sa=.5257311121,la=.8506508084;\n vec2 a=abs(vec2(sa*p.y+la*p.z,sa*p.y-la*p.z));\n vec2 b=abs(vec2(sa*p.x+la*p.y,sa*p.x-la*p.y));\n vec2 e=abs(vec2(la*p.x+sa*p.z,la*p.x-sa*p.z));\n float ax=max(max(a.x,a.y),max(max(b.x,b.y),max(e.x,e.y)));\n float collar=sqrt(max(r2+c.radius*c.radius-2.*c.radius*ax,0.))-1.35*c.spineWidth;\n float base=c.radius-halfWall,tip=c.radius+c.spineLength,slope=c.spineWidth/(c.spineLength+halfWall),invSlope=inversesqrt(1.+slope*slope);\n vec2 x=maker_b4c_radiolarian_cones(a,r2,base,tip,slope,invSlope);\n vec2 y=maker_b4c_radiolarian_cones(b,r2,base,tip,slope,invSlope);\n vec2 z=maker_b4c_radiolarian_cones(e,r2,base,tip,slope,invSlope);\n float spine=min(min(x.x,x.y),min(min(y.x,y.y),min(z.x,z.y)));\n float web=max(shell,min(pore,collar)),blend=max(join-abs(web-spine),0.)/join;\n return min(web,spine)-.25*join*blend*blend;\n}\n\nMakerB4View maker_b4c_radiolarian_render(vec2 screen,vec3 center,MakerB4CRadiolarian c,float size,mat3 rotation,float mode,float grid,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n float halfWall=.5*min(c.thickness,c.radius*.4);\n float bound=c.radius+max(halfWall,c.spineLength)+2.*c.spineWidth+min(.5*c.spineWidth,halfWall);\n mat3 rot=maker_b4_rotation(vec3(22.,-28.,0.),vec3(0),0.)*rotation;\n MakerB4Ray ray=maker_b4c_sphere_ray(screen,center,bound,size,rot);\n if(!ray.valid)return maker_b4_empty(bg);\n float t=ray.start,prev=t,eps=max(1e-5*c.radius,min(ray.pixel*.10,min(halfWall*.10,c.radius*.003/c.poreScale)));\n bool found=false;\n for(int iter=0;iter<144;iter++){\n  if(t>ray.end)break;\n  float d=maker_b4c_radiolarian_field(ray.ro+ray.rd*t,c);\n  if(d<=eps){found=true;break;}\n  prev=t;t+=max(.94*d,eps*.25);\n }\n if(!found)return maker_b4_empty(bg);\n // Refine a true crossing; near-tangent conservative estimates use the\n // small threshold above instead of stepping blindly through a thin wall.\n if(maker_b4c_radiolarian_field(ray.ro+ray.rd*t,c)<0.){\n  float a=prev,b=t;for(int k=0;k<7;k++){float mid=.5*(a+b);if(maker_b4c_radiolarian_field(ray.ro+ray.rd*mid,c)>0.)a=mid;else b=mid;}t=.5*(a+b);\n }\n vec3 p=ray.ro+ray.rd*t;float h=max(2.*eps,1e-5*c.radius);\n vec3 grad=vec3(maker_b4c_radiolarian_field(p+vec3(h,0,0),c)-maker_b4c_radiolarian_field(p-vec3(h,0,0),c),\n maker_b4c_radiolarian_field(p+vec3(0,h,0),c)-maker_b4c_radiolarian_field(p-vec3(0,h,0),c),\n maker_b4c_radiolarian_field(p+vec3(0,0,h),c)-maker_b4c_radiolarian_field(p-vec3(0,0,h),c));\n vec2 uv=maker_b4c_spherical_grid(p);\n float tint=clamp(.35+.55*(length(p)-c.radius)/max(c.spineLength,halfWall),0.,1.);\n return maker_b4_shade(p,grad,rot,uv,tint,grid,width,mode,ray.pixel/max(c.radius,1e-4),low,high,wire,bg);\n}\n",
+  "glsl_outputs": {
+    "march_distance": "maker_radiolarian_shell(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)), {radius}, {thickness}, {pore_scale}, {pore_opening}, {spine_length}, {spine_width})",
+    "callable_field": "maker_radiolarian_shell(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)), {radius}, {thickness}, {pore_scale}, {pore_opening}, {spine_length}, {spine_width})",
+    "color": "maker_b4c_radiolarian_render({view_position},vec3(0.),MakerB4CRadiolarian({radius},{thickness},{pore_scale},{pore_opening},{spine_length},{spine_width}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b4c_radiolarian_render({view_position},vec3(0.),MakerB4CRadiolarian({radius},{thickness},{pore_scale},{pore_opening},{spine_length},{spine_width}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b4c_radiolarian_render({view_position},vec3(0.),MakerB4CRadiolarian({radius},{thickness},{pore_scale},{pore_opening},{spine_length},{spine_width}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
+  }
 }

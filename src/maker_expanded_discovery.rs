@@ -94,12 +94,13 @@ pub(super) fn build(graph:&Graph,output:NodeId,seed:u64)->ConnectionFeasibility{
         }
         if m.terminal{continue}
         for slot in 0..n.legacy_output_count(){
+            if r::port_at(m,Direction::Output,slot).is_some(){continue}
             if let Some(descriptor)=n.output_port(slot){
                 ordinary_by_type.entry(descriptor.ty.clone()).or_default().push(outputs.len());
                 outputs.push(IndexedPort{node:i,port:slot,descriptor});
             }
         }
-        for slot in n.legacy_output_count()..n.output_count(){
+        for slot in 0..n.output_count(){
             if let Some(port)=r::port_at(m,Direction::Output,slot){resource_outputs.push((i,slot,port));}
         }
     }

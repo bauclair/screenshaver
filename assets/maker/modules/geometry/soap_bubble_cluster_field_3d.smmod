@@ -8,8 +8,8 @@
   "header_color": "#536A9B",
   "terminal": false,
   "description": "Creates a cluster of rounded bubbles with flat shared faces and visible seams.",
-  "uses": "Use Wall Mask to shade films and Seam Mask to highlight bubble junctions.",
-  "notes": "Distance is a surface proximity estimate. Use Field 3D for wall density.",
+  "uses": "Use Wall Mask to shade films and Seam Mask to highlight bubble junctions. Connect Color to Output Color for direct rendering with signed XYZ rotation; use Coverage Mask and native RGB and Mask buffers for composition.",
+  "notes": "Distance is a surface proximity estimate. Use Field 3D for wall density. The direct view intersects the original seven bubble mid-surfaces and shared faces analytically. Film Width controls visible seams and rims; Film Opacity blends up to four ordered visible film layers. Wireframe uses surface coordinates rather than mesh edges.",
   "inputs": [
     {
       "id": "position",
@@ -17,6 +17,13 @@
       "type": "vec3",
       "default": "vec3(maker_uv,0.0)",
       "semantic_role": "position3d"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -37,6 +44,30 @@
       "name": "Surface Distance",
       "type": "float",
       "semantic_role": "distance"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -55,12 +86,157 @@
       "default": 0.016,
       "min": 0.002,
       "max": 0.08
+    },
+    {
+      "id": "film_opacity",
+      "name": "Film Opacity",
+      "type": "float",
+      "default": 0.63,
+      "min": 0.12,
+      "max": 1
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 8,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.65,
+        0.95
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.31,
+        0.65
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.97,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.005,
+        0.009,
+        0.025
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "vec3 maker_soap_bubble_cluster(vec3 position, float spacing, float width) {\n    vec3 p = position / max(spacing,0.1);\n    float extent = max(max(abs(p.x),abs(p.y)),abs(p.z));\n    if (isnan(extent) || isinf(extent) || extent > 2.0) return vec3(0.0,0.0,1e3);\n    // Seven equal-sized bubbles: one center and neighbors on each axis.\n    float first = 1e3, second = 1e3;\n    for (int i=0;i<7;++i) {\n        vec3 center = vec3(0.0);\n        if(i==1)center.x=1.0; if(i==2)center.x=-1.0;\n        if(i==3)center.y=1.0; if(i==4)center.y=-1.0;\n        if(i==5)center.z=1.0; if(i==6)center.z=-1.0;\n        float d = dot(p-center,p-center);\n        if(d<first){second=first;first=d;} else second=min(second,d);\n    }\n    float shell = abs(sqrt(first)-0.68);\n    float face = 0.5*(second-first);\n    float inside = 1.0-smoothstep(0.65,0.69,sqrt(first));\n    float round_wall = 1.0-smoothstep(0.3*width,width,shell);\n    float shared_wall = inside*(1.0-smoothstep(0.3*width,width,face));\n    float seam = (1.0-smoothstep(width,3.0*width,face))*round_wall;\n    return vec3(max(round_wall,shared_wall),seam,min(shell,face+(1.0-inside))*spacing);\n}",
+  "helpers": "vec3 maker_soap_bubble_cluster(vec3 position, float spacing, float width) {\n    vec3 p = position / max(spacing,0.1);\n    float extent = max(max(abs(p.x),abs(p.y)),abs(p.z));\n#if __VERSION__ < 130\n    if (!(extent <= 2.0)) return vec3(0.0,0.0,1e3);\n#else\n    if (isnan(extent) || isinf(extent) || extent > 2.0) return vec3(0.0,0.0,1e3);\n#endif\n    // Seven equal-sized bubbles: one center and neighbors on each axis.\n    float first = 1e3, second = 1e3;\n    for (int i=0;i<7;++i) {\n        vec3 center = vec3(0.0);\n        if(i==1)center.x=1.0; if(i==2)center.x=-1.0;\n        if(i==3)center.y=1.0; if(i==4)center.y=-1.0;\n        if(i==5)center.z=1.0; if(i==6)center.z=-1.0;\n        float d = dot(p-center,p-center);\n        if(d<first){second=first;first=d;} else second=min(second,d);\n    }\n    float shell = abs(sqrt(first)-0.68);\n    float face = 0.5*(second-first);\n    float inside = 1.0-smoothstep(0.65,0.69,sqrt(first));\n    float round_wall = 1.0-smoothstep(0.3*width,width,shell);\n    float shared_wall = inside*(1.0-smoothstep(0.3*width,width,face));\n    float seam = (1.0-smoothstep(width,3.0*width,face))*round_wall;\n    return vec3(max(round_wall,shared_wall),seam,min(shell,face+(1.0-inside))*spacing);\n}\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n\n\n// MAKER_B4B_DIRECT_VIEW_START\n\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\n#ifndef MAKER_B4B_INTERVAL_V1\n#define MAKER_B4B_INTERVAL_V1\nvec2 maker_b4b_sort(float a,float b){return vec2(min(a,b),max(a,b));}\nvec2 maker_b4b_scale(vec2 a,float s){return maker_b4b_sort(a.x*s,a.y*s);}\nvec2 maker_b4b_mul(vec2 a,vec2 b){\n vec4 v=vec4(a.x*b.x,a.x*b.y,a.y*b.x,a.y*b.y);\n return vec2(min(min(v.x,v.y),min(v.z,v.w)),max(max(v.x,v.y),max(v.z,v.w)));\n}\nvec2 maker_b4b_sin(vec2 a){return maker_b4_sin_range(a.x,a.y);}\nvec2 maker_b4b_cos(vec2 a){return maker_b4_sin_range(a.x+1.57079632679,a.y+1.57079632679);}\nvec2 maker_b4b_sub(vec2 a,vec2 b){return vec2(a.x-b.y,a.y-b.x);}\nbool maker_b4b_clip(inout MakerB4Ray ray,vec3 h){\n // The common view permits subpixel padding; reclip to exact patch/block bounds.\n for(int k=0;k<3;k++){\n  if(abs(ray.rd[k])<1e-8){if(abs(ray.ro[k])>h[k])return false;}\n  else {vec2 v=maker_b4b_sort((-h[k]-ray.ro[k])/ray.rd[k],(h[k]-ray.ro[k])/ray.rd[k]);ray.start=max(ray.start,v.x);ray.end=min(ray.end,v.y);}\n }\n return ray.start<=ray.end;\n}\nbool maker_b4b_cross(float a,float b,float level){\n return min(a,b)<=level&&max(a,b)>=level;\n}\nbool maker_b4b_bracket(float a,float b,float band,out float level){\n // Both borders of a thin band may cross in one interval even when abs(F)-band\n // has the same sign at both endpoints. Test the two residual levels separately.\n bool lower=maker_b4b_cross(a,b,-band),upper=maker_b4b_cross(a,b,band);\n level=lower&&upper?(a>b?band:-band):(lower?-band:band);\n return lower||upper;\n}\nvec3 maker_b4b_face_normal(vec3 p,vec3 h){\n vec3 u=abs(p/h);if(u.x>=max(u.y,u.z))return vec3(sign(p.x),0,0);\n if(u.y>=u.z)return vec3(0,sign(p.y),0);return vec3(0,0,sign(p.z));\n}\nvec2 maker_b4b_grid(vec3 p,vec3 n,float extent){\n vec3 a=abs(n);\n vec2 u=a.x>=max(a.y,a.z)?p.yz:(a.y>=a.z?p.xz:p.xy);\n return u/(2.*extent)+.5;\n}\n#endif\n\n\n\n#ifndef MAKER_B4C_COMMON_V1\n#define MAKER_B4C_COMMON_V1\nvec2 maker_b4c_square(vec2 range){\n vec2 a=maker_b4_abs_range(range.x,range.y);return a*a;\n}\nvec2 maker_b4c_length_range(vec3 a,vec3 b){\n vec3 d=b-a;\n float t=clamp(-dot(a,d)/max(dot(d,d),1e-30),0.,1.);\n return vec2(length(a+t*d),max(length(a),length(b)));\n}\nMakerB4Ray maker_b4c_sphere_ray(vec2 screen,vec3 center,float bound,float size,mat3 rot){\n float scale=max(size,1e-5)/max(bound,1e-9);\n vec2 q=screen-center.xy*scale;\n float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n vec2 xy=q/scale;float d2=bound*bound-dot(xy,xy);\n if(d2<0.)return ray;\n float z=sqrt(max(d2,0.));\n ray.ro=maker_b4_inverse(rot,vec3(xy,z));ray.rd=maker_b4_inverse(rot,vec3(0,0,-1));\n ray.start=0.;ray.end=2.*z;ray.valid=true;return ray;\n}\nvec2 maker_b4c_spherical_grid(vec3 p){\n float lon=length(p.xy)>1e-10?atan(p.y,p.x):0.;\n float lat=length(p)>1e-10?atan(p.z,length(p.xy)):0.;\n return vec2(lon/6.28318530718+.5,lat/3.14159265359+.5);\n}\n#endif\nstruct MakerB4CBubbles {float spacing;float width;float opacity;};\nvec3 maker_b4c_bubble_center(int i){\n if(i==1)return vec3(1,0,0);if(i==2)return vec3(-1,0,0);\n if(i==3)return vec3(0,1,0);if(i==4)return vec3(0,-1,0);\n if(i==5)return vec3(0,0,1);if(i==6)return vec3(0,0,-1);return vec3(0);\n}\nfloat maker_b4c_bubble_nearest(vec3 p){\n vec3 a=abs(p);return dot(p,p)+min(0.,1.-2.*max(a.x,max(a.y,a.z)));\n}\nvoid maker_b4c_bubble_event(float t,float kind,inout vec4 times,inout vec4 kinds){\n if(t<0.||t>=times.w)return;\n for(int k=0;k<4;k++){if(abs(t-times[k])<1e-5)return;}\n for(int k=0;k<4;k++){\n  if(t<times[k]){float old=times[k],id=kinds[k];times[k]=t;kinds[k]=kind;t=old;kind=id;}\n }\n}\nMakerB4View maker_b4c_bubbles_render(vec2 screen,vec3 center,MakerB4CBubbles c,float size,mat3 rotation,float mode,float grid,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n // Use normalized spacing coordinates, retaining the original seven centers.\n float spacing=max(c.spacing,.1),bound=1.68;\n mat3 rot=maker_b4_rotation(vec3(22.,-28.,0.),vec3(0),0.)*rotation;\n MakerB4Ray ray=maker_b4c_sphere_ray(screen,center/spacing,bound,size,rot);\n if(!ray.valid)return maker_b4_empty(bg);\n vec4 times=vec4(1e6),kinds=vec4(-1);\n for(int i=0;i<7;i++){\n  vec3 a=maker_b4c_bubble_center(i),q=ray.ro-a;\n  float b=dot(q,ray.rd),disc=b*b-dot(q,q)+.68*.68;\n  if(disc>=0.){\n   float h=sqrt(max(disc,0.));\n   for(int k=0;k<2;k++){\n    float t=-b+(k==0?-h:h);vec3 p=ray.ro+ray.rd*t;\n    if(t>=0.&&t<=ray.end+1e-5&&maker_b4c_bubble_nearest(p)>=.68*.68-2e-5)maker_b4c_bubble_event(t,float(i),times,kinds);\n   }\n  }\n  // Interior shared faces are Voronoi bisectors restricted to adjacent\n  // rounded cells. Intersect each unordered pair at most once.\n  for(int j=0;j<7;j++){\n   if(j<=i)continue;\n   vec3 bcenter=maker_b4c_bubble_center(j),delta=bcenter-a;\n   float denom=dot(ray.rd,delta);\n   if(abs(denom)<1e-7)continue;\n   float t=dot(.5*(a+bcenter)-ray.ro,delta)/denom;\n   if(t<0.||t>ray.end||t>=times.w)continue;\n   vec3 p=ray.ro+ray.rd*t;float d2=dot(p-a,p-a);\n   if(d2<=.67*.67&&d2<=maker_b4c_bubble_nearest(p)+2e-5)maker_b4c_bubble_event(t,7.+float(i*7+j),times,kinds);\n  }\n }\n if(kinds.x<0.)return maker_b4_empty(bg);\n float trans=1.;vec3 sum=vec3(0),normal=vec3(0);\n for(int k=0;k<4;k++){\n  if(kinds[k]<0.||trans<.015)break;\n  float t=times[k];vec3 p=ray.ro+ray.rd*t,n;vec2 uv;bool plane=kinds[k]>=7.;\n  if(!plane){n=normalize(p-maker_b4c_bubble_center(int(kinds[k]+.5)));uv=maker_b4c_spherical_grid(n);}\n  else{\n   int id=int(kinds[k]+.5)-7,i=id/7,j=id-i*7;\n   n=normalize(maker_b4c_bubble_center(j)-maker_b4c_bubble_center(i));\n   vec3 u=normalize(cross(n,abs(n.z)<.9?vec3(0,0,1):vec3(0,1,0))),v=cross(n,u);\n   uv=vec2(dot(p,u),dot(p,v))/1.36+.5;\n  }\n  float facing=abs(dot(n,ray.rd)),rim=pow(1.-clamp(facing,0.,1.),2.);\n  float seam=maker_soap_bubble_cluster(p*spacing,spacing,c.width).y;\n  float tint=.5+.5*cos(8.*facing+5.*p.z+2.*p.x);\n  MakerB4View layer=maker_b4_shade(p,n,rot,uv,tint,grid,width,mode,ray.pixel/1.36,low,high,wire,vec3(0));\n  if(mode<.5||mode>=1.5){\n   // Width affects the visible seam and rim, not the analytic mid-surfaces.\n   float highlight=clamp(.65*seam+rim*(.25+3.*c.width),0.,.86);\n   layer.color=mix(layer.color,wire,highlight);\n  }\n  float opacity=clamp(c.opacity,0.,1.);\n  if(mode<.5||mode>=1.5)opacity=mix(opacity*.72,opacity,clamp(rim+seam,0.,1.));\n  // Full opacity selects the ordinary opaque rendering path.\n  if(c.opacity>=.999)opacity=1.;\n  float alpha=opacity*layer.mask;\n  if(alpha>1e-5&&dot(normal,normal)==0.)normal=layer.normal;\n  sum+=trans*opacity*layer.color;trans*=1.-alpha;\n }\n return MakerB4View(sum+trans*bg,normal,1.-trans);\n}\n",
   "glsl_outputs": {
-    "wall": "maker_soap_bubble_cluster({position},{spacing},{width}).x",
-    "seam": "maker_soap_bubble_cluster({position},{spacing},{width}).y",
-    "distance": "maker_soap_bubble_cluster({position},{spacing},{width}).z"
+    "wall": "maker_soap_bubble_cluster(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{spacing},{width}).x",
+    "seam": "maker_soap_bubble_cluster(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{spacing},{width}).y",
+    "distance": "maker_soap_bubble_cluster(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{spacing},{width}).z",
+    "callable_field": "maker_soap_bubble_cluster(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{spacing},{width}).x",
+    "color": "maker_b4c_bubbles_render({view_position},vec3(0.),MakerB4CBubbles({spacing},{width},{film_opacity}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b4c_bubbles_render({view_position},vec3(0.),MakerB4CBubbles({spacing},{width},{film_opacity}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b4c_bubbles_render({view_position},vec3(0.),MakerB4CBubbles({spacing},{width},{film_opacity}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

@@ -16,11 +16,23 @@ pub struct Module {
     pub glsl:String, pub glsl_outputs:Vec<String>, pub helpers:String, pub terminal:bool, pub trust:Trust,
 }
 fn required<'a>(v:&'a Value,key:&str)->Result<&'a str,String>{v.get(key).and_then(Value::as_str).filter(|s|!s.trim().is_empty()).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.field_missing"), &[("field", key)]))}
-fn ports(v:&Value,key:&str)->Result<Vec<Port>,String>{
+/// Fixed resource slots preserved when old official mappings gain value outputs.
+/// No community modules or other ports can use this reservation mechanism.
+pub(crate) fn reserved_resource_slot(id:&str,port:&str,ty:&str)->Option<usize>{
+ match (id,port,ty){
+  ("screenshaver.geometry.enneper_surface_mapping_3d"|"screenshaver.geometry.generalized_petal_surface_mapping_3d"|"screenshaver.fields.generalized_mobius_strip_surface_mapping_3d"|"screenshaver.fields.generalized_ruled_surface_mapping_3d","indexed_mesh3d","mesh3d")=>Some(5),
+  ("screenshaver.fields.gerstner_wave_surface_mapping_3d","indexed_mesh3d","mesh3d")=>Some(6),
+  ("screenshaver.fields.gerstner_wave_surface_mapping_3d","height_buffer","render_buffer_2d")=>Some(5),
+  ("screenshaver.geometry.parametric_bridge_tube_field_3d","curve_stream3d","curve_stream3d")=>Some(3),
+  ("screenshaver.fields.viviani_curve_field_3d","curve_stream3d","curve_stream3d")=>Some(5),
+  _=>None,
+ }
+}
+fn ports(v:&Value,key:&str,trust:Trust,id:&str)->Result<Vec<Port>,String>{
     let list=v.get(key).and_then(Value::as_array).ok_or_else(||format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.array_missing"), &[("field", key)]))?;
-    list.iter().map(|p|{
+    list.iter().enumerate().map(|(slot,p)|{
         let ty=required(p,"type")?.to_string();
-        if !matches!(ty.as_str(),"float"|"vec2"|"vec3"|"field2d"|"field3d"){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.port_type"), &[("type", &ty)]))}
+        if !matches!(ty.as_str(),"float"|"vec2"|"vec3"|"field2d"|"field3d") && !(trust==Trust::Official && key=="outputs" && reserved_resource_slot(id,required(p,"id")?,&ty)==Some(slot)){return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.port_type"), &[("type", &ty)]))}
         let semantic_role=p.get("semantic_role").and_then(Value::as_str).unwrap_or("");
         if !matches!(semantic_role,""|"uv"|"position2d"|"offset2d"|"direction2d"|"position3d"|"direction3d"|"normal3d"|"color"|"distance"|"time"|"angle"|"mask"|"intensity"|"curvature"|"occlusion") {return Err(format_named_parameters(&runtime_text_or_factory_english("maker.module.validation.semantic_role"), &[("role", semantic_role)]))}
         Ok(Port{id:required(p,"id")?.into(),name:required(p,"name")?.into(),ty,default:p.get("default").and_then(Value::as_str).unwrap_or("").into(),semantic_role:semantic_role.into()})
@@ -36,13 +48,54 @@ impl Module {
     let color=required(&v,"header_color")?;
     if color.len()!=7||!color.starts_with('#'){return Err(runtime_text_or_factory_english("maker.module.validation.header_format"))}
     let rgb=|i|u8::from_str_radix(&color[i..i+2],16).map_err(|_|runtime_text_or_factory_english("maker.module.validation.header_value"));
-    let inputs=ports(&v,"inputs")?;let outputs=ports(&v,"outputs")?;
-     // Reserve the historically implicit callable at slot four in the upgraded
-     // official cyclide. It is still synthesized from the original residual.
-     let reserved_cyclide=trust==Trust::Official && id=="screenshaver.geometry.dupin_cyclide_field_3d"
-        && outputs.get(4).is_some_and(|p|p.id=="callable_field" && p.ty=="field3d")
+    let inputs=ports(&v,"inputs",trust,&id)?;let outputs=ports(&v,"outputs",trust,&id)?;
+     // Audited retrofits retain their original synthesized callable
+     // slot while appending real value outputs. Other definitions retain the
+     // ordinary implicit-callable rule; community permissions are unchanged.
+     let reserved_slot=match (trust,&*id){
+        (Trust::Official,"screenshaver.geometry.dupin_cyclide_field_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.dini_surface_mapping_3d"|"screenshaver.geometry.projective_surface_mapping_3d"|"screenshaver.geometry.enneper_surface_mapping_3d"|"screenshaver.geometry.generalized_petal_surface_mapping_3d"|"screenshaver.fields.generalized_mobius_strip_surface_mapping_3d"|"screenshaver.fields.generalized_ruled_surface_mapping_3d"|"screenshaver.fields.gerstner_wave_surface_mapping_3d")=>Some((4,"field2d")),
+        (Trust::Official,"screenshaver.geometry.torus_knot_link_field_3d")=>Some((7,"field3d")),
+        (Trust::Official,"screenshaver.fields.chaotic_trajectory_proximity_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.curve_stitching_field_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.deforming_hilbert_curve_3d")=>Some((4,"field2d")),
+        (Trust::Official,"screenshaver.geometry.differential_growth_curve_field_3d")=>Some((6,"field3d")),
+        (Trust::Official,"screenshaver.geometry.fullerene_cage_field_3d")=>Some((8,"field3d")),
+        (Trust::Official,"screenshaver.fields.generalized_spatial_braid_field_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.parametric_bridge_tube_field_3d")=>Some((2,"field3d")),
+        (Trust::Official,"screenshaver.geometry.polyhedral_edge_network_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.projected_curve_stitching_field_4d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.recursive_botanical_branch_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.regular_polytope_spatial_projection_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.spherical_geodesic_web_accumulation_3d")=>Some((8,"field3d")),
+        (Trust::Official,"screenshaver.geometry.spherical_loxodrome_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.fields.villarceau_circle_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.fields.viviani_curve_field_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.animated_pleat_field_3d")=>Some((3,"field3d")),
+        (Trust::Official,"screenshaver.geometry.axial_harmonic_tube_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.capped_lobed_extrusion_sdf_3d")=>Some((1,"field3d")),
+        (Trust::Official,"screenshaver.geometry.generalized_annular_cross_section_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.superquadric_surface_field_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.implicit_pleat_surface_3d")=>Some((1,"field3d")),
+        (Trust::Official,"screenshaver.geometry.depth_coupled_harmonic_surface_field_3d")=>Some((6,"field3d")),
+        (Trust::Official,"screenshaver.geometry.gyroid_surface_field_3d")=>Some((2,"field3d")),
+        (Trust::Official,"screenshaver.geometry.triply_periodic_surface_field_3d")=>Some((3,"field3d")),
+        (Trust::Official,"screenshaver.geometry.algebraic_implicit_surface_field_3d")=>Some((7,"field3d")),
+        (Trust::Official,"screenshaver.geometry.radiolarian_shell_3d")=>Some((1,"field3d")),
+        (Trust::Official,"screenshaver.geometry.soap_bubble_cluster_field_3d")=>Some((3,"field3d")),
+        (Trust::Official,"screenshaver.geometry.superformula_surface_field_3d")=>Some((6,"field3d")),
+        (Trust::Official,"screenshaver.geometry.finite_cube_cluster_field")=>Some((1,"field3d")),
+        (Trust::Official,"screenshaver.geometry.beveled_polygon_stack_field_3d")=>Some((6,"field3d")),
+        (Trust::Official,"screenshaver.geometry.faceted_crystal_cluster_field_3d")=>Some((5,"field3d")),
+        (Trust::Official,"screenshaver.geometry.radial_tapered_primitive_array_field_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d")=>Some((8,"field3d")),
+        (Trust::Official,"screenshaver.geometry.pursuit_polygon_stack_3d")=>Some((4,"field3d")),
+        (Trust::Official,"screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"|"screenshaver.geometry.adaptive_sdf_voxelization_field_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d")=>Some((7,"field3d")),
+        _=>None,
+     };
+     let reserved_callable=reserved_slot.is_some_and(|(i,ty)|outputs.get(i).is_some_and(|p|p.id=="callable_field" && p.ty==ty))
         && outputs.iter().filter(|p|p.ty.starts_with("field")).count()==1;
-     if outputs.iter().any(|p|p.ty.starts_with("field")) && id!="screenshaver.test.universal_test" && !reserved_cyclide {return Err(runtime_text_or_factory_english("maker.module.validation.callable_outputs"))}
+     if outputs.iter().any(|p|p.ty.starts_with("field")) && id!="screenshaver.test.universal_test" && !reserved_callable {return Err(runtime_text_or_factory_english("maker.module.validation.callable_outputs"))}
      if id=="screenshaver.test.universal_test" && outputs.iter().filter(|p|p.ty.starts_with("field")).any(|p|!matches!((p.id.as_str(),p.ty.as_str()),("producer2d","field2d")|("producer3d","field3d"))){return Err(runtime_text_or_factory_english("maker.module.validation.universal_producer"))}
     let valid_ident=|s:&str|{let mut chars=s.chars();chars.next().is_some_and(|c|c.is_ascii_alphabetic()||c=='_')&&chars.all(|c|c.is_ascii_alphanumeric()||c=='_')};
     if inputs.iter().chain(outputs.iter()).any(|p|!valid_ident(&p.id)){return Err(runtime_text_or_factory_english("maker.module.validation.port_identifier"))}
@@ -79,10 +132,13 @@ impl Module {
     let terminal=v.get("terminal").and_then(Value::as_bool).unwrap_or(false);
     if terminal && (!outputs.is_empty()||inputs.len()!=1||inputs[0].ty!="vec3"){return Err(runtime_text_or_factory_english("maker.module.validation.terminal_ports"))}
     // Audited official exceptions retain the general eight-output limit.
-    let output_limit=if trust==Trust::Official && id=="screenshaver.fields.truchet_tile_distance_field_2d" {11}
-        else if trust==Trust::Official && id=="screenshaver.geometry.hopf_fibration_fiber_field_3d" {10}
+    let output_limit=if trust==Trust::Official && matches!(id.as_str(),"screenshaver.geometry.fullerene_cage_field_3d"|"screenshaver.geometry.spherical_geodesic_web_accumulation_3d"|"screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d") {12}
+        else if trust==Trust::Official && matches!(id.as_str(),"screenshaver.fields.chaotic_trajectory_proximity_field_3d"|"screenshaver.geometry.differential_growth_curve_field_3d"|"screenshaver.geometry.polyhedral_edge_network_field_3d"|"screenshaver.geometry.recursive_botanical_branch_field_3d"|"screenshaver.geometry.regular_polytope_spatial_projection_field_3d"|"screenshaver.geometry.spherical_loxodrome_field_3d"|"screenshaver.fields.villarceau_circle_field_3d"|"screenshaver.geometry.axial_harmonic_tube_field_3d"|"screenshaver.geometry.generalized_annular_cross_section_field_3d"|"screenshaver.geometry.faceted_crystal_cluster_field_3d") {9}
+        else if trust==Trust::Official && matches!(id.as_str(),"screenshaver.fields.truchet_tile_distance_field_2d"|"screenshaver.geometry.torus_knot_link_field_3d"|"screenshaver.geometry.algebraic_implicit_surface_field_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d") {11}
+        else if trust==Trust::Official && matches!(id.as_str(),"screenshaver.geometry.hopf_fibration_fiber_field_3d"|"screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"|"screenshaver.geometry.superformula_surface_field_3d"|"screenshaver.geometry.beveled_polygon_stack_field_3d"|"screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"|"screenshaver.geometry.adaptive_sdf_voxelization_field_3d") {10}
         else if id=="screenshaver.test.universal_test" {10}else{8};
-    if !terminal && (outputs.is_empty() || outputs.len()>output_limit){return Err(runtime_text_or_factory_english("maker.module.validation.output_count"))}
+    let value_slots=outputs.iter().enumerate().filter(|(slot,p)| !(trust==Trust::Official && reserved_resource_slot(&id,&p.id,&p.ty)==Some(*slot))).count();
+    if !terminal && (outputs.is_empty() || value_slots>output_limit){return Err(runtime_text_or_factory_english("maker.module.validation.output_count"))}
      if inputs.len()>8{return Err(runtime_text_or_factory_english("maker.module.validation.input_count"))}
      let glsl_outputs=if terminal {Vec::new()} else if outputs.len()==1 {vec![required(&v,"glsl")?.to_string()]} else {
          let expressions=v.get("glsl_outputs").and_then(Value::as_object).ok_or_else(|| runtime_text_or_factory_english("maker.module.validation.output_object"))?;

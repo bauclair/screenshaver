@@ -1027,6 +1027,11 @@ fn draw_raster_geometry(program: u32, node: &crate::maker_graph::Node, time: f32
         uniform_1f(program,"u_pitch",number("pitch",20.0,-85.0,85.0));
         uniform_1f(program,"u_scale",number("scale",0.75,0.2,1.2));
         uniform_1f(program,"u_thickness",number("thickness",0.016,0.003,0.045));
+        uniform_3f(program,"u_angles",["angle_x","angle_y","angle_z"].map(|key|number(key,0.,-360.,360.)));
+        uniform_3f(program,"u_rpm",["rpm_x","rpm_y","rpm_z"].map(|key|number(key,0.,-120.,120.)));
+        uniform_1f(program,"u_render_mode",number("render_mode",0.,0.,2.));
+        uniform_1f(program,"u_wire_width",number("wire_width",0.23,0.05,0.8));
+        uniform_3f(program,"u_wire",color("wire",[0.94,0.85,0.59]));
         uniform_3f(program,"u_a",color("a",[0.05,0.68,0.84]));
         uniform_3f(program,"u_b",color("b",[0.95,0.29,0.5]));
         ((1i32<<(3*order))-1,color("background",[0.013,0.018,0.043]))

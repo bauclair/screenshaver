@@ -8,8 +8,8 @@
   "category": "Geometry",
   "header_color": "#A94F1F",
   "description": "Evaluates a periodic gyroid implicit field and an adjustable shell response.",
-  "uses": "Porous lattices, biomorphic surfaces, tunnels and periodic geometry.",
-  "notes": "Independent standard trigonometric implicit surface. Field is not a signed-distance estimate; use appropriate distance bounds when ray marching. Biomine credits third-party techniques and has no identified license.",
+  "uses": "Porous lattices, biomorphic surfaces, tunnels and periodic geometry. Connect Color to Output Color for direct rendering; use Coverage Mask, Surface Normal, or native RGB and Mask buffers for composition.",
+  "notes": "Independent standard trigonometric implicit surface. Field is not a signed-distance estimate; use appropriate distance bounds when ray marching. Biomine credits third-party techniques and has no identified license. The direct view clips the unbounded periodic field to a finite cube and renders the volume where the original shell response is at least one half (absolute residual at most three quarters of Thickness), including cut faces. Patch Half Extent affects only the direct view. Signed X/Y/Z RPM controls rotate the geometry. Wireframe displays a visible-surface coordinate grid, not mesh edges.",
   "inputs": [
     {
       "id": "position",
@@ -17,6 +17,13 @@
       "type": "vec3",
       "semantic_role": "position3d",
       "default": "vec3(maker_uv,0.0)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -28,6 +35,30 @@
     {
       "id": "shell",
       "name": "Shell Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
       "type": "float",
       "semantic_role": "mask"
     }
@@ -64,11 +95,156 @@
       "default": 0,
       "min": -5,
       "max": 5
+    },
+    {
+      "id": "patch_extent",
+      "name": "Patch Half Extent",
+      "type": "float",
+      "default": 1.15,
+      "min": 0.05,
+      "max": 4.0
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.49,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 14,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.68,
+        0.63
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.82,
+        0.33,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.82,
+        0.39
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "float maker_bio_gyroid(vec3 p,float freq,float level,float speed){\n vec3 q=p*max(freq,0.001)+vec3(0.0,0.0,u_time*speed);\n return (sin(q.x)*cos(q.y)+sin(q.y)*cos(q.z)+sin(q.z)*cos(q.x))/1.5-level;\n}\nfloat maker_bio_gyroid_shell(vec3 p,float freq,float level,float thickness,float speed){\n float f=abs(maker_bio_gyroid(p,freq,level,speed));\n float t=max(thickness,0.001);\n return 1.0-smoothstep(t*0.5,t,f);\n}",
+  "helpers": "float maker_bio_gyroid(vec3 p,float freq,float level,float speed){\n vec3 q=p*max(freq,0.001)+vec3(0.0,0.0,u_time*speed);\n return (sin(q.x)*cos(q.y)+sin(q.y)*cos(q.z)+sin(q.z)*cos(q.x))/1.5-level;\n}\nfloat maker_bio_gyroid_shell(vec3 p,float freq,float level,float thickness,float speed){\n float f=abs(maker_bio_gyroid(p,freq,level,speed));\n float t=max(thickness,0.001);\n return 1.0-smoothstep(t*0.5,t,f);\n}\n\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n\n// MAKER_B4B_DIRECT_VIEW_START\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\n#ifndef MAKER_B4B_INTERVAL_V1\n#define MAKER_B4B_INTERVAL_V1\nvec2 maker_b4b_sort(float a,float b){return vec2(min(a,b),max(a,b));}\nvec2 maker_b4b_scale(vec2 a,float s){return maker_b4b_sort(a.x*s,a.y*s);}\nvec2 maker_b4b_mul(vec2 a,vec2 b){\n vec4 v=vec4(a.x*b.x,a.x*b.y,a.y*b.x,a.y*b.y);\n return vec2(min(min(v.x,v.y),min(v.z,v.w)),max(max(v.x,v.y),max(v.z,v.w)));\n}\nvec2 maker_b4b_sin(vec2 a){return maker_b4_sin_range(a.x,a.y);}\nvec2 maker_b4b_cos(vec2 a){return maker_b4_sin_range(a.x+1.57079632679,a.y+1.57079632679);}\nvec2 maker_b4b_sub(vec2 a,vec2 b){return vec2(a.x-b.y,a.y-b.x);}\nbool maker_b4b_clip(inout MakerB4Ray ray,vec3 h){\n // The common view permits subpixel padding; reclip to exact patch/block bounds.\n for(int k=0;k<3;k++){\n  if(abs(ray.rd[k])<1e-8){if(abs(ray.ro[k])>h[k])return false;}\n  else {vec2 v=maker_b4b_sort((-h[k]-ray.ro[k])/ray.rd[k],(h[k]-ray.ro[k])/ray.rd[k]);ray.start=max(ray.start,v.x);ray.end=min(ray.end,v.y);}\n }\n return ray.start<=ray.end;\n}\nbool maker_b4b_cross(float a,float b,float level){\n return min(a,b)<=level&&max(a,b)>=level;\n}\nbool maker_b4b_bracket(float a,float b,float band,out float level){\n // Both borders of a thin band may cross in one interval even when abs(F)-band\n // has the same sign at both endpoints. Test the two residual levels separately.\n bool lower=maker_b4b_cross(a,b,-band),upper=maker_b4b_cross(a,b,band);\n level=lower&&upper?(a>b?band:-band):(lower?-band:band);\n return lower||upper;\n}\nvec3 maker_b4b_face_normal(vec3 p,vec3 h){\n vec3 u=abs(p/h);if(u.x>=max(u.y,u.z))return vec3(sign(p.x),0,0);\n if(u.y>=u.z)return vec3(0,sign(p.y),0);return vec3(0,0,sign(p.z));\n}\nvec2 maker_b4b_grid(vec3 p,vec3 n,float extent){\n vec3 a=abs(n);\n vec2 u=a.x>=max(a.y,a.z)?p.yz:(a.y>=a.z?p.xz:p.xy);\n return u/(2.*extent)+.5;\n}\n#endif\n\n\nstruct MakerB4B_gyroidConfig {float frequency;float level;float thickness;float speed;float extent;};\nfloat maker_b4b_gyroid_field(vec3 p,MakerB4B_gyroidConfig c){return maker_bio_gyroid(p,c.frequency,c.level,c.speed);}\nvec2 maker_b4b_gyroid_range(vec3 a,vec3 b,MakerB4B_gyroidConfig c){\n vec3 offset=vec3(0,0,u_time*c.speed);a=a*max(c.frequency,.001)+offset;b=b*max(c.frequency,.001)+offset;\n vec2 x=maker_b4b_sort(a.x,b.x),y=maker_b4b_sort(a.y,b.y),z=maker_b4b_sort(a.z,b.z);\n vec2 f=maker_b4b_mul(maker_b4b_sin(x),maker_b4b_cos(y))+maker_b4b_mul(maker_b4b_sin(y),maker_b4b_cos(z))+maker_b4b_mul(maker_b4b_sin(z),maker_b4b_cos(x));\n return f/1.5-vec2(c.level);\n}\n\n\nMakerB4View maker_b4b_gyroid_render(vec2 screen,vec3 center,MakerB4B_gyroidConfig c,float viewSize,mat3 rotation,float mode,float grid,float wireWidth,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 halfBox=vec3(c.extent);\n mat3 rot=maker_b4_rotation(vec3(22.,-28.,0.),vec3(0),0.)*rotation;\n MakerB4Ray ray=maker_b4_ray(screen,center,halfBox,viewSize,rot);\n if(!ray.valid||!maker_b4b_clip(ray,halfBox))return maker_b4_empty(bg);\n float band=.75*max(c.thickness,.001);\n float starts[20];float ends[20];int top=0;starts[0]=ray.start;ends[0]=ray.end;\n float tHit=ray.start,hitLevel=0.;bool found=false,cap=false;\n if(abs(maker_b4b_gyroid_field(ray.ro+ray.rd*ray.start,c))<=band){cap=true;found=true;}\n float tolerance=max(ray.pixel*.16,1e-7*max(length(halfBox),1e-3));\n for(int iter=0;iter<120;iter++){\n  if(found||top<0)break;\n  float lo=starts[top],hi=ends[top];top--;\n  vec3 a=ray.ro+ray.rd*lo,b=ray.ro+ray.rd*hi;\n  vec2 r=maker_b4b_gyroid_range(a,b,c);\n  float slack=4e-6*(1.+max(abs(r.x),abs(r.y)));\n  bool lower=r.x<=-band+slack&&r.y>=-band-slack,upper=r.x<=band+slack&&r.y>=band-slack;\n  if(!(lower||upper))continue;\n  float mid=.5*(lo+hi);\n  if(hi-lo<=tolerance||top>=17){\n   float fa=maker_b4b_gyroid_field(a,c),fm=maker_b4b_gyroid_field(ray.ro+ray.rd*mid,c),fb=maker_b4b_gyroid_field(b,c);\n   float lev=0.;\n   bool left=maker_b4b_bracket(fa,fm,band,lev);\n   bool right=false;if(!left)right=maker_b4b_bracket(fm,fb,band,lev);\n   if(left||right){\n    float l=left?lo:mid,h=left?mid:hi,fl=(left?fa:fm)-lev,fh=(left?fm:fb)-lev;\n    if(fl==0.)h=l;else if(fh==0.)l=h;else for(int k=0;k<7;k++){float x=.5*(l+h),fx=maker_b4b_gyroid_field(ray.ro+ray.rd*x,c)-lev;if((fl<0.)==(fx<0.)){l=x;fl=fx;}else h=x;}\n    tHit=.5*(l+h);hitLevel=lev;found=true;break;\n   }\n   // Only accept a near-tangent sample within the enclosed target interval.\n   vec3 errors=abs(abs(vec3(fa,fm,fb))-band);\n   float error=min(errors.x,min(errors.y,errors.z));\n   if(error<min(.001,band*.1)){\n    tHit=errors.x<=errors.y&&errors.x<=errors.z?lo:(errors.y<=errors.z?mid:hi);\n    float value=maker_b4b_gyroid_field(ray.ro+ray.rd*tHit,c);\n    hitLevel=value<0.?-band:band;found=true;break;\n   }\n   continue;\n  }\n  top++;starts[top]=mid;ends[top]=hi;\n  top++;starts[top]=lo;ends[top]=mid;\n }\n if(!found)return maker_b4_empty(bg);\n vec3 p=ray.ro+ray.rd*tHit;\n float h=max(min(.16*ray.pixel,.025/max(c.frequency,.001)),1e-6*max(length(halfBox),.01));\n vec3 grad;\n if(cap)grad=maker_b4b_face_normal(p,halfBox);\n else {\n  grad=vec3(maker_b4b_gyroid_field(p+vec3(h,0,0),c)-maker_b4b_gyroid_field(p-vec3(h,0,0),c),\n  maker_b4b_gyroid_field(p+vec3(0,h,0),c)-maker_b4b_gyroid_field(p-vec3(0,h,0),c),\n  maker_b4b_gyroid_field(p+vec3(0,0,h),c)-maker_b4b_gyroid_field(p-vec3(0,0,h),c));\n  if(hitLevel<0.)grad=-grad;\n }\n vec2 uv=maker_b4b_grid(p,grad,c.extent);float tint=.5+.5*clamp(p.z/c.extent,-1.,1.);\n return maker_b4_shade(p,grad,rot,uv,tint,grid,wireWidth,mode,ray.pixel/(2.*c.extent),low,high,wire,bg);\n}\n",
   "glsl_outputs": {
-    "field": "maker_bio_gyroid({position},{frequency},{level},{speed})",
-    "shell": "maker_bio_gyroid_shell({position},{frequency},{level},{thickness},{speed})"
+    "field": "maker_bio_gyroid(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{frequency},{level},{speed})",
+    "shell": "maker_bio_gyroid_shell(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{frequency},{level},{thickness},{speed})",
+    "callable_field": "maker_bio_gyroid(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},vec3(0.)),{frequency},{level},{speed})",
+    "color": "maker_b4b_gyroid_render({view_position},vec3(0.),MakerB4B_gyroidConfig({frequency},{level},{thickness},{speed},{patch_extent}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b4b_gyroid_render({view_position},vec3(0.),MakerB4B_gyroidConfig({frequency},{level},{thickness},{speed},{patch_extent}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b4b_gyroid_render({view_position},vec3(0.),MakerB4B_gyroidConfig({frequency},{level},{thickness},{speed},{patch_extent}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

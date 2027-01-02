@@ -6,8 +6,8 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "description": "Conservative distance from a Lipschitz bound on the scaled power norm; not exact Euclidean distance. Use Conservative Distance for traversal.",
-  "uses": "Generalized Annular Cross-Section Field 3D",
-  "notes": "Conservative distance from a Lipschitz bound on the scaled power norm; not exact Euclidean distance. Use Conservative Distance for traversal.",
+  "uses": "Generalized Annular Cross-Section Field 3D Connect Color to Output Color for direct rendering; use Coverage Mask, Surface Normal, or native RGB and Mask buffers for composition.",
+  "notes": "Conservative distance from a Lipschitz bound on the scaled power norm; not exact Euclidean distance. Use Conservative Distance for traversal. Direct rendering intersects the original annular cross-section using interval bounds, including axial clipping and size multiplier; no residual is treated as an exact distance. Signed X/Y/Z RPM controls rotate the geometry. Wireframe displays a visible-surface coordinate grid, not mesh edges.",
   "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
@@ -29,6 +29,13 @@
       "name": "Size Multiplier",
       "type": "float",
       "default": "1.0"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -56,6 +63,30 @@
       "id": "interior_mask",
       "name": "Interior Mask",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -119,14 +150,151 @@
         "Y",
         "Z"
       ]
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.49,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 14,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.64,
+        0.82
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.76,
+        0.32,
+        0.13
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.82,
+        0.39
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "struct MakerB315GeneralizedAnnularCrossSectionField3D {float implicit_field;float conservative_distance;float radial_distance;float axial_distance;float interior_mask;};\nMakerB315GeneralizedAnnularCrossSectionField3D maker_b315_generalized_annular_cross_section_field_3d(vec3 position,vec3 center,float size_multiplier,float major_radius,float radial_half_width,float axial_half_height,float cross_section_exponent,float axial_clipping,float clipping_half_height,float rotation_axis,float tm){\nvec3 q=clamp(position-center,-1e6,1e6);if(rotation_axis<.5)q=q.yxz;else if(rotation_axis>1.5)q=q.xzy;float s=clamp(abs(size_multiplier),1e-5,100.);float a=radial_half_width*s,b=axial_half_height*s;float r=length(q.xz)-major_radius*s,y=q.y;vec2 v=abs(vec2(r/a,y/b));float m=max(v.x,v.y);float p=cross_section_exponent;float norm=m>0.?m*pow(pow(v.x/m,p)+pow(v.y/m,p),1./p):0.;float field=norm-1.;float bound=min(a,b)/pow(2.,max(0.,1./p-.5));float d=field*bound;if(axial_clipping>.5){float clip=abs(y)-clipping_half_height*s;d=max(d,clip);field=max(field,clip/bound);}return MakerB315GeneralizedAnnularCrossSectionField3D(field,d,r,y,d<=0.?1.:0.);\n}",
+  "helpers": "struct MakerB315GeneralizedAnnularCrossSectionField3D {float implicit_field;float conservative_distance;float radial_distance;float axial_distance;float interior_mask;};\nMakerB315GeneralizedAnnularCrossSectionField3D maker_b315_generalized_annular_cross_section_field_3d(vec3 position,vec3 center,float size_multiplier,float major_radius,float radial_half_width,float axial_half_height,float cross_section_exponent,float axial_clipping,float clipping_half_height,float rotation_axis,float tm){\nvec3 q=clamp(position-center,-1e6,1e6);if(rotation_axis<.5)q=q.yxz;else if(rotation_axis>1.5)q=q.xzy;float s=clamp(abs(size_multiplier),1e-5,100.);float a=radial_half_width*s,b=axial_half_height*s;float r=length(q.xz)-major_radius*s,y=q.y;vec2 v=abs(vec2(r/a,y/b));float m=max(v.x,v.y);float p=cross_section_exponent;float norm=m>0.?m*pow(pow(v.x/m,p)+pow(v.y/m,p),1./p):0.;float field=norm-1.;float bound=min(a,b)/pow(2.,max(0.,1./p-.5));float d=field*bound;if(axial_clipping>.5){float clip=abs(y)-clipping_half_height*s;d=max(d,clip);field=max(field,clip/bound);}return MakerB315GeneralizedAnnularCrossSectionField3D(field,d,r,y,d<=0.?1.:0.);\n}\n\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\nvec3 maker_b4_ann_permute(vec3 q,float axis){return axis<.5?q.yxz:axis>1.5?q.xzy:q;}\nvec3 maker_b4_ann_unpermute(vec3 q,float axis){return maker_b4_ann_permute(q,axis);}\n\nstruct MakerB4_annularConfig {float sizeMultiplier;float major;float radial;float axial;float exponent;float clipping;float clipHeight;float axis;};\nfloat maker_b4_annular_field(vec3 p,MakerB4_annularConfig c){return maker_b315_generalized_annular_cross_section_field_3d(p,vec3(0),c.sizeMultiplier,c.major,c.radial,c.axial,c.exponent,c.clipping,c.clipHeight,c.axis,u_time).implicit_field;}\nvec2 maker_b4_annular_range(vec3 a,vec3 b,MakerB4_annularConfig c){\n float s=clamp(abs(c.sizeMultiplier),1e-5,100.);\n a=maker_b4_ann_permute(a,c.axis);b=maker_b4_ann_permute(b,c.axis);\n vec2 x=maker_b4_component_range(a.x,b.x),z=maker_b4_component_range(a.z,b.z),y=maker_b4_component_range(a.y,b.y);\n vec2 h=vec2(length(vec2(x.x,z.x)),length(vec2(x.y,z.y)));\n vec2 r=maker_b4_abs_range(h.x-c.major*s,h.y-c.major*s)/(c.radial*s);\n vec2 v=y/(c.axial*s);\n vec2 field=vec2(maker_b4_pnorm(vec2(r.x,v.x),c.exponent),maker_b4_pnorm(vec2(r.y,v.y),c.exponent))-1.;\n if(c.clipping>.5){float bound=min(c.radial,c.axial)*s/pow(2.,max(0.,1./c.exponent-.5));field=max(field,(y-c.clipHeight*s)/bound);}\n return field;\n}\n\nMakerB4View maker_b4_annular_render(vec2 screen,vec3 center,MakerB4_annularConfig c,float viewSize,mat3 rotation,float mode,float grid,float wireWidth,vec3 low,vec3 high,vec3 wire,vec3 bg){\n float s=clamp(abs(c.sizeMultiplier),1e-5,100.);\n vec3 halfBox=maker_b4_ann_unpermute(vec3((c.major+c.radial)*s,min(c.axial,c.clipping>.5?c.clipHeight:c.axial)*s,(c.major+c.radial)*s),c.axis);\n mat3 rot=maker_b4_rotation(vec3(24.,-22.,0.),vec3(0),0.)*rotation;\n MakerB4Ray ray=maker_b4_ray(screen,center,halfBox,viewSize,rot);\n if(!ray.valid)return maker_b4_empty(bg);\n \n float starts[20];float ends[20];int top=0;starts[0]=ray.start;ends[0]=ray.end;\n float tHit=0.;bool found=false;\n float tolerance=max(ray.pixel*.22,1e-7*max(length(halfBox),1e-3));\n for(int iter=0;iter<120;iter++){\n  if(top<0)break;\n  float lo=starts[top],hi=ends[top];top--;\n  vec3 a=ray.ro+ray.rd*lo,b=ray.ro+ray.rd*hi;\n  vec2 range=maker_b4_annular_range(a,b,c);\n  float slack=2e-6*(1.+max(abs(range.x),abs(range.y)));\n  if(range.x>slack||range.y< -slack)continue;\n  float mid=.5*(lo+hi);\n  if(hi-lo<=tolerance||top>=17){\n   float fa=maker_b4_annular_field(a,c),fm=maker_b4_annular_field(ray.ro+ray.rd*mid,c),fb=maker_b4_annular_field(b,c);\n   // Isolate the first sign crossing; bounded grazing tolerance handles the silhouette.\n   bool left=(fa<=0.&&fm>=0.)||(fa>=0.&&fm<=0.);\n   bool right=(fm<=0.&&fb>=0.)||(fm>=0.&&fb<=0.);\n   if(left||right){\n    float l=left?lo:mid,h=left?mid:hi,fl=left?fa:fm;\n    for(int k=0;k<7;k++){float x=.5*(l+h),fx=maker_b4_annular_field(ray.ro+ray.rd*x,c);if((fl<0.)==(fx<0.)) {l=x;fl=fx;}else h=x;}\n    tHit=.5*(l+h);found=true;break;\n   }\n   float fmin=min(abs(fa),min(abs(fm),abs(fb)));\n   if(fmin<=.003){tHit=abs(fa)<=abs(fm)&&abs(fa)<=abs(fb)?lo:abs(fm)<=abs(fb)?mid:hi;found=true;break;}\n   continue;\n  }\n  top++;starts[top]=mid;ends[top]=hi;\n  top++;starts[top]=lo;ends[top]=mid;\n }\n if(!found)return maker_b4_empty(bg);\n vec3 p=ray.ro+ray.rd*tHit;\n\n\n float h=max(.18*ray.pixel,1e-6*max(length(halfBox),.01));\n vec3 grad=vec3(maker_b4_annular_field(p+vec3(h,0,0),c)-maker_b4_annular_field(p-vec3(h,0,0),c),\n maker_b4_annular_field(p+vec3(0,h,0),c)-maker_b4_annular_field(p-vec3(0,h,0),c),\n maker_b4_annular_field(p+vec3(0,0,h),c)-maker_b4_annular_field(p-vec3(0,0,h),c));\n vec3 q=maker_b4_ann_permute(p,c.axis);float r=length(q.xz)-c.major*s;\n vec2 uv=vec2(atan(q.z,q.x+1e-12)/6.28318530718+.5,atan(q.y/(c.axial*s),r/(c.radial*s)+1e-12)/6.28318530718+.5);float tint=.5+.5*clamp(q.y/(max(min(c.axial,c.clipping>.5?c.clipHeight:c.axial)*s,1e-6)),-1.,1.);\n return maker_b4_shade(p,grad,rot,uv,tint,grid,wireWidth,mode,ray.pixel/max(length(halfBox),1e-6),low,high,wire,bg);\n}\n",
   "glsl_outputs": {
-    "implicit_field": "maker_b315_generalized_annular_cross_section_field_3d({position},{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).implicit_field",
-    "conservative_distance": "maker_b315_generalized_annular_cross_section_field_3d({position},{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).conservative_distance",
-    "radial_distance": "maker_b315_generalized_annular_cross_section_field_3d({position},{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).radial_distance",
-    "axial_distance": "maker_b315_generalized_annular_cross_section_field_3d({position},{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).axial_distance",
-    "interior_mask": "maker_b315_generalized_annular_cross_section_field_3d({position},{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).interior_mask"
+    "implicit_field": "maker_b315_generalized_annular_cross_section_field_3d(maker_b4_inverse_around(maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position},{center}),{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).implicit_field",
+    "conservative_distance": "maker_b315_generalized_annular_cross_section_field_3d(maker_b4_inverse_around(maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position},{center}),{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).conservative_distance",
+    "radial_distance": "maker_b315_generalized_annular_cross_section_field_3d(maker_b4_inverse_around(maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position},{center}),{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).radial_distance",
+    "axial_distance": "maker_b315_generalized_annular_cross_section_field_3d(maker_b4_inverse_around(maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position},{center}),{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).axial_distance",
+    "interior_mask": "maker_b315_generalized_annular_cross_section_field_3d(maker_b4_inverse_around(maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position},{center}),{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).interior_mask",
+    "callable_field": "maker_b315_generalized_annular_cross_section_field_3d(maker_b4_inverse_around(maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position},{center}),{center},{size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis},u_time).implicit_field",
+    "color": "maker_b4_annular_render({view_position},{center},MakerB4_annularConfig({size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b4_annular_render({view_position},{center},MakerB4_annularConfig({size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b4_annular_render({view_position},{center},MakerB4_annularConfig({size_multiplier},{major_radius},{radial_half_width},{axial_half_height},{cross_section_exponent},{axial_clipping},{clipping_half_height},{rotation_axis}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

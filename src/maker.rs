@@ -253,12 +253,15 @@ fn project_port_index(
         port.id.clone()
     } else {
         if let Some(port) = live.get(index) {
+            // A reserved resource descriptor still requires explicit resource metadata.
+            if output && crate::maker_module::reserved_resource_slot(&module.id,&port.id,&port.ty)==Some(index){return None}
             record[id_key] = serde_json::json!(port.id);
             return Some(index);
         }
         return (callable_index == Some(index)).then_some(index);
     };
     let resolved = unique_port_index(live, &id)?;
+    if output && crate::maker_module::reserved_resource_slot(&module.id,&live[resolved].id,&live[resolved].ty)==Some(resolved){return None}
     (expected_type.map_or(true, |ty| live[resolved].ty == ty)).then_some(resolved)
 }
 
@@ -409,6 +412,11 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
                 node.parameters.entry("nebula_shape".into()).or_insert_with(|| serde_json::json!(selected));
             }
         }
+        // Preserve the original coincident-child botanical geometry in projects
+        // saved before the explicit branch layout control. New nodes fork.
+        if module == "screenshaver.geometry.recursive_botanical_branch_field_3d" {
+            node.parameters.entry("branch_layout".into()).or_insert(serde_json::json!(0));
+        }
         // Fill in newly added controls on older saved nodes, preserving stored overrides.
         if let Some(def) = definition.filter(|def| matches!(def.id.as_str(),
             "screenshaver.fields.volume_density_ray_integrator"
@@ -418,7 +426,50 @@ pub(crate) fn graph_from_wire(v:&serde_json::Value)->Result<Graph,String>{
             | "screenshaver.volumetrics.supernova_remnant_pulsar_field_3d"
             | "screenshaver.fields.standing_wave_nodal_field_2d"
             | "screenshaver.fields.truchet_tile_distance_field_2d"
-            | "screenshaver.geometry.dupin_cyclide_field_3d")) {
+            | "screenshaver.geometry.dupin_cyclide_field_3d"
+            | "screenshaver.geometry.torus_knot_link_field_3d"
+            | "screenshaver.geometry.dini_surface_mapping_3d"
+            | "screenshaver.geometry.projective_surface_mapping_3d"
+            | "screenshaver.geometry.enneper_surface_mapping_3d"
+            | "screenshaver.geometry.generalized_petal_surface_mapping_3d"
+            | "screenshaver.fields.generalized_mobius_strip_surface_mapping_3d"
+            | "screenshaver.fields.generalized_ruled_surface_mapping_3d"
+            | "screenshaver.fields.gerstner_wave_surface_mapping_3d"
+            | "screenshaver.fields.chaotic_trajectory_proximity_field_3d"
+            | "screenshaver.geometry.curve_stitching_field_3d"
+            | "screenshaver.geometry.deforming_hilbert_curve_3d"
+            | "screenshaver.geometry.differential_growth_curve_field_3d"
+            | "screenshaver.geometry.fullerene_cage_field_3d"
+            | "screenshaver.fields.generalized_spatial_braid_field_3d"
+            | "screenshaver.geometry.parametric_bridge_tube_field_3d"
+            | "screenshaver.geometry.polyhedral_edge_network_field_3d"
+            | "screenshaver.geometry.projected_curve_stitching_field_4d"
+            | "screenshaver.geometry.recursive_botanical_branch_field_3d"
+            | "screenshaver.geometry.regular_polytope_spatial_projection_field_3d"
+            | "screenshaver.geometry.spherical_geodesic_web_accumulation_3d"
+            | "screenshaver.geometry.spherical_loxodrome_field_3d"
+            | "screenshaver.fields.villarceau_circle_field_3d"
+            | "screenshaver.fields.viviani_curve_field_3d"
+            | "screenshaver.geometry.animated_pleat_field_3d"
+            | "screenshaver.geometry.axial_harmonic_tube_field_3d"
+            | "screenshaver.geometry.capped_lobed_extrusion_sdf_3d"
+            | "screenshaver.geometry.generalized_annular_cross_section_field_3d"
+            | "screenshaver.geometry.superquadric_surface_field_3d"
+            | "screenshaver.geometry.implicit_pleat_surface_3d"
+            | "screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"
+            | "screenshaver.geometry.gyroid_surface_field_3d"
+            | "screenshaver.geometry.triply_periodic_surface_field_3d"
+            | "screenshaver.geometry.algebraic_implicit_surface_field_3d"
+            | "screenshaver.geometry.radiolarian_shell_3d"
+            | "screenshaver.geometry.soap_bubble_cluster_field_3d"
+            | "screenshaver.geometry.superformula_surface_field_3d"
+            | "screenshaver.geometry.finite_cube_cluster_field"
+            | "screenshaver.geometry.beveled_polygon_stack_field_3d"
+            | "screenshaver.geometry.faceted_crystal_cluster_field_3d"
+            | "screenshaver.geometry.radial_tapered_primitive_array_field_3d"
+            | "screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"
+            | "screenshaver.geometry.pursuit_polygon_stack_3d"
+            | "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"|"screenshaver.geometry.adaptive_sdf_voxelization_field_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d")) {
             for parameter in &def.parameters {
                 node.parameters.entry(parameter.id.clone()).or_insert_with(|| parameter.default.clone());
             }

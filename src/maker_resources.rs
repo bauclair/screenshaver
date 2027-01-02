@@ -288,7 +288,11 @@ impl ResourceRegistry {
         };
         let key = (module.id.clone(), direction);
         let existing = self.ports.get(&key);
-        if legacy.iter().any(|p| p.id == id)
+        let reserved = if direction==Direction::Output {
+            crate::maker_module::reserved_resource_slot(&module.id,id,declaration.contract.type_identifier())
+                .filter(|&slot| legacy.get(slot).is_some_and(|p|p.id==id&&p.ty==declaration.contract.type_identifier()))
+        }else{None};
+        if (reserved.is_none() && legacy.iter().any(|p| p.id == id))
             || existing.is_some_and(|ports| ports.iter().any(|p| p.declaration.id == id))
         {
             return Err(RegistryError::DuplicateId);
@@ -345,7 +349,7 @@ impl ResourceRegistry {
         let base = if direction==Direction::Output {Node::module_legacy_output_count(module)} else {legacy.len()};
         let registered = RegisteredPort {
             declaration,
-            slot: base + existing.map_or(0, Vec::len),
+            slot: reserved.unwrap_or_else(||base + existing.map_or(0,|ports|ports.iter().filter(|p|p.slot>=base).count())),
         };
         self.ports.entry(key).or_default().push(registered);
         Ok(registered)
@@ -1126,7 +1130,13 @@ const TEXT_PORTS:&[PortDeclaration]=&[
 ];
 const CARDIOID_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("line_mask")];
 const SPIRO_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("mask")];
+const CURVE_VIEW_PORTS:&[PortDeclaration]=&[RGB_CAPTURE,mask_capture("coverage_mask")];
+const CRYSTAL_VIEW_PORTS:&[PortDeclaration]=&[rgb_capture("view_color"),mask_capture("coverage_mask")];
+const VIVIANI_VIEW_PORTS:&[PortDeclaration]=&[super::curves3d::OUT,RGB_CAPTURE,mask_capture("coverage_mask")];
+const BRIDGE_VIEW_PORTS:&[PortDeclaration]=&[super::curves3d::IN,super::curves3d::OUT,RGB_CAPTURE,mask_capture("coverage_mask")];
+const STITCH_VIEW_PORTS:&[PortDeclaration]=&[super::curves3d::RAILS[0],super::curves3d::RAILS[1],RGB_CAPTURE,mask_capture("coverage_mask")];
 const JITTERBUG_PORTS:&[PortDeclaration]=&[super::meshes::OUT,RGB_CAPTURE,mask_capture("mask")];
+const WAVE_RETROFIT_PORTS:&[PortDeclaration]=&[HEIGHT_PORTS[0],super::meshes::OUT,RGB_CAPTURE,mask_capture("mask")];
 const CONTOUR_MASK_PORTS:&[PortDeclaration]=&[mask_capture("line_mask")];
 const SECTOR_MASK_PORTS:&[PortDeclaration]=&[mask_capture("mask")];
 // Batch 7: signed derivatives of a scalar surface in planar position
@@ -1222,7 +1232,9 @@ const CHROMATIC_VOLUME_PORTS:&[PortDeclaration]=&[rgb_sample("background_buffer"
 const LOCAL_VOLUME_PORTS:&[PortDeclaration]=&[STOP_DEPTH,RGB_CAPTURE,super::volumes::INPUT];
 fn pilot_declarations(m:&Module)->&'static [PortDeclaration] {
     if m.trust != Trust::Official { return &[]; }
-    if matches!(m.id.as_str(),super::meshes::JITTERBUG|super::meshes::KLEIN|super::meshes::CATENOID|super::meshes::ROLLER|super::meshes::ARCHIM|super::meshes::COSTA|super::meshes::DUPIN){return JITTERBUG_PORTS}
+    if matches!(m.id.as_str(),super::meshes::JITTERBUG|super::meshes::KLEIN|super::meshes::CATENOID|super::meshes::ROLLER|super::meshes::ARCHIM|super::meshes::COSTA|super::meshes::DUPIN|super::meshes::TORUS_KNOT|super::meshes::DINI|super::meshes::PROJECTIVE|super::meshes::BOY|super::meshes::MORIN|super::meshes::PRISM){return JITTERBUG_PORTS}
+    if m.id==super::meshes::WAVE{return WAVE_RETROFIT_PORTS}
+    if matches!(m.id.as_str(),super::meshes::ENNEPER|super::meshes::PETAL|super::meshes::RULED|super::meshes::MOBIUS){return JITTERBUG_PORTS}
     let mesh=super::meshes::declarations(m);
     if !mesh.is_empty(){return mesh}
     let volume=super::volumes::declarations(m);
@@ -1233,6 +1245,11 @@ fn pilot_declarations(m:&Module)->&'static [PortDeclaration] {
     if !material.is_empty(){return material}
     let curve=super::curves::declarations(m);
     if !curve.is_empty(){return curve}
+    if m.id==super::curves3d::STITCH{return STITCH_VIEW_PORTS}
+    if m.id==super::curves3d::BRIDGE{return BRIDGE_VIEW_PORTS}
+    if m.id==super::curves3d::VIVIANI{return VIVIANI_VIEW_PORTS}
+    if m.id=="screenshaver.geometry.faceted_crystal_cluster_field_3d"{return CRYSTAL_VIEW_PORTS}
+    if matches!(m.id.as_str(),"screenshaver.fields.chaotic_trajectory_proximity_field_3d"|"screenshaver.geometry.deforming_hilbert_curve_3d"|"screenshaver.geometry.fullerene_cage_field_3d"|"screenshaver.fields.generalized_spatial_braid_field_3d"|"screenshaver.geometry.polyhedral_edge_network_field_3d"|"screenshaver.geometry.projected_curve_stitching_field_4d"|"screenshaver.geometry.recursive_botanical_branch_field_3d"|"screenshaver.geometry.regular_polytope_spatial_projection_field_3d"|"screenshaver.geometry.spherical_geodesic_web_accumulation_3d"|"screenshaver.geometry.spherical_loxodrome_field_3d"|"screenshaver.fields.villarceau_circle_field_3d"|"screenshaver.geometry.animated_pleat_field_3d"|"screenshaver.geometry.axial_harmonic_tube_field_3d"|"screenshaver.geometry.capped_lobed_extrusion_sdf_3d"|"screenshaver.geometry.generalized_annular_cross_section_field_3d"|"screenshaver.geometry.superquadric_surface_field_3d"|"screenshaver.geometry.implicit_pleat_surface_3d"|"screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"|"screenshaver.geometry.gyroid_surface_field_3d"|"screenshaver.geometry.triply_periodic_surface_field_3d"|"screenshaver.geometry.algebraic_implicit_surface_field_3d"|"screenshaver.geometry.radiolarian_shell_3d"|"screenshaver.geometry.soap_bubble_cluster_field_3d"|"screenshaver.geometry.superformula_surface_field_3d"|"screenshaver.geometry.finite_cube_cluster_field"|"screenshaver.geometry.beveled_polygon_stack_field_3d"|"screenshaver.geometry.radial_tapered_primitive_array_field_3d"|"screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"|"screenshaver.geometry.pursuit_polygon_stack_3d"|"screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"|"screenshaver.geometry.adaptive_sdf_voxelization_field_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d"){return CURVE_VIEW_PORTS}
     let curve3=super::curves3d::declarations(m);
     if !curve3.is_empty(){return curve3}
     let particles=super::particles2d::declarations(m);
@@ -1298,6 +1315,7 @@ fn active_registry()->&'static ResourceRegistry {
             .chain(super::materials::MODULES)
             .chain(super::curves::MODULES)
             .chain(super::curves3d::MODULES)
+            .chain(["screenshaver.fields.chaotic_trajectory_proximity_field_3d","screenshaver.geometry.deforming_hilbert_curve_3d","screenshaver.geometry.fullerene_cage_field_3d","screenshaver.fields.generalized_spatial_braid_field_3d","screenshaver.geometry.polyhedral_edge_network_field_3d","screenshaver.geometry.projected_curve_stitching_field_4d","screenshaver.geometry.recursive_botanical_branch_field_3d","screenshaver.geometry.regular_polytope_spatial_projection_field_3d","screenshaver.geometry.spherical_geodesic_web_accumulation_3d","screenshaver.geometry.spherical_loxodrome_field_3d","screenshaver.fields.villarceau_circle_field_3d","screenshaver.geometry.animated_pleat_field_3d","screenshaver.geometry.axial_harmonic_tube_field_3d","screenshaver.geometry.capped_lobed_extrusion_sdf_3d","screenshaver.geometry.generalized_annular_cross_section_field_3d","screenshaver.geometry.superquadric_surface_field_3d","screenshaver.geometry.implicit_pleat_surface_3d","screenshaver.geometry.depth_coupled_harmonic_surface_field_3d","screenshaver.geometry.gyroid_surface_field_3d","screenshaver.geometry.triply_periodic_surface_field_3d","screenshaver.geometry.algebraic_implicit_surface_field_3d","screenshaver.geometry.radiolarian_shell_3d","screenshaver.geometry.soap_bubble_cluster_field_3d","screenshaver.geometry.superformula_surface_field_3d","screenshaver.geometry.finite_cube_cluster_field","screenshaver.geometry.beveled_polygon_stack_field_3d","screenshaver.geometry.faceted_crystal_cluster_field_3d","screenshaver.geometry.radial_tapered_primitive_array_field_3d","screenshaver.geometry.dislocated_polygon_stack_field_3d","screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d","screenshaver.geometry.dislocated_nested_shell_field_3d","screenshaver.geometry.pursuit_polygon_stack_3d","screenshaver.geometry.hierarchical_voxel_subdivision_field_3d","screenshaver.geometry.adaptive_sdf_voxelization_field_3d","screenshaver.geometry.indexed_spatial_ring_field_3d"])
             .chain(super::particles2d::MODULES)
             .chain(super::particles3d::MODULES)
             .chain(super::volumes::MODULES)
@@ -1315,7 +1333,7 @@ fn active_registry()->&'static ResourceRegistry {
     })
 }
 pub(crate) fn port_count(m:&Module,direction:Direction)->usize {
-    pilot_declarations(m).iter().filter(|p|p.binding.direction()==direction).count()
+    pilot_declarations(m).iter().filter(|p|p.binding.direction()==direction && !(direction==Direction::Output && crate::maker_module::reserved_resource_slot(&m.id,p.id,p.contract.type_identifier()).is_some_and(|slot|m.outputs.get(slot).is_some_and(|o|o.id==p.id&&o.ty==p.contract.type_identifier())))).count()
 }
 pub(crate) fn port_at(m:&Module,direction:Direction,slot:usize)->Option<RegisteredPort>{
     if pilot_declarations(m).is_empty(){return None}
@@ -1960,6 +1978,10 @@ mod pilot_tests {
         let source=g.nodes.iter().find(|n|n.module_id==super::super::spatial_acceleration::POLYGON).unwrap().id;
         let volume=g.nodes.iter().find(|n|n.module_id==super::super::CHROMATIC_VOLUME_ID).unwrap().id;
         assert_eq!(super::super::spatial_acceleration::polygon_source(&g,g.node(volume).unwrap()),Some(source));
+        perf_set(&mut g,source,r#"{"rpm_x":10.0}"#);
+        assert!(super::super::spatial_acceleration::polygon_source(&g,g.node(volume).unwrap()).is_none());
+        assert!(!fragment_source(&g).unwrap().contains("maker_prepared_poly"));
+        perf_set(&mut g,source,r#"{"rpm_x":0.0}"#);
         let s=fragment_source(&g).unwrap();let meta=manifest(&s);
         let passes=meta["buffers"].as_array().unwrap();assert_eq!(passes.len(),4);
         assert!(passes.iter().any(|b|b["source"].as_str().unwrap().contains("maker_prepared_poly")));
@@ -2245,7 +2267,7 @@ mod pilot_tests {
         let n=&g.nodes[1];
         let output=n.definition().outputs.iter().position(|p|p.id==backing).unwrap();
         let resource=port_id(n.definition(),Direction::Output,port).unwrap();
-        assert_eq!(resource.slot,n.legacy_output_count());
+        assert_eq!(resource.slot,if n.module_id==super::super::meshes::WAVE{5}else{n.legacy_output_count()});
         let extra=match n.module_id.as_str(){
             "screenshaver.procedural_textures.woven_yarn_fiber_relief_field_2d"|"screenshaver.procedural_textures.condensation_rivulet_lens_field_2d"=>{
                 assert_eq!(port_id(n.definition(),Direction::Output,"rgb_buffer").unwrap().slot,n.legacy_output_count()+1);
@@ -2257,7 +2279,7 @@ mod pilot_tests {
                 2
             },
             super::super::meshes::WAVE=>{
-                assert_eq!(port_id(n.definition(),Direction::Output,super::super::meshes::PORT_ID).unwrap().slot,n.legacy_output_count()+1);
+                assert_eq!(port_id(n.definition(),Direction::Output,super::super::meshes::PORT_ID).unwrap().slot,6);
                 2
             },
             _=>1,

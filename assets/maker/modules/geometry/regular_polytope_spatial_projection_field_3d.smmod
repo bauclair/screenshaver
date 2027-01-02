@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
   "description": "Regular Polytope Spatial Projection Field 3D",
-  "uses": "Reusable mathematical geometry and field composition.",
-  "notes": "Mode 0 hypercube (32 edges), mode 1 16-cell (24 edges). Perspective 4D to 3D, exact distance to projected segments minus tube radius; not exact signed distance inside overlapping tubes. Two coupled rotation planes. Time input can be connected to animate. No 5-cell or 24-cell in this initial spatial implementation.",
+  "uses": "Connect Color to Output Color for direct rendering; use Coverage Mask, Surface Normal, or native RGB and Mask buffers for composition.",
+  "notes": "Mode 0 hypercube (32 edges), mode 1 16-cell (24 edges). Perspective 4D to 3D, exact distance to projected segments minus tube radius; not exact signed distance inside overlapping tubes. Two coupled rotation planes. Time input can be connected to animate. No 5-cell or 24-cell in this initial spatial implementation. A direct view adds an oblique camera and independent XYZ rotation after projection. Signed X/Y/Z RPM controls rotate the geometry. Wireframe highlights tube centerlines rather than polygon edges.",
   "terminal": false,
   "inputs": [
     {
@@ -24,6 +24,13 @@
       "type": "float",
       "semantic_role": "time",
       "default": "0.0"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -66,6 +73,131 @@
       "default": 0.025,
       "min": 0.001,
       "max": 0.2
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.42,
+      "min": 0.08,
+      "max": 1.2
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.72,
+        0.96
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.89,
+        0.42,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
     }
   ],
   "outputs": [
@@ -98,14 +230,42 @@
       "name": "Mask",
       "type": "float",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "#if __VERSION__ < 130\nstruct MakerLPoly {float distance;float edge_distance;float vertex_distance;float edge_index;float mask;};\nvec4 maker_l_poly_vertex(int i,int mode) {\n    if (mode == 0) return mod(floor(float(i) / vec4(1.0,2.0,4.0,8.0)),2.0)-0.5;\n    int axis = i/2;\n    float signValue = i-axis*2==0 ? -1.0 : 1.0;\n    return vec4(axis==0?signValue:0.0,axis==1?signValue:0.0,\n                axis==2?signValue:0.0,axis==3?signValue:0.0);\n}\nvec3 maker_l_poly_project(vec4 v,float a,float size){float c=cos(a),s=sin(a);v.xw=mat2(c,s,-s,c)*v.xw;float b=a*.618;c=cos(b);s=sin(b);v.yz=mat2(c,s,-s,c)*v.yz;return size*v.xyz*2.5/(2.5-v.w);}\nMakerLPoly maker_l_regular_polytope_spatial_projection_field_3d(vec3 position,float time_offset,float size,float polytope,float angle,float speed,float tube_radius){\n int mode=int(clamp(floor(polytope+.5),0.,1.));int count=mode==0?16:8;vec3 v[16];float a=radians(angle)+time_offset*speed;float vd=1e10,ed=1e10,idx=0.;\n for(int i=0;i<16;i++){if(i>=count)break;v[i]=maker_l_poly_project(maker_l_poly_vertex(i,mode),a,size);vd=min(vd,length(position-v[i]));}\n int edge=0;for(int i=0;i<16;i++){if(i>=count)break;for(int j=0;j<16;j++){if(j>=count)break;if(j<=i)continue;vec4 bitDelta=abs(maker_l_poly_vertex(i,0)-maker_l_poly_vertex(j,0));bool adjacent=mode==0?dot(bitDelta,vec4(1.0))==1.0:(i/2!=j/2);if(!adjacent)continue;vec3 d=v[j]-v[i],p=position-v[i];float h=clamp(dot(p,d)/max(dot(d,d),1e-12),0.,1.);float e=length(p-h*d);if(e<ed){ed=e;idx=float(edge);}edge++;}}\n return MakerLPoly(ed-tube_radius,ed,vd,idx,step(ed,tube_radius));\n}\n#else\nstruct MakerLPoly {float distance;float edge_distance;float vertex_distance;float edge_index;float mask;};\nvec4 maker_l_poly_vertex(int i,int mode){if(mode==0)return vec4((i&1)==0?-0.5:0.5,(i&2)==0?-0.5:0.5,(i&4)==0?-0.5:0.5,(i&8)==0?-0.5:0.5);vec4 v=vec4(0);v[i/2]=(i%2==0)?-1.:1.;return v;}\nvec3 maker_l_poly_project(vec4 v,float a,float size){float c=cos(a),s=sin(a);v.xw=mat2(c,s,-s,c)*v.xw;float b=a*.618;c=cos(b);s=sin(b);v.yz=mat2(c,s,-s,c)*v.yz;return size*v.xyz*2.5/(2.5-v.w);}\nMakerLPoly maker_l_regular_polytope_spatial_projection_field_3d(vec3 position,float time_offset,float size,float polytope,float angle,float speed,float tube_radius){\n int mode=int(clamp(floor(polytope+.5),0.,1.));int count=mode==0?16:8;vec3 v[16];float a=radians(angle)+time_offset*speed;float vd=1e10,ed=1e10,idx=0.;\n for(int i=0;i<16;i++){if(i>=count)break;v[i]=maker_l_poly_project(maker_l_poly_vertex(i,mode),a,size);vd=min(vd,length(position-v[i]));}\n int edge=0;for(int i=0;i<16;i++){if(i>=count)break;for(int j=i+1;j<16;j++){if(j>=count)break;int x=i^j;bool adjacent=mode==0?((x&(x-1))==0):(i/2!=j/2);if(!adjacent)continue;vec3 d=v[j]-v[i],p=position-v[i];float h=clamp(dot(p,d)/max(dot(d,d),1e-12),0.,1.);float e=length(p-h*d);if(e<ed){ed=e;idx=float(edge);}edge++;}}\n return MakerLPoly(ed-tube_radius,ed,vd,idx,step(ed,tube_radius));\n}\n#endif\n",
+  "helpers": "#if __VERSION__ < 130\nstruct MakerLPoly {float distance;float edge_distance;float vertex_distance;float edge_index;float mask;};\nvec4 maker_l_poly_vertex(int i,int mode) {\n    if (mode == 0) return mod(floor(float(i) / vec4(1.0,2.0,4.0,8.0)),2.0)-0.5;\n    int axis = i/2;\n    float signValue = i-axis*2==0 ? -1.0 : 1.0;\n    return vec4(axis==0?signValue:0.0,axis==1?signValue:0.0,\n                axis==2?signValue:0.0,axis==3?signValue:0.0);\n}\nvec3 maker_l_poly_project(vec4 v,float a,float size){float c=cos(a),s=sin(a);v.xw=mat2(c,s,-s,c)*v.xw;float b=a*.618;c=cos(b);s=sin(b);v.yz=mat2(c,s,-s,c)*v.yz;return size*v.xyz*2.5/(2.5-v.w);}\nMakerLPoly maker_l_regular_polytope_spatial_projection_field_3d(vec3 position,float time_offset,float size,float polytope,float angle,float speed,float tube_radius){\n int mode=int(clamp(floor(polytope+.5),0.,1.));int count=mode==0?16:8;vec3 v[16];float a=radians(angle)+time_offset*speed;float vd=1e10,ed=1e10,idx=0.;\n for(int i=0;i<16;i++){if(i>=count)break;v[i]=maker_l_poly_project(maker_l_poly_vertex(i,mode),a,size);vd=min(vd,length(position-v[i]));}\n int edge=0;for(int i=0;i<16;i++){if(i>=count)break;for(int j=0;j<16;j++){if(j>=count)break;if(j<=i)continue;vec4 bitDelta=abs(maker_l_poly_vertex(i,0)-maker_l_poly_vertex(j,0));bool adjacent=mode==0?dot(bitDelta,vec4(1.0))==1.0:(i/2!=j/2);if(!adjacent)continue;vec3 d=v[j]-v[i],p=position-v[i];float h=clamp(dot(p,d)/max(dot(d,d),1e-12),0.,1.);float e=length(p-h*d);if(e<ed){ed=e;idx=float(edge);}edge++;}}\n return MakerLPoly(ed-tube_radius,ed,vd,idx,step(ed,tube_radius));\n}\n#else\nstruct MakerLPoly {float distance;float edge_distance;float vertex_distance;float edge_index;float mask;};\nvec4 maker_l_poly_vertex(int i,int mode){if(mode==0)return vec4((i&1)==0?-0.5:0.5,(i&2)==0?-0.5:0.5,(i&4)==0?-0.5:0.5,(i&8)==0?-0.5:0.5);vec4 v=vec4(0);v[i/2]=(i%2==0)?-1.:1.;return v;}\nvec3 maker_l_poly_project(vec4 v,float a,float size){float c=cos(a),s=sin(a);v.xw=mat2(c,s,-s,c)*v.xw;float b=a*.618;c=cos(b);s=sin(b);v.yz=mat2(c,s,-s,c)*v.yz;return size*v.xyz*2.5/(2.5-v.w);}\nMakerLPoly maker_l_regular_polytope_spatial_projection_field_3d(vec3 position,float time_offset,float size,float polytope,float angle,float speed,float tube_radius){\n int mode=int(clamp(floor(polytope+.5),0.,1.));int count=mode==0?16:8;vec3 v[16];float a=radians(angle)+time_offset*speed;float vd=1e10,ed=1e10,idx=0.;\n for(int i=0;i<16;i++){if(i>=count)break;v[i]=maker_l_poly_project(maker_l_poly_vertex(i,mode),a,size);vd=min(vd,length(position-v[i]));}\n int edge=0;for(int i=0;i<16;i++){if(i>=count)break;for(int j=i+1;j<16;j++){if(j>=count)break;int x=i^j;bool adjacent=mode==0?((x&(x-1))==0):(i/2!=j/2);if(!adjacent)continue;vec3 d=v[j]-v[i],p=position-v[i];float h=clamp(dot(p,d)/max(dot(d,d),1e-12),0.,1.);float e=length(p-h*d);if(e<ed){ed=e;idx=float(edge);}edge++;}}\n return MakerLPoly(ed-tube_radius,ed,vd,idx,step(ed,tube_radius));\n}\n#endif\n\n#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1\n#define MAKER_GEOMETRY_CAPSULE_VIEW_V1\nmat3 maker_cv_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_cv_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nstruct MakerCVResult {vec3 color;vec3 normal;float mask;};\nstruct MakerCVHit {float z;float coverage;vec3 normal;vec3 color;float dominant;float dominantZ;vec3 dominantColor;vec3 dominantNormal;};\nMakerCVHit maker_cv_empty(){return MakerCVHit(-1e20,0.,vec3(0),vec3(0),0.,-1e20,vec3(0),vec3(0));}\n// Work in view space. Stable projected-footprint cull before exact capsule intersection.\nfloat maker_cv_sphere(vec3 ro,vec3 c,float r){\n vec3 o=ro-c;float h=r*r-dot(o.xy,o.xy);\n return h>=0.?o.z-sqrt(max(h,0.)):1e20;\n}\nfloat maker_cv_capsule(vec3 ro,vec3 a,vec3 b,float r){\n float t=min(maker_cv_sphere(ro,a,r),maker_cv_sphere(ro,b,r));\n vec3 axis=b-a;float len=length(axis);if(len<1e-7)return t;\n vec3 u=axis/len,rd=vec3(0,0,-1),o=ro-a;\n vec3 ray=rd-u*dot(rd,u),orig=o-u*dot(o,u);float k=dot(ray,ray);\n if(k>1e-12){\n  float mid=-dot(orig,ray)/k;vec3 d=orig+mid*ray;float h=r*r-dot(d,d);\n  if(h>=0.){float hit=mid-sqrt(max(h,0.)/k);float z=dot(o+rd*hit,u);\n   if(hit>=0.&&z>=0.&&z<=len)t=min(t,hit);}\n }\n return t;\n}\nvoid maker_cv_add(inout MakerCVHit hit,vec2 p,vec3 a,vec3 b,float radius,float aa,float mode,float width,vec3 base,vec3 wire){\n radius=max(radius,1e-6);float renderRadius=mode>0.5&&mode<1.5?max(radius*width,0.45*aa):radius;\n vec2 axis=b.xy-a.xy;float t=dot(axis,axis)>1e-12?clamp(dot(p-a.xy,axis)/dot(axis,axis),0.,1.):(a.z>=b.z?0.:1.);\n vec2 q=p-mix(a.xy,b.xy,t);float ds=dot(q,q),outer=renderRadius+aa;\n if(ds>=outer*outer)return;\n float d=sqrt(max(ds,0.)),cov=1.-smoothstep(-aa,aa,d-renderRadius);\n float origin=max(a.z,b.z)+2.*renderRadius+aa+1e-4;vec3 ro=vec3(p,origin);\n float dist=d<=renderRadius?maker_cv_capsule(ro,a,b,renderRadius):1e20;\n float z;vec3 n;\n if(dist<1e19){z=origin-dist;vec3 point=vec3(p,z);vec3 v=b-a;\n  vec3 off=point-a-clamp(dot(point-a,v)/max(dot(v,v),1e-12),0.,1.)*v;\n  n=dot(off,off)>1e-14?normalize(off):vec3(0,0,1);\n }else{z=mix(a.z,b.z,t);n=d>1e-7?vec3(q/d,0):vec3(0,0,1);}\n vec3 light=normalize(vec3(-.45,.65,.9));\n vec3 c=base*(.27+.73*max(dot(n,light),0.))+.23*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),32.);\n if(mode>0.5&&mode<1.5)c=wire;else if(mode>=1.5)c=mix(c,wire,1.-smoothstep(radius*width-aa,radius*width+aa,d));\n if(z>hit.z){hit.z=z;hit.coverage=cov;hit.color=c;hit.normal=n;}\n if(cov>hit.dominant||(cov==hit.dominant&&z>hit.dominantZ)){hit.dominant=cov;hit.dominantZ=z;hit.dominantColor=c;hit.dominantNormal=n;}\n}\nMakerCVResult maker_cv_finish(MakerCVHit h,vec3 bg){\n if(h.dominant<=0.)return MakerCVResult(bg,vec3(0),0.);\n float w=h.coverage/max(h.dominant,1e-6);vec3 n=mix(h.dominantNormal,h.normal,w);\n return MakerCVResult(mix(bg,mix(h.dominantColor,h.color,w),h.dominant),dot(n,n)>1e-12?normalize(n):vec3(0,0,1),h.dominant);\n}\n#endif\n\nMakerCVResult maker_polytope_view(vec2 q,float timeOffset,float size,float polytope,float angle,float speed,float tube,float viewSize,mat3 rot,float mode,float wireWidth,vec3 first,vec3 second,vec3 wire,vec3 bg){\n MakerCVHit hit=maker_cv_empty();float aa=.65/max(u_resolution.y,1.);\n if(length(q)>viewSize+aa)return maker_cv_finish(hit,bg);\n int kind=int(clamp(floor(polytope+.5),0.,1.)),n=kind==0?16:8;\n float a=radians(angle)+timeOffset*speed,factor=viewSize/max(1.1*size+tube,1e-6);\n // Oblique view is independent of the actual 4D rotation and world orientation.\n rot=maker_cv_rotation(vec3(18.,25.,0.),vec3(0),0.)*rot;\n vec3 v[16];vec4 v4[16];\n for(int i=0;i<16;i++){if(i>=n)break;v4[i]=maker_l_poly_vertex(i,kind);v[i]=rot*maker_l_poly_project(v4[i],a,size)*factor;}\n for(int i=0;i<16;i++){if(i>=n)break;for(int j=0;j<16;j++){if(j>=n)break;if(j<=i)continue;\n  vec4 d=abs(v4[i]-v4[j]);bool adjacent=kind==0?dot(d,vec4(1.))==1.:i/2!=j/2;\n  if(adjacent)maker_cv_add(hit,q,v[i],v[j],max(tube*factor,1e-6),aa,mode,wireWidth,mix(first,second,.5+.25*(v4[i].w+v4[j].w)),wire);\n }}\n return maker_cv_finish(hit,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_l_regular_polytope_spatial_projection_field_3d({position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).distance",
-    "edge_distance": "maker_l_regular_polytope_spatial_projection_field_3d({position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).edge_distance",
-    "vertex_distance": "maker_l_regular_polytope_spatial_projection_field_3d({position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).vertex_distance",
-    "edge_index": "maker_l_regular_polytope_spatial_projection_field_3d({position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).edge_index",
-    "mask": "maker_l_regular_polytope_spatial_projection_field_3d({position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).mask"
+    "distance": "maker_l_regular_polytope_spatial_projection_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).distance",
+    "edge_distance": "maker_l_regular_polytope_spatial_projection_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).edge_distance",
+    "vertex_distance": "maker_l_regular_polytope_spatial_projection_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).vertex_distance",
+    "edge_index": "maker_l_regular_polytope_spatial_projection_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).edge_index",
+    "mask": "maker_l_regular_polytope_spatial_projection_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).mask",
+    "callable_field": "maker_l_regular_polytope_spatial_projection_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{time_offset},{size},{polytope},{angle},{speed},{tube_radius}).distance",
+    "color": "maker_polytope_view({view_position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_polytope_view({view_position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_polytope_view({view_position},{time_offset},{size},{polytope},{angle},{speed},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

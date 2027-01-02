@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#B34E70",
   "description": "Minimum distance to sampled midpoint-integrated attractor trajectory segments.",
-  "uses": "Stateless spatial dynamics and orbit geometry.",
-  "notes": "Bounded numerical evaluation; no persistent state. Proximity is not an exact signed distance field.",
+  "uses": "Stateless spatial dynamics and orbit geometry. Connect Color to Output Color for a direct view; use Coverage Mask and Surface Normal for custom compositing.",
+  "notes": "Bounded numerical evaluation; no persistent state. Proximity is not an exact signed distance field. Signed X/Y/Z RPM controls add rotation. The direct wireframe highlights tube centerlines rather than polygon edges. View Size frames the sampled trajectory independently of the original spatial Scale.",
   "terminal": false,
   "inputs": [
     {
@@ -22,6 +22,13 @@
       "name": "Initial State",
       "type": "vec3",
       "default": "vec3(0.1,0.2,0.3)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -72,6 +79,131 @@
       "default": 0.025,
       "min": 0.001,
       "max": 0.2
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.08,
+        0.68,
+        0.92
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.95,
+        0.25,
+        0.38
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
     }
   ],
   "outputs": [
@@ -99,14 +231,42 @@
       "id": "valid",
       "name": "Valid",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "vec3 maker_s_traj(vec3 p,int m){float x=p.x,y=p.y,z=p.z;if(m==0)return vec3(10.*(y-x),x*(28.-z)-y,x*y-2.6666667*z);if(m==1)return vec3(-y-z,x+.2*y,.2+z*(x-5.7));if(m==2)return vec3(sin(y)-.208186*x,sin(z)-.208186*y,sin(x)-.208186*z);if(m==3)return vec3((z-.7)*x-3.5*y,3.5*x+(z-.7)*y,.6+.95*z-z*z*z/3.-(x*x+y*y)*(1.+.25*z)+.1*z*x*x*x);return vec3(y-3.*x+2.7*y*z,1.7*y-x*z+z,2.*x*y-9.*z);}\nvec3 maker_s_traj_step(vec3 p,int m,float h){vec3 k=maker_s_traj(p,m);return p+h*maker_s_traj(p+.5*h*k,m);}\nstruct MakerS_chaotic_trajectory_proximity_field_3d {float distance;float strand_mask;float orbit_phase;vec3 tangent;float valid;};\nMakerS_chaotic_trajectory_proximity_field_3d maker_s_chaotic_trajectory_proximity_field_3d(vec3 position,vec3 initial_state,float system,float step_size,float warmup,float segments,float scale,float width){\nint m=int(clamp(floor(system+.5),0.,4.));vec3 p=initial_state;float best=1e6,phase=0.;vec3 tangent=vec3(0);if(length(p)>64.)return MakerS_chaotic_trajectory_proximity_field_3d(best,0.,0.,tangent,0.);for(int i=0;i<128;i++){if(i>=int(warmup))break;p=maker_s_traj_step(p,m,step_size);if(any(isnan(p))||any(isinf(p))||length(p)>64.)return MakerS_chaotic_trajectory_proximity_field_3d(best,0.,0.,tangent,0.);}for(int i=0;i<256;i++){if(i>=int(segments))break;vec3 q=maker_s_traj_step(p,m,step_size);if(any(isnan(q))||any(isinf(q))||length(q)>64.)return MakerS_chaotic_trajectory_proximity_field_3d(best,0.,phase,tangent,0.);vec3 a=p*scale,b=q*scale,v=b-a;float t=clamp(dot(position-a,v)/max(dot(v,v),1e-12),0.,1.);float d=length(position-a-t*v);if(d<best){best=d;phase=(float(i)+t)/segments;tangent=v/max(length(v),1e-6);}p=q;}return MakerS_chaotic_trajectory_proximity_field_3d(best,1.-smoothstep(width*.5,width,best),phase,tangent,1.);\n}",
+  "helpers": "vec3 maker_s_traj(vec3 p,int m){float x=p.x,y=p.y,z=p.z;if(m==0)return vec3(10.*(y-x),x*(28.-z)-y,x*y-2.6666667*z);if(m==1)return vec3(-y-z,x+.2*y,.2+z*(x-5.7));if(m==2)return vec3(sin(y)-.208186*x,sin(z)-.208186*y,sin(x)-.208186*z);if(m==3)return vec3((z-.7)*x-3.5*y,3.5*x+(z-.7)*y,.6+.95*z-z*z*z/3.-(x*x+y*y)*(1.+.25*z)+.1*z*x*x*x);return vec3(y-3.*x+2.7*y*z,1.7*y-x*z+z,2.*x*y-9.*z);}\nvec3 maker_s_traj_step(vec3 p,int m,float h){vec3 k=maker_s_traj(p,m);return p+h*maker_s_traj(p+.5*h*k,m);}\nstruct MakerS_chaotic_trajectory_proximity_field_3d {float distance;float strand_mask;float orbit_phase;vec3 tangent;float valid;};\nMakerS_chaotic_trajectory_proximity_field_3d maker_s_chaotic_trajectory_proximity_field_3d(vec3 position,vec3 initial_state,float system,float step_size,float warmup,float segments,float scale,float width){\nint m=int(clamp(floor(system+.5),0.,4.));vec3 p=initial_state;float best=1e6,phase=0.;vec3 tangent=vec3(0);if(length(p)>64.)return MakerS_chaotic_trajectory_proximity_field_3d(best,0.,0.,tangent,0.);for(int i=0;i<128;i++){if(i>=int(warmup))break;p=maker_s_traj_step(p,m,step_size);if(any(isnan(p))||any(isinf(p))||length(p)>64.)return MakerS_chaotic_trajectory_proximity_field_3d(best,0.,0.,tangent,0.);}for(int i=0;i<256;i++){if(i>=int(segments))break;vec3 q=maker_s_traj_step(p,m,step_size);if(any(isnan(q))||any(isinf(q))||length(q)>64.)return MakerS_chaotic_trajectory_proximity_field_3d(best,0.,phase,tangent,0.);vec3 a=p*scale,b=q*scale,v=b-a;float t=clamp(dot(position-a,v)/max(dot(v,v),1e-12),0.,1.);float d=length(position-a-t*v);if(d<best){best=d;phase=(float(i)+t)/segments;tangent=v/max(length(v),1e-6);}p=q;}return MakerS_chaotic_trajectory_proximity_field_3d(best,1.-smoothstep(width*.5,width,best),phase,tangent,1.);\n}\n#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1\n#define MAKER_GEOMETRY_CAPSULE_VIEW_V1\nmat3 maker_cv_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_cv_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nstruct MakerCVResult {vec3 color;vec3 normal;float mask;};\nstruct MakerCVHit {float z;float coverage;vec3 normal;vec3 color;float dominant;float dominantZ;vec3 dominantColor;vec3 dominantNormal;};\nMakerCVHit maker_cv_empty(){return MakerCVHit(-1e20,0.,vec3(0),vec3(0),0.,-1e20,vec3(0),vec3(0));}\n// Work in view space. Stable projected-footprint cull before exact capsule intersection.\nfloat maker_cv_sphere(vec3 ro,vec3 c,float r){\n vec3 o=ro-c;float h=r*r-dot(o.xy,o.xy);\n return h>=0.?o.z-sqrt(max(h,0.)):1e20;\n}\nfloat maker_cv_capsule(vec3 ro,vec3 a,vec3 b,float r){\n float t=min(maker_cv_sphere(ro,a,r),maker_cv_sphere(ro,b,r));\n vec3 axis=b-a;float len=length(axis);if(len<1e-7)return t;\n vec3 u=axis/len,rd=vec3(0,0,-1),o=ro-a;\n vec3 ray=rd-u*dot(rd,u),orig=o-u*dot(o,u);float k=dot(ray,ray);\n if(k>1e-12){\n  float mid=-dot(orig,ray)/k;vec3 d=orig+mid*ray;float h=r*r-dot(d,d);\n  if(h>=0.){float hit=mid-sqrt(max(h,0.)/k);float z=dot(o+rd*hit,u);\n   if(hit>=0.&&z>=0.&&z<=len)t=min(t,hit);}\n }\n return t;\n}\nvoid maker_cv_add(inout MakerCVHit hit,vec2 p,vec3 a,vec3 b,float radius,float aa,float mode,float width,vec3 base,vec3 wire){\n radius=max(radius,1e-6);float renderRadius=mode>0.5&&mode<1.5?max(radius*width,0.45*aa):radius;\n vec2 axis=b.xy-a.xy;float t=dot(axis,axis)>1e-12?clamp(dot(p-a.xy,axis)/dot(axis,axis),0.,1.):(a.z>=b.z?0.:1.);\n vec2 q=p-mix(a.xy,b.xy,t);float ds=dot(q,q),outer=renderRadius+aa;\n if(ds>=outer*outer)return;\n float d=sqrt(max(ds,0.)),cov=1.-smoothstep(-aa,aa,d-renderRadius);\n float origin=max(a.z,b.z)+2.*renderRadius+aa+1e-4;vec3 ro=vec3(p,origin);\n float dist=d<=renderRadius?maker_cv_capsule(ro,a,b,renderRadius):1e20;\n float z;vec3 n;\n if(dist<1e19){z=origin-dist;vec3 point=vec3(p,z);vec3 v=b-a;\n  vec3 off=point-a-clamp(dot(point-a,v)/max(dot(v,v),1e-12),0.,1.)*v;\n  n=dot(off,off)>1e-14?normalize(off):vec3(0,0,1);\n }else{z=mix(a.z,b.z,t);n=d>1e-7?vec3(q/d,0):vec3(0,0,1);}\n vec3 light=normalize(vec3(-.45,.65,.9));\n vec3 c=base*(.27+.73*max(dot(n,light),0.))+.23*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),32.);\n if(mode>0.5&&mode<1.5)c=wire;else if(mode>=1.5)c=mix(c,wire,1.-smoothstep(radius*width-aa,radius*width+aa,d));\n if(z>hit.z){hit.z=z;hit.coverage=cov;hit.color=c;hit.normal=n;}\n if(cov>hit.dominant||(cov==hit.dominant&&z>hit.dominantZ)){hit.dominant=cov;hit.dominantZ=z;hit.dominantColor=c;hit.dominantNormal=n;}\n}\nMakerCVResult maker_cv_finish(MakerCVHit h,vec3 bg){\n if(h.dominant<=0.)return MakerCVResult(bg,vec3(0),0.);\n float w=h.coverage/max(h.dominant,1e-6);vec3 n=mix(h.dominantNormal,h.normal,w);\n return MakerCVResult(mix(bg,mix(h.dominantColor,h.color,w),h.dominant),dot(n,n)>1e-12?normalize(n):vec3(0,0,1),h.dominant);\n}\n#endif\n\nMakerCVResult maker_chaotic_view(vec2 q,vec3 initial,float system,float step_size,float warmup,float segments,float scale,float width,float viewSize,mat3 rot,float mode,float lineWidth,vec3 front,vec3 back,vec3 wire,vec3 bg){\n MakerCVResult miss=MakerCVResult(bg,vec3(0),0.);\n int m=int(clamp(floor(system+.5),0.,4.)),n=int(clamp(segments,8.,256.));vec3 p=initial;\n if(!(length(p)<=64.))return miss;\n for(int i=0;i<128;i++){if(i>=int(warmup))break;p=maker_s_traj_step(p,m,step_size);if(!(length(p)<=64.))return miss;}\n vec3 start=p,lo=p*scale,hi=lo;\n for(int i=0;i<256;i++){if(i>=n)break;p=maker_s_traj_step(p,m,step_size);if(!(length(p)<=64.))return miss;lo=min(lo,p*scale);hi=max(hi,p*scale);}\n vec3 center=(lo+hi)*.5;float factor=viewSize/max(.5*length(hi-lo)+width,1e-5),r=width*factor;\n float aa=.65/max(u_resolution.y,1.);\n if(dot(q,q)>(viewSize+aa)*(viewSize+aa))return miss;\n MakerCVHit hit=maker_cv_empty();p=start;\n vec3 a=rot*(p*scale-center)*factor;\n for(int i=0;i<256;i++){if(i>=n)break;p=maker_s_traj_step(p,m,step_size);vec3 b=rot*(p*scale-center)*factor;\n  maker_cv_add(hit,q,a,b,r,aa,mode,lineWidth,mix(front,back,(float(i)+.5)/float(n)),wire);a=b;}\n return maker_cv_finish(hit,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_s_chaotic_trajectory_proximity_field_3d({position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).distance",
-    "strand_mask": "maker_s_chaotic_trajectory_proximity_field_3d({position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).strand_mask",
-    "orbit_phase": "maker_s_chaotic_trajectory_proximity_field_3d({position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).orbit_phase",
-    "tangent": "maker_s_chaotic_trajectory_proximity_field_3d({position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).tangent",
-    "valid": "maker_s_chaotic_trajectory_proximity_field_3d({position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).valid"
+    "distance": "maker_s_chaotic_trajectory_proximity_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).distance",
+    "strand_mask": "maker_s_chaotic_trajectory_proximity_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).strand_mask",
+    "orbit_phase": "maker_s_chaotic_trajectory_proximity_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).orbit_phase",
+    "tangent": "maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_s_chaotic_trajectory_proximity_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).tangent)",
+    "valid": "maker_s_chaotic_trajectory_proximity_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).valid",
+    "callable_field": "maker_s_chaotic_trajectory_proximity_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{initial_state},{system},{step_size},{warmup},{segments},{scale},{width}).distance",
+    "color": "maker_chaotic_view({view_position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_chaotic_view({view_position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_chaotic_view({view_position},{initial_state},{system},{step_size},{warmup},{segments},{scale},{width},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

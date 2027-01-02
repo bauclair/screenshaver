@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
   "description": "Bounded binary branching tree of tapered capsule segments; evaluates at most 63 segments, no simulation. Distance is union capsule residual, not exact interior signed distance.",
-  "uses": "Procedural botanical geometry and composition.",
-  "notes": "Bounded binary branching tree of tapered capsule segments; evaluates at most 63 segments, no simulation. Distance is union capsule residual, not exact interior signed distance.",
+  "uses": "Procedural botanical geometry and composition. Connect Color to Output Color for direct rendering; use Coverage Mask, Surface Normal, or the native RGB and Mask buffers for composition.",
+  "notes": "Bounded binary branching tree of tapered capsule segments; evaluates at most 63 segments, no simulation. Distance is union capsule residual, not exact interior signed distance. Signed X/Y/Z RPM controls rotate the geometry. The direct wireframe highlights tube centerlines rather than polygon edges. Forked layout separates the two children. Existing saved projects use Legacy (Coincident) unless changed.",
   "terminal": false,
   "inputs": [
     {
@@ -17,6 +17,13 @@
       "type": "vec3",
       "semantic_role": "position3d",
       "default": "vec3(maker_uv-vec2(0.5),0.0)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -75,6 +82,143 @@
       "default": 1.2,
       "min": -6.28,
       "max": 6.28
+    },
+    {
+      "id": "branch_layout",
+      "name": "Branch Layout",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 1,
+      "options": [
+        "Legacy (Coincident)",
+        "Forked"
+      ]
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "front",
+      "name": "Base Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.72,
+        0.96
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Tip Color",
+      "type": "color3",
+      "default": [
+        0.89,
+        0.42,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
     }
   ],
   "outputs": [
@@ -107,14 +251,42 @@
       "name": "Tangent",
       "type": "vec3",
       "semantic_role": ""
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "#if __VERSION__ < 130\nstruct MakerQ_recursive_botanical_branch_field_3d {float distance;float centerline;float mask;float generation;vec3 tangent;};\nMakerQ_recursive_botanical_branch_field_3d maker_q_recursive_botanical_branch_field_3d(vec3 position,float depth,float branch_length,float angle,float shrink,float width,float taper,float twist){\nfloat best=1e10, center=1e10, gen=0.; vec3 tangent=vec3(0.,1.,0.); int n=int(clamp(floor(depth+0.5),1.,6.));\nfor(int level=0;level<6;level++){if(level>=n)break;int count=int(exp2(float(level)));for(int j=0;j<32;j++){if(j>=count)break;vec3 a=vec3(0.,-0.45,0.),d=vec3(0.,1.,0.);float len=branch_length,w=width;\nfor(int k=0;k<5;k++){if(k>=level)break;a+=d*len;int digit=j/int(exp2(float(k)));int bit=digit-digit/2*2;float ang=angle*(bit==0?-1.:1.);float c=cos(ang),s=sin(ang);vec3 u=normalize(cross(d,abs(d.y)<0.9?vec3(0,1,0):vec3(1,0,0)));vec3 v=cross(d,u);float az=twist*float(k)+float(bit)*3.14159265; d=normalize(c*d+s*(cos(az)*u+sin(az)*v));len*=shrink;w*=taper;}\nvec3 delta=position-a;float h=clamp(dot(delta,d),0.,len);float dist=length(delta-d*h);float sd=dist-w;if(sd<best){best=sd;center=dist;gen=float(level);tangent=d;}}}\nreturn MakerQ_recursive_botanical_branch_field_3d(best,center,1.-smoothstep(0.,max(width*.15,0.0001),best),gen,tangent);\n}\n#else\nstruct MakerQ_recursive_botanical_branch_field_3d {float distance;float centerline;float mask;float generation;vec3 tangent;};\nMakerQ_recursive_botanical_branch_field_3d maker_q_recursive_botanical_branch_field_3d(vec3 position,float depth,float branch_length,float angle,float shrink,float width,float taper,float twist){\nfloat best=1e10, center=1e10, gen=0.; vec3 tangent=vec3(0.,1.,0.); int n=int(clamp(floor(depth+0.5),1.,6.));\nfor(int level=0;level<6;level++){if(level>=n)break;int count=1<<level;for(int j=0;j<32;j++){if(j>=count)break;vec3 a=vec3(0.,-0.45,0.),d=vec3(0.,1.,0.);float len=branch_length,w=width;\nfor(int k=0;k<5;k++){if(k>=level)break;a+=d*len;int bit=(j>>k)&1;float ang=angle*(bit==0?-1.:1.);float c=cos(ang),s=sin(ang);vec3 u=normalize(cross(d,abs(d.y)<0.9?vec3(0,1,0):vec3(1,0,0)));vec3 v=cross(d,u);float az=twist*float(k)+float(bit)*3.14159265; d=normalize(c*d+s*(cos(az)*u+sin(az)*v));len*=shrink;w*=taper;}\nvec3 delta=position-a;float h=clamp(dot(delta,d),0.,len);float dist=length(delta-d*h);float sd=dist-w;if(sd<best){best=sd;center=dist;gen=float(level);tangent=d;}}}\nreturn MakerQ_recursive_botanical_branch_field_3d(best,center,1.-smoothstep(0.,max(width*.15,0.0001),best),gen,tangent);\n}\n#endif\n",
+  "helpers": "#if __VERSION__ < 130\nstruct MakerQ_recursive_botanical_branch_field_3d {float distance;float centerline;float mask;float generation;vec3 tangent;};\nMakerQ_recursive_botanical_branch_field_3d maker_q_recursive_botanical_branch_field_3d(vec3 position,float depth,float branch_length,float angle,float shrink,float width,float taper,float twist,float layoutMode){\nfloat best=1e10, center=1e10, gen=0.; vec3 tangent=vec3(0.,1.,0.); int n=int(clamp(floor(depth+0.5),1.,6.));\nfor(int level=0;level<6;level++){if(level>=n)break;int count=int(exp2(float(level)));for(int j=0;j<32;j++){if(j>=count)break;vec3 a=vec3(0.,-0.45,0.),d=vec3(0.,1.,0.);float len=branch_length,w=width;\nfor(int k=0;k<5;k++){if(k>=level)break;a+=d*len;int digit=j/int(exp2(float(k)));int bit=digit-digit/2*2;float ang=angle*(bit==0?-1.:1.);float c=cos(ang),s=sin(ang);vec3 u=normalize(cross(d,abs(d.y)<0.9?vec3(0,1,0):vec3(1,0,0)));vec3 v=cross(d,u);float az=twist*float(k)+float(bit)*3.14159265*(1.-layoutMode); d=normalize(c*d+s*(cos(az)*u+sin(az)*v));len*=shrink;w*=taper;}\nvec3 delta=position-a;float h=clamp(dot(delta,d),0.,len);float dist=length(delta-d*h);float sd=dist-w;if(sd<best){best=sd;center=dist;gen=float(level);tangent=d;}}}\nreturn MakerQ_recursive_botanical_branch_field_3d(best,center,1.-smoothstep(0.,max(width*.15,0.0001),best),gen,tangent);\n}\n#else\nstruct MakerQ_recursive_botanical_branch_field_3d {float distance;float centerline;float mask;float generation;vec3 tangent;};\nMakerQ_recursive_botanical_branch_field_3d maker_q_recursive_botanical_branch_field_3d(vec3 position,float depth,float branch_length,float angle,float shrink,float width,float taper,float twist,float layoutMode){\nfloat best=1e10, center=1e10, gen=0.; vec3 tangent=vec3(0.,1.,0.); int n=int(clamp(floor(depth+0.5),1.,6.));\nfor(int level=0;level<6;level++){if(level>=n)break;int count=1<<level;for(int j=0;j<32;j++){if(j>=count)break;vec3 a=vec3(0.,-0.45,0.),d=vec3(0.,1.,0.);float len=branch_length,w=width;\nfor(int k=0;k<5;k++){if(k>=level)break;a+=d*len;int bit=(j>>k)&1;float ang=angle*(bit==0?-1.:1.);float c=cos(ang),s=sin(ang);vec3 u=normalize(cross(d,abs(d.y)<0.9?vec3(0,1,0):vec3(1,0,0)));vec3 v=cross(d,u);float az=twist*float(k)+float(bit)*3.14159265*(1.-layoutMode); d=normalize(c*d+s*(cos(az)*u+sin(az)*v));len*=shrink;w*=taper;}\nvec3 delta=position-a;float h=clamp(dot(delta,d),0.,len);float dist=length(delta-d*h);float sd=dist-w;if(sd<best){best=sd;center=dist;gen=float(level);tangent=d;}}}\nreturn MakerQ_recursive_botanical_branch_field_3d(best,center,1.-smoothstep(0.,max(width*.15,0.0001),best),gen,tangent);\n}\n#endif\n\n#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1\n#define MAKER_GEOMETRY_CAPSULE_VIEW_V1\nmat3 maker_cv_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_cv_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nstruct MakerCVResult {vec3 color;vec3 normal;float mask;};\nstruct MakerCVHit {float z;float coverage;vec3 normal;vec3 color;float dominant;float dominantZ;vec3 dominantColor;vec3 dominantNormal;};\nMakerCVHit maker_cv_empty(){return MakerCVHit(-1e20,0.,vec3(0),vec3(0),0.,-1e20,vec3(0),vec3(0));}\n// Work in view space. Stable projected-footprint cull before exact capsule intersection.\nfloat maker_cv_sphere(vec3 ro,vec3 c,float r){\n vec3 o=ro-c;float h=r*r-dot(o.xy,o.xy);\n return h>=0.?o.z-sqrt(max(h,0.)):1e20;\n}\nfloat maker_cv_capsule(vec3 ro,vec3 a,vec3 b,float r){\n float t=min(maker_cv_sphere(ro,a,r),maker_cv_sphere(ro,b,r));\n vec3 axis=b-a;float len=length(axis);if(len<1e-7)return t;\n vec3 u=axis/len,rd=vec3(0,0,-1),o=ro-a;\n vec3 ray=rd-u*dot(rd,u),orig=o-u*dot(o,u);float k=dot(ray,ray);\n if(k>1e-12){\n  float mid=-dot(orig,ray)/k;vec3 d=orig+mid*ray;float h=r*r-dot(d,d);\n  if(h>=0.){float hit=mid-sqrt(max(h,0.)/k);float z=dot(o+rd*hit,u);\n   if(hit>=0.&&z>=0.&&z<=len)t=min(t,hit);}\n }\n return t;\n}\nvoid maker_cv_add(inout MakerCVHit hit,vec2 p,vec3 a,vec3 b,float radius,float aa,float mode,float width,vec3 base,vec3 wire){\n radius=max(radius,1e-6);float renderRadius=mode>0.5&&mode<1.5?max(radius*width,0.45*aa):radius;\n vec2 axis=b.xy-a.xy;float t=dot(axis,axis)>1e-12?clamp(dot(p-a.xy,axis)/dot(axis,axis),0.,1.):(a.z>=b.z?0.:1.);\n vec2 q=p-mix(a.xy,b.xy,t);float ds=dot(q,q),outer=renderRadius+aa;\n if(ds>=outer*outer)return;\n float d=sqrt(max(ds,0.)),cov=1.-smoothstep(-aa,aa,d-renderRadius);\n float origin=max(a.z,b.z)+2.*renderRadius+aa+1e-4;vec3 ro=vec3(p,origin);\n float dist=d<=renderRadius?maker_cv_capsule(ro,a,b,renderRadius):1e20;\n float z;vec3 n;\n if(dist<1e19){z=origin-dist;vec3 point=vec3(p,z);vec3 v=b-a;\n  vec3 off=point-a-clamp(dot(point-a,v)/max(dot(v,v),1e-12),0.,1.)*v;\n  n=dot(off,off)>1e-14?normalize(off):vec3(0,0,1);\n }else{z=mix(a.z,b.z,t);n=d>1e-7?vec3(q/d,0):vec3(0,0,1);}\n vec3 light=normalize(vec3(-.45,.65,.9));\n vec3 c=base*(.27+.73*max(dot(n,light),0.))+.23*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),32.);\n if(mode>0.5&&mode<1.5)c=wire;else if(mode>=1.5)c=mix(c,wire,1.-smoothstep(radius*width-aa,radius*width+aa,d));\n if(z>hit.z){hit.z=z;hit.coverage=cov;hit.color=c;hit.normal=n;}\n if(cov>hit.dominant||(cov==hit.dominant&&z>hit.dominantZ)){hit.dominant=cov;hit.dominantZ=z;hit.dominantColor=c;hit.dominantNormal=n;}\n}\nMakerCVResult maker_cv_finish(MakerCVHit h,vec3 bg){\n if(h.dominant<=0.)return MakerCVResult(bg,vec3(0),0.);\n float w=h.coverage/max(h.dominant,1e-6);vec3 n=mix(h.dominantNormal,h.normal,w);\n return MakerCVResult(mix(bg,mix(h.dominantColor,h.color,w),h.dominant),dot(n,n)>1e-12?normalize(n):vec3(0,0,1),h.dominant);\n}\n#endif\n\n\n// Reconstruct a bounded branch with the same rule as the spatial evaluation.\nvoid maker_botanical_segment(int level,int j,float branch_length,float angle,float shrink,float width,float taper,float twist,float layoutMode,out vec3 a,out vec3 b,out float w){\n a=vec3(0.,-.45,0.);vec3 d=vec3(0.,1.,0.);float l=branch_length;w=width;\n for(int k=0;k<5;k++){if(k>=level)break;a+=d*l;int digit=j/int(exp2(float(k))),bit=digit-digit/2*2;\n  float ang=angle*(bit==0?-1.:1.),c=cos(ang),s=sin(ang);vec3 u=normalize(cross(d,abs(d.y)<.9?vec3(0,1,0):vec3(1,0,0))),v=cross(d,u);\n  float az=twist*float(k)+float(bit)*3.14159265*(1.-layoutMode);d=normalize(c*d+s*(cos(az)*u+sin(az)*v));l*=shrink;w*=taper;\n }\n b=a+d*l;\n}\nMakerCVResult maker_botanical_view(vec2 q,float depth,float branch_length,float angle,float shrink,float width,float taper,float twist,float layoutMode,float viewSize,mat3 rot,float mode,float lineWidth,vec3 front,vec3 back,vec3 wire,vec3 bg){\n int n=int(clamp(floor(depth+.5),1.,6.));vec3 lo=vec3(0.,-.45,0.),hi=lo;\n // Exact endpoint bounds of the finite capsule geometry; preserve the\n // original coordinate chart while centering and framing the direct view.\n for(int level=0;level<6;level++){if(level>=n)break;int count=int(exp2(float(level)));\n  for(int j=0;j<32;j++){if(j>=count)break;vec3 a,b;float w;\n   maker_botanical_segment(level,j,branch_length,angle,shrink,width,taper,twist,layoutMode,a,b,w);\n   lo=min(lo,min(a,b)-w);hi=max(hi,max(a,b)+w);\n  }\n }\n vec3 center=(lo+hi)*.5;float factor=viewSize/max(.5*length(hi-lo),1e-6),aa=.65/max(u_resolution.y,1.);\n MakerCVHit hit=maker_cv_empty();if(length(q)>viewSize+aa)return maker_cv_finish(hit,bg);\n for(int level=0;level<6;level++){if(level>=n)break;int count=int(exp2(float(level)));\n  for(int j=0;j<32;j++){if(j>=count)break;vec3 a,b;float w;\n   maker_botanical_segment(level,j,branch_length,angle,shrink,width,taper,twist,layoutMode,a,b,w);\n   maker_cv_add(hit,q,rot*(a-center)*factor,rot*(b-center)*factor,w*factor,aa,mode,lineWidth,mix(front,back,float(level)/float(max(n-1,1))),wire);\n  }\n }\n return maker_cv_finish(hit,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_q_recursive_botanical_branch_field_3d({position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist}).distance",
-    "centerline": "maker_q_recursive_botanical_branch_field_3d({position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist}).centerline",
-    "mask": "maker_q_recursive_botanical_branch_field_3d({position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist}).mask",
-    "generation": "maker_q_recursive_botanical_branch_field_3d({position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist}).generation",
-    "tangent": "maker_q_recursive_botanical_branch_field_3d({position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist}).tangent"
+    "distance": "maker_q_recursive_botanical_branch_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout}).distance",
+    "centerline": "maker_q_recursive_botanical_branch_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout}).centerline",
+    "mask": "maker_q_recursive_botanical_branch_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout}).mask",
+    "generation": "maker_q_recursive_botanical_branch_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout}).generation",
+    "tangent": "(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*maker_q_recursive_botanical_branch_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout}).tangent)",
+    "callable_field": "maker_q_recursive_botanical_branch_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout}).distance",
+    "color": "maker_botanical_view({view_position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time), {render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_botanical_view({view_position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time), {render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_botanical_view({view_position},{depth},{branch_length},{angle},{shrink},{width},{taper},{twist},{branch_layout},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time), {render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

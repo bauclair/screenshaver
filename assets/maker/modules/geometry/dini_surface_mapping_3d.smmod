@@ -6,9 +6,9 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
-  "description": "Dini Surface Mapping 3D",
-  "uses": "Reusable mathematical geometry and field composition.",
-  "notes": "Dini parametrization with singular endpoints excluded; pitch zero gives a pseudosphere. Finite-difference normal and area scale; not a distance field. Validity indicates nondegenerate local tangent frame.",
+  "description": "Dini’s helicoidal mathematical surface with direct shaded and wireframe rendering.",
+  "uses": "Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D. The original Position input samples the mathematical surface; View Position controls direct preview.",
+  "notes": "The original chart and finite-difference area scale are preserved. Direct rendering and native mesh frame the chart to Size and use a fixed oblique starting view. The native 12 by 12 mesh is coarser, particularly at high turn counts. Signed RPM rotates each axis; zero preserves the original mapping.",
   "terminal": false,
   "inputs": [
     {
@@ -17,6 +17,13 @@
       "type": "vec2",
       "semantic_role": "position2d",
       "default": "maker_uv-vec2(0.5)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -43,6 +50,144 @@
       "default": 0.18,
       "min": -1,
       "max": 1
+    },
+    {
+      "id": "detail",
+      "name": "Surface Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Coarse",
+        "Medium",
+        "Fine"
+      ]
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.05,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.53,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.31,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -69,13 +214,41 @@
       "name": "Validity",
       "type": "float",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 2D",
+      "type": "field2d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "struct MakerLdini_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float validity;};\nvec3 maker_l_dini_surface_mapping_3d_point(vec2 p,float size,float turns,float pitch){float u=p.x*6.2831853*turns;float v=clamp(.8+p.y*1.4,.05,1.55);return size*vec3(cos(u)*sin(v),sin(u)*sin(v),cos(v)+log(tan(v*.5))+pitch*u);}\nMakerLdini_surface_mapping_3d maker_l_dini_surface_mapping_3d(vec2 position,float size,float turns,float pitch){\n if(any(isnan(position))||any(isinf(position)))return MakerLdini_surface_mapping_3d(vec3(0),vec3(0),0.,0.);\n vec2 p=clamp(position,vec2(-8),vec2(8));float h=.001;\n vec3 q=maker_l_dini_surface_mapping_3d_point(p,size,turns,pitch);vec3 a=(maker_l_dini_surface_mapping_3d_point(p+vec2(h,0),size,turns,pitch)-maker_l_dini_surface_mapping_3d_point(p-vec2(h,0),size,turns,pitch))/(2.*h);vec3 b=(maker_l_dini_surface_mapping_3d_point(p+vec2(0,h),size,turns,pitch)-maker_l_dini_surface_mapping_3d_point(p-vec2(0,h),size,turns,pitch))/(2.*h);vec3 n=cross(a,b);float m=length(n);return MakerLdini_surface_mapping_3d(q,m>1e-7?n/m:vec3(0),m,step(1e-7,m));\n}",
+  "helpers": "struct MakerLdini_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float validity;};\nvec3 maker_l_dini_surface_mapping_3d_point(vec2 p,float size,float turns,float pitch){float u=p.x*6.2831853*turns;float v=clamp(.8+p.y*1.4,.05,1.55);return size*vec3(cos(u)*sin(v),sin(u)*sin(v),cos(v)+log(tan(v*.5))+pitch*u);}\nMakerLdini_surface_mapping_3d maker_l_dini_surface_mapping_3d(vec2 position,float size,float turns,float pitch){\n if(any(isnan(position))||any(isinf(position)))return MakerLdini_surface_mapping_3d(vec3(0),vec3(0),0.,0.);\n vec2 p=clamp(position,vec2(-8),vec2(8));float h=.001;\n vec3 q=maker_l_dini_surface_mapping_3d_point(p,size,turns,pitch);vec3 a=(maker_l_dini_surface_mapping_3d_point(p+vec2(h,0),size,turns,pitch)-maker_l_dini_surface_mapping_3d_point(p-vec2(h,0),size,turns,pitch))/(2.*h);vec3 b=(maker_l_dini_surface_mapping_3d_point(p+vec2(0,h),size,turns,pitch)-maker_l_dini_surface_mapping_3d_point(p-vec2(0,h),size,turns,pitch))/(2.*h);vec3 n=cross(a,b);float m=length(n);return MakerLdini_surface_mapping_3d(q,m>1e-7?n/m:vec3(0),m,step(1e-7,m));\n}\n// Bounded orthographic tessellation. Group bounds use derivative norms and\n// contain all sampled vertices and the triangles in their convex hull.\nstruct maker_dsSpec {float scale;float a;float b;float shift;float radius;int gx;int gy;};\nmat3 maker_ds_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\n\nfloat maker_dini_z(float v){return cos(v)+log(tan(0.5*v));}\nmaker_dsSpec maker_ds_setup(float size,float turns,float pitch){\n float span=3.14159265359*turns;\n float zl=maker_dini_z(.1),zh=maker_dini_z(1.5);\n float halfZ=.5*(zh-zl)+abs(pitch)*span;\n float r=max(size,1e-5);\n return maker_dsSpec(r/sqrt(1.+halfZ*halfZ),turns,pitch,.5*(zh+zl),r,int(clamp(ceil(3.*turns),3.,12.)),4);\n}\n\n// Analytic derivatives are with respect to the normalized chart.\n\nvoid maker_ds_local(vec2 uv,maker_dsSpec s,out vec3 p,out vec3 du,out vec3 dv){\n float a=6.28318530718*s.a*(uv.x-.5),v=.1+1.4*uv.y;\n float c=cos(a),k=sin(a),sv=sin(v),cv=cos(v);\n p=s.scale*vec3(c*sv,k*sv,maker_dini_z(v)+s.b*a-s.shift);\n du=s.scale*(6.28318530718*s.a)*vec3(-k*sv,c*sv,s.b);\n dv=s.scale*1.4*vec3(c*cv,k*cv,cv*cv/max(sv,1e-6));\n}\nfloat maker_ds_group_radius(vec2 lo,vec2 stepSize,maker_dsSpec s){\n float v0=.1+1.4*lo.y,v1=v0+1.4*stepSize.y;\n float du=s.scale*6.28318530718*s.a*length(vec2(sin(v1),s.b));\n float dv=s.scale*1.4/max(sin(v0),1e-6);\n return .5*dot(stepSize,vec2(du,dv))+2e-5*(1.+s.radius);\n}\n\nvec3 maker_ds_view_point(vec2 uv,maker_dsSpec s,mat3 rot){\n vec3 p,du,dv;maker_ds_local(uv,s,p,du,dv);return rot*p;\n}\nvec3 maker_ds_view_normal(vec2 uv,maker_dsSpec s,mat3 rot){\n vec3 p,du,dv;maker_ds_local(uv,s,p,du,dv);\n vec3 n=cross(du,dv);float m=length(n);return m>1e-12?rot*(n/m):vec3(0);\n}\nmat3 maker_ds_view_rotation(vec3 angles,vec3 rpm,float t){\n return maker_ds_rotation(angles,rpm,t)*maker_ds_rotation(vec3(65.,-12.,-8.),vec3(0),0.);\n}\n// Direct parametric renderer.\nstruct maker_dsHit {float z;vec2 uv;vec3 face;};\nfloat maker_ds_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nvoid maker_ds_triangle(vec2 q,vec3 a,vec3 b,vec3 c,vec2 uv,vec2 stepSize,bool upper,inout maker_dsHit hit){\n vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,ap=q-a.xy;\n float det=maker_ds_cross(ab,ac);\n if(abs(det)<1e-12)return;\n float v=maker_ds_cross(ap,ac)/det,w=maker_ds_cross(ab,ap)/det,u=1.-v-w;\n if(min(u,min(v,w))<-1e-6)return;\n float z=dot(vec3(u,v,w),vec3(a.z,b.z,c.z));if(z<=hit.z)return;\n vec3 face=cross(b-a,c-a);\n if(dot(face,face)<1e-20)return;\n hit.z=z;hit.uv=uv+stepSize*(upper?vec2(v,v+w):vec2(v+w,w));hit.face=normalize(face);\n}\nstruct maker_dsRender {vec3 color;vec3 normal;float mask;};\nmaker_dsRender maker_ds_render(vec2 q,maker_dsSpec s,mat3 rot,float detail,float mode,float divisions,float width,vec3 front,vec3 back,vec3 wire,vec3 background){\n maker_dsRender miss=maker_dsRender(background,vec3(0),0.);\n if(dot(q,q)>s.radius*s.radius)return miss;\n int sub=int(clamp(floor(detail+0.5),0.,2.))+2;\n maker_dsHit best=maker_dsHit(-1e20,vec2(0),vec3(0,0,1));\n vec2 groupStep=1./vec2(float(s.gx),float(s.gy));\n vec2 cellStep=groupStep/float(sub);\n for(int y=0;y<4;y++){\n  if(y>=s.gy)break;\n  for(int x=0;x<12;x++){\n   if(x>=s.gx)break;\n   vec2 lo=vec2(float(x),float(y))*groupStep;\n   vec3 center=maker_ds_view_point(lo+0.5*groupStep,s,rot);\n   float radius=maker_ds_group_radius(lo,groupStep,s);\n   vec2 d=q-center.xy;\n   if(dot(d,d)>radius*radius||center.z+radius<best.z)continue;\n   for(int j=0;j<4;j++){\n    if(j>=sub)break;\n    vec2 start=lo+vec2(0,float(j))*cellStep;\n    vec3 a=maker_ds_view_point(start,s,rot),c=maker_ds_view_point(start+vec2(0,cellStep.y),s,rot);\n    for(int i=0;i<4;i++){\n     if(i>=sub)break;\n     vec2 uv=start+vec2(float(i),0)*cellStep;\n     vec3 b=maker_ds_view_point(uv+vec2(cellStep.x,0),s,rot),d=maker_ds_view_point(uv+cellStep,s,rot);\n     maker_ds_triangle(q,a,b,d,uv,cellStep,false,best);\n     maker_ds_triangle(q,a,d,c,uv,cellStep,true,best);\n     a=b;c=d;\n    }\n   }\n  }\n }\n if(best.z<-1e19)return miss;\n vec3 n=maker_ds_view_normal(best.uv,s,rot);\n if(dot(n,n)<1e-12)n=best.face;\n if(dot(n,best.face)<0.)n=-n;\n bool facing=n.z>=0.;if(!facing)n=-n;\n vec3 light=normalize(vec3(-0.45,0.65,0.9));\n float lambert=0.27+0.73*max(dot(n,light),0.);\n float spec=0.28*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),40.);\n vec3 col=mix(back,front,facing?1.:0.)*lambert+spec;\n vec2 g=abs(fract(best.uv*max(floor(divisions+0.5),1.)+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(g.x,g.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n return maker_dsRender(mode<0.5?col:mode<1.5?mix(background,wire,line):mix(col,wire,line),n,mask);\n}\n",
   "glsl_outputs": {
-    "point": "maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).point",
-    "normal": "maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).normal",
+    "point": "maker_ds_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).point)",
+    "normal": "maker_ds_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).normal)",
     "area_scale": "maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).area_scale",
-    "validity": "maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).validity"
+    "validity": "maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).validity",
+    "callable_field": "maker_l_dini_surface_mapping_3d({position},{size},{turns},{pitch}).area_scale",
+    "color": "maker_ds_render({view_position},maker_ds_setup({size},{turns},{pitch}),maker_ds_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_ds_render({view_position},maker_ds_setup({size},{turns},{pitch}),maker_ds_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "mask": "maker_ds_render({view_position},maker_ds_setup({size},{turns},{pitch}),maker_ds_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

@@ -6,9 +6,9 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
-  "description": "Torus Knot and Link Field 3D",
-  "uses": "Mathematical geometry and field composition.",
-  "notes": "Polyline approximation to all gcd(p,q) distinct torus link components; segments per component, maximum 4096 segments total. Distance is to sampled segments minus tube radius, not exact analytical knot distance. Major radius should exceed minor radius for an embedded torus.",
+  "description": "Creates closed three-dimensional torus knots and links, with direct shaded and wireframe rendering of tubular strands.",
+  "uses": "Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D. Position and Center sample the original distance and nearest-point data; View Position controls direct preview.",
+  "notes": "P and Q are integers from 1 to 8; their greatest common divisor is the number of components. The original field is the distance to sampled centerline segments minus Tube Radius, with up to 4096 segments in total. Direct rendering intersects those capsules, using bounded groups to avoid repeated ray marching. Direct view and native mesh automatically frame the shape to Size. The fixed native mesh is coarser and allocates its vertices among all link components. Prefer Major Radius greater than Minor Radius for an embedded torus. Signed RPM rotates each axis; zero preserves the original orientation.",
   "inputs": [
     {
       "id": "position",
@@ -23,6 +23,13 @@
       "type": "vec3",
       "default": "vec3(0.0)",
       "semantic_role": ""
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv",
+      "semantic_role": "position2d"
     }
   ],
   "parameters": [
@@ -81,6 +88,147 @@
       "default": 0,
       "min": -6.283185,
       "max": 6.283185
+    },
+    {
+      "id": "size",
+      "name": "Size",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Curve Grid Divisions",
+      "type": "float",
+      "default": 24,
+      "min": 4,
+      "max": 96
+    },
+    {
+      "id": "tube_lines",
+      "name": "Tube Grid Lines",
+      "type": "float",
+      "default": 6,
+      "min": 3,
+      "max": 24
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "primary",
+      "name": "Primary Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.64,
+        0.82
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "secondary",
+      "name": "Secondary Color",
+      "type": "color3",
+      "default": [
+        0.76,
+        0.32,
+        0.13
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.82,
+        0.39
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -125,16 +273,44 @@
       "name": "Interior Mask",
       "type": "float",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "struct MakerTopology_torus_knot_link_field_3d {float distance; float centerline_distance; vec3 nearest_point; float component_index; float curve_parameter; float component_count; float interior_mask;};\nMakerTopology_torus_knot_link_field_3d maker_torus_knot_link_field_3d(vec3 position,vec3 center,float winding_p,float winding_q,float major_radius,float minor_radius,float tube_radius,float segments,float phase){\nvec3 x=position-center; int p=int(clamp(floor(winding_p+.5),1.,8.)),q=int(clamp(floor(winding_q+.5),1.,8.)); int a=p,b=q; for(int j=0;j<8;j++){if(b==0)break;int r=((a) - ((a) / (b)) * (b));a=b;b=r;}int g=max(a,1);int pp=p/g,qq=q/g;int n=int(clamp(floor(segments+.5),32.,512.));float best=1e30,bt=0.,bi=0.;vec3 bp=vec3(0.);for(int k=0;k<8;k++){if(k>=g)break;float off=6.28318530718*float(k)/float(p);vec3 prev=vec3((major_radius+minor_radius*cos(off+phase)),0.,minor_radius*sin(off+phase));for(int j=1;j<=512;j++){if(j>n)break;float t=6.28318530718*float(j)/float(n);float u=float(pp)*t,v=float(qq)*t+off+phase;float r=major_radius+minor_radius*cos(v);vec3 next=vec3(r*cos(u),r*sin(u),minor_radius*sin(v));vec3 e=next-prev;float h=clamp(dot(x-prev,e)/max(dot(e,e),1e-20),0.,1.);vec3 hit=prev+h*e;float d=dot(x-hit,x-hit);if(d<best){best=d;bp=hit;bi=float(k);bt=(float(j-1)+h)/float(n);}prev=next;}}float d=sqrt(best);return MakerTopology_torus_knot_link_field_3d(d-tube_radius,d,bp+center,bi,bt,float(g),step(d,tube_radius));\n}",
+  "helpers": "// Original construction: gcd(p,q) closed centerline components on a torus.\n// Every point uses the same winding and phase conventions as the legacy field.\nconst float MAKER_TKL_TAU=6.28318530718;\nstruct MakerTKLConfig {int p;int pp;int qq;int g;int n;float R;float r;float tube;float phase;};\nMakerTKLConfig maker_tkl_config(float winding_p,float winding_q,float major,float minor,float tube,float segments,float phase){\n int p=int(clamp(floor(winding_p+0.5),1.,8.)),q=int(clamp(floor(winding_q+0.5),1.,8.));\n int a=p,b=q;\n for(int j=0;j<8;j++){if(b==0)break;int r=a-(a/b)*b;a=b;b=r;}\n int g=max(a,1);\n return MakerTKLConfig(p,p/g,q/g,g,int(clamp(floor(segments+0.5),32.,512.)),major,minor,tube,phase);\n}\nmat3 maker_tkl_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+MAKER_TKL_TAU*fract(rpm*time/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*\n        mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*\n        mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_tkl_inverse(mat3 rot,vec3 p){return vec3(dot(rot[0],p),dot(rot[1],p),dot(rot[2],p));}\nvec3 maker_tkl_point(MakerTKLConfig c,int k,float t){\n float off=MAKER_TKL_TAU*float(k)/float(c.p);\n float u=float(c.pp)*t,v=float(c.qq)*t+off+c.phase;\n float r=c.R+c.r*cos(v);\n return vec3(r*cos(u),r*sin(u),c.r*sin(v));\n}\n// Analytic torus frame: normal is orthogonal to the centerline derivative,\n// including between sampled points. It closes without an arbitrary frame seam.\nvoid maker_tkl_frame(MakerTKLConfig c,int k,float t,out vec3 normal,out vec3 binormal){\n float u=float(c.pp)*t,v=float(c.qq)*t+MAKER_TKL_TAU*float(k)/float(c.p)+c.phase;\n vec3 radial=vec3(cos(u),sin(u),0),around=vec3(-sin(u),cos(u),0);\n normal=cos(v)*radial+vec3(0,0,sin(v));\n vec3 tangent=float(c.pp)*(c.R+c.r*cos(v))*around+\n              float(c.qq)*c.r*(-sin(v)*radial+vec3(0,0,cos(v)));\n if(dot(tangent,tangent)<1e-20)tangent=around;\n binormal=normalize(cross(normalize(tangent),normal));\n}\nfloat maker_tkl_bound(MakerTKLConfig c){return max(c.R+c.r+c.tube,1e-5);}\nfloat maker_tkl_speed(MakerTKLConfig c){\n // ||C'(t)||² = pp²(R+r cos(v))² + qq² r².\n return length(vec2(float(c.pp)*(c.R+c.r),float(c.qq)*c.r));\n}\n// Each block owns at most sixteen consecutive segments. Its sphere contains\n// the analytic curve and all interpolated chords because a ball is convex.\nint maker_tkl_span(MakerTKLConfig c){return max(4,(c.n+31)/32);}\nvec3 maker_tkl_group(MakerTKLConfig c,int k,int first,int end,float speed,out float radius){\n float a=MAKER_TKL_TAU*float(first)/float(c.n),b=MAKER_TKL_TAU*float(end)/float(c.n);\n radius=0.5*(b-a)*speed+2e-5*(1.0+c.R+c.r);\n return maker_tkl_point(c,k,0.5*(a+b));\n}\n// Legacy field evaluation. The group lower bound permits skipping distant\n// segments without changing the original distance or nearest-point semantics.\nstruct MakerTopology_torus_knot_link_field_3d {float distance;float centerline_distance;vec3 nearest_point;float component_index;float curve_parameter;float component_count;float interior_mask;};\nMakerTopology_torus_knot_link_field_3d maker_torus_knot_link_field_3d(vec3 position,vec3 center,float winding_p,float winding_q,float major_radius,float minor_radius,float tube_radius,float segments,float phase,vec3 angles,vec3 rpm,float time){\n MakerTKLConfig c=maker_tkl_config(winding_p,winding_q,major_radius,minor_radius,tube_radius,segments,phase);\n bool rotate=any(notEqual(angles,vec3(0)))||any(notEqual(rpm,vec3(0)));\n mat3 rot=maker_tkl_rotation(angles,rpm,time);\n vec3 x=position-center;if(rotate)x=maker_tkl_inverse(rot,x);\n float best=1e30,bt=0.,bi=0.;vec3 bp=vec3(0);\n int span=maker_tkl_span(c);float speed=maker_tkl_speed(c);\n for(int k=0;k<8;k++){\n  if(k>=c.g)break;\n  for(int group=0;group<32;group++){\n   int first=group*span;if(first>=c.n)break;\n   int end=min(c.n,first+span);float radius;\n   vec3 mid=maker_tkl_group(c,k,first,end,speed,radius);\n   // A position-scaled pad accounts for float roundoff in the lower bound.\n   float lower=max(0.,length(x-mid)-radius-2e-5*length(x));\n   if(lower*lower>best)continue;\n   vec3 prev=maker_tkl_point(c,k,MAKER_TKL_TAU*float(first)/float(c.n));\n   for(int j=1;j<=16;j++){\n    int ix=first+j;if(ix>end)break;\n    vec3 next=maker_tkl_point(c,k,MAKER_TKL_TAU*float(ix)/float(c.n));\n    vec3 e=next-prev;float h=clamp(dot(x-prev,e)/max(dot(e,e),1e-20),0.,1.);\n    vec3 hit=prev+h*e;float d=dot(x-hit,x-hit);\n    if(d<best){best=d;bp=hit;bi=float(k);bt=(float(ix-1)+h)/float(c.n);}\n    prev=next;\n   }\n  }\n }\n float d=sqrt(best);\n return MakerTopology_torus_knot_link_field_3d(d-tube_radius,d,(rotate?rot*bp:bp)+center,bi,bt,float(c.g),step(d,tube_radius));\n}\n// Direct orthographic ray/capsule intersection. Each segment is a capsule,\n// so there is no step-size tunneling and no repeated distance-field marching.\n// The segment is first culled in projected XY; depth selects the nearest\n// visible surface. Endpoint spheres also cover parallel/degenerate segments.\nstruct MakerTKLHit {float z;vec3 normal;float progress;int component;};\nvoid maker_tkl_capsule(vec2 xy,vec3 a,vec3 b,float r2,float start,float invN,int component,inout MakerTKLHit hit){\n vec3 e=b-a;vec2 v=xy-a.xy;\n float len2=dot(e,e),xy2=dot(e.xy,e.xy);\n float s=clamp(dot(v,e.xy)/max(xy2,1e-20),0.,1.);\n vec2 proj=v-e.xy*s;\n if(dot(proj,proj)>r2+1e-6*max(r2,1e-4))return;\n if(max(a.z,b.z)+sqrt(r2)<hit.z)return;\n float best=-1e20,h=0.;\n // Solve the infinite cylinder for its front Z intersection; accept only\n // if its foot lies on the finite segment. Work in local coordinates.\n if(len2>1e-20 && xy2>1e-12*len2){\n  vec3 unit=e*inversesqrt(len2);\n  float A=dot(unit.xy,unit.xy),f=dot(v,unit.xy);\n  float B=-f*unit.z,C=dot(v,v)-f*f-r2;\n  float disc=B*B-A*C;\n  if(disc>=0.){\n   float dz=(-B+sqrt(disc))/A;\n   float t=(dot(v,e.xy)+dz*e.z)/len2;\n   if(t>=0.&&t<=1.){best=a.z+dz;h=t;}\n  }\n }\n float da=r2-dot(v,v);\n if(da>=0.){float z=a.z+sqrt(da);if(z>best){best=z;h=0.;}}\n vec2 w=xy-b.xy;float db=r2-dot(w,w);\n if(db>=0.){float z=b.z+sqrt(db);if(z>best){best=z;h=1.;}}\n if(best>hit.z){\n  vec3 n=vec3(xy,best)-mix(a,b,h);\n  if(dot(n,n)<1e-20)n=vec3(0,0,1);\n  hit=MakerTKLHit(best,normalize(n),(start+h)*invN,component);\n }\n}\nstruct MakerTKLRender {vec3 color;vec3 normal;float mask;};\nMakerTKLRender maker_tkl_render(vec2 uv,MakerTKLConfig c,float size,vec3 angles,vec3 rpm,float time,float mode,float divisions,float tubeLines,float width,vec3 primary,vec3 secondary,vec3 wire,vec3 background){\n MakerTKLRender miss=MakerTKLRender(background,vec3(0),0.);\n float viewSize=max(size,1e-5),bound=maker_tkl_bound(c);\n if(dot(uv,uv)>viewSize*viewSize)return miss;\n vec2 xy=uv*(bound/viewSize);\n mat3 rot=maker_tkl_rotation(angles,rpm,time);\n MakerTKLHit hit=MakerTKLHit(-1e20,vec3(0),0.,0);\n int span=maker_tkl_span(c);float speed=maker_tkl_speed(c),r2=c.tube*c.tube,invN=1./float(c.n);\n for(int k=0;k<8;k++){\n  if(k>=c.g)break;\n  for(int group=0;group<32;group++){\n   int first=group*span;if(first>=c.n)break;\n   int end=min(c.n,first+span);float radius;\n   vec3 mid=rot*maker_tkl_group(c,k,first,end,speed,radius);\n   radius+=c.tube;vec2 offset=xy-mid.xy;\n   if(dot(offset,offset)>radius*radius||mid.z+radius<hit.z)continue;\n   vec3 prev=rot*maker_tkl_point(c,k,MAKER_TKL_TAU*float(first)/float(c.n));\n   for(int j=1;j<=16;j++){\n    int ix=first+j;if(ix>end)break;\n    vec3 next=rot*maker_tkl_point(c,k,MAKER_TKL_TAU*float(ix)/float(c.n));\n    maker_tkl_capsule(xy,prev,next,r2,float(ix-1),invN,k,hit);\n    prev=next;\n   }\n  }\n }\n if(hit.z<-1e19)return miss;\n vec3 n=hit.normal;\n // Multi-component links get distinct palette steps. A single knot instead\n // has a seamless cyclic blend along its entire closed centerline.\n float palette=c.g>1?float(hit.component)/float(c.g-1):0.5-0.5*cos(MAKER_TKL_TAU*hit.progress);\n vec3 light=normalize(vec3(-0.45,0.7,0.85));\n float diffuse=0.26+0.74*max(dot(n,light),0.0);\n float spec=pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),40.);\n vec3 base=mix(primary,secondary,palette)*diffuse+0.28*spec;\n vec3 nn,bb;maker_tkl_frame(c,hit.component,MAKER_TKL_TAU*hit.progress,nn,bb);\n float angle=atan(dot(n,rot*bb),dot(n,rot*nn))/MAKER_TKL_TAU;\n vec2 grid=abs(fract(vec2(hit.progress*max(floor(divisions+0.5),1.),angle*max(floor(tubeLines+0.5),1.))+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(grid.x,grid.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n vec3 col=mode<0.5?base:mode<1.5?mix(background,wire,line):mix(base,wire,line);\n return MakerTKLRender(col,n,mask);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).distance",
-    "centerline_distance": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).centerline_distance",
-    "nearest_point": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).nearest_point",
-    "component_index": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).component_index",
-    "curve_parameter": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).curve_parameter",
-    "component_count": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).component_count",
-    "interior_mask": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}).interior_mask"
+    "distance": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).distance",
+    "centerline_distance": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).centerline_distance",
+    "nearest_point": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).nearest_point",
+    "component_index": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).component_index",
+    "curve_parameter": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).curve_parameter",
+    "component_count": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).component_count",
+    "interior_mask": "maker_torus_knot_link_field_3d({position},{center},{winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time).interior_mask",
+    "callable_field": "0.0",
+    "color": "maker_tkl_render({view_position},maker_tkl_config({winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}),{size},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{render_mode},{grid_divisions},{tube_lines},{wire_width},{primary},{secondary},{wire},{background}).color",
+    "normal": "maker_tkl_render({view_position},maker_tkl_config({winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}),{size},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{render_mode},{grid_divisions},{tube_lines},{wire_width},{primary},{secondary},{wire},{background}).normal",
+    "mask": "maker_tkl_render({view_position},maker_tkl_config({winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}),{size},vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{render_mode},{grid_divisions},{tube_lines},{wire_width},{primary},{secondary},{wire},{background}).mask"
   }
 }
