@@ -6,8 +6,8 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "description": "Bounded ring union; not exact signed distance inside overlaps.",
-  "uses": "Indexed Spatial Ring Field 3D",
-  "notes": "Bounded ring union; not exact signed distance inside overlaps.",
+  "uses": "Indexed Spatial Ring Field 3D Connect Color to Output Color for a direct view with independent signed XYZ object rotation and native RGB and Mask buffers.",
+  "notes": "Bounded ring union; not exact signed distance inside overlaps. Direct view uses per-ring sphere and plane bounds with a finite torus intersection search. Wireframe highlights ring centerlines. Whole-object rotation is independent of intrinsic ring animation.",
   "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
@@ -35,6 +35,13 @@
       "name": "Radius Multiplier",
       "type": "float",
       "default": "1.0"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -72,6 +79,30 @@
       "id": "proximity_response",
       "name": "Proximity Response",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -181,16 +212,145 @@
       "default": 0,
       "min": 0,
       "max": 1000
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.42,
+      "min": 0.08,
+      "max": 1.2
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.72,
+        0.96
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.89,
+        0.42,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "struct MakerB362IndexedSpatialRingField3D {float ring_distance_field;float nearest_centerline_distance;float nearest_ring_identifier;vec3 nearest_ring_center;vec3 nearest_ring_normal;float nearest_ring_radius;float proximity_response;};\nMakerB362IndexedSpatialRingField3D maker_b362_indexed_spatial_ring_field_3d(vec3 position,vec3 center,float time_offset,float radius_multiplier,float ring_count,float initial_radius,float radius_increment,float ring_thickness,float center_displacement,float orientation_increment,float orientation_animation_speed,float center_animation_speed,float radius_oscillation,float radius_animation_speed,float proximity_width,float distribution_mode,float seed,float tm){\nfloat t=tm+time_offset,best=1e20,idx=0.,br=0.;vec3 bc=center,bn=vec3(0.,1.,0.);int n=int(clamp(round(ring_count),1.,32.));for(int j=0;j<32;j++){if(j>=n)break;float f=float(j),h=fract(sin((f+seed)*71.39+1.)*4371.23),a=radians(orientation_increment)*f+t*orientation_animation_speed,b=distribution_mode<.5?a*.618:(distribution_mode<1.5?sin(a)*3.14159:6.2831853*h+t*orientation_animation_speed);vec3 normal=vec3(cos(a)*sin(b),cos(b),sin(a)*sin(b));vec3 c=center+center_displacement*sin(vec3(f*1.7,f*2.3,f*.9)+t*center_animation_speed+seed);float r=max(.0001,(initial_radius+f*radius_increment)*(1.+radius_oscillation*sin(t*radius_animation_speed+f))*abs(radius_multiplier));vec3 q=position-c;float z=dot(q,normal),d=length(vec2(length(q-z*normal)-r,z));if(d<best){best=d;idx=f;bc=c;bn=normal;br=r;}}return MakerB362IndexedSpatialRingField3D(best-ring_thickness,best,idx,bc,bn,br,exp(-best/proximity_width));\n}",
+  "helpers": "struct MakerB362IndexedSpatialRingField3D {float ring_distance_field;float nearest_centerline_distance;float nearest_ring_identifier;vec3 nearest_ring_center;vec3 nearest_ring_normal;float nearest_ring_radius;float proximity_response;};\nMakerB362IndexedSpatialRingField3D maker_b362_indexed_spatial_ring_field_3d(vec3 position,vec3 center,float time_offset,float radius_multiplier,float ring_count,float initial_radius,float radius_increment,float ring_thickness,float center_displacement,float orientation_increment,float orientation_animation_speed,float center_animation_speed,float radius_oscillation,float radius_animation_speed,float proximity_width,float distribution_mode,float seed,float tm){\nfloat t=tm+time_offset,best=1e20,idx=0.,br=0.;vec3 bc=center,bn=vec3(0.,1.,0.);int n=int(clamp(round(ring_count),1.,32.));for(int j=0;j<32;j++){if(j>=n)break;float f=float(j),h=fract(sin((f+seed)*71.39+1.)*4371.23),a=radians(orientation_increment)*f+t*orientation_animation_speed,b=distribution_mode<.5?a*.618:(distribution_mode<1.5?sin(a)*3.14159:6.2831853*h+t*orientation_animation_speed);vec3 normal=vec3(cos(a)*sin(b),cos(b),sin(a)*sin(b));vec3 c=center+center_displacement*sin(vec3(f*1.7,f*2.3,f*.9)+t*center_animation_speed+seed);float r=max(.0001,(initial_radius+f*radius_increment)*(1.+radius_oscillation*sin(t*radius_animation_speed+f))*abs(radius_multiplier));vec3 q=position-c;float z=dot(q,normal),d=length(vec2(length(q-z*normal)-r,z));if(d<best){best=d;idx=f;bc=c;bn=normal;br=r;}}return MakerB362IndexedSpatialRingField3D(best-ring_thickness,best,idx,bc,bn,br,exp(-best/proximity_width));\n}\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n#ifndef MAKER_B5B_FORWARD_V1\n#define MAKER_B5B_FORWARD_V1\nvec3 maker_b5b_forward(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n return center+m*(p-center);\n}\n#endif\n\nMakerB362IndexedSpatialRingField3D maker_b362_indexed_spatial_ring_field_3d_oriented(vec3 position,vec3 center,float time_offset,float radius_multiplier,float ring_count,float initial_radius,float radius_increment,float ring_thickness,float center_displacement,float orientation_increment,float orientation_animation_speed,float center_animation_speed,float radius_oscillation,float radius_animation_speed,float proximity_width,float distribution_mode,float seed,float tm,vec3 angles,vec3 rpm){\n MakerB362IndexedSpatialRingField3D res=maker_b362_indexed_spatial_ring_field_3d(maker_b4b_reorient(angles,rpm,tm,position,center),center,time_offset,radius_multiplier,ring_count,initial_radius,radius_increment,ring_thickness,center_displacement,orientation_increment,orientation_animation_speed,center_animation_speed,radius_oscillation,radius_animation_speed,proximity_width,distribution_mode,seed,tm);\n if(any(notEqual(angles,vec3(0.)))||any(notEqual(rpm,vec3(0.)))){\n  res.nearest_ring_center=maker_b5b_forward(angles,rpm,tm,res.nearest_ring_center,center);\n  res.nearest_ring_normal=maker_b5b_forward(angles,rpm,tm,res.nearest_ring_normal,vec3(0.));\n }\n return res;\n}\n\n// MAKER_B4B_DIRECT_VIEW_START\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n// Exact torus residual in the ring's arbitrary plane.\nfloat maker_b5c_ring_sdf(vec3 p,vec3 n,float r,float tube){\n float z=dot(p,n);\n return length(vec2(length(p-z*n)-r,z))-tube;\n}\nbool maker_b5c_ring_hit(vec3 q,vec3 n,float radius,float tube,float stop,float pixel,out float hit,out vec3 normal){\n // Sphere bound, then restrict the ray to the thin plane slab. All torus\n // points lie in both enclosures, independent of ring orientation.\n float outer=radius+tube;\n float rad=outer*outer-dot(q.xy,q.xy);\n if(rad<0.)return false;\n float span=sqrt(max(rad,0.)),a=max(0.,q.z-span),b=min(stop,q.z+span);\n float z=dot(q,n);\n if(abs(n.z)>1e-7){\n  float t0=(z-tube)/n.z,t1=(z+tube)/n.z;\n  a=max(a,min(t0,t1));b=min(b,max(t0,t1));\n }else if(abs(z)>tube)return false;\n if(b<a)return false;\n vec3 rd=vec3(0.,0.,-1.);\n float eps=max(1e-7,min(tube*.04,pixel*.08));\n float t=a;\n for(int k=0;k<64;k++){\n  if(t>b+eps)break;\n  vec3 p=q+rd*t;\n  float d=maker_b5c_ring_sdf(p,n,radius,tube);\n  if(d<=eps){\n   float height=dot(p,n);vec3 plane=p-height*n;\n   float rho=length(plane);vec3 g=rho>1e-9?p-radius*plane/rho:n;\n   normal=dot(g,g)>1e-18?normalize(g):n;\n   hit=t;return true;\n  }\n  t+=max(.94*d,eps*.25);\n }\n return false;\n}\nMakerB4View maker_b5c_ring_render(vec2 screen,vec3 center,float time_offset,float radius_multiplier,float ring_count,float initial_radius,float radius_increment,float ring_thickness,float center_displacement,float orientation_increment,float orientation_animation_speed,float center_animation_speed,float radius_oscillation,float radius_animation_speed,float distribution_mode,float seed,float tm,float size,mat3 rotation,float mode,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n if(!all(lessThanEqual(abs(center),vec3(1e4)))||!(abs(radius_multiplier)<=1e4)||!(abs(tm+time_offset)<=1e6))return maker_b4_empty(bg);\n int n=int(clamp(round(ring_count),1.,32.));float t=tm+time_offset;\n float largest=max(.0001,(initial_radius+float(n-1)*radius_increment)*(1.+radius_oscillation)*abs(radius_multiplier));\n // Stable framing: use the maximum possible animated radius and drift.\n float bound=max(1e-5,largest+ring_thickness+1.73205080757*center_displacement);\n float factor=size/bound,pixel=1./(max(u_resolution.y,1.)*factor);\n vec2 q=screen/factor-center.xy;\n if(dot(q,q)>bound*bound&&mode!=1.)return maker_b4_empty(bg);\n mat3 rot=maker_b4_rotation(vec3(18.,25.,0.),vec3(0.),0.)*rotation;\n float tube=mode>.5&&mode<1.5?max(ring_thickness*width,.5*pixel):ring_thickness;\n float top=bound+tube+2.*pixel,nearest=2.*top;\n bool found=false;vec3 normal=vec3(0.);float tint=0.;\n for(int j=0;j<32;j++){\n  if(j>=n)break;\n  float f=float(j),h=fract(sin((f+seed)*71.39+1.)*4371.23);\n  float a=radians(orientation_increment)*f+t*orientation_animation_speed;\n  float b=distribution_mode<.5?a*.618:(distribution_mode<1.5?sin(a)*3.14159:6.2831853*h+t*orientation_animation_speed);\n  vec3 axis=rot*vec3(cos(a)*sin(b),cos(b),sin(a)*sin(b));\n  vec3 c=rot*(center_displacement*sin(vec3(f*1.7,f*2.3,f*.9)+t*center_animation_speed+seed));\n  float r=max(.0001,(initial_radius+f*radius_increment)*(1.+radius_oscillation*sin(t*radius_animation_speed+f))*abs(radius_multiplier));\n  vec3 nr;float hit;\n  if(maker_b5c_ring_hit(vec3(q,top)-c,axis,r,tube,nearest,pixel,hit,nr)&&hit<nearest){\n   nearest=hit;normal=nr;tint=f/max(float(n-1),1.);found=true;\n  }\n }\n if(!found)return maker_b4_empty(bg);\n if(normal.z<0.)normal=-normal;\n vec3 color=mix(low,high,tint);\n float diffuse=max(dot(normal,normalize(vec3(-.45,.7,.65))),0.);\n float spec=pow(max(dot(normal,normalize(vec3(-.45,.7,1.65))),0.),24.);\n color=clamp(color*(.24+.76*diffuse)+.18*spec,0.,1.);\n if(mode>.5&&mode<1.5)color=wire;\n else if(mode>1.5){\n  float limit=sqrt(max(0.,1.-width*width));\n  float line=smoothstep(limit-.12,limit,normal.z);\n  color=mix(color,wire,.8*line);\n }\n return MakerB4View(color,normal,1.);\n}\n",
   "glsl_outputs": {
-    "ring_distance_field": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).ring_distance_field",
-    "nearest_centerline_distance": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).nearest_centerline_distance",
-    "nearest_ring_identifier": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).nearest_ring_identifier",
-    "nearest_ring_center": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).nearest_ring_center",
-    "nearest_ring_normal": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).nearest_ring_normal",
-    "nearest_ring_radius": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).nearest_ring_radius",
-    "proximity_response": "maker_b362_indexed_spatial_ring_field_3d({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time).proximity_response"
+    "ring_distance_field": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).ring_distance_field",
+    "nearest_centerline_distance": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).nearest_centerline_distance",
+    "nearest_ring_identifier": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).nearest_ring_identifier",
+    "nearest_ring_center": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).nearest_ring_center",
+    "nearest_ring_normal": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).nearest_ring_normal",
+    "nearest_ring_radius": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).nearest_ring_radius",
+    "proximity_response": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).proximity_response",
+    "callable_field": "maker_b362_indexed_spatial_ring_field_3d_oriented({position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{proximity_width},{distribution_mode},{seed},u_time,vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z})).ring_distance_field",
+    "color": "maker_b5c_ring_render({view_position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{distribution_mode},{seed},u_time,{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b5c_ring_render({view_position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{distribution_mode},{seed},u_time,{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b5c_ring_render({view_position},{center},{time_offset},{radius_multiplier},{ring_count},{initial_radius},{radius_increment},{ring_thickness},{center_displacement},{orientation_increment},{orientation_animation_speed},{center_animation_speed},{radius_oscillation},{radius_animation_speed},{distribution_mode},{seed},u_time,{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

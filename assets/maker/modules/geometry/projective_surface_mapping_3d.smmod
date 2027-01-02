@@ -6,9 +6,9 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
-  "description": "Projective Surface Mapping 3D",
-  "uses": "Reusable mathematical geometry and field composition.",
-  "notes": "Roman surface parametric map from antipodally identified sphere; unlike existing implicit Roman residual, outputs spatial points and local differential geometry. Not a regular immersion at singularities. Finite-difference normal and area scale; not a distance field. Validity indicates nondegenerate local tangent frame.",
+  "description": "Roman surface immersion of the real projective plane, with direct shaded and wireframe rendering.",
+  "uses": "Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D. The original Position input samples the mathematical surface; View Position controls direct preview.",
+  "notes": "The original chart and finite-difference area scale are preserved. The projective map identifies antipodal sphere points; direct rendering and native mesh sample one hemisphere and frame the Roman surface to Size. The native 12 by 12 mesh is coarser. Signed RPM rotates each axis; zero preserves the original mapping.",
   "terminal": false,
   "inputs": [
     {
@@ -17,6 +17,13 @@
       "type": "vec2",
       "semantic_role": "position2d",
       "default": "maker_uv-vec2(0.5)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -35,6 +42,144 @@
       "default": 0,
       "min": -360,
       "max": 360
+    },
+    {
+      "id": "detail",
+      "name": "Surface Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Coarse",
+        "Medium",
+        "Fine"
+      ]
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.05,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.53,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.31,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -61,13 +206,41 @@
       "name": "Validity",
       "type": "float",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 2D",
+      "type": "field2d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "struct MakerLprojective_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float validity;};\nvec3 maker_l_projective_surface_mapping_3d_point(vec2 p,float size,float rotation){float u=p.x*6.2831853+radians(rotation),v=p.y*3.14159265;vec3 n=vec3(cos(u)*cos(v),sin(u)*cos(v),sin(v));return size*vec3(n.y*n.z,n.z*n.x,n.x*n.y);}\nMakerLprojective_surface_mapping_3d maker_l_projective_surface_mapping_3d(vec2 position,float size,float rotation){\n if(any(isnan(position))||any(isinf(position)))return MakerLprojective_surface_mapping_3d(vec3(0),vec3(0),0.,0.);\n vec2 p=clamp(position,vec2(-8),vec2(8));float h=.001;\n vec3 q=maker_l_projective_surface_mapping_3d_point(p,size,rotation);vec3 a=(maker_l_projective_surface_mapping_3d_point(p+vec2(h,0),size,rotation)-maker_l_projective_surface_mapping_3d_point(p-vec2(h,0),size,rotation))/(2.*h);vec3 b=(maker_l_projective_surface_mapping_3d_point(p+vec2(0,h),size,rotation)-maker_l_projective_surface_mapping_3d_point(p-vec2(0,h),size,rotation))/(2.*h);vec3 n=cross(a,b);float m=length(n);return MakerLprojective_surface_mapping_3d(q,m>1e-7?n/m:vec3(0),m,step(1e-7,m));\n}",
+  "helpers": "struct MakerLprojective_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float validity;};\nvec3 maker_l_projective_surface_mapping_3d_point(vec2 p,float size,float rotation){float u=p.x*6.2831853+radians(rotation),v=p.y*3.14159265;vec3 n=vec3(cos(u)*cos(v),sin(u)*cos(v),sin(v));return size*vec3(n.y*n.z,n.z*n.x,n.x*n.y);}\nMakerLprojective_surface_mapping_3d maker_l_projective_surface_mapping_3d(vec2 position,float size,float rotation){\n if(any(isnan(position))||any(isinf(position)))return MakerLprojective_surface_mapping_3d(vec3(0),vec3(0),0.,0.);\n vec2 p=clamp(position,vec2(-8),vec2(8));float h=.001;\n vec3 q=maker_l_projective_surface_mapping_3d_point(p,size,rotation);vec3 a=(maker_l_projective_surface_mapping_3d_point(p+vec2(h,0),size,rotation)-maker_l_projective_surface_mapping_3d_point(p-vec2(h,0),size,rotation))/(2.*h);vec3 b=(maker_l_projective_surface_mapping_3d_point(p+vec2(0,h),size,rotation)-maker_l_projective_surface_mapping_3d_point(p-vec2(0,h),size,rotation))/(2.*h);vec3 n=cross(a,b);float m=length(n);return MakerLprojective_surface_mapping_3d(q,m>1e-7?n/m:vec3(0),m,step(1e-7,m));\n}\n// Bounded orthographic tessellation. Group bounds use derivative norms and\n// contain all sampled vertices and the triangles in their convex hull.\nstruct maker_psSpec {float scale;float a;float b;float shift;float radius;int gx;int gy;};\nmat3 maker_ps_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\n\nmaker_psSpec maker_ps_setup(float size,float rotation){\n float r=max(size,1e-5);return maker_psSpec(r*1.73205080757,radians(rotation),0.,0.,r,8,4);\n}\n\n// Analytic derivatives are with respect to the normalized chart.\n\nvoid maker_ps_local(vec2 uv,maker_psSpec s,out vec3 p,out vec3 du,out vec3 dv){\n // Antipodal points have identical products; one hemisphere covers the\n // entire Roman-surface image. Avoid tessellating its duplicate sheet.\n float a=6.28318530718*(uv.x-.5)+s.a,v=1.57079632679*uv.y;\n float c=cos(a),k=sin(a),sv=sin(v),cv=cos(v);\n vec3 n=vec3(c*cv,k*cv,sv);\n vec3 u=6.28318530718*vec3(-k*cv,c*cv,0),w=1.57079632679*vec3(-c*sv,-k*sv,cv);\n p=s.scale*n.yzx*n.zxy;\n du=s.scale*(u.yzx*n.zxy+n.yzx*u.zxy);\n dv=s.scale*(w.yzx*n.zxy+n.yzx*w.zxy);\n}\nfloat maker_ps_group_radius(vec2 lo,vec2 stepSize,maker_psSpec s){\n // The differential norm of the off-diagonal products is <= ||dn||.\n return .5*s.scale*dot(stepSize,vec2(6.28318530718*cos(1.57079632679*lo.y),1.57079632679))+2e-5*(1.+s.radius);\n}\n\nvec3 maker_ps_view_point(vec2 uv,maker_psSpec s,mat3 rot){\n vec3 p,du,dv;maker_ps_local(uv,s,p,du,dv);return rot*p;\n}\nvec3 maker_ps_view_normal(vec2 uv,maker_psSpec s,mat3 rot){\n vec3 p,du,dv;maker_ps_local(uv,s,p,du,dv);\n vec3 n=cross(du,dv);float m=length(n);return m>1e-12?rot*(n/m):vec3(0);\n}\nmat3 maker_ps_view_rotation(vec3 angles,vec3 rpm,float t){\n return maker_ps_rotation(angles,rpm,t)*maker_ps_rotation(vec3(27.,-21.,12.),vec3(0),0.);\n}\n// Direct parametric renderer.\nstruct maker_psHit {float z;vec2 uv;vec3 face;};\nfloat maker_ps_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nvoid maker_ps_triangle(vec2 q,vec3 a,vec3 b,vec3 c,vec2 uv,vec2 stepSize,bool upper,inout maker_psHit hit){\n vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,ap=q-a.xy;\n float det=maker_ps_cross(ab,ac);\n if(abs(det)<1e-12)return;\n float v=maker_ps_cross(ap,ac)/det,w=maker_ps_cross(ab,ap)/det,u=1.-v-w;\n if(min(u,min(v,w))<-1e-6)return;\n float z=dot(vec3(u,v,w),vec3(a.z,b.z,c.z));if(z<=hit.z)return;\n vec3 face=cross(b-a,c-a);\n if(dot(face,face)<1e-20)return;\n hit.z=z;hit.uv=uv+stepSize*(upper?vec2(v,v+w):vec2(v+w,w));hit.face=normalize(face);\n}\nstruct maker_psRender {vec3 color;vec3 normal;float mask;};\nmaker_psRender maker_ps_render(vec2 q,maker_psSpec s,mat3 rot,float detail,float mode,float divisions,float width,vec3 front,vec3 back,vec3 wire,vec3 background){\n maker_psRender miss=maker_psRender(background,vec3(0),0.);\n if(dot(q,q)>s.radius*s.radius)return miss;\n int sub=int(clamp(floor(detail+0.5),0.,2.))+2;\n maker_psHit best=maker_psHit(-1e20,vec2(0),vec3(0,0,1));\n vec2 groupStep=1./vec2(float(s.gx),float(s.gy));\n vec2 cellStep=groupStep/float(sub);\n for(int y=0;y<4;y++){\n  if(y>=s.gy)break;\n  for(int x=0;x<12;x++){\n   if(x>=s.gx)break;\n   vec2 lo=vec2(float(x),float(y))*groupStep;\n   vec3 center=maker_ps_view_point(lo+0.5*groupStep,s,rot);\n   float radius=maker_ps_group_radius(lo,groupStep,s);\n   vec2 d=q-center.xy;\n   if(dot(d,d)>radius*radius||center.z+radius<best.z)continue;\n   for(int j=0;j<4;j++){\n    if(j>=sub)break;\n    vec2 start=lo+vec2(0,float(j))*cellStep;\n    vec3 a=maker_ps_view_point(start,s,rot),c=maker_ps_view_point(start+vec2(0,cellStep.y),s,rot);\n    for(int i=0;i<4;i++){\n     if(i>=sub)break;\n     vec2 uv=start+vec2(float(i),0)*cellStep;\n     vec3 b=maker_ps_view_point(uv+vec2(cellStep.x,0),s,rot),d=maker_ps_view_point(uv+cellStep,s,rot);\n     maker_ps_triangle(q,a,b,d,uv,cellStep,false,best);\n     maker_ps_triangle(q,a,d,c,uv,cellStep,true,best);\n     a=b;c=d;\n    }\n   }\n  }\n }\n if(best.z<-1e19)return miss;\n vec3 n=maker_ps_view_normal(best.uv,s,rot);\n if(dot(n,n)<1e-12)n=best.face;\n if(dot(n,best.face)<0.)n=-n;\n bool facing=n.z>=0.;if(!facing)n=-n;\n vec3 light=normalize(vec3(-0.45,0.65,0.9));\n float lambert=0.27+0.73*max(dot(n,light),0.);\n float spec=0.28*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),40.);\n vec3 col=mix(back,front,facing?1.:0.)*lambert+spec;\n vec2 g=abs(fract(best.uv*max(floor(divisions+0.5),1.)+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(g.x,g.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n return maker_psRender(mode<0.5?col:mode<1.5?mix(background,wire,line):mix(col,wire,line),n,mask);\n}\n",
   "glsl_outputs": {
-    "point": "maker_l_projective_surface_mapping_3d({position},{size},{rotation}).point",
-    "normal": "maker_l_projective_surface_mapping_3d({position},{size},{rotation}).normal",
+    "point": "maker_ps_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_l_projective_surface_mapping_3d({position},{size},{rotation}).point)",
+    "normal": "maker_ps_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_l_projective_surface_mapping_3d({position},{size},{rotation}).normal)",
     "area_scale": "maker_l_projective_surface_mapping_3d({position},{size},{rotation}).area_scale",
-    "validity": "maker_l_projective_surface_mapping_3d({position},{size},{rotation}).validity"
+    "validity": "maker_l_projective_surface_mapping_3d({position},{size},{rotation}).validity",
+    "callable_field": "maker_l_projective_surface_mapping_3d({position},{size},{rotation}).area_scale",
+    "color": "maker_ps_render({view_position},maker_ps_setup({size},{rotation}),maker_ps_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_ps_render({view_position},maker_ps_setup({size},{rotation}),maker_ps_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "mask": "maker_ps_render({view_position},maker_ps_setup({size},{rotation}),maker_ps_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

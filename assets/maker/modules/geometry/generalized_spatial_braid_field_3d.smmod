@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
   "description": "Periodic spatial braid with alternating radial excursions and selectable strand count; transverse proximity, not exact SDF.",
-  "uses": "Stateless topological geometry.",
-  "notes": "Parametric or approximate geometric field; no persistent state.",
+  "uses": "Stateless topological geometry. Connect Color to Output Color for direct rendering; use Coverage Mask, Surface Normal, or the native RGB and Mask buffers for composition.",
+  "notes": "Parametric or approximate geometric field; no persistent state. Signed X/Y/Z RPM controls rotate the geometry. The direct wireframe highlights tube centerlines rather than polygon edges. View Length selects a finite section of the original periodic braid; View Size frames only the direct view.",
   "terminal": false,
   "inputs": [
     {
@@ -16,6 +16,13 @@
       "name": "Position",
       "type": "vec3",
       "default": "vec3(maker_uv-vec2(0.5),0.2)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -66,6 +73,139 @@
       "default": 0,
       "min": -6.28,
       "max": 6.28
+    },
+    {
+      "id": "view_length",
+      "name": "View Length",
+      "type": "float",
+      "default": 2.0,
+      "min": 0.25,
+      "max": 3.0
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.72,
+        0.96
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.89,
+        0.42,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
     }
   ],
   "outputs": [
@@ -88,13 +228,41 @@
       "id": "tangent",
       "name": "Tangent",
       "type": "vec3"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "\nstruct MakerU_generalized_spatial_braid_field_3d {float distance;float strand_mask;float strand_index;vec3 tangent;};\nMakerU_generalized_spatial_braid_field_3d maker_u_generalized_spatial_braid_field_3d(vec3 position,float strands,float radius,float pitch,float excursion,float width,float phase){\nfloat best=1e6,idx=0.;vec3 tangent=vec3(0,1,0);float n=floor(strands+.5);for(int i=0;i<8;i++){if(float(i)>=n)break;float a=position.y*pitch+phase+6.2831853*float(i)/n;float r=radius*(1.+excursion*cos(2.*a+position.y*pitch));float dr=-3.*radius*excursion*pitch*sin(2.*a+position.y*pitch);vec2 c=r*vec2(cos(a),sin(a));float d=length(position.xz-c);if(d<best){best=d;idx=float(i);vec2 v=dr*vec2(cos(a),sin(a))+r*pitch*vec2(-sin(a),cos(a));tangent=normalize(vec3(v.x,1.,v.y));}}return MakerU_generalized_spatial_braid_field_3d(best,1.-smoothstep(width*.5,width,best),idx,tangent);\n}",
+  "helpers": "\nstruct MakerU_generalized_spatial_braid_field_3d {float distance;float strand_mask;float strand_index;vec3 tangent;};\nMakerU_generalized_spatial_braid_field_3d maker_u_generalized_spatial_braid_field_3d(vec3 position,float strands,float radius,float pitch,float excursion,float width,float phase){\nfloat best=1e6,idx=0.;vec3 tangent=vec3(0,1,0);float n=floor(strands+.5);for(int i=0;i<8;i++){if(float(i)>=n)break;float a=position.y*pitch+phase+6.2831853*float(i)/n;float r=radius*(1.+excursion*cos(2.*a+position.y*pitch));float dr=-3.*radius*excursion*pitch*sin(2.*a+position.y*pitch);vec2 c=r*vec2(cos(a),sin(a));float d=length(position.xz-c);if(d<best){best=d;idx=float(i);vec2 v=dr*vec2(cos(a),sin(a))+r*pitch*vec2(-sin(a),cos(a));tangent=normalize(vec3(v.x,1.,v.y));}}return MakerU_generalized_spatial_braid_field_3d(best,1.-smoothstep(width*.5,width,best),idx,tangent);\n}\n#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1\n#define MAKER_GEOMETRY_CAPSULE_VIEW_V1\nmat3 maker_cv_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_cv_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nstruct MakerCVResult {vec3 color;vec3 normal;float mask;};\nstruct MakerCVHit {float z;float coverage;vec3 normal;vec3 color;float dominant;float dominantZ;vec3 dominantColor;vec3 dominantNormal;};\nMakerCVHit maker_cv_empty(){return MakerCVHit(-1e20,0.,vec3(0),vec3(0),0.,-1e20,vec3(0),vec3(0));}\n// Work in view space. Stable projected-footprint cull before exact capsule intersection.\nfloat maker_cv_sphere(vec3 ro,vec3 c,float r){\n vec3 o=ro-c;float h=r*r-dot(o.xy,o.xy);\n return h>=0.?o.z-sqrt(max(h,0.)):1e20;\n}\nfloat maker_cv_capsule(vec3 ro,vec3 a,vec3 b,float r){\n float t=min(maker_cv_sphere(ro,a,r),maker_cv_sphere(ro,b,r));\n vec3 axis=b-a;float len=length(axis);if(len<1e-7)return t;\n vec3 u=axis/len,rd=vec3(0,0,-1),o=ro-a;\n vec3 ray=rd-u*dot(rd,u),orig=o-u*dot(o,u);float k=dot(ray,ray);\n if(k>1e-12){\n  float mid=-dot(orig,ray)/k;vec3 d=orig+mid*ray;float h=r*r-dot(d,d);\n  if(h>=0.){float hit=mid-sqrt(max(h,0.)/k);float z=dot(o+rd*hit,u);\n   if(hit>=0.&&z>=0.&&z<=len)t=min(t,hit);}\n }\n return t;\n}\nvoid maker_cv_add(inout MakerCVHit hit,vec2 p,vec3 a,vec3 b,float radius,float aa,float mode,float width,vec3 base,vec3 wire){\n radius=max(radius,1e-6);float renderRadius=mode>0.5&&mode<1.5?max(radius*width,0.45*aa):radius;\n vec2 axis=b.xy-a.xy;float t=dot(axis,axis)>1e-12?clamp(dot(p-a.xy,axis)/dot(axis,axis),0.,1.):(a.z>=b.z?0.:1.);\n vec2 q=p-mix(a.xy,b.xy,t);float ds=dot(q,q),outer=renderRadius+aa;\n if(ds>=outer*outer)return;\n float d=sqrt(max(ds,0.)),cov=1.-smoothstep(-aa,aa,d-renderRadius);\n float origin=max(a.z,b.z)+2.*renderRadius+aa+1e-4;vec3 ro=vec3(p,origin);\n float dist=d<=renderRadius?maker_cv_capsule(ro,a,b,renderRadius):1e20;\n float z;vec3 n;\n if(dist<1e19){z=origin-dist;vec3 point=vec3(p,z);vec3 v=b-a;\n  vec3 off=point-a-clamp(dot(point-a,v)/max(dot(v,v),1e-12),0.,1.)*v;\n  n=dot(off,off)>1e-14?normalize(off):vec3(0,0,1);\n }else{z=mix(a.z,b.z,t);n=d>1e-7?vec3(q/d,0):vec3(0,0,1);}\n vec3 light=normalize(vec3(-.45,.65,.9));\n vec3 c=base*(.27+.73*max(dot(n,light),0.))+.23*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),32.);\n if(mode>0.5&&mode<1.5)c=wire;else if(mode>=1.5)c=mix(c,wire,1.-smoothstep(radius*width-aa,radius*width+aa,d));\n if(z>hit.z){hit.z=z;hit.coverage=cov;hit.color=c;hit.normal=n;}\n if(cov>hit.dominant||(cov==hit.dominant&&z>hit.dominantZ)){hit.dominant=cov;hit.dominantZ=z;hit.dominantColor=c;hit.dominantNormal=n;}\n}\nMakerCVResult maker_cv_finish(MakerCVHit h,vec3 bg){\n if(h.dominant<=0.)return MakerCVResult(bg,vec3(0),0.);\n float w=h.coverage/max(h.dominant,1e-6);vec3 n=mix(h.dominantNormal,h.normal,w);\n return MakerCVResult(mix(bg,mix(h.dominantColor,h.color,w),h.dominant),dot(n,n)>1e-12?normalize(n):vec3(0,0,1),h.dominant);\n}\n#endif\n\nvec3 maker_braid_point(float y,float phase,float radius,float pitch,float excursion){\n float a=y*pitch+phase;float r=radius*(1.+excursion*cos(2.*a+y*pitch));return vec3(r*cos(a),y,r*sin(a));\n}\nMakerCVResult maker_braid_view(vec2 q,float strands,float radius,float pitch,float excursion,float width,float phase,float viewLength,float viewSize,mat3 rot,float mode,float lineWidth,vec3 front,vec3 back,vec3 wire,vec3 bg){\n int n=int(clamp(floor(strands+.5),2.,8.)),steps=int(clamp(ceil(viewLength*abs(pitch)*4.+16.),16.,256.));\n float bound=length(vec2(radius*(1.+excursion),viewLength*.5))+width;\n float scale=viewSize/max(bound,1e-5),aa=.65/max(u_resolution.y,1.);\n MakerCVHit hit=maker_cv_empty();if(length(q)>viewSize+aa)return maker_cv_finish(hit,bg);\n for(int i=0;i<8;i++){if(i>=n)break;\n   float offset=phase+6.28318530718*float(i)/float(n);\n   vec3 color=mix(front,back,float(i)/float(max(n-1,1)));\n   vec3 a=rot*maker_braid_point(-.5*viewLength,offset,radius,pitch,excursion)*scale;\n   for(int j=1;j<=256;j++){if(j>steps)break;float y=viewLength*(float(j)/float(steps)-.5);\n    vec3 b=rot*maker_braid_point(y,offset,radius,pitch,excursion)*scale;\n    maker_cv_add(hit,q,a,b,width*scale,aa,mode,lineWidth,color,wire);a=b;\n   }\n }\n return maker_cv_finish(hit,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_u_generalized_spatial_braid_field_3d({position},{strands},{radius},{pitch},{excursion},{width},{phase}).distance",
-    "strand_mask": "maker_u_generalized_spatial_braid_field_3d({position},{strands},{radius},{pitch},{excursion},{width},{phase}).strand_mask",
-    "strand_index": "maker_u_generalized_spatial_braid_field_3d({position},{strands},{radius},{pitch},{excursion},{width},{phase}).strand_index",
-    "tangent": "maker_u_generalized_spatial_braid_field_3d({position},{strands},{radius},{pitch},{excursion},{width},{phase}).tangent"
+    "distance": "maker_u_generalized_spatial_braid_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{strands},{radius},{pitch},{excursion},{width},{phase}).distance",
+    "strand_mask": "maker_u_generalized_spatial_braid_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{strands},{radius},{pitch},{excursion},{width},{phase}).strand_mask",
+    "strand_index": "maker_u_generalized_spatial_braid_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{strands},{radius},{pitch},{excursion},{width},{phase}).strand_index",
+    "tangent": "(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*maker_u_generalized_spatial_braid_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{strands},{radius},{pitch},{excursion},{width},{phase}).tangent)",
+    "callable_field": "maker_u_generalized_spatial_braid_field_3d(maker_cv_inverse(maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{position}),{strands},{radius},{pitch},{excursion},{width},{phase}).distance",
+    "color": "maker_braid_view({view_position},{strands},{radius},{pitch},{excursion},{width},{phase},{view_length},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time), {render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_braid_view({view_position},{strands},{radius},{pitch},{excursion},{width},{phase},{view_length},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time), {render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_braid_view({view_position},{strands},{radius},{pitch},{excursion},{width},{phase},{view_length},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time), {render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

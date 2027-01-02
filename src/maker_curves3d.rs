@@ -19,9 +19,9 @@ const B:&str="curve_b3d";
 const fn decl(id:&'static str,binding:Binding)->PortDeclaration{
     PortDeclaration{id,contract:ResourceContract::CurveStream3D,binding}
 }
-const OUT:PortDeclaration=decl("curve_stream3d",Binding::CurveOutput);
-const IN:PortDeclaration=decl(PATH,Binding::CurveInput);
-const RAILS:[PortDeclaration;2]=[decl(A,Binding::CurveInput),decl(B,Binding::CurveInput)];
+pub(super) const OUT:PortDeclaration=decl("curve_stream3d",Binding::CurveOutput);
+pub(super) const IN:PortDeclaration=decl(PATH,Binding::CurveInput);
+pub(super) const RAILS:[PortDeclaration;2]=[decl(A,Binding::CurveInput),decl(B,Binding::CurveInput)];
 pub(super) fn declarations(m:&Module)->&'static [PortDeclaration]{
     if m.trust!=Trust::Official{return &[]}
     match m.id.as_str(){
@@ -141,6 +141,10 @@ MakerCurveStream3D maker_curve3_bridge(vec3 a,vec3 d,vec3 bend){
     }
     return p;
 }
+MakerCurveStream3D maker_curve3_orient(MakerCurveStream3D path,mat3 rot){
+    for(int i=0;i<129;++i){if(i>=path.count)break;path.points[i]=rot*path.points[i];}
+    return path;
+}
 vec2 maker_curve3_tube(vec3 pos,MakerCurveStream3D path,float radius){
     vec3 delta=pos-path.points[0];float best=dot(delta,delta),nearest=0.0,total=0.0;
     for(int i=1;i<129;++i){
@@ -156,9 +160,12 @@ vec2 maker_curve3_tube(vec3 pos,MakerCurveStream3D path,float radius){
 "#;
 type Vars=HashMap<String,String>;
 pub(super) fn output_expression(m:&Module,vars:&Vars,forward:Option<&str>)->Result<String,String>{
-    if m.id==BRIDGE{if let Some(path)=forward{return Ok(path.to_owned())}}
+    if m.id==BRIDGE{
+        let path=forward.map(str::to_owned).unwrap_or_else(||"maker_curve3_bridge({start_point},{end_point},{bend_offset})".into());
+        return super::substitute(&format!("maker_curve3_orient({path},maker_cv_rotation(vec3({{angle_x}},{{angle_y}},{{angle_z}}),vec3({{rpm_x}},{{rpm_y}},{{rpm_z}}),u_time))"),vars);
+    }
     let expression=match m.id.as_str(){
-        VIVIANI=>"maker_curve3_viviani({radius},{phase})",
+        VIVIANI=>"maker_curve3_orient(maker_curve3_viviani({radius},{phase}),maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time))",
         SPLINE=>"maker_curve3_spline({count},{tension},{interpolation},{point_1},{point_2},{point_3},{point_4},{point_5},{point_6})",
         BRIDGE=>"maker_curve3_bridge({start_point},{end_point},{bend_offset})",
         _=>return Err(tr("maker.curve3d.invalid"))
@@ -180,20 +187,38 @@ fn replace_section(s:&mut String,start:&str,end:&str,new:&str)->Result<(),String
 pub(crate) fn helper(graph:&Graph,id:NodeId,m:&Module)->Result<Option<String>,String>{
     let wires=input_wires(graph,id);
     if wires.iter().all(Option::is_none){return Ok(None)}
-    if m.id==BRIDGE{return Ok(None)}
+    if m.id==BRIDGE{
+        return Ok(Some(format!(r#"
+MakerCVResult maker_curve3_view_{id}(vec2 q,vec3 startPoint,vec3 endPoint,vec3 bend,float radius,float viewSize,mat3 rot,float mode,float lineWidth,vec3 front,vec3 back,vec3 wire,vec3 bg,MakerCurveStream3D path){{
+    MakerCVHit hit=maker_cv_empty();float aa=.65/max(u_resolution.y,1.);
+    vec3 a=rot*path.points[0]*viewSize;
+    for(int i=1;i<129;++i){{if(i>=path.count)break;
+        vec3 b=rot*path.points[i]*viewSize;
+        float t=(float(i)-.5)/float(max(path.count-1,1));
+        maker_cv_add(hit,q,a,b,radius*viewSize,aa,mode,lineWidth,mix(front,back,t),wire);a=b;
+    }}
+    return maker_cv_finish(hit,bg);
+}}
+"#)));
+    }
     let (result,func)=if m.id==STITCH{("MakerSpatialStitches","maker_spatial_stitches")}else if m.id==PARTICLES{("MakerBezierParticles","maker_bezier_particles")}else{return Err(tr("maker.curve3d.invalid"))};
     let start=format!("{result} {func}(");
     let (_,body)=m.helpers.split_once(&start).ok_or_else(||tr("maker.curve3d.invalid"))?;
-    let mut body=body.to_owned();
+    let mut body=if m.id==STITCH{body.split_once("#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1").ok_or_else(||tr("maker.curve3d.invalid"))?.0.to_owned()}else{body.to_owned()};
+    let mut direct=String::new();
     if m.id==STITCH{
+        direct=m.helpers.split_once("MakerCVResult maker_stitch_view(").ok_or_else(||tr("maker.curve3d.invalid"))?.1.to_owned();
         let mut args=String::new();
         for i in 0..2{
             if wires[i].is_none(){continue}
             let (old,t)=if i==0{("maker_stitch_rail_3d(a_start,a_control,a_end,t)","t")}else{("maker_stitch_rail_3d(b_start,b_control,b_end,u)","u")};
             replace_once(&mut body,old,&format!("maker_curve3_point_at(rail{i},{t})"))?;
+            replace_once(&mut direct,old,&format!("maker_curve3_point_at(rail{i},{t})"))?;
             args.push_str(&format!(", MakerCurveStream3D rail{i}"));
         }
         replace_once(&mut body,"float spacing, float tube_radius) {",&format!("float spacing, float tube_radius{args}) {{"))?;
+        replace_once(&mut direct,"vec3 wire,vec3 bg){",&format!("vec3 wire,vec3 bg{args}){{"))?;
+        direct=format!("MakerCVResult maker_curve3_view_{id}({direct}\n");
     }else{
         replace_once(&mut body,"vec3 startColor,vec3 endColor,vec3 background) {","vec3 startColor,vec3 endColor,vec3 background, MakerCurveStream3D path) {")?;
         replace_once(&mut body,"bool closedPath=mode==2;","if(mode==2&&!path.closed)mode=1; bool closedPath=path.closed&&mode==2;")?;
@@ -224,7 +249,7 @@ pub(crate) fn helper(graph:&Graph,id:NodeId,m:&Module)->Result<Option<String>,St
 "#)?;
         replace_once(&mut body,"float ramp=closedPath?1.0-abs(t-1.0):progress;","float ramp=closedPath?1.0-abs(2.0*progress-1.0):progress;")?;
     }
-    Ok(Some(format!("{result} maker_curve3_consumer_{id}({body}\n")))
+    Ok(Some(format!("{result} maker_curve3_consumer_{id}({body}\n{direct}")))
 }
 pub(super) fn bind_inputs(graph:&Graph,id:NodeId,setup:&mut String,mut resolve:impl FnMut(Connection)->Result<String,String>)->Result<[Option<String>;2],String>{
     let mut values=[None,None];
@@ -242,7 +267,7 @@ pub(super) fn bind_consumer(id:NodeId,m:&Module,vars:&Vars,setup:&mut String,pat
     let name=format!("maker_curve3_result_{id}");
     if m.id==BRIDGE{
         let p=paths[0].as_ref().ok_or_else(||tr("maker.curve3d.invalid"))?;
-        let expression=super::substitute(&format!("maker_curve3_tube({{position}},{p},{{tube_radius}})"),vars)?;
+        let expression=super::substitute(&format!("maker_curve3_tube(maker_cv_inverse(maker_cv_rotation(vec3({{angle_x}},{{angle_y}},{{angle_z}}),vec3({{rpm_x}},{{rpm_y}},{{rpm_z}}),u_time),{{position}}),{p},{{tube_radius}})"),vars)?;
         setup.push_str(&format!("  vec2 maker_curve3_tube_{id}={expression};\n  MakerBridgeTubeResult {name}=MakerBridgeTubeResult(maker_curve3_tube_{id}.x,maker_curve3_tube_{id}.y);\n"));
     }else{
         let (result,func)=if m.id==STITCH{("MakerSpatialStitches","maker_spatial_stitches")}else if m.id==PARTICLES{("MakerBezierParticles","maker_bezier_particles")}else{return Err(tr("maker.curve3d.invalid"))};
@@ -253,6 +278,20 @@ pub(super) fn bind_consumer(id:NodeId,m:&Module,vars:&Vars,setup:&mut String,pat
         setup.push_str(&format!("  {result} {name}=maker_curve3_consumer_{id}({args});\n"));
     }
     Ok(Some(name))
+}
+
+// Direct rendering of the stitched rails uses the same native paths as the
+// callable field, but has a different return structure and screen domain.
+pub(super) fn direct_curve_output(m:&Module,port:usize)->bool{
+    matches!(m.id.as_str(),STITCH|BRIDGE) && m.outputs.get(port).is_some_and(|p|matches!(p.id.as_str(),"color"|"surface_normal"|"coverage_mask"))
+}
+pub(super) fn direct_curve_expression(id:NodeId,m:&Module,port:usize,vars:&Vars,paths:&[Option<String>;2])->Result<String,String>{
+    let expr=super::substitute(&m.glsl_outputs[port],vars)?;
+    if paths.iter().all(Option::is_none){return Ok(expr)}
+    let (head,field)=expr.rsplit_once(").").ok_or_else(||tr("maker.curve3d.invalid"))?;
+    let args=head.strip_prefix(if m.id==BRIDGE{"maker_bridge_view("}else{"maker_stitch_view("}).ok_or_else(||tr("maker.curve3d.invalid"))?;
+    let extra=paths.iter().flatten().map(|p|format!(",{p}")).collect::<String>();
+    Ok(format!("maker_curve3_view_{id}({args}{extra}).{field}"))
 }
 
 // Current-frame preparation for independent, audited spatial paths. No new
@@ -270,9 +309,9 @@ pub(super) fn cache_pair(graph:&Graph)->Option<(NodeId,NodeId)>{
         let source=graph.node(w.from)?;
         let m=n.resolved_definition()?;let sm=source.resolved_definition()?;
         let hash=match sm.id.as_str(){
-            VIVIANI=>"1c76fbc371699f43d81deb334955eabaffebc8346f2c56af4771c25f66be596a",
+            VIVIANI=>"0b24ed2d297c97becca34a01709853b6947f0bd9ca187f9906cb85775c4db423",
             SPLINE=>"f5ba3b3023744316e3d6beaad2aa79f162c1ed9abe16a11ac9a79c5aac85a8f4",
-            BRIDGE=>"a0799acf5ec3f93a082a39c46f51188349f093b88944b10826130718a4dc18d5",
+            BRIDGE=>"19c23583a4765606b1b558e40db2c64ddf3893ea64265d1b7ddf0c4e98080e80",
             _=>continue
         };
         if m.trust!=Trust::Official||sm.trust!=Trust::Official
@@ -306,7 +345,13 @@ pub(super) fn cache_source(graph:&Graph,source:NodeId,particle:NodeId)->Option<S
     let cm=c.definition();let pm=p.definition();
     let mut vars=Vars::new();
     for i in &cm.inputs{vars.insert(i.id.clone(),i.default.clone());}
-    for param in &cm.parameters{vars.insert(param.id.clone(),super::export_float(c.parameters.get(&param.id)).ok()?);}
+    for param in &cm.parameters{
+        if param.ty=="color3"{continue}
+        vars.insert(param.id.clone(),super::export_float(c.parameters.get(&param.id)).ok()?);
+    }
+    let source_rotation=if matches!(cm.id.as_str(),BRIDGE|VIVIANI){
+        slice(&cm.helpers,"mat3 maker_cv_rotation(","vec3 maker_cv_inverse(")?
+    }else{""};
     let path=output_expression(cm,&vars,None).ok()?;
     let body=helper(graph,particle,pm).ok()??;
     let bounds=slice(&body,"    vec3 lower=maker_bezier_view","    float minScale=")?;
@@ -325,6 +370,7 @@ uniform vec3 iResolution;
 #define u_resolution (iResolution.xy)
 #define u_time (iTime)
 {GLSL}
+{source_rotation}
 {helpers}
 {params}
 void main(){{
@@ -404,6 +450,38 @@ mod tests{
         set(&mut g,p,"mode",json!(2));set(&mut g,p,"spread",json!(0.025));
         wire(&mut g,source,OUT.id,p,PATH);wire(&mut g,p,"color",out,"color");(g,a,p)
     }
+    #[test]
+    fn geometry_retrofit_batch3c_viviani_native_stream_and_cache(){
+        let (mut g,a,p)=particles(true,false);
+        assert_eq!(output_slot(g.node(a).unwrap().definition()),Some(5));
+        set(&mut g,a,"rpm_x",json!(-8.));
+        set(&mut g,a,"rpm_z",json!(12.));
+        assert_eq!(cache_pair(&g),Some((a,p)));
+        let source=cache_source(&g,a,p).unwrap();
+        assert!(source.contains("maker_curve3_orient(maker_curve3_viviani("));
+        assert!(source.contains("maker_cv_rotation"));
+        let text=fragment_source(&g).unwrap();
+        assert!(text.contains("maker_curve3_orient(maker_curve3_viviani("));
+        let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&g)).unwrap();
+        assert_eq!(fragment_source(&restored).unwrap(),text);
+        let mut old=crate::maker::graph_to_wire(&g);
+        for node in old["nodes"].as_array_mut().unwrap(){
+            if node["module_id"]==VIVIANI{
+                node["saved_outputs"].as_array_mut().unwrap().truncate(4);
+                for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","view_size","render_mode","wire_width","front","back","wire","background"]{node["parameters"].as_object_mut().unwrap().remove(key);}
+            }
+        }
+        for c in old["connections"].as_array_mut().unwrap(){for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{c.as_object_mut().unwrap().remove(key);}}
+        let restored=crate::maker::graph_from_wire(&old).unwrap();
+        assert_eq!(restored.connections,g.connections);
+        assert_eq!(restored.node(a).unwrap().parameters["rpm_x"],json!(0));
+        assert_eq!(cache_pair(&restored),Some((a,p)));
+        if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3C_EXPORT_DIR"){
+            let root=std::path::Path::new(&dir);
+            std::fs::write(root.join("viviani_stream_Native.glsl"),text).unwrap();
+            std::fs::write(root.join("viviani_cache_helper.glsl"),source).unwrap();
+        }
+    }
     fn ray(g:&mut Graph,source:NodeId){
         let rot=add(g,"screenshaver.geometry.rotation_3d",590.,0.);
         let ray=add(g,"screenshaver.fields.sdf_raymarch",870.,0.);
@@ -423,6 +501,51 @@ mod tests{
         // The original fixed control points remain valid in callable evaluation.
         wire(&mut g,a,OUT.id,c,A);wire(&mut g,b,OUT.id,c,B);
         ray(&mut g,c);(g,c)
+    }
+    #[test]
+    fn geometry_retrofit_batch3b_bridge_native_stream_and_cache(){
+        let mut g=init();let a=add(&mut g,VIVIANI,0.,0.);let b=add(&mut g,BRIDGE,300.,0.);
+        wire(&mut g,a,OUT.id,b,PATH);set(&mut g,b,"rpm_y",json!(-12.));
+        let out=g.nodes[0].id;g.connect(b,4,out,0).unwrap();
+        let s=check(&g);assert!(s.contains(&format!("maker_curve3_view_{b}(")));
+        if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3B_EXPORT_DIR"){
+            std::fs::write(std::path::Path::new(&dir).join("bridge_stream_Native.glsl"),s).unwrap();
+        }
+        let (mut path,bridge,particle)=particles(false,false);
+        assert_eq!(path.node(bridge).unwrap().module_id,BRIDGE);
+        assert_eq!(output_slot(path.node(bridge).unwrap().definition()),Some(3));
+        set(&mut path,bridge,"rpm_z",json!(8.));
+        let s=check(&path);assert!(s.contains("maker_curve3_orient(maker_curve3_bridge("));
+        assert_eq!(cache_pair(&path),Some((bridge,particle)));
+        let cached=cache_source(&path,bridge,particle).unwrap();
+        assert!(cached.contains("maker_curve3_orient(")&&cached.contains("mat3 maker_cv_rotation("));
+        if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3B_EXPORT_DIR"){
+            std::fs::write(std::path::Path::new(&dir).join("bridge_cache_helper.glsl"),cached).unwrap();
+        }
+        let mut wire=crate::maker::project_graph_to_wire(&path);
+        for node in wire["nodes"].as_array_mut().unwrap(){
+            if node["module_id"]==BRIDGE{
+                node["saved_outputs"].as_array_mut().unwrap().truncate(2);
+                node["parameters"].as_object_mut().unwrap().retain(|k,_|k=="tube_radius");
+            }
+        }
+        let restored=crate::maker::project_graph_from_wire(&wire).unwrap();
+        assert_eq!(restored.connections,path.connections);
+        assert_eq!(restored.node(bridge).unwrap().parameters["rpm_z"],json!(0));
+    }
+    #[test]
+    fn geometry_retrofit_batch3a_stitched_view_with_rail_streams(){
+        let (mut g,c)=stitch();
+        let out=g.nodes[0].id;
+        g.disconnect_input(out,0);
+        g.connect(c,5,out,0).unwrap();
+        let s=check(&g);
+        assert!(s.contains(&format!("maker_curve3_view_{c}(")));
+        assert!(s.contains("maker_curve3_point_at(rail0,t)"));
+        assert!(s.contains("maker_curve3_point_at(rail1,u)"));
+        if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3_EXPORT_DIR"){
+            std::fs::write(std::path::Path::new(&dir).join("stitched_streams_Native.glsl"),s).unwrap();
+        }
     }
     fn check(g:&Graph)->String{
         g.validate_renderable().unwrap();
@@ -451,7 +574,10 @@ mod tests{
         let (mut g,a,p)=particles(true,false);
         let output=output_slot(g.node(a).unwrap().definition()).unwrap();
         let input=slot(g.node(p).unwrap().definition(),Direction::Input,PATH).unwrap();
-        assert_eq!(output,g.node(a).unwrap().legacy_output_count());
+        // Viviani retains its pre-retrofit stream slot even though new
+        // direct value outputs now follow it.
+        assert_eq!(output,5);
+        assert_eq!(g.node(a).unwrap().legacy_output_count(),9);
         assert_eq!(input,g.node(p).unwrap().legacy_input_count());
         assert_eq!(g.node(a).unwrap().output_port(output).unwrap().ty,PORT_TYPE);
         let other=add(&mut g,"screenshaver.geometry.spherical_orbital_path_3d",0.,-300.);

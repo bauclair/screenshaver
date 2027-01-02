@@ -6,8 +6,8 @@
   "created_by": "Screenshaver",
   "creator_email": "screenshaver@proton.me",
   "description": "Bounded radial array of capped tapered primitives; conservative implicit residual, not exact SDF.",
-  "uses": "Radial Tapered Primitive Array Field 3D",
-  "notes": "Bounded radial array of capped tapered primitives; conservative implicit residual, not exact SDF.",
+  "uses": "Radial Tapered Primitive Array Field 3D Connect Color to Output Color for a direct view with independent signed XYZ rotation and native RGB and Mask buffers.",
+  "notes": "Bounded radial array of capped tapered primitives; conservative implicit residual, not exact SDF. The direct view uses analytic capped conical-frustum intersections. Wireframe displays a visible surface grid.",
   "header_color": "#A94F1F",
   "terminal": false,
   "inputs": [
@@ -42,6 +42,13 @@
       "name": "Radius Multiplier",
       "type": "float",
       "default": "1.0"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -66,6 +73,30 @@
       "id": "axial_fraction",
       "name": "Axial Fraction",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
   "parameters": [
@@ -132,13 +163,150 @@
       "default": 0.2,
       "min": -5,
       "max": 5
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.32,
+        0.68,
+        0.75
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.88,
+        0.79,
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.93,
+        0.72
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "struct MakerTaperArrayResult{float field;float index;vec3 local;float fraction;};\nMakerTaperArrayResult maker_radial_tapered_primitive_array_field_3d(vec3 p,vec3 c,float t,float count,float placement,float len,float rb,float rt,float inclination,float orientation,float speed,float lm,float rm){p-=c;len=max(len*clamp(lm,0.0,10.0),.001);rb*=clamp(rm,0.0,10.0);rt*=clamp(rm,0.0,10.0);int n=int(clamp(floor(count+.5),1.0,32.0));float best=1e20,idx=0.0,frac=0.0;vec3 local=vec3(0);float inc=radians(inclination);for(int i=0;i<32;i++){if(i>=n)break;float a=6.283185307*float(i)/float(n)+radians(orientation)+(u_time+t)*speed;vec3 r=vec3(cos(a),sin(a),0),axis=r*cos(inc)+vec3(0,0,sin(inc));vec3 q=p-r*placement;float z=dot(q,axis);vec3 v=q-axis*z;float f=clamp(z/len,0.0,1.0);float side=(length(v)-mix(rb,rt,f))/sqrt(1.0+pow((rt-rb)/len,2.0));float d=max(side,max(-z,z-len));if(d<best){best=d;idx=float(i);frac=f;local=vec3(dot(q,vec3(-r.y,r.x,0)),dot(q,cross(axis,vec3(-r.y,r.x,0))),z);}}return MakerTaperArrayResult(best,idx,local,frac);}",
+  "helpers": "struct MakerTaperArrayResult{float field;float index;vec3 local;float fraction;};\nMakerTaperArrayResult maker_radial_tapered_primitive_array_field_3d(vec3 p,vec3 c,float t,float count,float placement,float len,float rb,float rt,float inclination,float orientation,float speed,float lm,float rm){p-=c;len=max(len*clamp(lm,0.0,10.0),.001);rb*=clamp(rm,0.0,10.0);rt*=clamp(rm,0.0,10.0);int n=int(clamp(floor(count+.5),1.0,32.0));float best=1e20,idx=0.0,frac=0.0;vec3 local=vec3(0);float inc=radians(inclination);for(int i=0;i<32;i++){if(i>=n)break;float a=6.283185307*float(i)/float(n)+radians(orientation)+(u_time+t)*speed;vec3 r=vec3(cos(a),sin(a),0),axis=r*cos(inc)+vec3(0,0,sin(inc));vec3 q=p-r*placement;float z=dot(q,axis);vec3 v=q-axis*z;float f=clamp(z/len,0.0,1.0);float side=(length(v)-mix(rb,rt,f))/sqrt(1.0+pow((rt-rb)/len,2.0));float d=max(side,max(-z,z-len));if(d<best){best=d;idx=float(i);frac=f;local=vec3(dot(q,vec3(-r.y,r.x,0)),dot(q,cross(axis,vec3(-r.y,r.x,0))),z);}}return MakerTaperArrayResult(best,idx,local,frac);}\n\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n\n\n\n// MAKER_B4B_DIRECT_VIEW_START\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\n#ifndef MAKER_B5A_SOLID_VIEW_V1\n#define MAKER_B5A_SOLID_VIEW_V1\n// Clip an orthographic ray against normalized or unnormalized supporting\n// planes. Track the entering face, rather than marching a residual field.\nbool maker_b5_plane(vec3 ro,vec3 rd,vec3 n,float limit,inout float lo,inout float hi,inout vec3 normal){\n float den=dot(n,rd),num=limit-dot(n,ro);\n if(abs(den)<1e-9)return num>=0.;\n float t=num/den;\n if(den<0.){if(t>lo){lo=t;normal=n;}}else hi=min(hi,t);\n return hi>=lo;\n}\nbool maker_b5_box(vec3 ro,vec3 rd,vec3 h,inout float lo,inout float hi,out vec3 normal){\n normal=vec3(0.);\n for(int k=0;k<3;k++){\n  vec3 n=vec3(0.);n[k]=1.;\n  if(!maker_b5_plane(ro,rd,n,h[k],lo,hi,normal)||!maker_b5_plane(ro,rd,-n,h[k],lo,hi,normal))return false;\n }\n return hi>=lo;\n}\nvec2 maker_b5_grid(vec3 p,vec3 n,float extent){\n vec3 a=abs(n);\n vec2 uv=a.x>=max(a.y,a.z)?p.yz:(a.y>=a.z?p.xz:p.xy);\n return uv/(2.*max(extent,1e-5))+.5;\n}\nmat3 maker_b5_oblique(mat3 rotation){\n return maker_b4_rotation(vec3(22.,-28.,0.),vec3(0.),0.)*rotation;\n}\n#endif\n\nvoid maker_b5a_taper_side(float t,vec3 ro,vec3 rd,vec3 axis,float len,float slope,float limit,inout float best,inout vec3 normal){\n if(t<0.||t>=best||t>limit)return;\n vec3 q=ro+t*rd;float z=dot(q,axis);\n if(z<0.||z>len)return;\n vec3 d=q-z*axis;float r=length(d);\n best=t;normal=r>1e-10?d/r-slope*axis:axis;\n}\nbool maker_b5a_taper_hit(vec3 ro,vec3 rd,vec3 axis,float len,float rb,float rt,float limit,inout float best,out vec3 normal){\n float old=best;normal=vec3(0.);\n float z=dot(ro,axis),dz=dot(rd,axis),slope=(rt-rb)/len;\n vec3 q=ro-z*axis,d=rd-dz*axis;\n // Capped conical frustum, including increasing and decreasing radii.\n if(abs(dz)>1e-9){\n  float a=-z/dz,b=(len-z)/dz;\n  if(a>=0.&&a<best&&a<=limit&&dot(q+a*d,q+a*d)<=rb*rb){best=a;normal=-axis;}\n  if(b>=0.&&b<best&&b<=limit&&dot(q+b*d,q+b*d)<=rt*rt){best=b;normal=axis;}\n }\n float r=rb+slope*z,dr=slope*dz;\n float A=dot(d,d)-dr*dr,B=dot(q,d)-r*dr,C=dot(q,q)-r*r;\n if(abs(A)<1e-7*max(1.,dot(d,d)+dr*dr)){\n  if(abs(B)>1e-12)maker_b5a_taper_side(-C/(2.*B),ro,rd,axis,len,slope,limit,best,normal);\n }else{\n  float disc=B*B-A*C;\n  if(disc>=0.){\n   float root=sqrt(disc),s=-B-(B>=0.?root:-root);\n   if(abs(s)>1e-20){\n    maker_b5a_taper_side(s/A,ro,rd,axis,len,slope,limit,best,normal);\n    maker_b5a_taper_side(C/s,ro,rd,axis,len,slope,limit,best,normal);\n   }else maker_b5a_taper_side(-B/A,ro,rd,axis,len,slope,limit,best,normal);\n  }\n }\n return best<old;\n}\nMakerB4View maker_b5a_taper_render(vec2 screen,vec3 center,float time,float count,float placement,float len,float rb,float rt,float inclination,float orientation,float speed,float lm,float rm,float size,mat3 rotation,float mode,float grid,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n len=max(len*clamp(lm,0.,10.),.001);rb*=clamp(rm,0.,10.);rt*=clamp(rm,0.,10.);\n if(max(rb,rt)<=0.)return maker_b4_empty(bg);\n int n=int(clamp(floor(count+.5),1.,32.));\n float inc=radians(inclination),phase=radians(orientation)+time*speed;\n float r=max(rb,rt),hr=placement+abs(cos(inc))*len+r,hz=abs(sin(inc))*len+r;\n mat3 rot=maker_b5_oblique(rotation);\n MakerB4Ray ray=maker_b4_ray(screen,center,vec3(hr,hr,hz),size,rot);\n if(!ray.valid)return maker_b4_empty(bg);\n float best=ray.end+ray.pixel,tint=0.;vec3 normal=vec3(0.),local=vec3(0.);vec2 uv=vec2(0.);bool hit=false;\n for(int i=0;i<32;i++){\n  if(i>=n)break;\n  float a=6.283185307*float(i)/float(n)+phase;vec3 radial=vec3(cos(a),sin(a),0.);\n  vec3 axis=radial*cos(inc)+vec3(0,0,sin(inc)),ro=ray.ro-radial*placement,nn;\n  if(maker_b5a_taper_hit(ro,ray.rd,axis,len,rb,rt,ray.end,best,nn)){\n   hit=true;normal=nn;local=ro+ray.rd*best;\n   float z=dot(local,axis);vec3 q=local-axis*z,basis=vec3(-radial.y,radial.x,0.);\n   vec2 side=vec2(dot(q,basis),dot(q,cross(axis,basis)));\n   uv=abs(dot(normalize(nn),axis))>.9999?side/(2.*r)+.5:vec2(atan(side.y,side.x)/6.28318530718+.5,clamp(z/len,0.,1.));\n   tint=clamp(z/len,0.,1.);\n  }\n }\n if(!hit)return maker_b4_empty(bg);\n return maker_b4_shade(local,normal,rot,uv,tint,grid,width,mode,ray.pixel/max(min(r,len),1e-5),low,high,wire,bg);\n}\n",
   "glsl_outputs": {
-    "array_distance": "maker_radial_tapered_primitive_array_field_3d({position},{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).field",
-    "nearest_primitive": "maker_radial_tapered_primitive_array_field_3d({position},{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).index",
-    "local_coordinates": "maker_radial_tapered_primitive_array_field_3d({position},{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).local",
-    "axial_fraction": "maker_radial_tapered_primitive_array_field_3d({position},{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).fraction"
+    "array_distance": "maker_radial_tapered_primitive_array_field_3d(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset},{position},{center}),{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).field",
+    "nearest_primitive": "maker_radial_tapered_primitive_array_field_3d(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset},{position},{center}),{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).index",
+    "local_coordinates": "maker_radial_tapered_primitive_array_field_3d(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset},{position},{center}),{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).local",
+    "axial_fraction": "maker_radial_tapered_primitive_array_field_3d(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset},{position},{center}),{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).fraction",
+    "callable_field": "maker_radial_tapered_primitive_array_field_3d(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset},{position},{center}),{center},{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier}).field",
+    "color": "maker_b5a_taper_render({view_position},{center},u_time+{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier},{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset}),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b5a_taper_render({view_position},{center},u_time+{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier},{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset}),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b5a_taper_render({view_position},{center},u_time+{time_offset},{count},{placement},{length},{base_radius},{tip_radius},{inclination},{orientation},{speed},{length_multiplier},{radius_multiplier},{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time+{time_offset}),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

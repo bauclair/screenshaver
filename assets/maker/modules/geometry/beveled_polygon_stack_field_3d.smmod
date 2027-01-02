@@ -8,8 +8,8 @@
   "header_color": "#A94F1F",
   "terminal": false,
   "description": "Creates a centered stack of independently twisted solid beveled polygons with separate interlayer seam geometry.",
-  "uses": "Connect Solid Distance to SDF Ray March Distance, then Color to Output Color. Seam Distance can independently drive a volume density adapter or another ray marcher. For full-object framing, connect an Orthographic Camera Ray Generator to the ray march camera inputs and choose External Camera.",
-  "notes": "The solid and seam outputs are conservative plane-based distance estimates, not exact Euclidean distances. With one layer there are no seams. Layer index starts at zero; Bevel Mask identifies the dominant chamfer plane. Rotation and signed speeds are in degrees and degrees per second.",
+  "uses": "Connect Solid Distance to SDF Ray March Distance, then Color to Output Color. Seam Distance can independently drive a volume density adapter or another ray marcher. For full-object framing, connect an Orthographic Camera Ray Generator to the ray march camera inputs and choose External Camera. Connect Color to Output Color for a direct view with independent signed XYZ rotation and native RGB and Mask buffers.",
+  "notes": "The solid and seam outputs are conservative plane-based distance estimates, not exact Euclidean distances. With one layer there are no seams. Layer index starts at zero; Bevel Mask identifies the dominant chamfer plane. Rotation and signed speeds are in degrees and degrees per second. The direct view intersects the solid polygon and chamfer planes; the separate Seam Distance remains available for composition. Wireframe displays a visible surface grid. The new RPM controls add to the original degrees-per-second speeds. Set the original speeds to zero to use RPM alone.",
   "inputs": [
     {
       "id": "position",
@@ -30,6 +30,13 @@
       "type": "float",
       "default": "u_time",
       "semantic_role": "time"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -64,6 +71,30 @@
     {
       "id": "interior",
       "name": "Interior Mask",
+      "type": "float",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
       "type": "float",
       "semantic_role": "mask"
     }
@@ -228,15 +259,128 @@
       "default": 0,
       "min": -360,
       "max": 360
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.32,
+        0.68,
+        0.75
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.88,
+        0.79,
+        0.5
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.93,
+        0.72
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "struct MakerBpsResult {float distance;float seam_distance;float bevel_mask;float layer_index;float layer_progress;float interior;};\nvec2 maker_bps_rotate(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_bps_inverse(vec3 p,vec3 a){p.xy=maker_bps_rotate(p.xy,-a.z);p.xz=maker_bps_rotate(p.xz,a.y);p.yz=maker_bps_rotate(p.yz,-a.x);return p;}\nfloat maker_bps_polygon(vec2 p,float sides,float radius){\n    float sector=6.28318530718/sides;\n    float phi=dot(p,p)>1e-16?atan(p.y,p.x):0.0;\n    float local=mod(phi+0.5*sector,sector)-0.5*sector;\n    return length(p)*cos(local)-radius*cos(0.5*sector);\n}\nMakerBpsResult maker_bps_eval(vec3 position,vec3 anchor,float time,float sides,float layers,float radius,float thickness,float gap,float bevel,float bevel_angle,float scale_ratio,float twist,float drift,float drift_phase,float drift_speed,float seam,float seam_inset,vec3 angle,vec3 speed){\n    MakerBpsResult res=MakerBpsResult(1e6,1e6,0.0,-1.0,0.0,0.0);\n    if(any(isnan(position))||any(isinf(position))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return res;\n    float n=clamp(floor(layers+0.5),1.0,16.0),s=clamp(floor(sides+0.5),3.0,16.0);\n    float halfHeight=0.5*max(thickness,0.015),spacing=2.0*halfHeight+max(gap,0.015);\n    vec3 p=maker_bps_inverse(position-anchor,radians(mod(angle+time*speed,360.0)));\n    float bAngle=radians(clamp(bevel_angle,15.0,75.0)),c=cos(bAngle),sn=sin(bAngle);\n    for(int j=0;j<16;++j){\n        float k=float(j);if(k>=n)break;\n        float h=(k-0.5*(n-1.0))*spacing;\n        float phase=radians(mod(k*drift_phase+time*drift_speed,360.0));\n        vec2 shift=drift*(vec2(cos(phase),sin(phase)))*k/max(n-1.0,1.0);\n        float r=max(0.01,radius*pow(clamp(scale_ratio,0.65,1.2),k));\n        vec2 q=maker_bps_rotate(p.xz-shift,-radians(twist*k));\n        float y=p.y-h;\n        float side=maker_bps_polygon(q,s,r);\n        float cap=abs(y)-halfHeight;\n        float cut=clamp(bevel,0.0,min(0.9*r*cos(3.14159265359/s),0.9*halfHeight*tan(bAngle)));\n        // Intersection of flat sides, caps and normalized chamfer supporting planes.\n        float chamfer=c*(side+cut)+sn*cap;\n        float d=max(side,cap);\n        if(cut>0.0)d=max(d,chamfer);\n        if(d<res.distance){\n            res.distance=d;res.layer_index=k;res.layer_progress=k/max(n-1.0,1.0);\n            res.bevel_mask=(cut>0.0&&chamfer>=max(side,cap))?1.0:0.0;\n        }\n        // Accents occupy each interlayer gap, separately from the solid.\n        if(k+1.0<n){\n            float band=abs(maker_bps_polygon(q,s,r*seam_inset));\n            float mid=halfHeight+0.5*gap;\n            float tube=max(0.0005,min(0.5*seam,0.4*gap));\n            float sd=max(band-tube,abs(y-mid)-tube);\n            res.seam_distance=min(res.seam_distance,sd);\n        }\n    }\n    res.interior=res.distance<=0.0?1.0:0.0;\n    return res;\n}\n",
+  "helpers": "struct MakerBpsResult {float distance;float seam_distance;float bevel_mask;float layer_index;float layer_progress;float interior;};\nvec2 maker_bps_rotate(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}\nvec3 maker_bps_inverse(vec3 p,vec3 a){p.xy=maker_bps_rotate(p.xy,-a.z);p.xz=maker_bps_rotate(p.xz,a.y);p.yz=maker_bps_rotate(p.yz,-a.x);return p;}\nfloat maker_bps_polygon(vec2 p,float sides,float radius){\n    float sector=6.28318530718/sides;\n    float phi=dot(p,p)>1e-16?atan(p.y,p.x):0.0;\n    float local=mod(phi+0.5*sector,sector)-0.5*sector;\n    return length(p)*cos(local)-radius*cos(0.5*sector);\n}\nMakerBpsResult maker_bps_eval(vec3 position,vec3 anchor,float time,float sides,float layers,float radius,float thickness,float gap,float bevel,float bevel_angle,float scale_ratio,float twist,float drift,float drift_phase,float drift_speed,float seam,float seam_inset,vec3 angle,vec3 speed){\n    MakerBpsResult res=MakerBpsResult(1e6,1e6,0.0,-1.0,0.0,0.0);\n    #if __VERSION__ >= 130\n    if(any(isnan(position))||any(isinf(position))||any(isnan(anchor))||any(isinf(anchor))||isnan(time)||isinf(time))return res;\n#else\n    if(!all(lessThanEqual(abs(position),vec3(3.402823e38)))||!all(lessThanEqual(abs(anchor),vec3(3.402823e38)))||!(abs(time)<=3.402823e38))return res;\n#endif\n    float n=clamp(floor(layers+0.5),1.0,16.0),s=clamp(floor(sides+0.5),3.0,16.0);\n    float halfHeight=0.5*max(thickness,0.015),spacing=2.0*halfHeight+max(gap,0.015);\n    vec3 p=maker_bps_inverse(position-anchor,radians(mod(angle+time*speed,360.0)));\n    float bAngle=radians(clamp(bevel_angle,15.0,75.0)),c=cos(bAngle),sn=sin(bAngle);\n    for(int j=0;j<16;++j){\n        float k=float(j);if(k>=n)break;\n        float h=(k-0.5*(n-1.0))*spacing;\n        float phase=radians(mod(k*drift_phase+time*drift_speed,360.0));\n        vec2 shift=drift*(vec2(cos(phase),sin(phase)))*k/max(n-1.0,1.0);\n        float r=max(0.01,radius*pow(clamp(scale_ratio,0.65,1.2),k));\n        vec2 q=maker_bps_rotate(p.xz-shift,-radians(twist*k));\n        float y=p.y-h;\n        float side=maker_bps_polygon(q,s,r);\n        float cap=abs(y)-halfHeight;\n        float cut=clamp(bevel,0.0,min(0.9*r*cos(3.14159265359/s),0.9*halfHeight*tan(bAngle)));\n        // Intersection of flat sides, caps and normalized chamfer supporting planes.\n        float chamfer=c*(side+cut)+sn*cap;\n        float d=max(side,cap);\n        if(cut>0.0)d=max(d,chamfer);\n        if(d<res.distance){\n            res.distance=d;res.layer_index=k;res.layer_progress=k/max(n-1.0,1.0);\n            res.bevel_mask=(cut>0.0&&chamfer>=max(side,cap))?1.0:0.0;\n        }\n        // Accents occupy each interlayer gap, separately from the solid.\n        if(k+1.0<n){\n            float band=abs(maker_bps_polygon(q,s,r*seam_inset));\n            float mid=halfHeight+0.5*gap;\n            float tube=max(0.0005,min(0.5*seam,0.4*gap));\n            float sd=max(band-tube,abs(y-mid)-tube);\n            res.seam_distance=min(res.seam_distance,sd);\n        }\n    }\n    res.interior=res.distance<=0.0?1.0:0.0;\n    return res;\n}\n\n// MAKER_B4B_DIRECT_VIEW_START\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\n#ifndef MAKER_B5A_SOLID_VIEW_V1\n#define MAKER_B5A_SOLID_VIEW_V1\n// Clip an orthographic ray against normalized or unnormalized supporting\n// planes. Track the entering face, rather than marching a residual field.\nbool maker_b5_plane(vec3 ro,vec3 rd,vec3 n,float limit,inout float lo,inout float hi,inout vec3 normal){\n float den=dot(n,rd),num=limit-dot(n,ro);\n if(abs(den)<1e-9)return num>=0.;\n float t=num/den;\n if(den<0.){if(t>lo){lo=t;normal=n;}}else hi=min(hi,t);\n return hi>=lo;\n}\nbool maker_b5_box(vec3 ro,vec3 rd,vec3 h,inout float lo,inout float hi,out vec3 normal){\n normal=vec3(0.);\n for(int k=0;k<3;k++){\n  vec3 n=vec3(0.);n[k]=1.;\n  if(!maker_b5_plane(ro,rd,n,h[k],lo,hi,normal)||!maker_b5_plane(ro,rd,-n,h[k],lo,hi,normal))return false;\n }\n return hi>=lo;\n}\nvec2 maker_b5_grid(vec3 p,vec3 n,float extent){\n vec3 a=abs(n);\n vec2 uv=a.x>=max(a.y,a.z)?p.yz:(a.y>=a.z?p.xz:p.xy);\n return uv/(2.*max(extent,1e-5))+.5;\n}\nmat3 maker_b5_oblique(mat3 rotation){\n return maker_b4_rotation(vec3(22.,-28.,0.),vec3(0.),0.)*rotation;\n}\n#endif\n\nMakerB4View maker_b5a_bevel_render(vec2 screen,vec3 anchor,float time,float sides,float layers,float radius,float thickness,float gap,float bevel,float bevelAngle,float scaleRatio,float twist,float drift,float driftPhase,float driftSpeed,float size,mat3 rotation,float mode,float grid,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n float n=clamp(floor(layers+.5),1.,16.),s=clamp(floor(sides+.5),3.,16.);\n float hh=.5*max(thickness,.015),spacing=2.*hh+max(gap,.015);\n float ratio=clamp(scaleRatio,.65,1.2),maxR=max(.01,radius*max(1.,pow(ratio,n-1.)));\n mat3 rot=maker_b5_oblique(rotation);\n MakerB4Ray ray=maker_b4_ray(screen,anchor,vec3(maxR+abs(drift),.5*(n-1.)*spacing+hh,maxR+abs(drift)),size,rot);\n if(!ray.valid)return maker_b4_empty(bg);\n float ca=cos(radians(clamp(bevelAngle,15.,75.))),sa=sin(radians(clamp(bevelAngle,15.,75.)));\n float best=ray.end+ray.pixel,rr=1.,tint=0.;vec3 normal=vec3(0.),local=vec3(0.),localNormal=vec3(0.);bool hit=false;\n for(int j=0;j<16;j++){\n  float k=float(j);if(k>=n)break;\n  float y=(k-.5*(n-1.))*spacing;\n  float phase=radians(mod(k*driftPhase+time*driftSpeed,360.)),tw=radians(twist*k);\n  vec2 shift=drift*vec2(cos(phase),sin(phase))*k/max(n-1.,1.);\n  float r=max(.01,radius*pow(ratio,k)),apothem=r*cos(3.14159265359/s);\n  float cut=clamp(bevel,0.,min(.9*apothem,.9*hh*tan(radians(clamp(bevelAngle,15.,75.)))));\n  vec3 ro=ray.ro,rd=ray.rd;ro.xz=maker_bps_rotate(ro.xz-shift,-tw);ro.y-=y;rd.xz=maker_bps_rotate(rd.xz,-tw);\n  float a=0.,b=min(ray.end,best);vec3 nn=vec3(0.);\n  // First reject against the exact containing local box.\n  if(!maker_b5_box(ro,rd,vec3(r,hh,r),a,b,nn))continue;\n  a=0.;b=min(ray.end,best);nn=vec3(0.);\n  if(!maker_b5_plane(ro,rd,vec3(0,1,0),hh,a,b,nn)||!maker_b5_plane(ro,rd,vec3(0,-1,0),hh,a,b,nn))continue;\n  bool valid=true;\n  for(int i=0;i<16;i++){\n   if(float(i)>=s)break;\n   float phi=6.28318530718*float(i)/s;vec3 side=vec3(cos(phi),0.,sin(phi));\n   if(!maker_b5_plane(ro,rd,side,apothem,a,b,nn)){valid=false;break;}\n   if(cut>0.){\n    float cap=ca*(apothem-cut)+sa*hh;\n    if(!maker_b5_plane(ro,rd,ca*side+vec3(0,sa,0),cap,a,b,nn)||!maker_b5_plane(ro,rd,ca*side-vec3(0,sa,0),cap,a,b,nn)){valid=false;break;}\n   }\n  }\n  if(valid&&a<best&&dot(nn,nn)>0.){\n   best=a;hit=true;local=ro+rd*a;localNormal=nn;nn.xz=maker_bps_rotate(nn.xz,tw);normal=nn;rr=r;tint=k/max(n-1.,1.);\n  }\n }\n if(!hit)return maker_b4_empty(bg);\n return maker_b4_shade(local,normal,rot,maker_b5_grid(local,localNormal,rr),tint,grid,width,mode,ray.pixel/rr,low,high,wire,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z})).distance",
-    "seam_distance": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z})).seam_distance",
-    "bevel_mask": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z})).bevel_mask",
-    "layer_index": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z})).layer_index",
-    "layer_progress": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z})).layer_progress",
-    "interior": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),vec3({speed_x},{speed_y},{speed_z})).interior"
+    "distance": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).distance",
+    "seam_distance": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).seam_distance",
+    "bevel_mask": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).bevel_mask",
+    "layer_index": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).layer_index",
+    "layer_progress": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).layer_progress",
+    "interior": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).interior",
+    "callable_field": "maker_bps_eval({position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{seam},{seam_inset},vec3({angle_x},{angle_y},{angle_z}),(vec3({speed_x},{speed_y},{speed_z})+6.*vec3({rpm_x},{rpm_y},{rpm_z}))).distance",
+    "color": "maker_b5a_bevel_render({view_position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z})+{time}*vec3({speed_x},{speed_y},{speed_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b5a_bevel_render({view_position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z})+{time}*vec3({speed_x},{speed_y},{speed_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b5a_bevel_render({view_position},{anchor},{time},{sides},{layers},{radius},{thickness},{gap},{bevel},{bevel_angle},{scale},{twist},{drift},{drift_phase},{drift_speed},{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z})+{time}*vec3({speed_x},{speed_y},{speed_z}),vec3({rpm_x},{rpm_y},{rpm_z}),{time}),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

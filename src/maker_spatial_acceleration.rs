@@ -25,7 +25,7 @@ fn hash(id:&str)->Option<&'static str>{Some(match id{
     FLAME=>"49ba83ec62aaf04ca5aa1dd2b04f88f4ea876b7194e046c40281bf6860a77373",
     SN=>"86b7008219a3461ecb62f1b3fcd1d58184fd995aef6731034ed3877ef7263cca",
     PLANET=>"8df4d150988d1dbe8c49359c133f984a17171429757db04ba420b5040f0b25e7",
-    VOXEL=>"ed60928728590cadd43d04fa6a0299eb6c2bb8539f7157c83ce8104259b38320",
+    VOXEL=>"6c5c99630f58302204916323599f92781f49e279d05ae3d475f553252c516620",
     RING=>"b59b23e5493a38121c8c4de4dab4cb34a33c55411652d8653353d46ac1f0f7fc",
     CVI=>"2ac358e4161785822296f776a6ae0619a3e0d5b826692e11b1346bcb168dd3c6",
     LVI=>"bfb38fb7cd7330981c1b4ec69f6492d72360e37b93e147febdb30055b6f789b0",
@@ -528,7 +528,7 @@ pub(crate) fn polygon_source(g:&Graph,node:&Node)->Option<NodeId>{
     let edge=g.input_connection(node.id,0)?;
     let n=g.node(edge.from)?;let m=n.resolved_definition()?;
     if m.id!=POLYGON||m.trust!=Trust::Official||
-        format!("{:x}",Sha256::digest(m.helpers.as_bytes()))!="a63068c2bea645d1881415ed02103dcd5a645f1c0849515d924d379691521157"
+        format!("{:x}",Sha256::digest(m.helpers.split_once("\n// MAKER_B5B_RAW_ROTATION_START\n").map_or(m.helpers.as_str(),|(prefix,_)|prefix).as_bytes()))!="a63068c2bea645d1881415ed02103dcd5a645f1c0849515d924d379691521157"
         ||m.outputs.get(edge.from_port)?.id!="accumulated"
         ||g.connections.iter().any(|c|c.to==n.id)
         ||n.parameters.get("connect")?.as_f64()? > 0.5{return None}
@@ -537,9 +537,10 @@ pub(crate) fn polygon_source(g:&Graph,node:&Node)->Option<NodeId>{
     // dynamically indexed array (which can spill on fragment hardware).
     let layers=(n.parameters.get("layers")?.as_f64()? as f32+0.5).floor();
     if !(2.0..=8.0).contains(&layers){return None}
-    if !m.parameters.iter().all(|p|n.parameters.get(&p.id).and_then(|v|v.as_f64()).is_some_and(|v|{
+    if !m.parameters.iter().take_while(|p|p.id!="view_size").all(|p|n.parameters.get(&p.id).and_then(|v|v.as_f64()).is_some_and(|v|{
         let f=v as f32;f.is_finite()&&if p.ty=="choice"{f.fract()==0.0&&f>=0.0&&f<p.options.len() as f32}else{f>=p.min&&f<=p.max}
     })){return None}
+    if ["object_angle_x","object_angle_y","object_angle_z","rpm_x","rpm_y","rpm_z"].iter().any(|key|n.parameters.get(*key).and_then(|v|v.as_f64())!=Some(0.)){return None}
     Some(n.id)
 }
 const POLY_PREPARED:&str=r#"
@@ -583,8 +584,9 @@ pub(super) fn polygon_ray(g:&Graph,node:&Node,defs:&[String],template:&str)->Opt
     let id=polygon_source(g,node)?;
     let edge=g.input_connection(node.id,0)?;
     let name=super::CallableGenerator::name(id,edge.from_port);
-    let prefix=format!("float {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;return {POLY_PREFIX}eval(maker_position,");
+    let prefix=format!("float {name}(vec3 maker_position){{vec2 maker_uv=maker_position.xy;return {POLY_PREFIX}oriented(maker_position,");
     let args=defs.iter().find_map(|d|d.strip_prefix(&prefix)?.strip_suffix(").accumulated;}\n"))?;
+    let args=args.rsplit_once(",vec3(")?.0.rsplit_once(",vec3(")?.0;
     if !args.starts_with("vec3(0.0),u_time,vec3(0.0),"){return None}
     let layers=(g.node(id)?.parameters.get("layers")?.as_f64()? as f32+0.5).floor() as usize;
     let old="        float ds=endDistance/float(n);";

@@ -496,11 +496,19 @@ fn voxel_work_profile(graph: &Graph, node: &crate::maker_graph::Node) -> Option<
     let mut local = 0u64;
     let mut samples = 0u64;
     let mut seen = std::collections::HashSet::new();
-    for edge in graph.connections.iter().filter(|edge| edge.from == node.id) {
+    let mut direct_seen=false;
+    let wire=node.parameters.get("render_mode").and_then(|v|v.as_f64()).unwrap_or(0.)>0.5;
+    let reachable=graph.output_reachable_ids();
+    for edge in graph.connections.iter().filter(|edge| edge.from == node.id&&reachable.contains(&edge.to)) {
         if !seen.insert(edge.from_port) { continue; }
         let (work, calls) = match edge.from_port {
             0 => (96 * tree_nodes, tree_nodes),
-            1 => (ray_cells * (96 * classify + 96 + if rounding { 480 } else { 0 }), ray_cells * classify),
+            // The Color, Surface Normal, Coverage Mask and new buffer
+            // captures use exactly the same DDA traversal.
+            p if p==1||p>=8 => {
+                if direct_seen{continue}direct_seen=true;
+                (ray_cells*(96*classify+96+if rounding{480}else{0})+if wire{96}else{0},ray_cells*classify)
+            },
             p if node.callable_output_index() == Some(p) => (96 * tree_nodes, tree_nodes),
             _ => (96 * classify, classify),
         };
@@ -797,7 +805,7 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
             "screenshaver.fields.traversal"=>
                 60u64.saturating_add(inputs.first().copied().unwrap_or(0).saturating_mul(20))
                     .saturating_add(total.saturating_sub(inputs.first().copied().unwrap_or(0))),
-            "screenshaver.geometry.beveled_polygon_stack_field_3d" | "screenshaver.fractals.kaleidoscopic_ifs_transformation_3d"=>node_safety_profile(node).map_or(1536,|(work,_)|work).saturating_add(total),
+            "screenshaver.fractals.kaleidoscopic_ifs_transformation_3d"=>node_safety_profile(node).map_or(1536,|(work,_)|work).saturating_add(total),
             "screenshaver.optics.spectrally_dispersed_ribbon_field_2d"=>node_safety_profile(node).map_or(2800,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.seeded_curved_lattice_bond_field_3d"=>seeded_curved_lattice_work_profile(graph,node).map_or(24080,|(work,_)|work).saturating_add(total),
             "screenshaver.coordinates.continuous_plane_to_sphere_projection_3d"=>total.saturating_add(640),
@@ -809,13 +817,38 @@ pub(crate) fn graph_compile_cost(graph:&Graph)->u64 {
             "screenshaver.lighting.orbiting_point_light_array_3d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
             "screenshaver.fractals.affine_fold_carpet_accumulation_2d"=>node_safety_profile(node).map_or(4096,|(work,_)|work).saturating_add(total),
             "screenshaver.fractals.generalized_koch_fractal_boundary_field_2d"=>node_safety_profile(node).map_or(262144,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.indexed_spatial_ring_field_3d"=>geometry_retrofit5c_ring_work_profile(graph,node).map_or(32768,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"|"screenshaver.geometry.pursuit_polygon_stack_3d"=>{
+                if crate::maker_compiler::geometry_retrofit4b_direct_requested(graph,node.id,&graph.output_reachable_ids()){
+                    geometry_retrofit5b_work_profile(graph,node).map_or(24000,|(work,_)|work).saturating_add(total)
+                }else{
+                    node_safety_profile(node).map_or(1536,|(work,_)|work).saturating_add(geometry_retrofit5b_rotation_cost(node)).saturating_add(total)
+                }
+            },
+            "screenshaver.geometry.finite_cube_cluster_field"|"screenshaver.geometry.beveled_polygon_stack_field_3d"|"screenshaver.geometry.faceted_crystal_cluster_field_3d"|"screenshaver.geometry.radial_tapered_primitive_array_field_3d"=>{
+                if crate::maker_compiler::geometry_retrofit4b_direct_requested(graph,node.id,&graph.output_reachable_ids()){
+                    geometry_retrofit5a_work_profile(graph,node).map_or(24000,|(work,_)|work).saturating_add(total)
+                }else{
+                    let raw=if node.module_id=="screenshaver.geometry.beveled_polygon_stack_field_3d"{node_safety_profile(node).map_or(1536,|(work,_)|work)}else{8};
+                    raw.saturating_add(geometry_retrofit5a_rotation_cost(node)).saturating_add(total)
+                }
+            },
+            "screenshaver.geometry.implicit_pleat_surface_3d"|"screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"|"screenshaver.geometry.gyroid_surface_field_3d"|"screenshaver.geometry.triply_periodic_surface_field_3d"|"screenshaver.geometry.algebraic_implicit_surface_field_3d"|"screenshaver.geometry.radiolarian_shell_3d"|"screenshaver.geometry.soap_bubble_cluster_field_3d"|"screenshaver.geometry.superformula_surface_field_3d"=>{
+                if crate::maker_compiler::geometry_retrofit4b_direct_requested(graph,node.id,&graph.output_reachable_ids()){
+                    geometry_retrofit4b_work_profile(graph,node).map_or(22352,|(work,_)|work).saturating_add(total)
+                }else{8u64.saturating_add(geometry_retrofit4b_rotation_cost(node)).saturating_add(total)}
+            },
+            "screenshaver.geometry.animated_pleat_field_3d"|"screenshaver.geometry.axial_harmonic_tube_field_3d"|"screenshaver.geometry.capped_lobed_extrusion_sdf_3d"|"screenshaver.geometry.generalized_annular_cross_section_field_3d"|"screenshaver.geometry.superquadric_surface_field_3d"=>geometry_retrofit4a_work_profile(graph,node).map_or(22300,|(work,_)|work).saturating_add(total),
+            "screenshaver.geometry.regular_polytope_spatial_projection_field_3d"|"screenshaver.geometry.spherical_geodesic_web_accumulation_3d"|"screenshaver.geometry.spherical_loxodrome_field_3d"|"screenshaver.fields.villarceau_circle_field_3d"|"screenshaver.fields.viviani_curve_field_3d"=>geometry_retrofit3c_work_profile(graph,node).map_or(16384,|(work,_)|work).saturating_add(total),
+            "screenshaver.fields.generalized_spatial_braid_field_3d"|"screenshaver.geometry.parametric_bridge_tube_field_3d"|"screenshaver.geometry.polyhedral_edge_network_field_3d"|"screenshaver.geometry.projected_curve_stitching_field_4d"|"screenshaver.geometry.recursive_botanical_branch_field_3d"=>geometry_retrofit3b_work_profile(graph,node).map_or(16384,|(work,_)|work).saturating_add(total),
+            "screenshaver.fields.chaotic_trajectory_proximity_field_3d"|"screenshaver.geometry.curve_stitching_field_3d"|"screenshaver.geometry.fullerene_cage_field_3d"|"screenshaver.geometry.differential_growth_curve_field_3d"=>geometry_retrofit3_work_profile(graph,node).map_or(16384,|(work,_)|work).saturating_add(total),
             crate::maker_compiler::meshes::BOY=>boy_surface_work_profile(graph,node).map_or(8192,|(work,_)|work).saturating_add(total),
             crate::maker_compiler::meshes::MORIN=>morin_surface_work_profile(graph,node).map_or(12288,|(work,_)|work).saturating_add(total),
             crate::maker_compiler::meshes::PRISM=>prism_work_profile(graph,node).map_or(8192,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.hyperbolic_honeycomb_field_3d"=>hyperbolic_honeycomb_work_profile(graph,node).map_or(6500,|(work,_)|work).saturating_add(total),
             crate::maker_compiler::meshes::ROLLER|crate::maker_compiler::meshes::ARCHIM|
             "screenshaver.geometry.pinwheel_substitution_tiling_2d"=>geometry_batch3_work_profile(graph,node).map_or(6000,|(work,_)|work).saturating_add(total),
-            crate::maker_compiler::meshes::KLEIN|crate::maker_compiler::meshes::CATENOID|crate::maker_compiler::meshes::COSTA|crate::maker_compiler::meshes::DUPIN|
+            crate::maker_compiler::meshes::KLEIN|crate::maker_compiler::meshes::CATENOID|crate::maker_compiler::meshes::COSTA|crate::maker_compiler::meshes::DUPIN|crate::maker_compiler::meshes::TORUS_KNOT|crate::maker_compiler::meshes::DINI|crate::maker_compiler::meshes::PROJECTIVE|crate::maker_compiler::meshes::ENNEPER|crate::maker_compiler::meshes::PETAL|crate::maker_compiler::meshes::MOBIUS|crate::maker_compiler::meshes::RULED|crate::maker_compiler::meshes::WAVE|
             "screenshaver.geometry.constant_width_curve_accumulation_2d"=>geometry_batch2_work_profile(graph,node).map_or(16384,|(work,_)|work).saturating_add(total),
             "screenshaver.geometry.poncelet_billiard_accumulation_2d"|
             "screenshaver.geometry.hopf_fibration_fiber_field_3d"|
@@ -870,9 +903,18 @@ pub(crate) fn graph_source_cost(graph:&Graph)->u64 {
     let mut score=0u64;
     for node in graph.nodes.iter().filter(|n|reachable.contains(&n.id)) {
         let definition=node.definition();
+        let raw_slot=crate::maker_compiler::geometry_retrofit4b_legacy_slot(&node.module_id)
+            .filter(|_|!crate::maker_compiler::geometry_retrofit4b_direct_requested(graph,node.id,&reachable));
+        let expression_count=raw_slot.map_or(definition.glsl_outputs.len(),|slot|slot+1);
+        let helper_len=if raw_slot.is_some(){
+            definition.helpers.split_once(crate::maker_compiler::GEOMETRY_RETROFIT4B_DIRECT_MARKER)
+                .map_or(definition.helpers.len(),|(prefix,_)|prefix.len()) as u64
+        }else if node.module_id==crate::maker_compiler::MULTI_SURFACE_ID && crate::maker_compiler::multi_surface_first_hit(graph,node.id){
+            crate::maker_compiler::MSI_FIRST_HIT_HELPER.len() as u64
+        }else{definition.helpers.len() as u64};
         score=score.saturating_add(16)
-            .saturating_add(definition.glsl_outputs.iter().map(|s|s.len() as u64).sum::<u64>())
-            .saturating_add(if node.module_id==crate::maker_compiler::MULTI_SURFACE_ID && crate::maker_compiler::multi_surface_first_hit(graph,node.id){crate::maker_compiler::MSI_FIRST_HIT_HELPER.len() as u64}else{definition.helpers.len() as u64});
+            .saturating_add(definition.glsl_outputs.iter().take(expression_count).map(|s|s.len() as u64).sum::<u64>())
+            .saturating_add(helper_len);
         if matches!(node.module_id.as_str(),crate::maker_compiler::meshes::ROLLER|crate::maker_compiler::meshes::ARCHIM){
             if let Some(port)=crate::maker_compiler::resources::port_id(definition,crate::maker_compiler::resources::Direction::Output,crate::maker_compiler::meshes::PORT_ID){
                 if graph.connections.iter().any(|c|c.from==node.id&&c.from_port==port.slot&&reachable.contains(&c.to)){
@@ -1091,6 +1133,7 @@ fn safety_profile(id:&str)->Option<(u64,u64)> {
         "screenshaver.geometry.dislocated_nested_polygon_field_2d" => (131072, 1),
         "screenshaver.geometry.dislocated_nested_supershape_field_2d" => (16384, 1),
         "screenshaver.geometry.dislocated_polygon_stack_field_3d" => (5376, 1),
+        "screenshaver.geometry.pursuit_polygon_stack_3d" => (6920, 1),
         "screenshaver.geometry.dislocated_nested_shell_field_3d" => (1536, 1),
         "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d" => (8592, 1),
         "screenshaver.geometry.branching_nested_contour_accumulation_2d" => (15488, 1),
@@ -1764,7 +1807,7 @@ fn boy_surface_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u
     let mut used=std::collections::HashSet::new();
     for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
         if !used.insert(c.from_port){continue}
-        if matches!(c.from_port,5|6){direct+=1;}else{ordinary=true;}
+        if matches!(c.from_port,5|6|9|10){direct+=1;}else{ordinary=true;}
     }
     // Typical root isolation takes only a few interval visits, with a cheap
     // sphere miss for background pixels; this is an estimated work score,
@@ -1779,7 +1822,7 @@ fn morin_surface_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<
     let mut used=std::collections::HashSet::new();
     for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
         if !used.insert(c.from_port){continue}
-        if matches!(c.from_port,5|6){direct+=1;}else{ordinary=true;}
+        if matches!(c.from_port,5|6|9|10){direct+=1;}else{ordinary=true;}
     }
     // Estimated normal render workload, not a worst-case GPU instruction count.
     // Geometry capture and callable differential outputs never enter the solver.
@@ -1801,7 +1844,7 @@ fn prism_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64
         if !used.insert(c.from_port){continue}
         work=work.saturating_add(match c.from_port{
             0|8=>128+60*order,
-            1..=4=>180+order*match mode{0=>70,2=>170,_=>120},
+            1..=4|10|11=>180+order*match mode{0=>70,2=>170,_=>120},
             5..=7=>128,
             9=>256,
             _=>8192,
@@ -1849,6 +1892,251 @@ fn geometry_batch1_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Optio
 // Geometry Batch 2: direct tessellated rendering is materially more costly
 // than a single parametric point/Jacobian or the fixed native mesh capture.
 // Budget distinct reachable outputs; estimates are not GPU timings.
+// Geometry retrofit 3B: do not charge direct rendering for a single
+// spatial sample, or repeat the direct renderer for multiple view outputs.
+// Retrofit 3C: separate the original spatial field, direct capsule view,
+ // and the Viviani native stream. Counts reflect bounded per-pixel work.
+// Retrofit 4A: bounded direct surface work versus a legacy point sample.
+// Retrofit 4B: periodic and folded sheets. Cost the bounded view separately
+// from legacy field samples, including native captures via the direct path.
+fn geometry_retrofit4b_rotation_cost(n:&crate::maker_graph::Node)->u64 {
+    if ["angle_x","angle_y","angle_z","rpm_x","rpm_y","rpm_z"].iter()
+        .any(|key|n.parameters.get(*key).and_then(|v|v.as_f64()).is_some_and(|v|v!=0.0)){64}else{0}
+}
+// Exact convex-solid/frustum direct intersections for geometry retrofit 5A.
+// Retain legacy raw-field estimates, including the existing conservative taper profile.
+// Per-ring sphere and plane culling before a bounded torus intersection.
+fn geometry_retrofit5c_ring_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)>{
+    if n.module_id!="screenshaver.geometry.indexed_spatial_ring_field_3d"{return None}
+    let count=n.parameters.get("ring_count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(32.).round().clamp(1.,32.) as u64;
+    let reachable=graph.output_reachable_ids();
+    let(mut raw,mut direct)=(false,false);
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=7{raw=true;}else{direct=true;}
+    }
+    // Maximum 64 signed-distance steps per ring; cheap culls usually
+    // reject most rings before the inner loop. No change to safety limits.
+    let field=node_safety_profile(n)?.0;
+    let rotation=if ["angle_x","angle_y","angle_z","rpm_x","rpm_y","rpm_z"].iter().any(|key|n.parameters.get(*key).and_then(|v|v.as_f64()).is_some_and(|v|v!=0.)){64}else{0};
+    Some((if raw{field+rotation}else{0}+if direct{480+count*(96+64*24)}else{0},1))
+}
+fn geometry_retrofit5b_rotation_cost(n:&crate::maker_graph::Node)->u64 {
+    let angle=if n.module_id=="screenshaver.geometry.pursuit_polygon_stack_3d"{["angle_x","angle_y","angle_z"]}else{["object_angle_x","object_angle_y","object_angle_z"]};
+    if ["rpm_x","rpm_y","rpm_z"].iter().chain(angle.iter())
+        .any(|key|n.parameters.get(*key).and_then(|v|v.as_f64()).is_some_and(|v|v!=0.)){64}else{0}
+}
+// Analytic projected capsules for the outlines, cage edges and pursuit paths;
+// shell intersections are analytic for spheres/ellipsoids, otherwise bounded.
+fn geometry_retrofit5b_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)>{
+    let count=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(max).round().clamp(min,max) as u64;
+    let connected=n.parameters.get("connect").and_then(|v|v.as_f64()).unwrap_or(1.)>=0.5;
+    let (legacy,view)=match n.module_id.as_str(){
+        "screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.pursuit_polygon_stack_3d"=>{
+            let pursuit=n.module_id.ends_with("pursuit_polygon_stack_3d");
+            let limit=if pursuit{12.}else{16.};
+            let layers=count("layers",1.,limit);let sides=count("sides",3.,limit);
+            (if pursuit{4}else{8},480+96*layers+60*sides*(layers+if connected{layers.saturating_sub(1)}else{0}))
+        },
+        "screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"=>{
+            let layers=count("layers",1.,8.);
+            let(v,e)=match count("solid",0.,4.){0=>(4,6),1=>(8,12),2=>(6,12),3=>(20,30),_=>(12,30)};
+            (8,480+112*layers+60*((v+e)*layers+if connected{v*layers.saturating_sub(1)}else{0}))
+        },
+        "screenshaver.geometry.dislocated_nested_shell_field_3d"=>{
+            let layers=count("layers",1.,12.);let shape=count("shape",0.,4.);
+            (8,480+layers*match shape{0|1=>360,2|3=>96*34+600,_=>96*65+600})
+        },
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let(mut raw,mut direct)=(false,false);
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=legacy{raw=true;}else{direct=true;}
+    }
+    let field=node_safety_profile(n)?.0;
+    Some((if raw{field+geometry_retrofit5b_rotation_cost(n)}else{0}+if direct{96+view}else{0},1))
+}
+fn geometry_retrofit5a_rotation_cost(n:&crate::maker_graph::Node)->u64 {
+    let added_angles=matches!(n.module_id.as_str(),"screenshaver.geometry.finite_cube_cluster_field"|"screenshaver.geometry.radial_tapered_primitive_array_field_3d");
+    if ["rpm_x","rpm_y","rpm_z"].iter().chain(if added_angles{["angle_x","angle_y","angle_z"].as_slice()}else{[].as_slice()})
+      .any(|key|n.parameters.get(*key).and_then(|v|v.as_f64()).is_some_and(|v|v!=0.)){64}else{0}
+}
+fn geometry_retrofit5a_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let count=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(max).round().clamp(min,max) as u64;
+    let (legacy,view)=match n.module_id.as_str(){
+        "screenshaver.geometry.finite_cube_cluster_field"=>(1,480+count("count_x",1.,4.)*count("count_y",1.,4.)*count("count_z",1.,4.)*112),
+        "screenshaver.geometry.beveled_polygon_stack_field_3d"=>(6,480+count("layers",1.,16.)*(164+count("sides",3.,16.)*54)),
+        "screenshaver.geometry.faceted_crystal_cluster_field_3d"=>(5,480+count("count",1.,12.)*540),
+        "screenshaver.geometry.radial_tapered_primitive_array_field_3d"=>(4,480+count("count",1.,32.)*320),
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let(mut raw,mut direct)=(false,false);
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=legacy{raw=true;}else{direct=true;}
+    }
+    let field=node_safety_profile(n)?.0;
+    Some((if raw{field+geometry_retrofit5a_rotation_cost(n)}else{0}+if direct{96+view}else{0},1))
+}
+fn geometry_retrofit4b_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let (legacy,field,view)=match n.module_id.as_str(){
+        "screenshaver.geometry.implicit_pleat_surface_3d"=>(1,144,120*132+17*144+480),
+        "screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"=>(6,4096,120*152+17*208+480),
+        "screenshaver.geometry.gyroid_surface_field_3d"=>(2,14,120*128+17*112+480),
+        "screenshaver.geometry.triply_periodic_surface_field_3d"=>(3,2048,120*152+17*192+480),
+        "screenshaver.geometry.algebraic_implicit_surface_field_3d"=>(7,2048,23520),
+        // Direct path evaluates six antipodal pairs in vector form; the old scalar field retains its conservative legacy profile.
+        "screenshaver.geometry.radiolarian_shell_3d"=>(1,768,144*126+14*126+480),
+        "screenshaver.geometry.soap_bubble_cluster_field_3d"=>(3,2048,5036),
+        "screenshaver.geometry.superformula_surface_field_3d"=>{
+            let value=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).unwrap_or(default);
+            let constant=|axis:&str|value(&format!("{axis}_symmetry"),4.)==0.||
+                (value(&format!("{axis}_n2"),2.)==2.&&value(&format!("{axis}_n3"),2.)==2.&&
+                 value(&format!("{axis}_a"),1.)==value(&format!("{axis}_b"),1.));
+            let varying=usize::from(!constant("lon"))+usize::from(!constant("lat"));
+            // Constant-radius geometry uses a single analytic sphere hit.
+            // One varying angular axis needs only one interval evaluation;
+            // two varying axes retain the conservative full-search estimate.
+            (6,4096,match varying{
+                0=>640,
+                1=>160*100+16*80+16*120+480,
+                _ if value("lon_symmetry",4.).max(value("lat_symmetry",4.))<=8.=>120*152+32*80+16*120+480,
+                _=>160*180+32*80+16*120+480
+            })
+        },
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let(mut raw,mut direct)=(false,false);
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=legacy{raw=true;}else{direct=true;}
+    }
+    Some((if raw{field+geometry_retrofit4b_rotation_cost(n)}else{0}+if direct{96+view}else{0},1))
+}
+
+fn geometry_retrofit4a_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let id=n.module_id.as_str();
+    let (legacy,field,view)=match id{
+        "screenshaver.geometry.animated_pleat_field_3d"=>(3,128,120*146+17*128+480),
+        "screenshaver.geometry.axial_harmonic_tube_field_3d"=>(5,144,120*152+17*144+480),
+        "screenshaver.geometry.capped_lobed_extrusion_sdf_3d"=>(1,128,144*128+14*128+480),
+        "screenshaver.geometry.generalized_annular_cross_section_field_3d"=>(5,160,120*148+17*160+480),
+        "screenshaver.geometry.superquadric_surface_field_3d"=>(4,144,120*144+17*144+480),
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let(mut raw,mut direct)=(false,false);
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=legacy{raw=true;}else{direct=true;}
+    }
+    Some((96+if raw{field}else{0}+if direct{view}else{0},1))
+}
+
+fn geometry_retrofit3c_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let id=n.module_id.as_str();
+    let v=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|x|x.as_f64()).filter(|x|x.is_finite()).unwrap_or(max).clamp(min,max);
+    let legacy=match id{
+        "screenshaver.geometry.regular_polytope_spatial_projection_field_3d"=>5,
+        "screenshaver.geometry.spherical_geodesic_web_accumulation_3d"=>8,
+        "screenshaver.geometry.spherical_loxodrome_field_3d"=>5,
+        "screenshaver.fields.villarceau_circle_field_3d"=>5,
+        "screenshaver.fields.viviani_curve_field_3d"=>4,
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let(mut raw,mut direct,mut stream)=(false,false,false);
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=legacy{raw=true;}
+        else if id=="screenshaver.fields.viviani_curve_field_3d"&&c.from_port==5{stream=true;}
+        else{direct=true;}
+    }
+    let(field,view)=match id{
+        "screenshaver.geometry.regular_polytope_spatial_projection_field_3d"=>{
+            let (n,edges) = if v("polytope",0.,1.)<0.5{(16u64,32u64)}else{(8,24)};
+            (256+n*40+n*n*16+edges*48,512+n*60+n*n*20+edges*128)
+        },
+        "screenshaver.geometry.spherical_geodesic_web_accumulation_3d"=>{
+            let n=v("count",2.,32.).round() as u64;
+            let partners=if v("topology",0.,2.)>=1.5{64*n*n}else{0};
+            let delta=2.*(1.-0.35*v("tube_radius",0.001,0.15)/v("radius",0.02,4.)).clamp(0.,1.).acos();
+            let full=(std::f64::consts::TAU/delta.max(0.0001)).ceil().clamp(16.,48.);
+            let steps=if v("extent",0.,1.)>=0.5{full as u64}else{(full*0.5).ceil() as u64};
+            (256+n*160+partners,512+n*120+partners+n*steps*112)
+        },
+        "screenshaver.geometry.spherical_loxodrome_field_3d"=>{
+            let strands=v("strands",1.,12.).round() as u64;
+            let bearing=n.parameters.get("bearing").and_then(|x|x.as_f64()).filter(|x|x.is_finite()).unwrap_or(1.45).abs().clamp(0.,1.45);
+            let steps=(48.+14.*bearing.tan()).ceil().clamp(48.,160.) as u64;
+            (384,256+strands*steps*128)
+        },
+        "screenshaver.fields.villarceau_circle_field_3d"=>(512,256+192*120),
+        _=>(128*48+128,512+128*128),
+    };
+    Some((96+if raw{field}else{0}+if direct{view}else{0}+if stream{129*48}else{0},1))
+}
+
+fn geometry_retrofit3b_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let id=n.module_id.as_str();
+    let value=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(max).clamp(min,max);
+    let legacy=match id{
+        "screenshaver.fields.generalized_spatial_braid_field_3d"=>4,
+        "screenshaver.geometry.parametric_bridge_tube_field_3d"=>2,
+        "screenshaver.geometry.polyhedral_edge_network_field_3d"=>5,
+        "screenshaver.geometry.projected_curve_stitching_field_4d"=>4,
+        "screenshaver.geometry.recursive_botanical_branch_field_3d"=>5,
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let mut raw=false;let mut direct=false;let mut stream=false;
+    let bridge=id=="screenshaver.geometry.parametric_bridge_tube_field_3d";
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if c.from_port<=legacy{raw=true;}
+        else if bridge&&c.from_port==3{stream=true;}
+        else{direct=true;}
+    }
+    let has_path=bridge&&crate::maker_compiler::curves3d::input_wires(graph,n.id)[0].is_some();
+    let (field,view)=match id{
+        "screenshaver.fields.generalized_spatial_braid_field_3d"=>{
+            let strands=value("strands",2.,8.).round() as u64;
+            let steps=(value("view_length",0.25,3.)*value("pitch",0.1,20.)*4.+16.).ceil().clamp(16.,256.) as u64;
+            (128+strands*90,512+strands*steps*100)
+        },
+        "screenshaver.geometry.parametric_bridge_tube_field_3d"=>{let steps=if has_path{128}else{16};(128+steps*48,256+steps*120)},
+        "screenshaver.geometry.polyhedral_edge_network_field_3d"=>{
+            let solid=value("solid",0.,4.).round() as usize;let nv=[4u64,8,6,20,12][solid];let edges=[6u64,12,12,30,30][solid];
+            let pairs=nv*(nv-1)/2;let ordinary=value("connectivity",0.,3.)<0.5;
+            let links=if ordinary{edges}else{pairs};
+            (256+nv*20+if ordinary{links*48}else{pairs*64+links*48},512+nv*120+pairs*20+links*120)
+        },
+        "screenshaver.geometry.projected_curve_stitching_field_4d"=>{let count=value("count",2.,48.).round() as u64;(256+count*120,512+count*192)},
+        _=>{let depth=value("depth",1.,6.).round() as u32;let branches=(1u64<<depth)-1;(256+branches*(48+u64::from(depth)*36),512+branches*(156+u64::from(depth)*72))},
+    };
+    Some((96+if raw{field}else{0}+if direct{view}else{0}+if stream{if has_path{129*12}else{129*32}}else{0},1))
+}
+fn geometry_retrofit3_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
+    let id=n.module_id.as_str();
+    let count=|key:&str,max:u64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(max as f64).round().clamp(0.,max as f64) as u64;
+    let legacy=match id{
+        "screenshaver.fields.chaotic_trajectory_proximity_field_3d"=>5,
+        "screenshaver.geometry.curve_stitching_field_3d"=>4,
+        "screenshaver.geometry.fullerene_cage_field_3d"=>8,
+        "screenshaver.geometry.differential_growth_curve_field_3d"=>6,
+        _=>return None,
+    };
+    let reachable=graph.output_reachable_ids();
+    let mut field=false;let mut direct=false;
+    for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+        if id=="screenshaver.geometry.differential_growth_curve_field_3d" && c.from_port==1{direct=true;}
+        else if c.from_port<=legacy{field=true;}else{direct=true;}
+    }
+    let (raw,view)=match id{
+        "screenshaver.fields.chaotic_trajectory_proximity_field_3d"=>(512+count("warmup",128)*32+count("segments",256)*72,512+count("warmup",128)*32+count("segments",256)*148),
+        "screenshaver.geometry.curve_stitching_field_3d"=>(128+count("count",48)*96,256+count("count",48)*180),
+        "screenshaver.geometry.fullerene_cage_field_3d"=>(4096,16384),
+        _=>(512+count("limit",192)*32,512+count("limit",192)*96),
+    };
+    Some((96+(if field{raw}else{0})+(if direct{view}else{0}),1))
+}
 fn geometry_batch2_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let reachable=graph.output_reachable_ids();
     let value=|key:&str,min:f64,max:f64|n.parameters.get(key).and_then(|v|v.as_f64())
@@ -1856,7 +2144,48 @@ fn geometry_batch2_work_profile(graph:&Graph,n:&crate::maker_graph::Node)->Optio
     let mut used=std::collections::HashSet::new();
     let mut work=0u64;
     let id=n.module_id.as_str();
-    if id==crate::maker_compiler::meshes::DUPIN{
+    if matches!(id,crate::maker_compiler::meshes::DINI|crate::maker_compiler::meshes::PROJECTIVE){
+        let sub=2+value("detail",0.,2.);
+        let groups=if id==crate::maker_compiler::meshes::DINI{
+            4*n.parameters.get("turns").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).map(|v|(3.*v).ceil().clamp(3.,12.) as u64).unwrap_or(12)
+        }else{32};
+        let mut direct=false;let mut mesh=false;
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if used.insert(c.from_port){
+                match c.from_port{0..=4=>work+=128,5..=7|9|10=>direct=true,8=>mesh=true,_=>{}}
+            }
+        }
+        if direct{work+=320+groups*(24+12*sub*sub);}
+        if mesh{work+=256;}
+    }else if matches!(id,crate::maker_compiler::meshes::ENNEPER|crate::maker_compiler::meshes::PETAL|crate::maker_compiler::meshes::MOBIUS|crate::maker_compiler::meshes::RULED|crate::maker_compiler::meshes::WAVE){
+        use crate::maker_compiler::meshes;
+        let param=|key:&str,default:f64|n.parameters.get(key).and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(default);
+        let groups=match id{
+            meshes::ENNEPER=>25,
+            meshes::PETAL|meshes::RULED=>32,
+            meshes::MOBIUS=>4*(4.+param("half_twists",7.).round().abs()).ceil().clamp(6.,12.) as u64,
+            _=>{let w=param("wavelength",0.05).clamp(0.05,4.);let a=param("direction",0.);(3.+2.*a.cos().abs()/w).ceil().clamp(4.,12.) as u64*(3.+2.*a.sin().abs()/w).ceil().clamp(4.,12.) as u64}
+        };
+        let mesh=if id==meshes::WAVE{6}else{5};
+        let mut direct=false;
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if !used.insert(c.from_port){continue}
+            if c.from_port>mesh{direct=true}else if c.from_port==mesh{work+=256}else{work+=128}
+        }
+        if direct{let sub=2+value("detail",0.,2.);work+=320+groups*(24+12*sub*sub);}
+    }else if id==crate::maker_compiler::meshes::TORUS_KNOT{
+        let (components,segments,groups)=torus_knot_counts(n);
+        let mut field=false;let mut direct=false;let mut mesh=false;
+        for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
+            if !used.insert(c.from_port){continue}
+            match c.from_port{
+                0..=7=>field=true,8..=10|12|13=>direct=true,11=>mesh=true,_=>{}
+            }
+        }
+        if field{work+=128+components*(segments*12+groups*24);}
+        if direct{work+=256+components*(segments*16+groups*32);}
+        if mesh{work+=256;}
+    }else if id==crate::maker_compiler::meshes::DUPIN{
         for c in graph.connections.iter().filter(|c|c.from==n.id&&reachable.contains(&c.to)){
             if used.insert(c.from_port){work=work.saturating_add(if matches!(c.from_port,5|6|7|9|10){1800}else if c.from_port==8{256}else{96});}
         }
@@ -2120,9 +2449,21 @@ fn bounded_particle_count(n:&crate::maker_graph::Node,key:&str,max:u64)->u64{
     n.parameters.get(key).and_then(|v|v.as_f64()).map(|v|v as f32)
         .filter(|v|v.is_finite()).map(|v|(v+0.5).floor().clamp(1.0,max as f32) as u64).unwrap_or(max)
 }
+fn torus_knot_counts(n:&crate::maker_graph::Node)->(u64,u64,u64){
+    let p=|key:&str,lo:u64,hi:u64|n.parameters.get(key).and_then(|v|v.as_f64())
+        .filter(|v|v.is_finite()).map(|v|v.round().clamp(lo as f64,hi as f64) as u64).unwrap_or(hi);
+    let (mut a,mut b)=(p("winding_p",1,8),p("winding_q",1,8));
+    while b!=0{let r=a%b;a=b;b=r;}
+    let segments=p("segments",32,512);
+    let span=4.max((segments+31)/32);
+    (a.max(1),segments,(segments+span-1)/span)
+}
 fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     let (local,multiplier)=safety_profile(&n.module_id)?;
-    let local=if n.module_id=="screenshaver.geometry.poncelet_billiard_accumulation_2d" {
+    let local=if n.module_id==crate::maker_compiler::meshes::TORUS_KNOT{
+        let (components,segments,groups)=torus_knot_counts(n);
+        256+components*(segments*16+groups*32)
+    }else if n.module_id=="screenshaver.geometry.poncelet_billiard_accumulation_2d" {
         let sides=n.parameters.get("sides").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(12.).round().clamp(3.,12.) as u64;
         let layers=n.parameters.get("layers").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(16.).round().clamp(1.,16.) as u64;
         192+32*sides*layers
@@ -2221,6 +2562,14 @@ fn node_safety_profile(n:&crate::maker_graph::Node)->Option<(u64,u64)> {
     } else if n.module_id == "screenshaver.geometry.dislocated_nested_supershape_field_2d" {
         let layers = n.parameters.get("layers").and_then(|v| v.as_f64()).unwrap_or(16.0).round().clamp(1.0, 16.0) as u64;
         1024 * layers
+    } else if n.module_id == "screenshaver.geometry.indexed_spatial_ring_field_3d" {
+        let count=n.parameters.get("ring_count").and_then(|v|v.as_f64()).filter(|v|v.is_finite()).unwrap_or(32.).round().clamp(1.,32.) as u64;
+        128*count
+    } else if n.module_id == "screenshaver.geometry.pursuit_polygon_stack_3d" {
+        let layers=n.parameters.get("layers").and_then(|v|v.as_f64()).unwrap_or(12.).round().clamp(1.,12.) as u64;
+        let sides=n.parameters.get("sides").and_then(|v|v.as_f64()).unwrap_or(12.).round().clamp(3.,12.) as u64;
+        let connected=n.parameters.get("connect").and_then(|v|v.as_f64()).unwrap_or(1.)>=0.5;
+        64+32*layers*sides+if connected{17*sides*layers.saturating_sub(1)}else{0}
     } else if n.module_id == "screenshaver.geometry.dislocated_polygon_stack_field_3d" {
         let layers = n.parameters.get("layers").and_then(|v| v.as_f64()).unwrap_or(16.0).round().clamp(1.0, 16.0) as u64;
         let sides = n.parameters.get("sides").and_then(|v| v.as_f64()).unwrap_or(16.0).round().clamp(3.0, 16.0) as u64;
@@ -2362,7 +2711,7 @@ fn safety_work_stage(graph:&Graph,live:bool,out:NodeId,spatial:bool)->Result<(u6
     let mut amplified=false;
     for &id in &order {
         let n=graph.node(id).ok_or_else(|| maker_text("maker.audit.safety_node", "Missing safety dependency"))?;
-        let profile=spatial_particle_work_profile(graph,n,&reachable).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||encapsulation_work_profile(n).map(|(w,f,m,b)|(w,f.max(m).max(b)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||boy_surface_work_profile(graph,n)).or_else(||morin_surface_work_profile(graph,n)).or_else(||prism_work_profile(graph,n)).or_else(||geometry_batch1_work_profile(graph,n)).or_else(||geometry_batch2_work_profile(graph,n)).or_else(||geometry_batch3_work_profile(graph,n)).or_else(||hyperbolic_honeycomb_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
+        let profile=geometry_retrofit5c_ring_work_profile(graph,n).or_else(||geometry_retrofit5b_work_profile(graph,n)).or_else(||geometry_retrofit5a_work_profile(graph,n)).or_else(||geometry_retrofit4b_work_profile(graph,n)).or_else(||geometry_retrofit4a_work_profile(graph,n)).or_else(||geometry_retrofit3c_work_profile(graph,n)).or_else(||geometry_retrofit3b_work_profile(graph,n)).or_else(||geometry_retrofit3_work_profile(graph,n)).or_else(||spatial_particle_work_profile(graph,n,&reachable)).or_else(||particle_stream_work_profile(graph,n,&reachable)).or_else(||curve_stream_work_profile(graph,n,&reachable)).or_else(||new_sampling_profile(graph,n).map(|(w,f,g)|(w,f.max(g)))).or_else(||encapsulation_work_profile(n).map(|(w,f,m,b)|(w,f.max(m).max(b)))).or_else(||multi_surface_work_profile(graph,n).map(|(w,f,m)|(w,f.max(m)))).or_else(||aesthetic_sampling_profile(graph,n).map(|(w,f,b)|(w,f.max(b)))).or_else(||local_light_volume_work_profile(graph,n).map(|(w,d,g)|(w,d.max(g)))).or_else(||atmosphere_work_profile(graph,n)).or_else(||chromatic_volume_work_profile(graph,n)).or_else(||seeded_curved_lattice_work_profile(graph,n)).or_else(||axial_lattice_work_profile(graph,n)).or_else(||adaptive_proximity_work_profile(graph,n).map(|(w,d,e)|(w,d.max(e)))).or_else(||voxel_work_profile(graph,n)).or_else(||generalized_enneper_work_profile(graph,n)).or_else(||spirographic_3d_work_profile(graph,n)).or_else(||boy_surface_work_profile(graph,n)).or_else(||morin_surface_work_profile(graph,n)).or_else(||prism_work_profile(graph,n)).or_else(||geometry_batch1_work_profile(graph,n)).or_else(||geometry_batch2_work_profile(graph,n)).or_else(||geometry_batch3_work_profile(graph,n)).or_else(||hyperbolic_honeycomb_work_profile(graph,n)).or_else(||geodesic_surface_wave_work_profile(graph,n)).or_else(||vortex_smoke_ring_work_profile(graph,n)).or_else(||supernova_work_profile(graph,n)).or_else(||node_safety_profile(n)).ok_or_else(||maker_text("maker.audit.safety_profile_unknown", "Rendering deferred: unknown safety profile for {0} (node {1})").replace("{0}", &n.display_name().to_string()).replace("{1}", &id.to_string()))?;
         let profile=if spatial && n.module_id==crate::maker_compiler::meshes::ROTATE && crate::maker_compiler::meshes::input_wire(graph,id).is_some(){(profile.0.saturating_add(128),profile.1)}else{profile};
         let profile=if spatial && crate::maker_compiler::volumes::input_wire(graph,id).is_some(){
             let samples=local_light_volume_work_profile(graph,n).map(|(_,d,_)|d).or_else(||chromatic_volume_work_profile(graph,n).map(|(_,d)|d)).unwrap_or(64);
@@ -3271,6 +3620,7 @@ impl ConnectionFeasibility {
             }
             if node.definition().terminal {continue}
             for port in 0..node.legacy_output_count(){
+                if crate::maker_compiler::resources::port_at(node.definition(),crate::maker_compiler::resources::Direction::Output,port).is_some(){continue}
                 if let Some(descriptor)=node.output_port(port){
                     by_type.entry(descriptor.ty.clone()).or_default().push(outputs.len());
                     outputs.push(IndexedPort{node:i,port,descriptor});output_counts[i]+=1;
@@ -8985,6 +9335,14 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             crate::maker_compiler::meshes::CATENOID => "maker.geometry.catenoid_helicoid_transformation_surface_3d",
             crate::maker_compiler::meshes::COSTA => "maker.geometry.costa_surface_mapping_3d",
             crate::maker_compiler::meshes::DUPIN => "maker.geometry.dupin_cyclide_field_3d",
+            crate::maker_compiler::meshes::TORUS_KNOT => "maker.geometry.torus_knot_link_field_3d",
+            crate::maker_compiler::meshes::ENNEPER => "maker.geometry.enneper_surface_mapping_3d",
+            crate::maker_compiler::meshes::PETAL => "maker.geometry.generalized_petal_surface_mapping_3d",
+            crate::maker_compiler::meshes::MOBIUS => "maker.geometry.generalized_mobius_strip_surface_mapping_3d",
+            crate::maker_compiler::meshes::RULED => "maker.geometry.generalized_ruled_surface_mapping_3d",
+            crate::maker_compiler::meshes::WAVE => "maker.geometry.gerstner_wave_surface_mapping_3d",
+            crate::maker_compiler::meshes::DINI => "maker.geometry.dini_surface_mapping_3d",
+            crate::maker_compiler::meshes::PROJECTIVE => "maker.geometry.projective_surface_mapping_3d",
             "screenshaver.geometry.constant_width_curve_accumulation_2d" => "maker.geometry.constant_width_curve_accumulation_2d",
             "screenshaver.geometry.pinwheel_substitution_tiling_2d" => "maker.geometry.pinwheel_substitution_tiling_2d",
             crate::maker_compiler::meshes::ROLLER => "maker.geometry.oloid_sphericon_field_3d",
@@ -9023,6 +9381,19 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.procedural_textures.marble_vein_field_3d" => "maker.procedural_textures.marble_vein_field_3d",
             "screenshaver.procedural_textures.sparse_cellular_particle_field_3d" => "maker.procedural_textures.sparse_cellular_particle_field_3d",
             "screenshaver.geometry.parametric_bridge_tube_field_3d" => "maker.geometry.parametric_bridge_tube_field_3d",
+            "screenshaver.fields.generalized_spatial_braid_field_3d" => "maker.fields.generalized_spatial_braid_field_3d",
+            "screenshaver.geometry.polyhedral_edge_network_field_3d" => "maker.geometry.polyhedral_edge_network_field_3d",
+            "screenshaver.geometry.recursive_botanical_branch_field_3d" => "maker.geometry.recursive_botanical_branch_field_3d",
+            "screenshaver.fields.viviani_curve_field_3d" => "maker.fields.viviani_curve_field_3d",
+            "screenshaver.geometry.superquadric_surface_field_3d" => "maker.geometry.superquadric_surface_field_3d",
+            "screenshaver.geometry.triply_periodic_surface_field_3d" => "maker.geometry.triply_periodic_surface_field_3d",
+            "screenshaver.geometry.gyroid_surface_field_3d" => "maker.geometry.gyroid_surface_field_3d",
+            "screenshaver.geometry.depth_coupled_harmonic_surface_field_3d" => "maker.geometry.depth_coupled_harmonic_surface_field_3d",
+            "screenshaver.geometry.generalized_annular_cross_section_field_3d" => "maker.geometry.generalized_annular_cross_section_field_3d",
+            "screenshaver.geometry.axial_harmonic_tube_field_3d" => "maker.geometry.axial_harmonic_tube_field_3d",
+            "screenshaver.fields.villarceau_circle_field_3d" => "maker.fields.villarceau_circle_field_3d",
+            "screenshaver.geometry.spherical_loxodrome_field_3d" => "maker.geometry.spherical_loxodrome_field_3d",
+            "screenshaver.geometry.regular_polytope_spatial_projection_field_3d" => "maker.geometry.regular_polytope_spatial_projection_field_3d",
             "screenshaver.fields.bidirectional_path_pulse" => "maker.fields.bidirectional_path_pulse",
             "screenshaver.coordinates.polar_coordinate_mapping_2d" => "maker.coordinates.polar_coordinate_mapping_2d",
             "screenshaver.geometry.gothic_vault_tracery_field_3d" => "maker.geometry.gothic_vault_tracery_field_3d",
@@ -9045,6 +9416,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.flow_advected_ink_2d" => "maker.fields.flow_advected_ink_2d",
             "screenshaver.geometry.differential_growth_curve_field_2d" => "maker.geometry.differential_growth_curve_field_2d",
             "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d" => "maker.geometry.hierarchical_voxel_subdivision_field_3d",
+            "screenshaver.geometry.indexed_spatial_ring_field_3d" => "maker.geometry.indexed_spatial_ring_field_3d",
             "screenshaver.volumetrics.sdf_to_volumetric_density_field_3d" => "maker.volumetrics.sdf_to_volumetric_density_field_3d",
             "screenshaver.volumetrics.chromatic_emission_absorption_volume_integrator_3d" => "maker.volumetrics.chromatic_emission_absorption_volume_integrator_3d",
             "screenshaver.volumetrics.procedural_cloud_bank_density_field_3d" => "maker.volumetrics.procedural_cloud_bank_density_field_3d",
@@ -9093,6 +9465,11 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.magnetic_domain_mosaic_2d" => "maker.fields.magnetic_domain_mosaic_2d",
             "screenshaver.fields.crystal_frost_growth_2d" => "maker.fields.crystal_frost_growth_2d",
             "screenshaver.geometry.radiolarian_shell_3d" => "maker.geometry.radiolarian_shell_3d",
+            "screenshaver.geometry.radial_tapered_primitive_array_field_3d" => "maker.geometry.radial_tapered_primitive_array_field_3d",
+            "screenshaver.geometry.beveled_polygon_stack_field_3d" => "maker.geometry.beveled_polygon_stack_field_3d",
+            "screenshaver.geometry.finite_cube_cluster_field" => "maker.geometry.finite_cube_cluster_field",
+            "screenshaver.geometry.algebraic_implicit_surface_field_3d" => "maker.geometry.algebraic_implicit_surface_field_3d",
+            "screenshaver.geometry.superformula_surface_field_3d" => "maker.geometry.superformula_surface_field_3d",
             "screenshaver.geometry.inward_polyp_array_3d" => "maker.geometry.inward_polyp_array_3d",
             "screenshaver.geometry.fractal_tunnel_field_3d" => "maker.geometry.fractal_tunnel_field_3d",
             "screenshaver.geometry.implicit_pleat_surface_3d" => "maker.geometry.implicit_pleat_surface_3d",
@@ -9101,6 +9478,7 @@ fn module_control_label<'a>(module: &Module, kind: &str, id: &str, english: &'a 
             "screenshaver.fields.harmonic_slice_field_4d" => "maker.fields.harmonic_slice_field_4d",
             "screenshaver.procedural_textures.overlapping_scale_mask_2d" => "maker.procedural_textures.overlapping_scale_mask_2d",
             "screenshaver.geometry.diamond_bond_network_field_3d" => "maker.geometry.diamond_bond_network_field_3d",
+            "screenshaver.fields.chaotic_trajectory_proximity_field_3d" => "maker.fields.chaotic_trajectory_proximity_field_3d",
             "screenshaver.geometry.fullerene_cage_field_3d" => "maker.geometry.fullerene_cage_field_3d",
             "screenshaver.geometry.polytope_cross_section_4d" => "maker.geometry.polytope_cross_section_4d",
             "screenshaver.geometry.pursuit_polygon_stack_3d" => "maker.geometry.pursuit_polygon_stack_3d",
@@ -9966,6 +10344,952 @@ mod callable_quality_regression {
     }
 
     #[test]
+    fn geometry_retrofit_batch5c_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,normal,mask,helper,axes) in [
+            ("screenshaver.geometry.hierarchical_voxel_subdivision_field_3d",7,1,8,9,"maker_hvox_render",false),
+            ("screenshaver.geometry.adaptive_sdf_voxelization_field_3d",7,1,8,9,"maker_avox_",false),
+            ("screenshaver.geometry.indexed_spatial_ring_field_3d",7,8,9,10,"maker_b5c_ring_render",true),
+        ]{
+            let adaptive=id.contains("adaptive_sdf");
+            let voxel=!axes;
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let n=graph.add(id,[0.;2]).unwrap_or_else(|e|panic!("{id}: {e}"));
+            let sphere=if adaptive{
+                let source=graph.add("screenshaver.geometry.sdf_sphere",[0.;2]).unwrap();graph.connect(source,0,n,0).unwrap();Some(source)
+            }else{None};
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,"color");assert_eq!(m.outputs[normal].id,"surface_normal");assert_eq!(m.outputs[mask].id,"coverage_mask");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for key in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==key).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mb=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mb),(m.outputs.len(),m.outputs.len()+1));
+            graph.connect(n,color,out,0).unwrap();
+            let profile=|g:&Graph|if voxel{voxel_work_profile(g,g.node(n).unwrap()).unwrap()}else{geometry_retrofit5c_ring_work_profile(g,g.node(n).unwrap()).unwrap()};
+            let stem=id.rsplit('.').next().unwrap();
+            let export=|g:&Graph,suffix:&str,format:ExportFormat|{
+                let text=fragment_source_for_export(g,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                if format==ExportFormat::Native && suffix!="_legacy"{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT5C_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{stem}{suffix}_{format:?}.glsl")),&text).unwrap();
+                }
+                text
+            };
+            for format in ExportFormat::ALL{
+                let text=export(&graph,"",format);assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if let Some(s)=sphere{assert!(text.contains(&format!("maker_callable_{s}_0(c)")));assert!(text.contains("haveLeaf&&previousLeaf.halfSize"));}
+            }
+            if !voxel {candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));assert!(adaptive_preview_work(&graph).is_ok());}
+            let mut both=graph.clone();let blend=both.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();
+            both.disconnect_input(out,0);both.connect(n,color,blend,0).unwrap();both.connect(n,mask,blend,2).unwrap();both.connect(blend,0,out,0).unwrap();
+            let text=fragment_source(&both).unwrap();
+            assert!(text.contains(if adaptive{"maker_voxel_view_shared_"}else{"maker_curve_view_shared_"}),"{id}: repeated direct renderer");
+            let mut dense=graph.clone();dense.node_mut(n).unwrap().parameters.insert(if voxel{"max_depth"}else{"ring_count"}.into(),serde_json::json!(if voxel{4}else{32}));
+            assert!(profile(&dense).0>profile(&graph).0,"{id}");export(&dense,"_dense",ExportFormat::Native);
+            for mode in [0,1,2]{
+                let mut variant=graph.clone();variant.node_mut(n).unwrap().parameters.insert("render_mode".into(),serde_json::json!(mode));
+                export(&variant,&format!("_mode{mode}"),ExportFormat::Native);
+            }
+            for axis in ["x","y","z"]{
+                for sign in [-1,1]{
+                    let mut variant=graph.clone();let p=&mut variant.node_mut(n).unwrap().parameters;
+                    for key in ["speed_x","speed_y","speed_z","orientation_animation_speed","center_animation_speed","radius_animation_speed"]{
+                        if let Some(v)=p.get_mut(key){*v=serde_json::json!(0);}
+                    }
+                    p.insert(format!("rpm_{axis}"),serde_json::json!(13*sign));
+                    export(&variant,&format!("_rpm_{axis}_{sign}"),ExportFormat::Native);
+                }
+            }
+            if adaptive{
+                let mut variant=graph.clone();variant.node_mut(n).unwrap().parameters.insert("mode".into(),serde_json::json!(1));
+                export(&variant,"_shell",ExportFormat::Native);
+            }
+            if !voxel{
+                for distribution in [1,2]{
+                    let mut variant=graph.clone();variant.node_mut(n).unwrap().parameters.insert("distribution_mode".into(),serde_json::json!(distribution));
+                    export(&variant,&format!("_distribution{distribution}"),ExportFormat::Native);
+                }
+            }
+            let mut typed=graph.clone();typed.disconnect_input(out,0);
+            let norm=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(n,slot,norm,0).unwrap();typed.connect(norm,0,out,0).unwrap();
+            let text=export(&typed,"_legacy",ExportFormat::Native);
+            assert!(text.contains(&format!("maker_callable_{n}_0(")),"{id}");
+            if !voxel{assert!(!text.contains("MAKER_B4B_DIRECT_VIEW_START"));assert!(!text.contains("maker_position,maker_position"));}
+            let old_inputs=typed.node(n).unwrap().definition().inputs.len()-usize::from(!voxel);
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    node["saved_inputs"].as_array_mut().unwrap().truncate(old_inputs);
+                    for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","view_size","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{c.as_object_mut().unwrap().remove(key);}
+            }
+            let restored=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(restored.connections,typed.connections,"{id}");
+            assert_eq!(restored.node(n).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            assert_eq!(fragment_source(&restored).unwrap(),fragment_source(&typed).unwrap());
+            for (port,destination) in [(rgb,"rgb_buffer"),(mb,"mask_buffer")]{
+                let mut buffered=graph.clone();buffered.disconnect_input(out,0);
+                let target=if port==mb{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,out,0).unwrap();blend}else{out};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(n,port,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+                assert!(fragment_source_for_export(&buffered,"",ExportFormat::Shadertoy).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch5b_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,view_id,helper,legacy_count_key,max_count) in [
+            ("screenshaver.geometry.dislocated_polygon_stack_field_3d",8,"color","maker_b5b_polygon_render","layers",16.),
+            ("screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d",8,"color","maker_b5b_cage_render","layers",8.),
+            ("screenshaver.geometry.dislocated_nested_shell_field_3d",8,"color","maker_b5b_shell_render","layers",12.),
+            ("screenshaver.geometry.pursuit_polygon_stack_3d",4,"color","maker_b5b_pursuit_render","layers",12.),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap_or_else(|e|panic!("{id}: {e}"));
+            let node=graph.node(n).unwrap();let m=node.definition();let color=slot+1;
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,view_id);
+            assert_eq!(m.outputs[color+1].id,"surface_normal");assert_eq!(m.outputs[color+2].id,"coverage_mask");
+            assert_eq!(m.inputs.last().unwrap().id,"view_position");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            let stem=id.rsplit('.').next().unwrap();
+            let export=|g:&Graph,suffix:&str,format:ExportFormat|{
+                let text=fragment_source_for_export(g,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT5B_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{stem}{suffix}_{format:?}.glsl")),&text).unwrap();
+                }
+                text
+            };
+            for format in ExportFormat::ALL{
+                let text=export(&graph,"",format);assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+            }
+            let mut both=graph.clone();let blend=both.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();
+            both.disconnect_input(out,0);both.connect(n,color,blend,0).unwrap();both.connect(n,color+2,blend,2).unwrap();both.connect(blend,0,out,0).unwrap();
+            assert!(fragment_source(&both).unwrap().contains("maker_curve_view_shared_"),"{id}: repeated direct renderer");
+            let defaultwork=geometry_retrofit5b_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            let mut dense=graph.clone();dense.node_mut(n).unwrap().parameters.insert(legacy_count_key.into(),serde_json::json!(max_count));
+            assert!(geometry_retrofit5b_work_profile(&dense,dense.node(n).unwrap()).unwrap().0>defaultwork);
+            export(&dense,"_dense",ExportFormat::Native);
+            // Each mode and both signed RPM directions on each axis are sampled by the GL test harness.
+            for mode in [0,1,2]{
+                let mut variant=graph.clone();variant.node_mut(n).unwrap().parameters.insert("render_mode".into(),serde_json::json!(mode));
+                export(&variant,&format!("_mode{mode}"),ExportFormat::Native);
+            }
+            // Existing degrees/s animations are unchanged but disabled in this
+            // isolated RPM test so opposite signs are unambiguous.
+            for axis in ["x","y","z"]{
+                for sign in [-1,1]{
+                    let mut variant=graph.clone();let p=&mut variant.node_mut(n).unwrap().parameters;
+                    for old in ["spin_x","spin_y","spin_z","offset_spin"]{if let Some(v)=p.get_mut(old){*v=serde_json::json!(0.);}}
+                    p.insert(format!("rpm_{axis}"),serde_json::json!(13*sign));
+                    export(&variant,&format!("_rpm_{axis}_{sign}"),ExportFormat::Native);
+                }
+            }
+            if id.ends_with("shell_field_3d"){
+                for shape in 0..5{
+                    let mut v=graph.clone();let p=&mut v.node_mut(n).unwrap().parameters;
+                    p.insert("shape".into(),serde_json::json!(shape));p.insert("layers".into(),serde_json::json!(3));p.insert("cutaway".into(),serde_json::json!(1.));
+                    export(&v,&format!("_shape{shape}"),ExportFormat::Native);
+                }
+            }else if id.ends_with("cage_field_3d"){
+                for solid in 0..5{
+                    let mut v=graph.clone();let p=&mut v.node_mut(n).unwrap().parameters;
+                    p.insert("solid".into(),serde_json::json!(solid));p.insert("connect".into(),serde_json::json!(1));
+                    export(&v,&format!("_solid{solid}"),ExportFormat::Native);
+                }
+            }
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=export(&typed,"_legacy",ExportFormat::Native);
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(!text.contains("MAKER_B4B_DIRECT_VIEW_START"),"{id}: unused direct-view code reached legacy field graph");
+            if id.ends_with("pursuit_polygon_stack_3d"){
+                assert!(!text.contains("maker_position,maker_position"),"{id}: collapsed fixed center");
+            }
+            let raw=geometry_retrofit5b_work_profile(&typed,typed.node(source).unwrap()).unwrap();
+            assert_eq!(raw,node_safety_profile(typed.node(source).unwrap()).unwrap());
+            let legacy_inputs=typed.node(source).unwrap().definition().inputs.len()-1;
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    node["saved_inputs"].as_array_mut().unwrap().truncate(legacy_inputs);
+                    if id.ends_with("pursuit_polygon_stack_3d"){for key in ["angle_x","angle_y","angle_z"]{node["parameters"].as_object_mut().unwrap().remove(key);}}
+                    for key in ["rpm_x","rpm_y","rpm_z","object_angle_x","object_angle_y","object_angle_z","cutaway","view_size","grid_divisions","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{c.as_object_mut().unwrap().remove(key);}
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let term=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,term,0).unwrap();blend}else{term};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+                assert!(fragment_source_for_export(&buffered,"",ExportFormat::Shadertoy).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch5a_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,view_id,helper,legacy_count_key,max_count) in [
+            ("screenshaver.geometry.finite_cube_cluster_field",1,"color","maker_b5a_cubes_render","count_x",4.),
+            ("screenshaver.geometry.beveled_polygon_stack_field_3d",6,"color","maker_b5a_bevel_render","layers",16.),
+            ("screenshaver.geometry.faceted_crystal_cluster_field_3d",5,"view_color","maker_b5a_crystal_render","count",12.),
+            ("screenshaver.geometry.radial_tapered_primitive_array_field_3d",4,"color","maker_b5a_taper_render","count",32.),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap_or_else(|e|panic!("{id}: {e}"));
+            let node=graph.node(n).unwrap();let m=node.definition();let color=slot+1;
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,view_id);
+            assert_eq!(m.outputs[color+1].id,"surface_normal");assert_eq!(m.outputs[color+2].id,"coverage_mask");
+            if view_id=="view_color"{assert_eq!(m.outputs[1].id,"color");}
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            let stem=id.rsplit('.').next().unwrap();
+            let export=|g:&Graph,suffix:&str,format:ExportFormat|{
+                let text=fragment_source_for_export(g,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT5A_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{stem}{suffix}_{format:?}.glsl")),&text).unwrap();
+                }
+                text
+            };
+            for format in ExportFormat::ALL{
+                let text=export(&graph,"",format);assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+            }
+            let mut both=graph.clone();let blend=both.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();
+            both.disconnect_input(out,0);both.connect(n,color,blend,0).unwrap();both.connect(n,color+2,blend,2).unwrap();both.connect(blend,0,out,0).unwrap();
+            assert!(fragment_source(&both).unwrap().contains("maker_curve_view_shared_"),"{id}: repeated direct renderer");
+            let defaultwork=geometry_retrofit5a_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            let mut dense=graph.clone();dense.node_mut(n).unwrap().parameters.insert(legacy_count_key.into(),serde_json::json!(max_count));
+            assert!(geometry_retrofit5a_work_profile(&dense,dense.node(n).unwrap()).unwrap().0>defaultwork);
+            export(&dense,"_dense",ExportFormat::Native);
+            // Each mode and both signed RPM directions on each axis are sampled by the GL test harness.
+            for mode in [0,1,2]{
+                let mut variant=graph.clone();variant.node_mut(n).unwrap().parameters.insert("render_mode".into(),serde_json::json!(mode));
+                export(&variant,&format!("_mode{mode}"),ExportFormat::Native);
+            }
+            // Existing degrees/s animations are unchanged but disabled in this
+            // isolated RPM test so opposite signs are unambiguous.
+            for axis in ["x","y","z"]{
+                for sign in [-1,1]{
+                    let mut variant=graph.clone();let p=&mut variant.node_mut(n).unwrap().parameters;
+                    for old in ["speed_x","speed_y","speed_z"]{if let Some(v)=p.get_mut(old){*v=serde_json::json!(0.);}}
+                    p.insert(format!("rpm_{axis}"),serde_json::json!(13*sign));
+                    export(&variant,&format!("_rpm_{axis}_{sign}"),ExportFormat::Native);
+                }
+            }
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=export(&typed,"_legacy",ExportFormat::Native);
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(!text.contains("MAKER_B4B_DIRECT_VIEW_START"),"{id}: unused direct-view code reached legacy field graph");
+            if id.ends_with("radial_tapered_primitive_array_field_3d"){
+                assert!(!text.contains("maker_position,maker_position"),"{id}: collapsed fixed center");
+            }
+            let raw=geometry_retrofit5a_work_profile(&typed,typed.node(source).unwrap()).unwrap();
+            assert_eq!(raw,node_safety_profile(typed.node(source).unwrap()).unwrap());
+            let legacy_inputs=typed.node(source).unwrap().definition().inputs.len()-1;
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    node["saved_inputs"].as_array_mut().unwrap().truncate(legacy_inputs);
+                    for key in ["rpm_x","rpm_y","rpm_z","view_size","grid_divisions","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{c.as_object_mut().unwrap().remove(key);}
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let term=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,term,0).unwrap();blend}else{term};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+                assert!(fragment_source_for_export(&buffered,"",ExportFormat::Shadertoy).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch4c_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,helper,legacy_cost) in [
+            ("screenshaver.geometry.algebraic_implicit_surface_field_3d",7,8,"maker_b4c_algebraic_render",2048),
+            ("screenshaver.geometry.radiolarian_shell_3d",1,2,"maker_b4c_radiolarian_render",768),
+            ("screenshaver.geometry.soap_bubble_cluster_field_3d",3,4,"maker_b4c_bubbles_render",2048),
+            ("screenshaver.geometry.superformula_surface_field_3d",6,7,"maker_b4c_supershape_render",4096),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap_or_else(|e|panic!("{id}: {e}"));
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,"color");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT4C_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{}_{format:?}.glsl",id.rsplit('.').next().unwrap())),text).unwrap();
+                }
+            }
+            let mut both=graph.clone();
+            let blend=both.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();
+            both.disconnect_input(out,0);
+            both.connect(n,color,blend,0).unwrap();
+            both.connect(n,color+2,blend,2).unwrap();
+            both.connect(blend,0,out,0).unwrap();
+            let combined=fragment_source(&both).unwrap();
+            assert!(combined.contains("maker_curve_view_shared_"),"{id}: repeated direct renderer");
+            let directwork=geometry_retrofit4b_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(!text.contains("MAKER_B4B_DIRECT_VIEW_START"),"{id}: unused direct-view code reached legacy field graph");
+            if matches!(id,"screenshaver.geometry.algebraic_implicit_surface_field_3d"|"screenshaver.geometry.superformula_surface_field_3d"){
+                assert!(text.contains("maker_position,vec3(0.0)"),"{id}: fixed center must not be rebound to the sample");
+                assert!(!text.contains("maker_position,maker_position"),"{id}: collapsed callable center");
+            }
+            assert_eq!(geometry_retrofit4b_work_profile(&typed,typed.node(source).unwrap()).unwrap(),(legacy_cost,1));
+            if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT4C_EXPORT_DIR"){
+                std::fs::write(std::path::Path::new(&dir).join(format!("{}_Legacy.glsl",id.rsplit('.').next().unwrap())),&text).unwrap();
+            }
+            if id=="screenshaver.geometry.superformula_surface_field_3d"{
+                assert!(directwork<legacy_cost);
+                let mut shaped=graph.clone();
+                shaped.node_mut(n).unwrap().parameters.insert("lon_n2".into(),serde_json::json!(4.));
+                let one=geometry_retrofit4b_work_profile(&shaped,shaped.node(n).unwrap()).unwrap().0;
+                assert!(one>directwork);
+                candidate_admission(&shaped).unwrap();
+                shaped.node_mut(n).unwrap().parameters.insert("lat_n2".into(),serde_json::json!(4.));
+                let two=geometry_retrofit4b_work_profile(&shaped,shaped.node(n).unwrap()).unwrap().0;
+                assert!(two>one);
+                candidate_admission(&shaped).unwrap();
+                let mut dense=shaped.clone();
+                dense.node_mut(n).unwrap().parameters.insert("lon_symmetry".into(),serde_json::json!(24.));
+                assert!(geometry_retrofit4b_work_profile(&dense,dense.node(n).unwrap()).unwrap().0>two);
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT4C_EXPORT_DIR"){
+                    for format in ExportFormat::ALL{
+                        let text=fragment_source_for_export(&shaped,"",format).unwrap();
+                        std::fs::write(std::path::Path::new(&dir).join(format!("supershape_variant_{format:?}.glsl")),text).unwrap();
+                    }
+                }
+            }else{
+                assert!(geometry_retrofit4b_work_profile(&typed,typed.node(source).unwrap()).unwrap().0<directwork);
+            }
+            let legacy_inputs=typed.node(source).unwrap().definition().inputs.len()-1;
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    node["saved_inputs"].as_array_mut().unwrap().truncate(legacy_inputs);
+                    for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","branch_layout","view_size","view_length","patch_extent","film_opacity","grid_divisions","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{
+                    c.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let out=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,out,0).unwrap();blend}else{out};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch4b_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,helper) in [
+            ("screenshaver.geometry.implicit_pleat_surface_3d",1,2,"maker_b4b_curlpleat_render"),
+            ("screenshaver.geometry.depth_coupled_harmonic_surface_field_3d",6,7,"maker_b4b_depth_render"),
+            ("screenshaver.geometry.gyroid_surface_field_3d",2,3,"maker_b4b_gyroid_render"),
+            ("screenshaver.geometry.triply_periodic_surface_field_3d",3,4,"maker_b4b_tpms_render"),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap_or_else(|e|panic!("{id}: {e}"));
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,"color");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT4B_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{}_{format:?}.glsl",id.rsplit('.').next().unwrap())),text).unwrap();
+                }
+            }
+            let directwork=geometry_retrofit4b_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(!text.contains("MAKER_B4B_DIRECT_VIEW_START"),"{id}: unused direct-view code reached legacy field graph");
+            if id=="screenshaver.geometry.gyroid_surface_field_3d"{
+                assert_eq!(geometry_retrofit4b_work_profile(&typed,typed.node(source).unwrap()).unwrap(),(14,1));
+            }
+            if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT4B_EXPORT_DIR"){
+                std::fs::write(std::path::Path::new(&dir).join(format!("{}_Legacy.glsl",id.rsplit('.').next().unwrap())),&text).unwrap();
+            }
+            assert!(geometry_retrofit4b_work_profile(&typed,typed.node(source).unwrap()).unwrap().0<directwork);
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","branch_layout","view_size","view_length","patch_extent","grid_divisions","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{
+                    c.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let out=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,out,0).unwrap();blend}else{out};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch4a_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,helper) in [
+            ("screenshaver.geometry.animated_pleat_field_3d",3,4,"maker_b4_pleat_render"),
+            ("screenshaver.geometry.axial_harmonic_tube_field_3d",5,6,"maker_b4_axial_render"),
+            ("screenshaver.geometry.capped_lobed_extrusion_sdf_3d",1,2,"maker_b4_lobed_render"),
+            ("screenshaver.geometry.generalized_annular_cross_section_field_3d",5,6,"maker_b4_annular_render"),
+            ("screenshaver.geometry.superquadric_surface_field_3d",4,5,"maker_b4_superquad_render"),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,"color");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT4A_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{}_{format:?}.glsl",id.rsplit('.').next().unwrap())),text).unwrap();
+                }
+            }
+            let directwork=geometry_retrofit4a_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(geometry_retrofit4a_work_profile(&typed,typed.node(source).unwrap()).unwrap().0<directwork);
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","branch_layout","view_size","view_length","patch_extent","grid_divisions","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{
+                    c.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let out=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,out,0).unwrap();blend}else{out};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch3c_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,helper) in [
+            ("screenshaver.geometry.regular_polytope_spatial_projection_field_3d",5,6,"maker_polytope_view"),
+            ("screenshaver.geometry.spherical_geodesic_web_accumulation_3d",8,9,"maker_geodesic_web_view"),
+            ("screenshaver.geometry.spherical_loxodrome_field_3d",5,6,"maker_loxodrome_view"),
+            ("screenshaver.fields.villarceau_circle_field_3d",5,6,"maker_villarceau_view"),
+            ("screenshaver.fields.viviani_curve_field_3d",4,6,"maker_viviani_view"),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,"color");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            if id.ends_with("viviani_curve_field_3d"){
+                assert_eq!(resources::port_id(m,Direction::Output,"curve_stream3d").unwrap().slot,5);
+            }
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3C_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{}_{format:?}.glsl",id.rsplit('.').next().unwrap())),text).unwrap();
+                }
+            }
+            let directwork=geometry_retrofit3c_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(geometry_retrofit3c_work_profile(&typed,typed.node(source).unwrap()).unwrap().0<directwork);
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","branch_layout","view_size","view_length","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{
+                    c.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let out=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,out,0).unwrap();blend}else{out};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch3b_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,helper) in [
+            ("screenshaver.fields.generalized_spatial_braid_field_3d",4,5,"maker_braid_view"),
+            ("screenshaver.geometry.parametric_bridge_tube_field_3d",2,4,"maker_bridge_view"),
+            ("screenshaver.geometry.polyhedral_edge_network_field_3d",5,6,"maker_poly_edge_view"),
+            ("screenshaver.geometry.projected_curve_stitching_field_4d",4,5,"maker_projected_stitch_view"),
+            ("screenshaver.geometry.recursive_botanical_branch_field_3d",5,6,"maker_botanical_view"),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((0,"field3d")),"{id}");
+            assert_eq!(node.callable_output_index(),Some(slot),"{id}");
+            assert_eq!(m.outputs[color].id,"color");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true},"{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"]{
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));assert_eq!((p.min,p.max),(-120.,120.));
+            }
+            assert_eq!(m.parameters.iter().filter(|p|p.ty=="color3").count(),4);
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").unwrap().slot;
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").unwrap().slot;
+            assert_eq!((rgb,mask),(m.outputs.len(),m.outputs.len()+1));
+            if id.ends_with("parametric_bridge_tube_field_3d"){
+                assert_eq!(resources::port_id(m,Direction::Input,"curve_path3d").unwrap().slot,4);
+                assert_eq!(resources::port_id(m,Direction::Output,"curve_stream3d").unwrap().slot,3);
+            }
+            if id.ends_with("recursive_botanical_branch_field_3d"){assert_eq!(node.parameters["branch_layout"],serde_json::json!(1));}
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_export(&graph,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                assert!(text.contains(helper));assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3B_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{}_{format:?}.glsl",id.rsplit('.').next().unwrap())),text).unwrap();
+                }
+            }
+            let directwork=geometry_retrofit3b_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let restored=crate::maker::project_graph_from_wire(&crate::maker::project_graph_to_wire(&graph)).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+
+            let mut typed=Graph::blank();let term=typed.nodes[0].id;let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add("screenshaver.geometry.sdf_normal_estimation",[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();typed.connect(normal,0,term,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_0(")),"{id}");
+            assert!(geometry_retrofit3b_work_profile(&typed,typed.node(source).unwrap()).unwrap().0<directwork);
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    node["saved_outputs"].as_array_mut().unwrap().truncate(slot);
+                    for key in ["rpm_x","rpm_y","rpm_z","angle_x","angle_y","angle_z","branch_layout","view_size","view_length","render_mode","wire_width","front","back","wire","background"]{
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"]{
+                    c.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"],serde_json::json!(0));
+            if id.ends_with("recursive_botanical_branch_field_3d"){assert_eq!(legacy.node(source).unwrap().parameters["branch_layout"],serde_json::json!(0));}
+            for (output,destination) in [(rgb,"rgb_buffer"),(mask,"mask_buffer")]{
+                let mut buffered=Graph::blank();let out=buffered.nodes[0].id;let source=buffered.add(id,[0.;2]).unwrap();
+                let target=if output==mask{let blend=buffered.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();buffered.connect(blend,0,out,0).unwrap();blend}else{out};
+                let input=resources::port_id(buffered.node(target).unwrap().definition(),Direction::Input,destination).unwrap().slot;
+                buffered.connect(source,output,target,input).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{id}: {errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch3a_ports_exports_and_old_projects(){
+        use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
+        let _=crate::maker_library::initialize();
+        for (id,slot,color,scalar,kind,helper,feedback) in [
+            ("screenshaver.fields.chaotic_trajectory_proximity_field_3d",5,6,0,"field3d","maker_chaotic_view",false),
+            ("screenshaver.geometry.curve_stitching_field_3d",4,5,0,"field3d","maker_stitch_view",false),
+            ("screenshaver.geometry.deforming_hilbert_curve_3d",4,3,0,"field2d","maker_hilbert_curve",false),
+            ("screenshaver.geometry.differential_growth_curve_field_3d",6,1,0,"field3d","maker_dgc3_render",true),
+            ("screenshaver.geometry.fullerene_cage_field_3d",8,9,0,"field3d","maker_full_view",false),
+        ]{
+            let mut graph=Graph::blank();let out=graph.nodes[0].id;
+            let n=graph.add(id,[0.;2]).unwrap();
+            let node=graph.node(n).unwrap();let m=node.definition();
+            assert_eq!(node.callable_spec(),Some((scalar,kind)), "{id}");
+            assert_eq!(node.callable_output_index(),Some(slot), "{id}");
+            assert_eq!(m.outputs[color].id,"color");
+            assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true}, "{id}");
+            for axis in ["rpm_x","rpm_y","rpm_z"] {
+                let p=m.parameters.iter().find(|p|p.id==axis).unwrap();
+                assert_eq!(p.default.as_f64(),Some(0.));
+            }
+            let short=id.rsplit('.').next().unwrap();
+            let rgb=resources::port_id(m,Direction::Output,"rgb_buffer").map(|p|p.slot);
+            let mask=resources::port_id(m,Direction::Output,"mask_buffer").map(|p|p.slot);
+            if feedback {assert!(rgb.is_none() && mask.is_none());}
+            else {assert_eq!(rgb,Some(m.outputs.len()));assert_eq!(mask,Some(m.outputs.len()+1));}
+            graph.connect(n,color,out,0).unwrap();
+            candidate_admission(&graph).unwrap_or_else(|e|panic!("{id}: {e}"));
+            assert!(adaptive_preview_work(&graph).is_ok(),"{id}");
+            assert!(graph_time_dependency_hint(&graph),"{id}");
+            let formats:&[ExportFormat]=if feedback{&[ExportFormat::Native]}else{&ExportFormat::ALL};
+            for &format in formats{
+                let text=fragment_source_for_export(&graph,"",format).unwrap_or_else(|e|panic!("{id} {format:?}: {e}"));
+                assert!(text.contains(helper));
+                assert_eq!(text.contains("Screenshaver-Multipass-v1:"),feedback);
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{id}: {errors:?}");
+                }
+                if let Some(dir)=std::env::var_os("MAKER_GEOMETRY_RETROFIT3_EXPORT_DIR"){
+                    std::fs::write(std::path::Path::new(&dir).join(format!("{short}_{format:?}.glsl")),text).unwrap();
+                }
+            }
+            graph.node_mut(n).unwrap().parameters.insert("rpm_y".into(),serde_json::json!(-10.));
+            let saved=crate::maker::project_graph_to_wire(&graph);
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(fragment_source(&graph).unwrap(),fragment_source(&restored).unwrap());
+            let mut typed=Graph::blank();let terminal=typed.nodes[0].id;
+            let source=typed.add(id,[0.;2]).unwrap();
+            let normal=typed.add(if kind=="field2d"{"screenshaver.geometry.height_field_normal_2d"}else{"screenshaver.geometry.sdf_normal_estimation"},[0.;2]).unwrap();
+            typed.connect(source,slot,normal,0).unwrap();
+            typed.connect(normal,0,terminal,0).unwrap();
+            let text=fragment_source(&typed).unwrap();
+            assert!(text.contains(&format!("maker_callable_{source}_{scalar}(")),"{id}");
+            // A numeric-only legacy project has no new rotation/style keys.
+            let mut wire=crate::maker::graph_to_wire(&typed);
+            for node in wire["nodes"].as_array_mut().unwrap(){
+                if node["module_id"]==id{
+                    for key in ["rpm_x","rpm_y","rpm_z","render_mode","wire_width","wire"] {
+                        node["parameters"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            for c in wire["connections"].as_array_mut().unwrap(){
+                for key in ["from_port_id","to_port_id","from_callable_output_id","from_port_type","to_port_type"] {
+                    c.as_object_mut().unwrap().remove(key);
+                }
+            }
+            let legacy=crate::maker::graph_from_wire(&wire).unwrap();
+            assert_eq!(legacy.connections,typed.connections,"{id}");
+            assert_eq!(legacy.node(source).unwrap().parameters["rpm_x"].as_f64(),Some(0.));
+            if let Some(rgb)=rgb{
+                let mut buffered=Graph::blank();let out=buffered.nodes[0].id;
+                let source=buffered.add(id,[0.;2]).unwrap();
+                let target=resources::port_id(buffered.node(out).unwrap().definition(),Direction::Input,"rgb_buffer").unwrap().slot;
+                buffered.connect(source,rgb,out,target).unwrap();
+                let text=fragment_source_for_export(&buffered,"",ExportFormat::Native).unwrap();
+                assert!(text.contains("Screenshaver-Multipass-v1:"));
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                assert!(errors.is_empty(),"{id}: {errors:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch2_indicators_and_cost(){
+        use crate::maker_compiler::meshes;
+        let _=crate::maker_library::initialize();
+        for id in [meshes::ENNEPER,meshes::PETAL,meshes::MOBIUS,meshes::RULED,meshes::WAVE]{
+            let mut g=Graph::blank();let out=g.nodes[0].id;let n=g.add(id,[0.;2]).unwrap();
+            let node=g.node(n).unwrap();
+            assert_eq!(NodeControlIndicators::for_module(node.definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+            let color=node.definition().outputs.iter().position(|p|p.id=="color").unwrap();
+            g.connect(n,color,out,0).unwrap();
+            let medium=geometry_batch2_work_profile(&g,g.node(n).unwrap()).unwrap().0;
+            g.node_mut(n).unwrap().parameters.insert("detail".into(),serde_json::json!(2));
+            let fine=geometry_batch2_work_profile(&g,g.node(n).unwrap()).unwrap().0;
+            assert!(fine>medium && medium<12000,"{id}: {medium} {fine}");
+            g.disconnect_input(out,0);g.connect(n,0,out,0).unwrap();
+            assert!(geometry_batch2_work_profile(&g,g.node(n).unwrap()).unwrap().0 < medium);
+        }
+    }
+
+    #[test]
+    fn geometry_retrofit_batch1_indicators_and_cost(){
+        let _=crate::maker_library::initialize();
+        for id in [crate::maker_compiler::meshes::DINI,crate::maker_compiler::meshes::PROJECTIVE]{
+            let mut g=Graph::blank();let terminal=g.nodes[0].id;let n=g.add(id,[0.;2]).unwrap();
+            assert_eq!(NodeControlIndicators::for_module(g.node(n).unwrap().definition()),NodeControlIndicators{colors:true,speed:true,rotation:true});
+            g.connect(n,5,terminal,0).unwrap();
+            let before=geometry_batch2_work_profile(&g,g.node(n).unwrap()).unwrap().0;
+            g.node_mut(n).unwrap().parameters.insert("detail".into(),serde_json::json!(2));
+            let after=geometry_batch2_work_profile(&g,g.node(n).unwrap()).unwrap().0;
+            assert!(after>before && before<12000);
+        }
+    }
+    #[test]
+    fn torus_knot_standard_indicators_and_output_cost(){
+        let _=crate::maker_library::initialize();
+        let mut graph=Graph::blank();let out=graph.nodes[0].id;
+        let n=graph.add(crate::maker_compiler::meshes::TORUS_KNOT,[0.;2]).unwrap();
+        let m=graph.node(n).unwrap().definition();
+        assert_eq!(NodeControlIndicators::for_module(m),NodeControlIndicators{colors:true,speed:true,rotation:true});
+        graph.connect(n,8,out,0).unwrap();
+        let baseline=geometry_batch2_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+        let node=graph.node_mut(n).unwrap();node.parameters.insert("segments".into(),serde_json::json!(512));
+        node.parameters.insert("winding_p".into(),serde_json::json!(5));
+        node.parameters.insert("winding_q".into(),serde_json::json!(5));
+        let high=geometry_batch2_work_profile(&graph,graph.node(n).unwrap()).unwrap().0;
+        assert!(high>baseline);
+        assert!(baseline<12000);
+    }
+    #[test]
     fn geometry_batch2_registered_ports_and_direct_exports(){
         use crate::maker_compiler::{fragment_source,fragment_source_for_export,ExportFormat,resources::{self,Direction}};
         let _=crate::maker_library::initialize();
@@ -10533,7 +11857,7 @@ mod callable_quality_regression {
         let ifs_id="screenshaver.fractals.kaleidoscopic_ifs_transformation_3d";
         let section_id="screenshaver.fields.animated_spatial_field_section_contour_sampler_2d";
         let lib=crate::maker_library::get();
-        for (id,colors) in [(stack_id,false),(ifs_id,false),(section_id,true)] {
+        for (id,colors) in [(stack_id,true),(ifs_id,false),(section_id,true)] {
             let module=lib.module(id).unwrap();
             assert_eq!(NodeControlIndicators::for_module(module),NodeControlIndicators{colors,speed:true,rotation:true});
             assert!(safety_profile(id).is_some());
@@ -10949,7 +12273,8 @@ mod callable_quality_regression {
         check("Camera Roll and Orientation Transformation", false, false, true);
         check("Ping-Pong Oscillator", false, true, false);
         check("Three-Point Surface Normal 3D", false, false, false);
-        check("Dini Surface Mapping 3D", false, false, false);
+        check("Dini Surface Mapping 3D", true, true, true);
+        check("Projective Surface Mapping 3D", true, true, true);
         check("Moiré Grating Accumulation 2D", true, false, false);
         check("Animated Layered Particle Field", false, true, false);
         // An explicit, global rotation input port does not qualify as a parameter.

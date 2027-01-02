@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
   "description": "Algebraic Implicit Surface Field 3D",
-  "uses": "Mathematical geometry and field composition.",
-  "notes": "Classical polynomial zero sets; Cayley cubic in symmetric coordinates, Roman surface, Whitney umbrella, Tanglecube and Barth sextic. Gradient is analytical with respect to world position within coordinate clamp. Linearized residual is only a local approximation, not a conservative SDF; negative mask is sign classification, not necessarily a solid interior. Singular points may have zero gradient.",
+  "uses": "Mathematical geometry and field composition. Connect Color to Output Color for direct rendering; use Coverage Mask, Surface Normal, or native RGB and Mask buffers for composition.",
+  "notes": "Classical polynomial zero sets; Cayley cubic in symmetric coordinates, Roman surface, Whitney umbrella, Tanglecube and Barth sextic. Gradient is analytical with respect to world position within coordinate clamp. Linearized residual is only a local approximation, not a conservative SDF; negative mask is sign classification, not necessarily a solid interior. Singular points may have zero gradient. The direct view searches the original zero set within a finite cube in scaled polynomial coordinates, framed individually for each family. Patch Extent Multiplier changes only this view. Singular or tangent features may be missed by the bounded search. Wireframe shows a visible coordinate grid.",
   "inputs": [
     {
       "id": "position",
@@ -23,6 +23,13 @@
       "type": "vec3",
       "default": "vec3(0.0)",
       "semantic_role": ""
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -62,6 +69,147 @@
       "default": 0.03,
       "min": 1e-05,
       "max": 2
+    },
+    {
+      "id": "patch_extent",
+      "name": "Patch Extent Multiplier",
+      "type": "float",
+      "default": 1,
+      "min": 0.1,
+      "max": 3
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.43,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 40
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.038,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.12,
+        0.68,
+        0.63
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.82,
+        0.33,
+        0.22
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.92,
+        0.82,
+        0.39
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -106,16 +254,44 @@
       "name": "Contour Mask",
       "type": "float",
       "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "struct MakerTopology_algebraic_implicit_surface_field_3d {float residual; vec3 gradient; float gradient_magnitude; vec3 normal; float linearized_residual; float negative_mask; float contour_mask;};\nMakerTopology_algebraic_implicit_surface_field_3d maker_algebraic_implicit_surface_field_3d(vec3 position,vec3 center,float surface,float scale,float level,float contour_width){\nvec3 v=clamp((position-center)*scale,vec3(-100.),vec3(100.));float x=v.x,y=v.y,z=v.z,X=x*x,Y=y*y,Z=z*z;float f;vec3 g;int m=int(clamp(floor(surface+.5),0.,4.));if(m==0){f=X*X+Y*Y+Z*Z-5.*(X+Y+Z)+11.8;g=4.*v*v*v-10.*v;}else if(m==1){f=X+Y+Z+2.*x*y*z-1.;g=2.*vec3(x+y*z,y+x*z,z+x*y);}else if(m==2){f=X*Y+Y*Z+Z*X-x*y*z;g=vec3(2.*x*(Y+Z)-y*z,2.*y*(X+Z)-x*z,2.*z*(X+Y)-x*y);}else if(m==3){f=X-Y*z;g=vec3(2.*x,-2.*y*z,-Y);}else{float t=2.61803398875,k=4.2360679775,A=t*X-Y,B=t*Y-Z,C=t*Z-X,S=X+Y+Z-1.;f=4.*A*B*C-k*S*S;g=vec3(8.*x*B*(t*C-A),8.*y*C*(t*A-B),8.*z*A*(t*B-C))-4.*k*S*v;}f-=level;g*=scale;float mag=length(g);vec3 n=mag>1e-8?g/mag:vec3(0.);float d=f/max(mag,1e-6);return MakerTopology_algebraic_implicit_surface_field_3d(f,g,mag,n,d,step(f,0.),1.-smoothstep(0.,contour_width,abs(d)));\n}",
+  "helpers": "struct MakerTopology_algebraic_implicit_surface_field_3d {float residual; vec3 gradient; float gradient_magnitude; vec3 normal; float linearized_residual; float negative_mask; float contour_mask;};\nMakerTopology_algebraic_implicit_surface_field_3d maker_algebraic_implicit_surface_field_3d(vec3 position,vec3 center,float surface,float scale,float level,float contour_width){\nvec3 v=clamp((position-center)*scale,vec3(-100.),vec3(100.));float x=v.x,y=v.y,z=v.z,X=x*x,Y=y*y,Z=z*z;float f;vec3 g;int m=int(clamp(floor(surface+.5),0.,4.));if(m==0){f=X*X+Y*Y+Z*Z-5.*(X+Y+Z)+11.8;g=4.*v*v*v-10.*v;}else if(m==1){f=X+Y+Z+2.*x*y*z-1.;g=2.*vec3(x+y*z,y+x*z,z+x*y);}else if(m==2){f=X*Y+Y*Z+Z*X-x*y*z;g=vec3(2.*x*(Y+Z)-y*z,2.*y*(X+Z)-x*z,2.*z*(X+Y)-x*y);}else if(m==3){f=X-Y*z;g=vec3(2.*x,-2.*y*z,-Y);}else{float t=2.61803398875,k=4.2360679775,A=t*X-Y,B=t*Y-Z,C=t*Z-X,S=X+Y+Z-1.;f=4.*A*B*C-k*S*S;g=vec3(8.*x*B*(t*C-A),8.*y*C*(t*A-B),8.*z*A*(t*B-C))-4.*k*S*v;}f-=level;g*=scale;float mag=length(g);vec3 n=mag>1e-8?g/mag:vec3(0.);float d=f/max(mag,1e-6);return MakerTopology_algebraic_implicit_surface_field_3d(f,g,mag,n,d,step(f,0.),1.-smoothstep(0.,contour_width,abs(d)));\n}\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n\nMakerTopology_algebraic_implicit_surface_field_3d maker_b4c_algebraic_sample(vec3 angles,vec3 rpm,float tm,vec3 position,vec3 center,float surface,float scale,float level,float contour_width){\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return maker_algebraic_implicit_surface_field_3d(position,center,surface,scale,level,contour_width);\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 p=position-center;\n MakerTopology_algebraic_implicit_surface_field_3d outv=maker_algebraic_implicit_surface_field_3d(center+vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p)),center,surface,scale,level,contour_width);\n outv.gradient=m*outv.gradient;outv.normal=m*outv.normal;\n return outv;\n}\n\n// MAKER_B4B_DIRECT_VIEW_START\n\n#ifndef MAKER_BOUNDED_SURFACE_VIEW_V1\n#define MAKER_BOUNDED_SURFACE_VIEW_V1\nmat3 maker_b4_rotation(vec3 angles,vec3 rpm,float time){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*time/60.);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_b4_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nbool maker_b4_identity(mat3 m){return all(equal(m[0],vec3(1,0,0)))&&all(equal(m[1],vec3(0,1,0)))&&all(equal(m[2],vec3(0,0,1)));}\nvec3 maker_b4_inverse_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+maker_b4_inverse(m,p-c);}\nvec3 maker_b4_forward_around(mat3 m,vec3 p,vec3 c){return maker_b4_identity(m)?p:c+m*(p-c);}\n\nstruct MakerB4View {vec3 color;vec3 normal;float mask;};\nstruct MakerB4Ray {vec3 ro;vec3 rd;float start;float end;float pixel;bool valid;};\nMakerB4View maker_b4_empty(vec3 bg){return MakerB4View(bg,vec3(0.),0.);}\nMakerB4Ray maker_b4_ray(vec2 q,vec3 center,vec3 halfBox,float size,mat3 rot){\n halfBox=max(halfBox,vec3(1e-6));float bound=length(halfBox);\n float scale=max(size,1e-5)/max(bound,1e-6);\n vec2 uv=q-center.xy*scale;float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n if(!all(lessThanEqual(abs(uv),vec2(size+2./max(u_resolution.y,1.)))))return ray;\n vec3 ro=maker_b4_inverse(rot,vec3(uv/scale,bound+2.*px));\n vec3 rd=maker_b4_inverse(rot,vec3(0,0,-1));\n // March only within the local analytic bounding box.\n vec3 h=halfBox+vec3(.2*px);float lo=0.,hi=2.*bound+4.*px;\n for(int i=0;i<3;i++){\n  if(abs(rd[i])<1e-8){if(abs(ro[i])>h[i])return ray;}\n  else{float a=(-h[i]-ro[i])/rd[i],b=(h[i]-ro[i])/rd[i];lo=max(lo,min(a,b));hi=min(hi,max(a,b));}\n }\n return MakerB4Ray(ro,rd,lo,hi,px,hi>=lo);\n}\nvec2 maker_b4_abs_range(float lo,float hi){return vec2(lo<=0.&&hi>=0.?0.:min(abs(lo),abs(hi)),max(abs(lo),abs(hi)));}\nvec2 maker_b4_component_range(float a,float b){return maker_b4_abs_range(min(a,b),max(a,b));}\nvec2 maker_b4_sin_range(float a,float b){\n float lo=min(a,b),hi=max(a,b),t=6.28318530718;\n if(hi-lo>=t)return vec2(-1.,1.);\n float s0=sin(lo),s1=sin(hi);\n float mn=min(s0,s1),mx=max(s0,s1);\n if(ceil((lo-1.57079632679)/t)<=floor((hi-1.57079632679)/t))mx=1.;\n if(ceil((lo+1.57079632679)/t)<=floor((hi+1.57079632679)/t))mn=-1.;\n return vec2(mn,mx);\n}\nfloat maker_b4_pnorm(vec2 v,float power){\n float m=max(v.x,v.y);return m>1e-20?m*pow(pow(v.x/m,power)+pow(v.y/m,power),1./power):0.;\n}\nvec2 maker_b4_ratio_range(vec2 num,vec2 den){\n den=max(den,vec2(1e-8));vec4 a=vec4(num.x/den.x,num.x/den.y,num.y/den.x,num.y/den.y);\n return vec2(min(min(a.x,a.y),min(a.z,a.w)),max(max(a.x,a.y),max(a.z,a.w)));\n}\nMakerB4View maker_b4_shade(vec3 local,vec3 gradient,mat3 rot,vec2 uv,float tint,float grid,float width,float mode,float aa,vec3 low,vec3 high,vec3 wire,vec3 bg){\n vec3 n=rot*gradient;float mag=length(n);n=mag>1e-12?n/mag:vec3(0,0,1);\n // Shade the visible side of a closed or two-sided implicit surface.\n if(n.z<0.)n=-n;\n vec3 l=normalize(vec3(-.5,.65,.8));\n vec3 base=mix(low,high,clamp(tint,0.,1.));\n vec3 color=base*(.25+.75*max(dot(n,l),0.))+.18*pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);\n float g=clamp(floor(grid+.5),4.,40.);vec2 x=abs(fract(uv*g+.5)-.5);float edge=min(x.x,x.y);\n float fade=clamp(aa*g*.7,.008,.22);\n float line=1.-smoothstep(max(0.,width-fade),width+fade,edge);\n if(mode>.5&&mode<1.5)return MakerB4View(mix(bg,wire,line),line>0.?n:vec3(0),line);\n if(mode>=1.5)color=mix(color,wire,line);\n return MakerB4View(color,n,1.);\n}\n#endif\n\n#ifndef MAKER_B4B_INTERVAL_V1\n#define MAKER_B4B_INTERVAL_V1\nvec2 maker_b4b_sort(float a,float b){return vec2(min(a,b),max(a,b));}\nvec2 maker_b4b_scale(vec2 a,float s){return maker_b4b_sort(a.x*s,a.y*s);}\nvec2 maker_b4b_mul(vec2 a,vec2 b){\n vec4 v=vec4(a.x*b.x,a.x*b.y,a.y*b.x,a.y*b.y);\n return vec2(min(min(v.x,v.y),min(v.z,v.w)),max(max(v.x,v.y),max(v.z,v.w)));\n}\nvec2 maker_b4b_sin(vec2 a){return maker_b4_sin_range(a.x,a.y);}\nvec2 maker_b4b_cos(vec2 a){return maker_b4_sin_range(a.x+1.57079632679,a.y+1.57079632679);}\nvec2 maker_b4b_sub(vec2 a,vec2 b){return vec2(a.x-b.y,a.y-b.x);}\nbool maker_b4b_clip(inout MakerB4Ray ray,vec3 h){\n // The common view permits subpixel padding; reclip to exact patch/block bounds.\n for(int k=0;k<3;k++){\n  if(abs(ray.rd[k])<1e-8){if(abs(ray.ro[k])>h[k])return false;}\n  else {vec2 v=maker_b4b_sort((-h[k]-ray.ro[k])/ray.rd[k],(h[k]-ray.ro[k])/ray.rd[k]);ray.start=max(ray.start,v.x);ray.end=min(ray.end,v.y);}\n }\n return ray.start<=ray.end;\n}\nbool maker_b4b_cross(float a,float b,float level){\n return min(a,b)<=level&&max(a,b)>=level;\n}\nbool maker_b4b_bracket(float a,float b,float band,out float level){\n // Both borders of a thin band may cross in one interval even when abs(F)-band\n // has the same sign at both endpoints. Test the two residual levels separately.\n bool lower=maker_b4b_cross(a,b,-band),upper=maker_b4b_cross(a,b,band);\n level=lower&&upper?(a>b?band:-band):(lower?-band:band);\n return lower||upper;\n}\nvec3 maker_b4b_face_normal(vec3 p,vec3 h){\n vec3 u=abs(p/h);if(u.x>=max(u.y,u.z))return vec3(sign(p.x),0,0);\n if(u.y>=u.z)return vec3(0,sign(p.y),0);return vec3(0,0,sign(p.z));\n}\nvec2 maker_b4b_grid(vec3 p,vec3 n,float extent){\n vec3 a=abs(n);\n vec2 u=a.x>=max(a.y,a.z)?p.yz:(a.y>=a.z?p.xz:p.xy);\n return u/(2.*extent)+.5;\n}\n#endif\n\n\n\n#ifndef MAKER_B4C_COMMON_V1\n#define MAKER_B4C_COMMON_V1\nvec2 maker_b4c_square(vec2 range){\n vec2 a=maker_b4_abs_range(range.x,range.y);return a*a;\n}\nvec2 maker_b4c_length_range(vec3 a,vec3 b){\n vec3 d=b-a;\n float t=clamp(-dot(a,d)/max(dot(d,d),1e-30),0.,1.);\n return vec2(length(a+t*d),max(length(a),length(b)));\n}\nMakerB4Ray maker_b4c_sphere_ray(vec2 screen,vec3 center,float bound,float size,mat3 rot){\n float scale=max(size,1e-5)/max(bound,1e-9);\n vec2 q=screen-center.xy*scale;\n float px=1./(max(u_resolution.y,1.)*scale);\n MakerB4Ray ray=MakerB4Ray(vec3(0),vec3(0),0.,0.,px,false);\n vec2 xy=q/scale;float d2=bound*bound-dot(xy,xy);\n if(d2<0.)return ray;\n float z=sqrt(max(d2,0.));\n ray.ro=maker_b4_inverse(rot,vec3(xy,z));ray.rd=maker_b4_inverse(rot,vec3(0,0,-1));\n ray.start=0.;ray.end=2.*z;ray.valid=true;return ray;\n}\nvec2 maker_b4c_spherical_grid(vec3 p){\n float lon=length(p.xy)>1e-10?atan(p.y,p.x):0.;\n float lat=length(p)>1e-10?atan(p.z,length(p.xy)):0.;\n return vec2(lon/6.28318530718+.5,lat/3.14159265359+.5);\n}\n#endif\nstruct MakerB4CAlgebraic {float surface;float scale;float level;float width;float extent;};\nfloat maker_b4c_algebraic_field(vec3 p,MakerB4CAlgebraic c){\n return maker_algebraic_implicit_surface_field_3d(p,vec3(0),c.surface,1.,c.level,c.width).residual;\n}\nvec2 maker_b4c_alg_quartic(vec2 s){\n // s contains x^2. Bound s^2-5s directly instead of decorrelating terms.\n vec2 v=s*s-5.*s;\n return vec2(s.x<=2.5&&s.y>=2.5?-6.25:min(v.x,v.y),max(v.x,v.y));\n}\nvec2 maker_b4c_algebraic_range(vec3 a,vec3 b,MakerB4CAlgebraic c){\n vec2 x=maker_b4b_sort(a.x,b.x),y=maker_b4b_sort(a.y,b.y),z=maker_b4b_sort(a.z,b.z);\n vec2 X=maker_b4c_square(x),Y=maker_b4c_square(y),Z=maker_b4c_square(z);\n int m=int(clamp(floor(c.surface+.5),0.,4.));vec2 f;\n if(m==0)f=maker_b4c_alg_quartic(X)+maker_b4c_alg_quartic(Y)+maker_b4c_alg_quartic(Z)+vec2(11.8);\n else if(m==1)f=X+Y+Z+2.*maker_b4b_mul(maker_b4b_mul(x,y),z)-vec2(1.);\n else if(m==2)f=maker_b4b_sub(maker_b4b_mul(X,Y)+maker_b4b_mul(Y,Z)+maker_b4b_mul(Z,X),maker_b4b_mul(maker_b4b_mul(x,y),z));\n else if(m==3)f=maker_b4b_sub(X,maker_b4b_mul(Y,z));\n else{\n  vec2 A=maker_b4b_sub(2.61803398875*X,Y),B=maker_b4b_sub(2.61803398875*Y,Z),C=maker_b4b_sub(2.61803398875*Z,X);\n  f=maker_b4b_sub(4.*maker_b4b_mul(maker_b4b_mul(A,B),C),4.2360679775*maker_b4c_square(X+Y+Z-vec2(1.)));\n }\n return f-vec2(c.level);\n}\nMakerB4View maker_b4c_algebraic_render(vec2 screen,vec3 center,MakerB4CAlgebraic c,float size,mat3 rotation,float mode,float grid,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n // Extent is expressed in polynomial coordinates. Preserve size framing when\n // scale changes, and transform the linked center in the same units.\n int family=int(clamp(floor(c.surface+.5),0.,4.));\n c.extent*=family==0?2.8:(family==1?2.0:(family==2?.65:(family==3?1.8:2.5)));\n vec3 halfBox=vec3(c.extent);\n mat3 rot=maker_b4_rotation(vec3(22.,-28.,0.),vec3(0),0.)*rotation;\n MakerB4Ray ray=maker_b4_ray(screen,center*max(c.scale,.001),halfBox,size,rot);\n if(!ray.valid||!maker_b4b_clip(ray,halfBox))return maker_b4_empty(bg);\n float starts[20];float ends[20];int top=0;starts[0]=ray.start;ends[0]=ray.end;\n float tHit=0.,tol=max(ray.pixel*.12,1e-7*c.extent);bool found=false;\n for(int iter=0;iter<160;iter++){\n  if(top<0)break;\n  float lo=starts[top],hi=ends[top];top--;\n  vec3 a=ray.ro+ray.rd*lo,b=ray.ro+ray.rd*hi;\n  vec2 r=maker_b4c_algebraic_range(a,b,c);\n  float slack=5e-6*(1.+max(abs(r.x),abs(r.y)));\n  if(r.x>slack||r.y<-slack)continue;\n  float mid=.5*(lo+hi);\n  if(hi-lo<=tol||top>=17){\n   float fa=maker_b4c_algebraic_field(a,c),fm=maker_b4c_algebraic_field(ray.ro+ray.rd*mid,c),fb=maker_b4c_algebraic_field(b,c);\n   bool left=maker_b4b_cross(fa,fm,0.),right=maker_b4b_cross(fm,fb,0.);\n   if(left||right){\n    float l=left?lo:mid,h=left?mid:hi,fl=left?fa:fm,fh=left?fm:fb;\n    if(fl==0.)h=l;else if(fh==0.)l=h;\n    else for(int k=0;k<8;k++){float t=.5*(l+h),f=maker_b4c_algebraic_field(ray.ro+ray.rd*t,c);if((f<0.)==(fl<0.)){l=t;fl=f;}else h=t;}\n    tHit=.5*(l+h);found=true;break;\n   }\n   // An exact sampled singular root is valid; avoid inventing surfaces from\n   // a small residual alone (which is not a distance near singularities).\n   continue;\n  }\n  top++;starts[top]=mid;ends[top]=hi;top++;starts[top]=lo;ends[top]=mid;\n }\n if(!found)return maker_b4_empty(bg);\n vec3 p=ray.ro+ray.rd*tHit;\n vec3 grad=maker_algebraic_implicit_surface_field_3d(p,vec3(0),c.surface,1.,c.level,c.width).gradient;\n vec2 uv=maker_b4b_grid(p,grad,c.extent);\n return maker_b4_shade(p,grad,rot,uv,.5+.5*clamp(p.z/c.extent,-1.,1.),grid,width,mode,ray.pixel/(2.*c.extent),low,high,wire,bg);\n}\n",
   "glsl_outputs": {
-    "residual": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).residual",
-    "gradient": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).gradient",
-    "gradient_magnitude": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).gradient_magnitude",
-    "normal": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).normal",
-    "linearized_residual": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).linearized_residual",
-    "negative_mask": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).negative_mask",
-    "contour_mask": "maker_algebraic_implicit_surface_field_3d({position},{center},{surface},{scale},{level},{contour_width}).contour_mask"
+    "residual": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).residual",
+    "gradient": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).gradient",
+    "gradient_magnitude": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).gradient_magnitude",
+    "normal": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).normal",
+    "linearized_residual": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).linearized_residual",
+    "negative_mask": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).negative_mask",
+    "contour_mask": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).contour_mask",
+    "callable_field": "maker_b4c_algebraic_sample(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center},{surface},{scale},{level},{contour_width}).residual",
+    "color": "maker_b4c_algebraic_render({view_position},{center},MakerB4CAlgebraic({surface},{scale},{level},{contour_width},{patch_extent}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b4c_algebraic_render({view_position},{center},MakerB4CAlgebraic({surface},{scale},{level},{contour_width},{patch_extent}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b4c_algebraic_render({view_position},{center},MakerB4CAlgebraic({surface},{scale},{level},{contour_width},{patch_extent}),{view_size},maker_b4_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

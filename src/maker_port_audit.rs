@@ -102,9 +102,9 @@ fn collect() -> Value {
                     Direction::Input => Node::module_input_type(m, slot),
                     Direction::Output => Node::module_output_type(m, slot),
                 };
-                if slot < base {
+                if slot < base && port_at(m,direction,slot).is_none() {
                     let legacy = if direction == Direction::Input { &legacy_inputs } else { &legacy_outputs };
-                    if ty != legacy[slot]["type"].as_str() || port_at(m, direction, slot).is_some() {
+                    if ty != legacy[slot]["type"].as_str() {
                         errors.push(format!("{}: altered legacy {:?} slot {slot}", m.id, direction));
                     }
                     continue;
@@ -116,6 +116,9 @@ fn collect() -> Value {
                     errors.push(format!("{}: unregistered {:?} {} at {slot}", m.id, direction, d.id)); continue;
                 };
                 let desc = descriptor(r);
+                if slot<base && (direction!=Direction::Output || crate::maker_module::reserved_resource_slot(&m.id,d.id,d.contract.type_identifier())!=Some(slot) || legacy_outputs[slot]["id"]!=d.id || legacy_outputs[slot]["type"]!=desc.ty) {
+                    errors.push(format!("{}: invalid reserved resource slot {slot}",m.id));
+                }
                 if r.declaration != *d || r.slot != slot || port_id(m, direction, d.id) != Some(r)
                     || desc.id != d.id || ty != Some(desc.ty.as_str())
                     || desc.ty != d.contract.type_identifier() {

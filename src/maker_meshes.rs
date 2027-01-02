@@ -12,6 +12,9 @@ pub(crate) const PORT_ID:&str="indexed_mesh3d";
 pub(crate) const ROLLER:&str="screenshaver.geometry.oloid_sphericon_field_3d";
 pub(crate) const ARCHIM:&str="screenshaver.geometry.archimedean_catalan_polyhedral_field_3d";
 pub(crate) const KLEIN:&str="screenshaver.geometry.klein_bottle_surface_mapping_3d";
+pub(crate) const DINI:&str="screenshaver.geometry.dini_surface_mapping_3d";
+pub(crate) const PROJECTIVE:&str="screenshaver.geometry.projective_surface_mapping_3d";
+pub(crate) const TORUS_KNOT:&str="screenshaver.geometry.torus_knot_link_field_3d";
 pub(crate) const DUPIN:&str="screenshaver.geometry.dupin_cyclide_field_3d";
 pub(crate) const COSTA:&str="screenshaver.geometry.costa_surface_mapping_3d";
 pub(crate) const CATENOID:&str="screenshaver.geometry.catenoid_helicoid_transformation_surface_3d";
@@ -27,7 +30,7 @@ pub(crate) const WAVE:&str="screenshaver.fields.gerstner_wave_surface_mapping_3d
 pub(crate) const ROTATE:&str=super::particles3d::ROTATE;
 pub(crate) const RASTER:&str="screenshaver.geometry.indexed_mesh_rasterizer_3d";
 // WAVE and ROTATE already belong to the height and particle registries.
-pub(super) const MODULES:[&str;15]=[DUPIN,COSTA,ENNEPER,PETAL,RULED,MOBIUS,RASTER,BOY,MORIN,PRISM,JITTERBUG,KLEIN,CATENOID,ROLLER,ARCHIM];
+pub(super) const MODULES:[&str;18]=[DINI,PROJECTIVE,TORUS_KNOT,DUPIN,COSTA,ENNEPER,PETAL,RULED,MOBIUS,RASTER,BOY,MORIN,PRISM,JITTERBUG,KLEIN,CATENOID,ROLLER,ARCHIM];
 pub(super) const WIDTH:u32=672;
 pub(super) const PHYSICAL:BufferContract=BufferContract{payload:BufferPayload::IndexedMesh,domain:BufferDomain::MeshAtlas,size:BufferSize::Fixed{width:WIDTH,height:1}};
 pub(super) const IN:PortDeclaration=PortDeclaration{id:PORT_ID,contract:ResourceContract::Mesh3D,binding:Binding::MeshSample};
@@ -37,7 +40,7 @@ const ROTATE_PORTS:[PortDeclaration;4]=[super::particles3d::IN,super::particles3
 pub(super) fn declarations(m:&Module)->&'static [PortDeclaration]{
     if m.trust!=Trust::Official{return &[]}
     match m.id.as_str(){
-        ENNEPER|PETAL|RULED|MOBIUS|BOY|MORIN|PRISM|JITTERBUG|KLEIN|CATENOID|ROLLER|ARCHIM|COSTA|DUPIN=>&[OUT],
+        ENNEPER|PETAL|RULED|MOBIUS|BOY|MORIN|PRISM|JITTERBUG|KLEIN|CATENOID|ROLLER|ARCHIM|COSTA|DUPIN|TORUS_KNOT|DINI|PROJECTIVE=>&[OUT],
         WAVE=>&WAVE_PORTS,
         ROTATE=>&ROTATE_PORTS,
         RASTER=>&[IN],_=>&[]
@@ -48,7 +51,7 @@ pub(crate) fn input_slot(m:&Module)->Option<usize>{
     resources::port_id(m,Direction::Input,PORT_ID).filter(|p|p.declaration==IN).map(|p|p.slot)
 }
 fn output_slot(m:&Module)->Option<usize>{
-    if !matches!(m.id.as_str(),ENNEPER|PETAL|RULED|MOBIUS|WAVE|ROTATE|BOY|MORIN|PRISM|JITTERBUG|KLEIN|CATENOID|ROLLER|ARCHIM|COSTA|DUPIN){return None}
+    if !matches!(m.id.as_str(),ENNEPER|PETAL|RULED|MOBIUS|WAVE|ROTATE|BOY|MORIN|PRISM|JITTERBUG|KLEIN|CATENOID|ROLLER|ARCHIM|COSTA|DUPIN|TORUS_KNOT|DINI|PROJECTIVE){return None}
     resources::port_id(m,Direction::Output,PORT_ID).filter(|p|p.declaration==OUT).map(|p|p.slot)
 }
 pub(crate) fn input_wire(g:&Graph,id:NodeId)->Option<Connection>{input_slot(g.node(id)?.resolved_definition()?).and_then(|slot|g.input_connection(id,slot))}
@@ -95,6 +98,7 @@ vec4 maker_mesh_normal_record(vec3 n){float q=dot(n,n);return maker_mesh_finite(
 // producer's original Position port is intentionally not rebound by a wire.
 pub(crate) fn extra_capture_helpers(id:&str)->&'static str{
     match id{
+        TORUS_KNOT=>include_str!("../assets/maker/runtime/solid_mesh_atlases/torus_knot_mesh.glsl"),
         DUPIN=>include_str!("../assets/maker/runtime/solid_mesh_atlases/dupin_cyclide_mesh.glsl"),
         COSTA=>include_str!("../assets/maker/runtime/solid_mesh_atlases/costa_mesh_atlas.glsl"),
         ROLLER=>include_str!("../assets/maker/runtime/solid_mesh_atlases/oloid_sphericon_mesh.glsl"),
@@ -127,6 +131,9 @@ pub(super) fn capture_source(g:&Graph,id:NodeId,stage:&resources::ResourceStage)
     }}fragColor=vec4(lo,hi);
   }}else fragColor=vec4(0);
 "#));
+    }else if m.id==TORUS_KNOT{
+        let expr=super::substitute("maker_tkl_atlas(maker_tkl_config({winding_p},{winding_q},{major_radius},{minor_radius},{tube_radius},{segments},{phase}),maker_tkl_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{size},slot)",&vars)?;
+        s.push_str(&format!("  fragColor={expr};\n"));
     }else if m.id==DUPIN{
         let expr=super::substitute("maker_dc_atlas(maker_dc_frame({major_radius},{minor_radius},{inversion_offset}),maker_dc_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{size},slot)",&vars)?;
         s.push_str(&format!("  fragColor={expr};\n"));
@@ -147,8 +154,15 @@ pub(super) fn capture_source(g:&Graph,id:NodeId,stage:&resources::ResourceStage)
         s.push_str(&format!("  fragColor={expr};\n"));
     }else{
         vars.insert("position".into(),if m.id==RULED{"uv".into()}else{"(uv-vec2(0.5))".into()});
-        let point=super::substitute(m.glsl_outputs.first().ok_or_else(||tr("maker.resource.plan"))?,&vars)?;
-        let normal=super::substitute(m.glsl_outputs.get(1).ok_or_else(||tr("maker.resource.plan"))?,&vars)?;
+        let (point,normal)=if matches!(m.id.as_str(),DINI|PROJECTIVE){
+            let (prefix,params)=if m.id==DINI{("maker_ds","{size},{turns},{pitch}")}else{("maker_ps","{size},{rotation}")};
+            let state=format!("{prefix}_setup({params}),{prefix}_view_rotation(vec3({{angle_x}},{{angle_y}},{{angle_z}}),vec3({{rpm_x}},{{rpm_y}},{{rpm_z}}),u_time)");
+            (super::substitute(&format!("{prefix}_view_point(uv,{state})"),&vars)?,
+             super::substitute(&format!("{prefix}_view_normal(uv,{state})"),&vars)?)
+        }else{
+            (super::substitute(m.glsl_outputs.first().ok_or_else(||tr("maker.resource.plan"))?,&vars)?,
+             super::substitute(m.glsl_outputs.get(1).ok_or_else(||tr("maker.resource.plan"))?,&vars)?)
+        };
         s.push_str(&format!(r#"
   if(slot<169){{vec2 uv=maker_mesh_parameter(slot);fragColor=maker_mesh_position_record({point});}}
   else if(slot<338){{vec2 uv=maker_mesh_parameter(slot-169);fragColor=maker_mesh_normal_record({normal});}}
@@ -244,6 +258,292 @@ mod tests{
         let restored=crate::maker::project_graph_from_wire(&saved).unwrap();assert_eq!(restored.connections,g.connections);
         assert_eq!(fragment_source(g).unwrap(),fragment_source(&restored).unwrap());
         crate::maker_ui::rendering_admission_with_limit(g,96,72,u64::MAX).unwrap();s
+    }
+    #[test]
+    fn geometry_retrofit_batch1_append_buffers_to_existing_meshes(){
+        let _=crate::maker_library::initialize();
+        let dir=std::env::var("MAKER_GEOMETRY_RETROFIT_EXPORT_DIR").ok();
+        for (source,tag,mesh_slot) in [(BOY,"boy",8),(MORIN,"morin",8),(PRISM,"prism",9)]{
+            let (mesh,a,_,_)=demo(source,false);
+            assert_eq!(output_slot(mesh.node(a).unwrap().definition()),Some(mesh_slot));
+            assert_eq!(mesh.node(a).unwrap().output_port(mesh_slot+1).unwrap().id,"rgb_buffer");
+            assert_eq!(mesh.node(a).unwrap().output_port(mesh_slot+2).unwrap().id,"mask_buffer");
+            check(&mesh,1);
+            let mut g=Graph::blank();let terminal=g.nodes[0].id;
+            let n=g.add(source,[0.;2]).unwrap();
+            wire(&mut g,n,"rgb_buffer",terminal,"rgb_buffer");
+            let s=fragment_source_for_file_export(&g,"",ExportFormat::Native).unwrap();
+            assert!(s.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&s);assert!(errors.is_empty(),"{errors:?}");
+            assert!(crate::maker_ui::safety_work(&g).unwrap().0>1000);
+            for fmt in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{assert!(fragment_source_for_file_export(&g,"",fmt).is_err());}
+            let saved=crate::maker::project_graph_to_wire(&g);
+            assert_eq!(crate::maker::project_graph_from_wire(&saved).unwrap().connections,g.connections);
+            if let Some(dir)=&dir{std::fs::write(std::path::Path::new(dir).join(format!("{tag}_resource_native.glsl")),s).unwrap();}
+            let mut masked=Graph::blank();let terminal=masked.nodes[0].id;
+            let n=masked.add(source,[0.;2]).unwrap();let blend=masked.add("screenshaver.compositing.masked_color_blend",[0.;2]).unwrap();
+            wire(&mut masked,n,"mask_buffer",blend,"mask_buffer");wire(&mut masked,blend,"color",terminal,"color");
+            let s=fragment_source_for_file_export(&masked,"",ExportFormat::Native).unwrap();
+            assert!(s.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&s);assert!(errors.is_empty(),"{errors:?}");
+            if let Some(dir)=&dir{std::fs::write(std::path::Path::new(dir).join(format!("{tag}_mask_resource_native.glsl")),s).unwrap();}
+        }
+    }
+    #[test]
+    fn geometry_retrofit_batch1_surfaces_preserve_legacy_and_export(){
+        let _=crate::maker_library::initialize();
+        let dir=std::env::var("MAKER_GEOMETRY_RETROFIT_EXPORT_DIR").ok();
+        for (source,tag,prefix) in [(DINI,"dini","maker_ds"),(PROJECTIVE,"projective","maker_ps")]{
+            let mut g=Graph::blank();let terminal=g.nodes[0].id;
+            let n=g.add(source,[0.,0.]).unwrap();let node=g.node(n).unwrap();
+            assert_eq!(node.callable_spec(),Some((2,"field2d")));
+            assert_eq!(node.callable_output_index(),Some(4));
+            assert_eq!(node.input_count(),2);
+            for (i,id) in ["point","normal","area_scale","validity","callable_field","color","surface_normal","mask",PORT_ID,"rgb_buffer","mask_buffer"].iter().enumerate(){
+                assert_eq!(node.output_port(i).unwrap().id,*id);
+            }
+            for axis in ["x","y","z"]{
+                let p=node.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+                assert_eq!((p.min,p.max),(-120.,120.));assert_eq!(p.default,json!(0));
+            }
+            let norm=g.add("screenshaver.geometry.height_field_normal_2d",[0.,0.]).unwrap();
+            g.connect(n,4,norm,0).unwrap();g.connect(norm,0,terminal,0).unwrap();
+            for named in [false,true]{
+                let mut saved=crate::maker::project_graph_to_wire(&g);
+                let node=saved["nodes"].as_array_mut().unwrap().iter_mut().find(|v|v["id"]==json!(n)).unwrap();
+                node["saved_inputs"].as_array_mut().unwrap().truncate(1);
+                node["saved_outputs"].as_array_mut().unwrap().truncate(4);
+                node["parameters"].as_object_mut().unwrap().retain(|k,_|matches!(k.as_str(),"size"|"turns"|"pitch"|"rotation"));
+                node["parameters"]["size"]=json!(0.37);
+                if !named{for c in saved["connections"].as_array_mut().unwrap(){let c=c.as_object_mut().unwrap();for key in ["from_port_id","to_port_id","from_callable_output_id"]{c.remove(key);}}}
+                let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+                assert_eq!(g.connections,restored.connections);
+                assert!(restored.unresolved_connections.is_empty());
+                assert_eq!(restored.node(n).unwrap().parameters["size"],json!(0.37));
+                assert_eq!(restored.node(n).unwrap().parameters["rpm_x"],json!(0));
+                let text=fragment_source(&restored).unwrap();
+                assert!(text.contains(&format!("maker_callable_{n}_2(")));
+            }
+            let mut direct=Graph::blank();let terminal=direct.nodes[0].id;
+            let n=direct.add(source,[0.;2]).unwrap();wire(&mut direct,n,"color",terminal,"color");
+            crate::maker_ui::candidate_admission(&direct).unwrap();
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_file_export(&direct,"",format).unwrap();
+                assert!(text.contains(&format!("{prefix}_render(")));
+                assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=&dir{
+                    let ext=match format{ExportFormat::Native=>"native.glsl",ExportFormat::Shadertoy=>"shadertoy.glsl",ExportFormat::Sandbox=>"sandbox.glsl",ExportFormat::Isf=>"isf.fs"};
+                    std::fs::write(std::path::Path::new(dir).join(format!("{tag}_direct_{ext}")),text).unwrap();
+                }
+            }
+            if let Some(dir)=&dir{
+                let node=direct.node_mut(n).unwrap();
+                for (axis,rpm) in [("x",8),("y",-11),("z",3)]{node.parameters.insert(format!("rpm_{axis}"),json!(rpm));}
+                let text=fragment_source_for_file_export(&direct,"",ExportFormat::Native).unwrap();
+                std::fs::write(std::path::Path::new(dir).join(format!("{tag}_direct_animated_native.glsl")),text).unwrap();
+            }
+            let (mesh,p,_,_)=demo(source,false);
+            let text=check(&mesh,1);
+            assert!(text.contains(&format!("{prefix}_view_point(")));
+            for fmt in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{assert!(fragment_source_for_file_export(&mesh,"",fmt).is_err());}
+            let (rotated,_,_,_)=demo(source,true);check(&rotated,2);
+            if let Some(dir)=&dir{
+                std::fs::write(std::path::Path::new(dir).join(format!("{tag}_mesh_native.glsl")),text).unwrap();
+                let mut animated=mesh.clone();animated.node_mut(p).unwrap().parameters.insert("rpm_y".into(),json!(-15));let text=check(&animated,1);
+                std::fs::write(std::path::Path::new(dir).join(format!("{tag}_mesh_animated_native.glsl")),text).unwrap();
+            }
+            let mut buffer=Graph::blank();let terminal=buffer.nodes[0].id;
+            let n=buffer.add(source,[0.;2]).unwrap();wire(&mut buffer,n,"rgb_buffer",terminal,"rgb_buffer");
+            let s=fragment_source_for_file_export(&buffer,"",ExportFormat::Native).unwrap();
+            assert!(s.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&s);assert!(errors.is_empty(),"{errors:?}");
+        }
+    }
+    #[test]
+    fn geometry_retrofit_batch2_surfaces_ports_legacy_and_exports(){
+        let _=crate::maker_library::initialize();
+        let dir=std::env::var("MAKER_GEOMETRY_RETROFIT2_EXPORT_DIR").ok();
+        for (source,tag,prefix,mesh_slot,callable) in [
+            (ENNEPER,"enneper","maker_en",5,true),(PETAL,"petal","maker_pt",5,true),
+            (MOBIUS,"mobius","maker_mb",5,true),(RULED,"ruled","maker_rl",5,true),
+            (WAVE,"gerstner","maker_gw",6,true)]{
+            assert!(crate::maker_library::get().module(source).is_some(),"missing {source}: {:?}",crate::maker_library::get().errors);
+            let (mesh,n,_,_)=demo(source,false);
+            let node=mesh.node(n).unwrap();
+            assert_eq!(node.callable_output_index(),callable.then_some(4));
+            assert_eq!(node.input_count(),2);
+            assert_eq!(output_slot(node.definition()),Some(mesh_slot));
+            for (offset,id) in [(0,PORT_ID),(1,"color"),(2,"surface_normal"),(3,"mask"),(4,"rgb_buffer"),(5,"mask_buffer")]{
+                assert_eq!(node.output_port(mesh_slot+offset).unwrap().id,id);
+            }
+            assert_eq!(node.output_count(),mesh_slot+6);
+            if source==WAVE {assert_eq!(node.output_port(5).unwrap().id,"height_buffer");}
+            for axis in ["x","y","z"]{
+                let p=node.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+                assert_eq!((p.min,p.max),(-120.,120.));assert_eq!(p.default,json!(0));
+            }
+            // Recreate old on-disk format: four raw descriptors, no new params.
+            let old=|g:&Graph|{
+                let mut saved=crate::maker::project_graph_to_wire(g);
+                let node=saved["nodes"].as_array_mut().unwrap().iter_mut().find(|v|v["id"]==json!(n)).unwrap();
+                node["saved_inputs"].as_array_mut().unwrap().truncate(1);
+                node["saved_outputs"].as_array_mut().unwrap().truncate(4);
+                node["parameters"].as_object_mut().unwrap().retain(|k,_|!matches!(k.as_str(),"view_size"|"detail"|"render_mode"|"grid_divisions"|"wire_width"|"front"|"back"|"wire"|"background"|"angle_x"|"angle_y"|"angle_z"|"rpm_x"|"rpm_y"|"rpm_z"));
+                saved
+            };
+            let restored=crate::maker::project_graph_from_wire(&old(&mesh)).unwrap();
+            assert_eq!(mesh.connections,restored.connections);assert!(restored.unresolved_connections.is_empty());
+            assert_eq!(restored.node(n).unwrap().parameters["rpm_x"],json!(0));
+            let text=check(&restored,1);
+            assert!(text.contains(&format!("{prefix}_rotation(")));
+            assert!(!text.contains("mesh3d v"),"resource emitted as GLSL value");
+            let (rotated,_,_,_)=demo(source,true);check(&rotated,2);
+            if let Some(dir)=&dir{
+                std::fs::write(std::path::Path::new(dir).join(format!("{tag}_mesh_native.glsl")),text).unwrap();
+                let mut animated=mesh.clone();animated.node_mut(n).unwrap().parameters.insert("rpm_y".into(),json!(-15));
+                std::fs::write(std::path::Path::new(dir).join(format!("{tag}_mesh_animated_native.glsl")),check(&animated,1)).unwrap();
+            }
+            // Legacy callable output remains slot four. Resource connections
+            // always required explicit typed IDs even before this retrofit.
+            if callable{
+                let mut typed=Graph::blank();let terminal=typed.nodes[0].id;let a=typed.add(source,[0.;2]).unwrap();assert_eq!(a,n);
+                let norm=typed.add("screenshaver.geometry.height_field_normal_2d",[0.;2]).unwrap();
+                typed.connect(a,4,norm,0).unwrap();typed.connect(norm,0,terminal,0).unwrap();
+                for named in [true,false]{
+                    let mut saved=old(&typed);
+                    if !named{for c in saved["connections"].as_array_mut().unwrap(){let c=c.as_object_mut().unwrap();for key in ["from_port_id","to_port_id","from_callable_output_id"]{c.remove(key);}}}
+                    let restored=crate::maker::project_graph_from_wire(&saved).unwrap();assert_eq!(typed.connections,restored.connections);
+                    assert!(fragment_source(&restored).unwrap().contains(&format!("maker_callable_{a}_2(")));
+                }
+            }
+            let mut direct=Graph::blank();let terminal=direct.nodes[0].id;let a=direct.add(source,[0.;2]).unwrap();
+            wire(&mut direct,a,"color",terminal,"color");
+            crate::maker_ui::candidate_admission(&direct).unwrap();
+            for format in ExportFormat::ALL{
+                let text=fragment_source_for_file_export(&direct,"",format).unwrap();
+                assert!(text.contains(&format!("{prefix}_render(")));
+                assert!(!text.contains("Screenshaver-Multipass-v1:"));
+                if format==ExportFormat::Native{
+                    let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                    assert!(errors.is_empty(),"{errors:?}");
+                    crate::maker::candidate_complexity_gate(&text).unwrap();
+                }
+                if let Some(dir)=&dir{
+                    let ext=match format{ExportFormat::Native=>"native.glsl",ExportFormat::Shadertoy=>"shadertoy.glsl",ExportFormat::Sandbox=>"sandbox.glsl",ExportFormat::Isf=>"isf.fs"};
+                    std::fs::write(std::path::Path::new(dir).join(format!("{tag}_direct_{ext}")),text).unwrap();
+                }
+            }
+            if let Some(dir)=&dir{
+                for (axis,rpm) in [("x",8),("y",-11),("z",3)]{direct.node_mut(a).unwrap().parameters.insert(format!("rpm_{axis}"),json!(rpm));}
+                std::fs::write(std::path::Path::new(dir).join(format!("{tag}_direct_animated_native.glsl")),fragment_source_for_file_export(&direct,"",ExportFormat::Native).unwrap()).unwrap();
+            }
+            let mut buffer=Graph::blank();let output=buffer.nodes[0].id;let a=buffer.add(source,[0.;2]).unwrap();
+            wire(&mut buffer,a,"rgb_buffer",output,"rgb_buffer");
+            let text=fragment_source_for_file_export(&buffer,"",ExportFormat::Native).unwrap();
+            assert!(text.contains("Screenshaver-Multipass-v1:"));
+            let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);assert!(errors.is_empty(),"{errors:?}");
+            if let Some(dir)=&dir{std::fs::write(std::path::Path::new(dir).join(format!("{tag}_rgb_native.glsl")),text).unwrap();}
+        }
+    }
+    #[test]
+    fn torus_knot_upgrade_preserves_legacy_slots_and_exports(){
+        let _=crate::maker_library::initialize();
+        let mut g=Graph::blank();let out=g.nodes[0].id;
+        let n=g.add(TORUS_KNOT,[0.,0.]).unwrap();
+        let node=g.node(n).unwrap();
+        assert_eq!(node.callable_spec(),Some((0,"field3d")));
+        assert_eq!(node.callable_output_index(),Some(7));
+        assert_eq!(node.legacy_output_count(),11);
+        assert_eq!(node.input_count(),3);
+        for (i,id) in ["distance","centerline_distance","nearest_point","component_index","curve_parameter","component_count","interior_mask","callable_field","color","normal","mask",PORT_ID,"rgb_buffer","mask_buffer"].iter().enumerate(){
+            assert_eq!(node.output_port(i).unwrap().id,*id);
+        }
+        for axis in ["x","y","z"]{
+            let p=node.definition().parameters.iter().find(|p|p.id==format!("rpm_{axis}")).unwrap();
+            assert_eq!((p.min,p.max),(-120.,120.));assert_eq!(p.default,json!(0));
+        }
+        let normal=g.add("screenshaver.geometry.sdf_normal_estimation",[0.,0.]).unwrap();
+        g.connect(n,7,normal,0).unwrap();g.connect(normal,0,out,0).unwrap();
+        for named in [true,false]{
+            let mut saved=crate::maker::project_graph_to_wire(&g);
+            let record=saved["nodes"].as_array_mut().unwrap().iter_mut().find(|v|v["id"]==json!(n)).unwrap();
+            record["saved_inputs"].as_array_mut().unwrap().truncate(2);
+            record["saved_outputs"].as_array_mut().unwrap().truncate(7);
+            record["parameters"].as_object_mut().unwrap().retain(|k,_|matches!(k.as_str(),"winding_p"|"winding_q"|"major_radius"|"minor_radius"|"tube_radius"|"segments"|"phase"));
+            record["parameters"]["phase"]=json!(1.23);
+            if !named{
+                for c in saved["connections"].as_array_mut().unwrap(){
+                    let c=c.as_object_mut().unwrap();
+                    for key in ["from_port_id","to_port_id","from_callable_output_id"]{c.remove(key);}
+                }
+            }
+            let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+            assert_eq!(restored.connections,g.connections);
+            assert!(restored.unresolved_connections.is_empty());
+            let src=fragment_source(&restored).unwrap();
+            assert!(src.contains(&format!("maker_callable_{n}_0(")));
+            assert!(src.contains("maker_torus_knot_link_field_3d(maker_position,vec3(0.0),"),"{src}");
+            assert_eq!(restored.node(n).unwrap().parameters["rpm_z"],json!(0));
+            assert_eq!(restored.node(n).unwrap().parameters["phase"],json!(1.23));
+        }
+        let mut direct=Graph::blank();let terminal=direct.nodes[0].id;
+        let producer=direct.add(TORUS_KNOT,[0.,0.]).unwrap();
+        wire(&mut direct,producer,"color",terminal,"color");
+        crate::maker_ui::candidate_admission(&direct).unwrap();
+        let work=crate::maker_ui::safety_work(&direct).unwrap().0;
+        assert!(work>100 && work<12000,"{work}");
+        let saved=crate::maker::project_graph_to_wire(&direct);
+        let restored=crate::maker::project_graph_from_wire(&saved).unwrap();
+        assert_eq!(restored.connections,direct.connections);
+        assert_eq!(fragment_source(&restored).unwrap(),fragment_source(&direct).unwrap());
+        let dir=std::env::var("MAKER_TKL_TEST_EXPORT_DIR").ok();
+        for format in ExportFormat::ALL{
+            let text=fragment_source_for_file_export(&direct,"",format).unwrap();
+            assert!(text.contains("maker_tkl_render("));
+            assert!(!text.contains("Screenshaver-Multipass-v1:"));
+            if format==ExportFormat::Native{
+                let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+                assert!(errors.is_empty(),"{errors:?}");
+                crate::maker::candidate_complexity_gate(&text).unwrap();
+            }
+            if let Some(dir)=&dir{
+                let name=match format{ExportFormat::Native=>"knot_direct_native.glsl",ExportFormat::Shadertoy=>"knot_direct_shadertoy.glsl",ExportFormat::Sandbox=>"knot_direct_sandbox.glsl",ExportFormat::Isf=>"knot_direct_isf.fs"};
+                std::fs::write(std::path::Path::new(dir).join(name),text).unwrap();
+            }
+        }
+        for (p,q) in [(2,5),(2,2),(5,5),(7,8)]{
+            let node=direct.node_mut(producer).unwrap();
+            node.parameters.insert("winding_p".into(),json!(p));node.parameters.insert("winding_q".into(),json!(q));
+            node.parameters.insert("rpm_x".into(),json!(7));node.parameters.insert("rpm_y".into(),json!(-11));node.parameters.insert("rpm_z".into(),json!(3));
+            let text=fragment_source_for_file_export(&direct,"",ExportFormat::Native).unwrap();
+            if let Some(dir)=&dir{std::fs::write(std::path::Path::new(dir).join(format!("knot_{p}_{q}_animated_native.glsl")),text).unwrap();}
+        }
+        let (mesh,producer,_,_)=demo(TORUS_KNOT,false);
+        let text=check(&mesh,1);
+        assert!(text.contains("maker_tkl_atlas("));
+        for format in [ExportFormat::Shadertoy,ExportFormat::Sandbox,ExportFormat::Isf]{
+            assert!(fragment_source_for_file_export(&mesh,"",format).is_err());
+        }
+        if let Some(dir)=&dir{
+            std::fs::write(std::path::Path::new(dir).join("knot_mesh_native.glsl"),text).unwrap();
+            let mut mesh=mesh.clone();
+            let n=mesh.node_mut(producer).unwrap();n.parameters.insert("rpm_y".into(),json!(-15));
+            n.parameters.insert("winding_p".into(),json!(5));n.parameters.insert("winding_q".into(),json!(5));
+            let animated=check(&mesh,1);
+            std::fs::write(std::path::Path::new(dir).join("knot_mesh_link_animated_native.glsl"),animated).unwrap();
+        }
+        let (rotated,_,_,_)=demo(TORUS_KNOT,true);check(&rotated,2);
+        let mut buffered=Graph::blank();let terminal=buffered.nodes[0].id;
+        let producer=buffered.add(TORUS_KNOT,[0.,0.]).unwrap();
+        wire(&mut buffered,producer,"rgb_buffer",terminal,"rgb_buffer");
+        let text=fragment_source_for_file_export(&buffered,"",ExportFormat::Native).unwrap();
+        assert!(text.contains("Screenshaver-Multipass-v1:"));
+        let (_,errors)=crate::preprocess_shader::analyze_native_shader(&text);
+        assert!(errors.is_empty(),"{errors:?}");
     }
     #[test]
     fn dupin_cyclide_upgrade_preserves_callable_and_native_mesh(){
@@ -509,8 +809,9 @@ mod tests{
         for id in [ENNEPER,PETAL,RULED,MOBIUS,WAVE,BOY,MORIN]{
             let (mut g,a,b,r)=demo(id,true);let r=r.unwrap();check(&g,2);
             let n=g.node(a).unwrap();
-            assert_eq!(output_slot(n.definition()).unwrap(),n.legacy_output_count()+usize::from(id==WAVE));
-            if id==WAVE{assert_eq!(n.output_port(n.legacy_output_count()).unwrap().id,"height_buffer");}
+            let old_mesh_slot=match id{ENNEPER|PETAL|RULED|MOBIUS=>5,WAVE=>6,_=>n.legacy_output_count()};
+            assert_eq!(output_slot(n.definition()).unwrap(),old_mesh_slot);
+            if id==WAVE{assert_eq!(n.output_port(5).unwrap().id,"height_buffer");}
             let rot=g.node(r).unwrap();assert_eq!(rot.input_port(rot.legacy_input_count()).unwrap().id,"particles_in3d");
             assert_eq!(rot.output_port(rot.legacy_output_count()).unwrap().id,"particles_out3d");
             assert_eq!(input_slot(rot.definition()).unwrap(),rot.legacy_input_count()+1);

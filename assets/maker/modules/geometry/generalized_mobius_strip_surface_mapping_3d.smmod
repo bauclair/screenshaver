@@ -7,8 +7,8 @@
   "creator_email": "screenshaver@proton.me",
   "header_color": "#A94F1F",
   "description": "Parametric closed ribbon with selectable integer half twists; odd counts are non-orientable, even counts orientable.",
-  "uses": "Stateless topological geometry.",
-  "notes": "Parametric or approximate geometric field; no persistent state.",
+  "uses": "Stateless topological geometry. Connect Color to Output Color for direct rendering, or Mesh 3D to Indexed Mesh Rasterizer 3D.",
+  "notes": "Parametric or approximate geometric field; no persistent state. View Size frames only the direct view; the original Position chart and mesh scale are preserved. Signed RPM rotate each axis. The direct view tessellates the surface; narrow details may require Fine detail.",
   "terminal": false,
   "inputs": [
     {
@@ -16,6 +16,12 @@
       "name": "Position",
       "type": "vec2",
       "default": "maker_uv-vec2(0.5)"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "default": "maker_uv"
     }
   ],
   "parameters": [
@@ -50,6 +56,152 @@
       "default": 0,
       "min": -6.28,
       "max": 6.28
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.45,
+      "min": 0.03,
+      "max": 1.5
+    },
+    {
+      "id": "detail",
+      "name": "Surface Detail",
+      "type": "choice",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Coarse",
+        "Medium",
+        "Fine"
+      ]
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Parameter Grid)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "grid_divisions",
+      "name": "Grid Divisions",
+      "type": "float",
+      "default": 12,
+      "min": 4,
+      "max": 32
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.05,
+      "min": 0.004,
+      "max": 0.12
+    },
+    {
+      "id": "front",
+      "name": "Front Color",
+      "type": "color3",
+      "default": [
+        0.1,
+        0.53,
+        0.88
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "Back Color",
+      "type": "color3",
+      "default": [
+        0.87,
+        0.31,
+        0.14
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
   "outputs": [
@@ -72,13 +224,47 @@
       "id": "valid",
       "name": "Valid",
       "type": "float"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 2D",
+      "type": "field2d",
+      "semantic_role": ""
+    },
+    {
+      "id": "indexed_mesh3d",
+      "name": "Mesh 3D",
+      "type": "mesh3d"
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "mask",
+      "name": "Coverage Mask",
+      "type": "float",
+      "semantic_role": "mask"
     }
   ],
-  "helpers": "\nstruct MakerU_generalized_mobius_strip_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float valid;};\nMakerU_generalized_mobius_strip_surface_mapping_3d maker_u_generalized_mobius_strip_surface_mapping_3d(vec2 position,float radius,float half_width,float half_twists,float phase){\nfloat u=6.2831853*position.x+phase,v=2.*half_width*position.y,k=.5*floor(half_twists+.5);float c=cos(u),s=sin(u),a=cos(k*u),b=sin(k*u);float r=radius+v*a;vec3 p=vec3(r*c,v*b,r*s);vec3 du=vec3(-r*s-v*k*b*c,v*k*a,r*c-v*k*b*s);vec3 dv=vec3(a*c,b,a*s);vec3 nn=cross(du,dv);float m=length(nn);return MakerU_generalized_mobius_strip_surface_mapping_3d(p,nn/max(m,1e-8),m*6.2831853*2.*half_width,step(1e-7,m)*step(abs(position.y),.5));\n}",
+  "helpers": "\nstruct MakerU_generalized_mobius_strip_surface_mapping_3d {vec3 point;vec3 normal;float area_scale;float valid;};\nMakerU_generalized_mobius_strip_surface_mapping_3d maker_u_generalized_mobius_strip_surface_mapping_3d(vec2 position,float radius,float half_width,float half_twists,float phase){\nfloat u=6.2831853*position.x+phase,v=2.*half_width*position.y,k=.5*floor(half_twists+.5);float c=cos(u),s=sin(u),a=cos(k*u),b=sin(k*u);float r=radius+v*a;vec3 p=vec3(r*c,v*b,r*s);vec3 du=vec3(-r*s-v*k*b*c,v*k*a,r*c-v*k*b*s);vec3 dv=vec3(a*c,b,a*s);vec3 nn=cross(du,dv);float m=length(nn);return MakerU_generalized_mobius_strip_surface_mapping_3d(p,nn/max(m,1e-8),m*6.2831853*2.*half_width,step(1e-7,m)*step(abs(position.y),.5));\n}\nmat3 maker_mb_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\n\n\n// Direct parametric renderer. Legacy chart and mesh capture remain unscaled.\nstruct maker_mbSpec {float scale;vec4 a;vec2 b;float shift;float radius;int gx;int gy;vec2 derivative;};\nmaker_mbSpec maker_mb_setup(float radius, float half_width, float half_twists, float phase, float viewSize){float k=.5*floor(half_twists+.5);float b=radius+half_width;return maker_mbSpec(viewSize/max(b,1e-5),vec4(radius,half_width,k,phase),vec2(0),0.,viewSize,int(clamp(ceil(4.+2.*abs(k)),6.,12.)),4,vec2(6.2831853*(b+abs(k)*half_width),2.*half_width));}\nvoid maker_mb_local(vec2 uv,maker_mbSpec s,out vec3 p,out vec3 du,out vec3 dv){float u=6.2831853*(uv.x-.5)+s.a.w,v=2.*s.a.y*(uv.y-.5),k=s.a.z;float c=cos(u),t=sin(u),a=cos(k*u),b=sin(k*u),r=s.a.x+v*a;p=vec3(r*c,v*b,r*t);du=6.2831853*vec3(-r*t-v*k*b*c,v*k*a,r*c-v*k*b*t);dv=2.*s.a.y*vec3(a*c,b,a*t);p*=s.scale;du*=s.scale;dv*=s.scale;}\nfloat maker_mb_group_radius(vec2 lo,vec2 stepSize,maker_mbSpec s){return .5*s.scale*dot(stepSize,s.derivative)+2e-5*(1.+s.radius);}\nvec3 maker_mb_view_point(vec2 uv,maker_mbSpec s,mat3 rot){\n vec3 p,du,dv;maker_mb_local(uv,s,p,du,dv);return rot*p;\n}\nvec3 maker_mb_view_normal(vec2 uv,maker_mbSpec s,mat3 rot){\n vec3 p,du,dv;maker_mb_local(uv,s,p,du,dv);\n vec3 n=cross(du,dv);float m=length(n);return m>1e-12?rot*(n/m):vec3(0);\n}\nmat3 maker_mb_view_rotation(vec3 angles,vec3 rpm,float t){\n return maker_mb_rotation(angles,rpm,t)*maker_mb_rotation(vec3(55.,-15.,-8.),vec3(0),0.);\n}\n// Direct parametric renderer.\nstruct maker_mbHit {float z;vec2 uv;vec3 face;};\nfloat maker_mb_cross(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}\nvoid maker_mb_triangle(vec2 q,vec3 a,vec3 b,vec3 c,vec2 uv,vec2 stepSize,bool upper,inout maker_mbHit hit){\n vec2 ab=b.xy-a.xy,ac=c.xy-a.xy,ap=q-a.xy;\n float det=maker_mb_cross(ab,ac);\n if(abs(det)<1e-12)return;\n float v=maker_mb_cross(ap,ac)/det,w=maker_mb_cross(ab,ap)/det,u=1.-v-w;\n if(min(u,min(v,w))<-1e-6)return;\n float z=dot(vec3(u,v,w),vec3(a.z,b.z,c.z));if(z<=hit.z)return;\n vec3 face=cross(b-a,c-a);\n if(dot(face,face)<1e-20)return;\n hit.z=z;hit.uv=uv+stepSize*(upper?vec2(v,v+w):vec2(v+w,w));hit.face=normalize(face);\n}\nstruct maker_mbRender {vec3 color;vec3 normal;float mask;};\nmaker_mbRender maker_mb_render(vec2 q,maker_mbSpec s,mat3 rot,float detail,float mode,float divisions,float width,vec3 front,vec3 back,vec3 wire,vec3 background){\n maker_mbRender miss=maker_mbRender(background,vec3(0),0.);\n if(dot(q,q)>s.radius*s.radius)return miss;\n int sub=int(clamp(floor(detail+0.5),0.,2.))+2;\n maker_mbHit best=maker_mbHit(-1e20,vec2(0),vec3(0,0,1));\n vec2 groupStep=1./vec2(float(s.gx),float(s.gy));\n vec2 cellStep=groupStep/float(sub);\n for(int y=0;y<12;y++){\n  if(y>=s.gy)break;\n  for(int x=0;x<12;x++){\n   if(x>=s.gx)break;\n   vec2 lo=vec2(float(x),float(y))*groupStep;\n   vec3 center=maker_mb_view_point(lo+0.5*groupStep,s,rot);\n   float radius=maker_mb_group_radius(lo,groupStep,s);\n   vec2 d=q-center.xy;\n   if(dot(d,d)>radius*radius||center.z+radius<best.z)continue;\n   for(int j=0;j<4;j++){\n    if(j>=sub)break;\n    vec2 start=lo+vec2(0,float(j))*cellStep;\n    vec3 a=maker_mb_view_point(start,s,rot),c=maker_mb_view_point(start+vec2(0,cellStep.y),s,rot);\n    for(int i=0;i<4;i++){\n     if(i>=sub)break;\n     vec2 uv=start+vec2(float(i),0)*cellStep;\n     vec3 b=maker_mb_view_point(uv+vec2(cellStep.x,0),s,rot),d=maker_mb_view_point(uv+cellStep,s,rot);\n     maker_mb_triangle(q,a,b,d,uv,cellStep,false,best);\n     maker_mb_triangle(q,a,d,c,uv,cellStep,true,best);\n     a=b;c=d;\n    }\n   }\n  }\n }\n if(best.z<-1e19)return miss;\n vec3 n=maker_mb_view_normal(best.uv,s,rot);\n if(dot(n,n)<1e-12)n=best.face;\n if(dot(n,best.face)<0.)n=-n;\n bool facing=n.z>=0.;if(!facing)n=-n;\n vec3 light=normalize(vec3(-0.45,0.65,0.9));\n float lambert=0.27+0.73*max(dot(n,light),0.);\n float spec=0.28*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),40.);\n vec3 col=mix(back,front,facing?1.:0.)*lambert+spec;\n vec2 g=abs(fract(best.uv*max(floor(divisions+0.5),1.)+0.5)-0.5);\n float line=1.-smoothstep(width,width+0.025,min(g.x,g.y));\n float mask=mode>0.5&&mode<1.5?line:1.;\n return maker_mbRender(mode<0.5?col:mode<1.5?mix(background,wire,line):mix(col,wire,line),n,mask);\n}\n",
   "glsl_outputs": {
-    "point": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).point",
-    "normal": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).normal",
+    "point": "maker_mb_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).point)",
+    "normal": "maker_mb_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time)*(maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).normal)",
     "area_scale": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).area_scale",
-    "valid": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).valid"
+    "valid": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).valid",
+    "indexed_mesh3d": "0.0",
+    "color": "maker_mb_render({view_position},maker_mb_setup({radius},{half_width},{half_twists},{phase},{view_size}),maker_mb_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_mb_render({view_position},maker_mb_setup({radius},{half_width},{half_twists},{phase},{view_size}),maker_mb_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).normal",
+    "mask": "maker_mb_render({view_position},maker_mb_setup({radius},{half_width},{half_twists},{phase},{view_size}),maker_mb_view_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{detail},{render_mode},{grid_divisions},{wire_width},{front},{back},{wire},{background}).mask",
+    "callable_field": "maker_u_generalized_mobius_strip_surface_mapping_3d({position},{radius},{half_width},{half_twists},{phase}).area_scale"
   }
 }

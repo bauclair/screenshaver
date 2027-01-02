@@ -8,8 +8,8 @@
   "header_color": "#5275A5",
   "terminal": false,
   "description": "Stacks successive pursuit polygons in 3D and optionally joins matching vertices with tubular struts.",
-  "uses": "Connect Field 3D to SDF Ray March. Animate Rotation or Pursuit Fraction for a rotating cage, and colorize Layer Progress for depth bands.",
-  "notes": "Each new vertex moves a fraction toward its next neighbor in the preceding polygon. Negative fractions reverse the direction. Layers are centered along Z. Struts use the same radius as the rings.",
+  "uses": "Connect Field 3D to SDF Ray March. Animate Rotation or Pursuit Fraction for a rotating cage, and colorize Layer Progress for depth bands. Connect Color to Output Color for a direct view with independent signed XYZ object rotation and native RGB and Mask buffers.",
+  "notes": "Each new vertex moves a fraction toward its next neighbor in the preceding polygon. Negative fractions reverse the direction. Layers are centered along Z. Struts use the same radius as the rings. XYZ object rotation is independent of the original in-plane rotation. Wireframe highlights tube centerlines. The direct view uses bounded analytic capsule intersections.",
   "inputs": [
     {
       "id": "position",
@@ -36,6 +36,13 @@
       "type": "float",
       "name": "Pursuit Fraction",
       "default": "0.18"
+    },
+    {
+      "id": "view_position",
+      "name": "View Position",
+      "type": "vec2",
+      "semantic_role": "position2d",
+      "default": "maker_uv"
     }
   ],
   "outputs": [
@@ -60,6 +67,30 @@
       "id": "mask",
       "type": "float",
       "name": "Interior Mask",
+      "semantic_role": "mask"
+    },
+    {
+      "id": "callable_field",
+      "name": "Field 3D",
+      "type": "field3d",
+      "semantic_role": ""
+    },
+    {
+      "id": "color",
+      "name": "Color",
+      "type": "vec3",
+      "semantic_role": "color"
+    },
+    {
+      "id": "surface_normal",
+      "name": "Surface Normal",
+      "type": "vec3",
+      "semantic_role": "normal3d"
+    },
+    {
+      "id": "coverage_mask",
+      "name": "Coverage Mask",
+      "type": "float",
       "semantic_role": "mask"
     }
   ],
@@ -111,13 +142,142 @@
       "default": 0.015,
       "min": 0.001,
       "max": 0.15
+    },
+    {
+      "id": "view_size",
+      "name": "View Size",
+      "type": "float",
+      "default": 0.42,
+      "min": 0.08,
+      "max": 1.2
+    },
+    {
+      "id": "render_mode",
+      "name": "Render Mode",
+      "type": "choice",
+      "default": 2,
+      "min": 0,
+      "max": 2,
+      "options": [
+        "Solid",
+        "Wireframe (Centerlines)",
+        "Solid and Wireframe"
+      ]
+    },
+    {
+      "id": "wire_width",
+      "name": "Wire Width",
+      "type": "float",
+      "default": 0.23,
+      "min": 0.05,
+      "max": 0.8
+    },
+    {
+      "id": "front",
+      "name": "Start Color",
+      "type": "color3",
+      "default": [
+        0.16,
+        0.72,
+        0.96
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "back",
+      "name": "End Color",
+      "type": "color3",
+      "default": [
+        0.89,
+        0.42,
+        0.16
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "wire",
+      "name": "Wire Color",
+      "type": "color3",
+      "default": [
+        0.94,
+        0.85,
+        0.59
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "background",
+      "name": "Background Color",
+      "type": "color3",
+      "default": [
+        0.007,
+        0.012,
+        0.023
+      ],
+      "min": 0,
+      "max": 1
+    },
+    {
+      "id": "angle_x",
+      "name": "Rotation X (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_y",
+      "name": "Rotation Y (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "angle_z",
+      "name": "Rotation Z (Degrees)",
+      "type": "float",
+      "default": 0,
+      "min": -360,
+      "max": 360
+    },
+    {
+      "id": "rpm_x",
+      "name": "Rotation Speed X (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_y",
+      "name": "Rotation Speed Y (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
+    },
+    {
+      "id": "rpm_z",
+      "name": "Rotation Speed Z (RPM)",
+      "type": "float",
+      "default": 0,
+      "min": -120,
+      "max": 120
     }
   ],
-  "helpers": "struct MakerPursuitStack { float distance; float layer; float strut; float mask; };\n\nvec2 maker_pursuit_turn(vec2 p, vec2 rotation) {\n    return vec2(p.x*rotation.x-p.y*rotation.y,p.x*rotation.y+p.y*rotation.x);\n}\n\nvec2 maker_pursuit_segment(vec3 p, vec3 a, vec3 b) {\n    vec3 line = b-a;\n    float fraction = clamp(dot(p-a,line)/max(dot(line,line),1e-12),0.0,1.0);\n    vec3 residual = p-a-line*fraction;\n    return vec2(dot(residual,residual),fraction);\n}\n\nMakerPursuitStack maker_pursuit_stack(vec3 position, vec3 center, float rotation, float pursuit,\n        float sides, float layers, float radius, float spacing, float connect, float tube_radius) {\n    int vertex_count = int(clamp(round(sides),3.0,12.0));\n    int layer_count = int(clamp(round(layers),1.0,12.0));\n    float sector = 6.28318530718/float(vertex_count);\n    vec2 turn = vec2(cos(sector),sin(sector));\n    float t = clamp(abs(pursuit),0.0,1.0);\n    vec2 pursuit_step = mix(vec2(1,0),vec2(turn.x,pursuit < 0.0 ? -turn.y : turn.y),t);\n    vec2 first = max(radius,0.001)*vec2(cos(rotation),sin(rotation));\n    float dz = max(spacing,0.001);\n    float best = 1e30;\n    float layer_index = 0.0;\n    float strut = 0.0;\n    vec3 p = position-center;\n    float z = -0.5*float(layer_count-1)*dz;\n\n    for (int layer=0; layer<12; ++layer) {\n        if (layer>=layer_count) break;\n        // Every segment from this layer lies between z and upper_z.\n        bool connect_up = connect >= 0.5 && layer+1 < layer_count;\n        float upper_z = z+(connect_up ? dz : 0.0);\n        float axial_gap = max(max(z-p.z,p.z-upper_z),0.0);\n        if (axial_gap*axial_gap < best) {\n            vec2 current = first;\n            for (int vertex=0; vertex<12; ++vertex) {\n        if (vertex>=vertex_count) break;\n                vec2 next = maker_pursuit_turn(current,turn);\n                if (vertex+1 == vertex_count) next = first;\n                vec3 a = vec3(current,z);\n                vec2 edge = maker_pursuit_segment(p,a,vec3(next,z));\n                if (edge.x < best) {\n                    best = edge.x;\n                    layer_index = float(layer);\n                    strut = 0.0;\n                }\n                if (connect_up) {\n                    vec3 b = vec3(maker_pursuit_turn(current,pursuit_step),upper_z);\n                    vec2 connector = maker_pursuit_segment(p,a,b);\n                    if (connector.x < best) {\n                        best = connector.x;\n                        layer_index = float(layer)+connector.y;\n                        strut = 1.0;\n                    }\n                }\n                current = next;\n            }\n        }\n        first = maker_pursuit_turn(first,pursuit_step);\n        z += dz;\n    }\n    float distance = sqrt(best)-max(tube_radius,0.0001);\n    return MakerPursuitStack(distance,layer_index/max(float(layer_count-1),1.0),strut,step(distance,0.0));\n}\n",
+  "helpers": "struct MakerPursuitStack { float distance; float layer; float strut; float mask; };\n\nvec2 maker_pursuit_turn(vec2 p, vec2 rotation) {\n    return vec2(p.x*rotation.x-p.y*rotation.y,p.x*rotation.y+p.y*rotation.x);\n}\n\nvec2 maker_pursuit_segment(vec3 p, vec3 a, vec3 b) {\n    vec3 line = b-a;\n    float fraction = clamp(dot(p-a,line)/max(dot(line,line),1e-12),0.0,1.0);\n    vec3 residual = p-a-line*fraction;\n    return vec2(dot(residual,residual),fraction);\n}\n\nMakerPursuitStack maker_pursuit_stack(vec3 position, vec3 center, float rotation, float pursuit,\n        float sides, float layers, float radius, float spacing, float connect, float tube_radius) {\n    int vertex_count = int(clamp(round(sides),3.0,12.0));\n    int layer_count = int(clamp(round(layers),1.0,12.0));\n    float sector = 6.28318530718/float(vertex_count);\n    vec2 turn = vec2(cos(sector),sin(sector));\n    float t = clamp(abs(pursuit),0.0,1.0);\n    vec2 pursuit_step = mix(vec2(1,0),vec2(turn.x,pursuit < 0.0 ? -turn.y : turn.y),t);\n    vec2 first = max(radius,0.001)*vec2(cos(rotation),sin(rotation));\n    float dz = max(spacing,0.001);\n    float best = 1e30;\n    float layer_index = 0.0;\n    float strut = 0.0;\n    vec3 p = position-center;\n    float z = -0.5*float(layer_count-1)*dz;\n\n    for (int layer=0; layer<12; ++layer) {\n        if (layer>=layer_count) break;\n        // Every segment from this layer lies between z and upper_z.\n        bool connect_up = connect >= 0.5 && layer+1 < layer_count;\n        float upper_z = z+(connect_up ? dz : 0.0);\n        float axial_gap = max(max(z-p.z,p.z-upper_z),0.0);\n        if (axial_gap*axial_gap < best) {\n            vec2 current = first;\n            for (int vertex=0; vertex<12; ++vertex) {\n        if (vertex>=vertex_count) break;\n                vec2 next = maker_pursuit_turn(current,turn);\n                if (vertex+1 == vertex_count) next = first;\n                vec3 a = vec3(current,z);\n                vec2 edge = maker_pursuit_segment(p,a,vec3(next,z));\n                if (edge.x < best) {\n                    best = edge.x;\n                    layer_index = float(layer);\n                    strut = 0.0;\n                }\n                if (connect_up) {\n                    vec3 b = vec3(maker_pursuit_turn(current,pursuit_step),upper_z);\n                    vec2 connector = maker_pursuit_segment(p,a,b);\n                    if (connector.x < best) {\n                        best = connector.x;\n                        layer_index = float(layer)+connector.y;\n                        strut = 1.0;\n                    }\n                }\n                current = next;\n            }\n        }\n        first = maker_pursuit_turn(first,pursuit_step);\n        z += dz;\n    }\n    float distance = sqrt(best)-max(tube_radius,0.0001);\n    return MakerPursuitStack(distance,layer_index/max(float(layer_count-1),1.0),strut,step(distance,0.0));\n}\n\n// MAKER_B5B_RAW_ROTATION_START\n#ifndef MAKER_B4B_RAW_ROTATION_V1\n#define MAKER_B4B_RAW_ROTATION_V1\nvec3 maker_b4b_reorient(vec3 angles,vec3 rpm,float tm,vec3 p,vec3 center){\n // The existing unrotated field is the frequent inner sampling path.\n if(all(equal(angles,vec3(0)))&&all(equal(rpm,vec3(0))))return p;\n vec3 a=radians(angles)+6.28318530718*fract(rpm*tm/60.);\n vec3 c=cos(a),s=sin(a);\n mat3 m=mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n vec3 q=p-center;\n return center+vec3(dot(m[0],q),dot(m[1],q),dot(m[2],q));\n}\n#endif\n\n// MAKER_B4B_DIRECT_VIEW_START\n#ifndef MAKER_GEOMETRY_CAPSULE_VIEW_V1\n#define MAKER_GEOMETRY_CAPSULE_VIEW_V1\nmat3 maker_cv_rotation(vec3 angles,vec3 rpm,float t){\n vec3 a=radians(angles)+6.28318530718*fract(rpm*t/60.0);\n vec3 c=cos(a),s=sin(a);\n return mat3(c.z,s.z,0,-s.z,c.z,0,0,0,1)*mat3(c.y,0,-s.y,0,1,0,s.y,0,c.y)*mat3(1,0,0,0,c.x,s.x,0,-s.x,c.x);\n}\nvec3 maker_cv_inverse(mat3 m,vec3 p){return vec3(dot(m[0],p),dot(m[1],p),dot(m[2],p));}\nstruct MakerCVResult {vec3 color;vec3 normal;float mask;};\nstruct MakerCVHit {float z;float coverage;vec3 normal;vec3 color;float dominant;float dominantZ;vec3 dominantColor;vec3 dominantNormal;};\nMakerCVHit maker_cv_empty(){return MakerCVHit(-1e20,0.,vec3(0),vec3(0),0.,-1e20,vec3(0),vec3(0));}\n// Work in view space. Stable projected-footprint cull before exact capsule intersection.\nfloat maker_cv_sphere(vec3 ro,vec3 c,float r){\n vec3 o=ro-c;float h=r*r-dot(o.xy,o.xy);\n return h>=0.?o.z-sqrt(max(h,0.)):1e20;\n}\nfloat maker_cv_capsule(vec3 ro,vec3 a,vec3 b,float r){\n float t=min(maker_cv_sphere(ro,a,r),maker_cv_sphere(ro,b,r));\n vec3 axis=b-a;float len=length(axis);if(len<1e-7)return t;\n vec3 u=axis/len,rd=vec3(0,0,-1),o=ro-a;\n vec3 ray=rd-u*dot(rd,u),orig=o-u*dot(o,u);float k=dot(ray,ray);\n if(k>1e-12){\n  float mid=-dot(orig,ray)/k;vec3 d=orig+mid*ray;float h=r*r-dot(d,d);\n  if(h>=0.){float hit=mid-sqrt(max(h,0.)/k);float z=dot(o+rd*hit,u);\n   if(hit>=0.&&z>=0.&&z<=len)t=min(t,hit);}\n }\n return t;\n}\nvoid maker_cv_add(inout MakerCVHit hit,vec2 p,vec3 a,vec3 b,float radius,float aa,float mode,float width,vec3 base,vec3 wire){\n radius=max(radius,1e-6);float renderRadius=mode>0.5&&mode<1.5?max(radius*width,0.45*aa):radius;\n vec2 axis=b.xy-a.xy;float t=dot(axis,axis)>1e-12?clamp(dot(p-a.xy,axis)/dot(axis,axis),0.,1.):(a.z>=b.z?0.:1.);\n vec2 q=p-mix(a.xy,b.xy,t);float ds=dot(q,q),outer=renderRadius+aa;\n if(ds>=outer*outer)return;\n float d=sqrt(max(ds,0.)),cov=1.-smoothstep(-aa,aa,d-renderRadius);\n float origin=max(a.z,b.z)+2.*renderRadius+aa+1e-4;vec3 ro=vec3(p,origin);\n float dist=d<=renderRadius?maker_cv_capsule(ro,a,b,renderRadius):1e20;\n float z;vec3 n;\n if(dist<1e19){z=origin-dist;vec3 point=vec3(p,z);vec3 v=b-a;\n  vec3 off=point-a-clamp(dot(point-a,v)/max(dot(v,v),1e-12),0.,1.)*v;\n  n=dot(off,off)>1e-14?normalize(off):vec3(0,0,1);\n }else{z=mix(a.z,b.z,t);n=d>1e-7?vec3(q/d,0):vec3(0,0,1);}\n vec3 light=normalize(vec3(-.45,.65,.9));\n vec3 c=base*(.27+.73*max(dot(n,light),0.))+.23*pow(max(dot(n,normalize(light+vec3(0,0,1))),0.),32.);\n if(mode>0.5&&mode<1.5)c=wire;else if(mode>=1.5)c=mix(c,wire,1.-smoothstep(radius*width-aa,radius*width+aa,d));\n if(z>hit.z){hit.z=z;hit.coverage=cov;hit.color=c;hit.normal=n;}\n if(cov>hit.dominant||(cov==hit.dominant&&z>hit.dominantZ)){hit.dominant=cov;hit.dominantZ=z;hit.dominantColor=c;hit.dominantNormal=n;}\n}\nMakerCVResult maker_cv_finish(MakerCVHit h,vec3 bg){\n if(h.dominant<=0.)return MakerCVResult(bg,vec3(0),0.);\n float w=h.coverage/max(h.dominant,1e-6);vec3 n=mix(h.dominantNormal,h.normal,w);\n return MakerCVResult(mix(bg,mix(h.dominantColor,h.color,w),h.dominant),dot(n,n)>1e-12?normalize(n):vec3(0,0,1),h.dominant);\n}\n#endif\nMakerCVResult maker_b5b_pursuit_render(vec2 screen,vec3 center,float rotation,float pursuit,float sides,float layers,float radius,float spacing,float connect,float tube,float size,mat3 orientation,float mode,float width,vec3 low,vec3 high,vec3 wire,vec3 bg){\n MakerCVHit hit=maker_cv_empty();\n if(!all(lessThanEqual(abs(center),vec3(1e4)))||!(abs(rotation)<=1e6)||!(abs(pursuit)<=1e6))return maker_cv_finish(hit,bg);\n int nv=int(clamp(round(sides),3.,12.)),n=int(clamp(round(layers),1.,12.));\n float sector=6.28318530718/float(nv);vec2 turn=vec2(cos(sector),sin(sector));\n vec2 pursuitStep=mix(vec2(1,0),vec2(turn.x,pursuit<0.?-turn.y:turn.y),clamp(abs(pursuit),0.,1.));\n float r=max(radius,.001),dz=max(spacing,.001),z=-.5*float(n-1)*dz;\n // Complex pursuit multiplication never increases the radius.\n float bound=length(vec2(r,abs(z)))+max(tube,.0001),factor=size/max(bound,1e-5),aa=.65/max(u_resolution.y,1.);\n mat3 rot=maker_cv_rotation(vec3(18.,25.,0.),vec3(0.),0.)*orientation;\n vec3 shift=vec3(center.xy*factor,0.);\n if(length(screen-shift.xy)>size+aa)return maker_cv_finish(hit,bg);\n vec2 first=r*vec2(cos(rotation),sin(rotation));float tubeView=max(tube,.0001)*factor;\n for(int k=0;k<12;k++){\n  if(k>=n)break;\n  bool joined=connect>=.5&&k+1<n;vec2 nextFirst=maker_pursuit_turn(first,pursuitStep);\n  vec3 c=rot*vec3(0,0,z)*factor+shift,nc=joined?rot*vec3(0,0,z+dz)*factor+shift:c;\n  if(length(screen-.5*(c.xy+nc.xy))<=.5*length(c.xy-nc.xy)+length(first)*factor+tubeView+aa){\n   vec2 v=first;vec3 color=mix(low,high,float(k)/max(float(n-1),1.));\n   for(int j=0;j<12;j++){\n    if(j>=nv)break;vec2 next=j+1==nv?first:maker_pursuit_turn(v,turn);\n    vec3 a=c+rot*vec3(v,0.)*factor,b=c+rot*vec3(next,0.)*factor;\n    maker_cv_add(hit,screen,a,b,tubeView,aa,mode,width,color,wire);\n    if(joined)maker_cv_add(hit,screen,a,nc+rot*vec3(maker_pursuit_turn(v,pursuitStep),0.)*factor,tubeView,aa,mode,width,mix(color,high,.35),wire);\n    v=next;\n   }\n  }\n  first=nextFirst;z+=dz;\n }\n return maker_cv_finish(hit,bg);\n}\n",
   "glsl_outputs": {
-    "distance": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).distance",
-    "layer": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).layer",
-    "strut": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).strut",
-    "mask": "maker_pursuit_stack({position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).mask"
+    "distance": "maker_pursuit_stack(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center}),{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).distance",
+    "layer": "maker_pursuit_stack(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center}),{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).layer",
+    "strut": "maker_pursuit_stack(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center}),{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).strut",
+    "mask": "maker_pursuit_stack(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center}),{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).mask",
+    "callable_field": "maker_pursuit_stack(maker_b4b_reorient(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time,{position},{center}),{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius}).distance",
+    "color": "maker_b5b_pursuit_render({view_position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).color",
+    "surface_normal": "maker_b5b_pursuit_render({view_position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).normal",
+    "coverage_mask": "maker_b5b_pursuit_render({view_position},{center},{rotation},{pursuit},{sides},{layers},{radius},{spacing},{connect},{tube_radius},{view_size},maker_cv_rotation(vec3({angle_x},{angle_y},{angle_z}),vec3({rpm_x},{rpm_y},{rpm_z}),u_time),{render_mode},{wire_width},{front},{back},{wire},{background}).mask"
   }
 }

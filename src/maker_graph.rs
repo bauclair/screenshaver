@@ -34,11 +34,50 @@ impl Node {
   /// existing legacy slot, not an inference callers should repeat. Future
   /// generated resource ports must be appended AFTER this legacy layout.
   pub(crate) fn module_callable_output_index(m:&crate::maker_module::Module)->Option<usize>{
-   Self::module_callable_spec(m).map(|_|{
+   Self::module_callable_spec(m).map(|(_,ty)|{
     // An official reserved callable slot is already represented in the
     // output array; all older implicit callable slots remain unchanged.
-    if m.trust==crate::maker_module::Trust::Official && m.id=="screenshaver.geometry.dupin_cyclide_field_3d"
-      && m.outputs.get(4).is_some_and(|p|p.id=="callable_field"&&p.ty=="field3d"){4}else{m.outputs.len()}
+    let slot=if m.trust==crate::maker_module::Trust::Official{match m.id.as_str(){
+     "screenshaver.geometry.dupin_cyclide_field_3d"|"screenshaver.geometry.dini_surface_mapping_3d"|"screenshaver.geometry.projective_surface_mapping_3d"|"screenshaver.geometry.enneper_surface_mapping_3d"|"screenshaver.geometry.generalized_petal_surface_mapping_3d"|"screenshaver.fields.generalized_mobius_strip_surface_mapping_3d"|"screenshaver.fields.generalized_ruled_surface_mapping_3d"|"screenshaver.fields.gerstner_wave_surface_mapping_3d"=>Some(4),
+     "screenshaver.geometry.torus_knot_link_field_3d"=>Some(7),
+     "screenshaver.fields.chaotic_trajectory_proximity_field_3d"=>Some(5),
+     "screenshaver.geometry.curve_stitching_field_3d"=>Some(4),
+     "screenshaver.geometry.deforming_hilbert_curve_3d"=>Some(4),
+     "screenshaver.geometry.differential_growth_curve_field_3d"=>Some(6),
+     "screenshaver.geometry.fullerene_cage_field_3d"=>Some(8),
+     "screenshaver.fields.generalized_spatial_braid_field_3d"=>Some(4),
+     "screenshaver.geometry.parametric_bridge_tube_field_3d"=>Some(2),
+     "screenshaver.geometry.polyhedral_edge_network_field_3d"=>Some(5),
+     "screenshaver.geometry.projected_curve_stitching_field_4d"=>Some(4),
+     "screenshaver.geometry.recursive_botanical_branch_field_3d"=>Some(5),
+     "screenshaver.geometry.regular_polytope_spatial_projection_field_3d"=>Some(5),
+     "screenshaver.geometry.spherical_geodesic_web_accumulation_3d"=>Some(8),
+     "screenshaver.geometry.spherical_loxodrome_field_3d"=>Some(5),
+     "screenshaver.fields.villarceau_circle_field_3d"=>Some(5),
+     "screenshaver.fields.viviani_curve_field_3d"=>Some(4),
+     "screenshaver.geometry.animated_pleat_field_3d"=>Some(3),
+     "screenshaver.geometry.axial_harmonic_tube_field_3d"=>Some(5),
+     "screenshaver.geometry.capped_lobed_extrusion_sdf_3d"=>Some(1),
+     "screenshaver.geometry.generalized_annular_cross_section_field_3d"=>Some(5),
+     "screenshaver.geometry.superquadric_surface_field_3d"=>Some(4),
+     "screenshaver.geometry.implicit_pleat_surface_3d"=>Some(1),
+     "screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"=>Some(6),
+     "screenshaver.geometry.gyroid_surface_field_3d"=>Some(2),
+     "screenshaver.geometry.triply_periodic_surface_field_3d"=>Some(3),
+     "screenshaver.geometry.algebraic_implicit_surface_field_3d"=>Some(7),
+     "screenshaver.geometry.radiolarian_shell_3d"=>Some(1),
+     "screenshaver.geometry.soap_bubble_cluster_field_3d"=>Some(3),
+     "screenshaver.geometry.superformula_surface_field_3d"=>Some(6),
+     "screenshaver.geometry.finite_cube_cluster_field"=>Some(1),
+     "screenshaver.geometry.beveled_polygon_stack_field_3d"=>Some(6),
+     "screenshaver.geometry.faceted_crystal_cluster_field_3d"=>Some(5),
+     "screenshaver.geometry.radial_tapered_primitive_array_field_3d"=>Some(4),
+     "screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"=>Some(8),
+     "screenshaver.geometry.pursuit_polygon_stack_3d"=>Some(4),
+     "screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"|"screenshaver.geometry.adaptive_sdf_voxelization_field_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d"=>Some(7),
+     _=>None,
+    }}else{None};
+    slot.filter(|&i|m.outputs.get(i).is_some_and(|p|p.id=="callable_field"&&p.ty==ty)).unwrap_or(m.outputs.len())
    })
   }
   pub(crate) fn callable_output_index(&self)->Option<usize>{
@@ -369,7 +408,7 @@ mod legacy_port_layout_tests {
    else if m.inputs.iter().any(|p|p.ty=="vec2"&&(p.semantic_role=="position2d"||p.semantic_role=="uv"||p.id=="uv")){Some("field2d")}
    else{None};
    let expected=m.outputs.iter().position(|p|p.ty=="float").zip(dimension);
-   let legacy_index=expected.map(|_|if m.id=="screenshaver.geometry.dupin_cyclide_field_3d"{4}else{m.outputs.len()});
+   let legacy_index=expected.map(|_|match m.id.as_str(){"screenshaver.geometry.dupin_cyclide_field_3d"|"screenshaver.geometry.dini_surface_mapping_3d"|"screenshaver.geometry.projective_surface_mapping_3d"|"screenshaver.geometry.enneper_surface_mapping_3d"|"screenshaver.geometry.generalized_petal_surface_mapping_3d"|"screenshaver.fields.generalized_mobius_strip_surface_mapping_3d"|"screenshaver.fields.generalized_ruled_surface_mapping_3d"|"screenshaver.fields.gerstner_wave_surface_mapping_3d"=>4,"screenshaver.geometry.torus_knot_link_field_3d"=>7,"screenshaver.fields.chaotic_trajectory_proximity_field_3d"=>5,"screenshaver.geometry.curve_stitching_field_3d"=>4,"screenshaver.geometry.deforming_hilbert_curve_3d"=>4,"screenshaver.geometry.differential_growth_curve_field_3d"=>6,"screenshaver.geometry.fullerene_cage_field_3d"=>8,"screenshaver.fields.generalized_spatial_braid_field_3d"=>4,"screenshaver.geometry.parametric_bridge_tube_field_3d"=>2,"screenshaver.geometry.polyhedral_edge_network_field_3d"=>5,"screenshaver.geometry.projected_curve_stitching_field_4d"=>4,"screenshaver.geometry.recursive_botanical_branch_field_3d"=>5,"screenshaver.geometry.regular_polytope_spatial_projection_field_3d"=>5,"screenshaver.geometry.spherical_geodesic_web_accumulation_3d"=>8,"screenshaver.geometry.spherical_loxodrome_field_3d"=>5,"screenshaver.fields.villarceau_circle_field_3d"=>5,"screenshaver.fields.viviani_curve_field_3d"=>4,"screenshaver.geometry.animated_pleat_field_3d"=>3,"screenshaver.geometry.axial_harmonic_tube_field_3d"=>5,"screenshaver.geometry.capped_lobed_extrusion_sdf_3d"=>1,"screenshaver.geometry.generalized_annular_cross_section_field_3d"=>5,"screenshaver.geometry.superquadric_surface_field_3d"=>4,"screenshaver.geometry.implicit_pleat_surface_3d"=>1,"screenshaver.geometry.depth_coupled_harmonic_surface_field_3d"=>6,"screenshaver.geometry.gyroid_surface_field_3d"=>2,"screenshaver.geometry.triply_periodic_surface_field_3d"=>3,"screenshaver.geometry.algebraic_implicit_surface_field_3d"=>7,"screenshaver.geometry.radiolarian_shell_3d"=>1,"screenshaver.geometry.soap_bubble_cluster_field_3d"=>3,"screenshaver.geometry.superformula_surface_field_3d"=>6,"screenshaver.geometry.finite_cube_cluster_field"=>1,"screenshaver.geometry.beveled_polygon_stack_field_3d"=>6,"screenshaver.geometry.faceted_crystal_cluster_field_3d"=>5,"screenshaver.geometry.radial_tapered_primitive_array_field_3d"=>4,"screenshaver.geometry.dislocated_polygon_stack_field_3d"|"screenshaver.geometry.dislocated_nested_polyhedral_cage_field_3d"|"screenshaver.geometry.dislocated_nested_shell_field_3d"=>8,"screenshaver.geometry.pursuit_polygon_stack_3d"=>4,"screenshaver.geometry.hierarchical_voxel_subdivision_field_3d"|"screenshaver.geometry.adaptive_sdf_voxelization_field_3d"|"screenshaver.geometry.indexed_spatial_ring_field_3d"=>7,_=>m.outputs.len()});
    assert_eq!(Node::module_callable_spec(m),expected,"{}",m.id);
    assert_eq!(Node::module_callable_output_index(m),legacy_index,"{}",m.id);
    let id=if m.terminal {g.nodes[0].id}else{g.add(&m.id,[0.0;2]).unwrap()};

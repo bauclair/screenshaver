@@ -15,7 +15,7 @@ fn color_roots(n:&crate::maker_graph::Node)->Vec<usize>{
     if r::port_count(m,Direction::Input)==0{return Vec::new()}
     if m.id==crate::maker_compiler::DEFOCUS_ID{return vec![0]}
     let mut ports=Vec::new();
-    for p in n.legacy_output_count()..n.output_count(){
+    for p in 0..n.output_count(){
         let Some(registered)=r::port_at(m,Direction::Output,p) else{continue};
         if !matches!(registered.declaration.contract,ResourceContract::RenderBuffer2D(_)) || contract(registered).payload!=BufferPayload::LinearRgb{continue}
         if let Binding::Capture{value_output}=registered.declaration.binding{
@@ -43,7 +43,7 @@ pub(super) fn build(graph:&Graph,output:NodeId,seed:u64)->ConnectionFeasibility{
             }else{continue}
         }else{
             ordinary_roots.extend(color_roots(n).into_iter().map(|p|(i,p)));
-            for p in n.legacy_output_count()..n.output_count(){
+            for p in 0..n.output_count(){
                 if let Some(port)=r::port_at(m,Direction::Output,p){
                     if matches!(port.declaration.contract,ResourceContract::RenderBuffer2D(_)){by_contract.entry(contract(port)).or_default().push((i,p,port));}
                 }
